@@ -169,7 +169,12 @@ class MatchQueryMixin:
             reconstructed = reconstruct_match_stats(conn, snapshot_id).get(str(row["fixture_key"] or ""), {})
             detailed = detailed_match(conn, fixture_id, career_id=int(snap["career_id"]),
                                       as_of_import_sequence=int(snap["import_sequence"]),
-                                      season_index=int(snap["season_index"]))
+                                      season_index=int(snap["season_index"])) if row["is_completed"] else None
+            prior_context = None
+            if detailed and row["managed_team_involved"] and snap["managed_team_ea_id"] is not None:
+                from .commission import _prior_match_context
+                prior_context = _prior_match_context(conn, snap["career_id"], snap, fixture_id,
+                                                     snap["managed_team_ea_id"], row["date"])
             save_stat_sources = fixture_save_stat_sources(conn, snap, fixture_id, detailed)
             fallback = save_stat_sources.get("saveShootingDefendingFallback")
             fallback_players = fallback.pop("players") if fallback else {}
@@ -283,9 +288,10 @@ class MatchQueryMixin:
                 team_index = as_int(detail.get("teamIndex"))
                 item["match_team_index"] = team_index
                 item["match_team_ea_id"] = detailed_team_ids.get(team_index) if team_index is not None else None
-            elif as_int(item.get("team_ea_id")) in {home_team_id, away_team_id}:
-                item["match_team_ea_id"] = as_int(item.get("team_ea_id"))
-                item["match_team_index"] = 0 if as_int(item.get("team_ea_id")) == home_team_id else 1
+            else:
+                # player_states identifies the club at the snapshot, which can change after this fixture.
+                item["match_team_ea_id"] = None
+                item["match_team_index"] = None
             observed_team = item.get("match_team_ea_id") if detail else None
             if not detail and item.get("join_status") == "joined_by_date" and (as_int(item.get("minutes_played")) or 0) > 0:
                 observed_team = managed_team_id
@@ -318,6 +324,7 @@ class MatchQueryMixin:
         return {
             "snapshot": dict(snap),
             "coachDiary": diary,
+            "priorMatchContext": prior_context,
             "match": match_item,
             "performances": performance_items,
             "performanceDiagnostics": {

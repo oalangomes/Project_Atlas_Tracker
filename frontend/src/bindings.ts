@@ -4,7 +4,7 @@ function applyClubAliasLocally(teamId:number, displayName:string):void {
     state.snapshots.forEach((snapshot:any)=>patch(snapshot,"managed_team_ea_id","managed_team_name"));
 }
 
-function commissionReportMarkup(result:any,params:any):string {
+function commissionReportMarkup(result:any):string {
     const report=result.report||{},catalog=new Map((result.fact_catalog||[]).map((item:any)=>[item.id,item.label]));
     const refs=(ids:string[])=>esc((ids||[]).map((id:string)=>catalog.get(id)||id).join(" · "));
     const kindLabel=(kind:string)=>kind==="fact"?tr("claimFact"):kind==="hypothesis"?tr("claimHypothesis"):tr("claimInference");
@@ -13,53 +13,40 @@ function commissionReportMarkup(result:any,params:any):string {
     const note=report.commission_note?.text?`<p class="commission-note"><strong>${tr("commissionNote")}:</strong> ${esc(report.commission_note.text)}<small>${refs(report.commission_note.fact_refs)}</small></p>`:"";
     const summaryKind=report.summary?.kind||"inference";
     const provenance=`<details class="report-provenance"><summary>Evidence coverage and validation</summary><small>${num(result.coverage?.previous_linked_matches)} prior linked matches · ${num(result.validation?.accepted_claims)} claims kept · ${num(result.validation?.rejected_claims)} filtered · ${esc(result.validation?.interpretation_quality||tr("interpretationNotScored"))}</small></details>`;
-    const coachContext=(result.fact_catalog||[]).find((item:any)=>item.id==="coach_context")?.value||[];
-    const followup=commissionFollowupForm(report.information_requests, {...params,model:result.model,coach_context:coachContext});
-    const coachNote=result.coach_context_received?`<p class="chart-note">Coach-provided context was sent separately from imported Atlas facts.</p>`:"";
+    const summarySource = report.summary?.model_generated === false || result.fallback
+        ? tr("dataSummary") : String(result.model || tr("commissionReading"));
+    const review = result.review_required ? `<p class="data-note">${esc(tr("filteredClaims"))}</p>` : "";
     const providerNote=result.provider_note?`<p class="data-note">${esc(result.provider_note)}</p>`:"";
-    return `<div class="commission-report-head"><strong>${esc(report.summary?.text||"Report generated.")}</strong><small><span class="commission-claim-kind ${esc(summaryKind)}">${esc(kindLabel(summaryKind))}</span> · ${esc(result.model||"Ollama")}${result.cached?" · cached report":" · generated now"}<br>Atlas facts: ${refs(report.summary?.fact_refs)}</small></div>${providerNote}${report.summary?.limitations?`<p class="commission-claim-limit">${tr("claimLimit")}: ${esc(report.summary.limitations)}</p>`:""}${note}${report.formation?`<section class="commission-formation"><span>Suggested formation · based on Atlas squad data</span><strong>${esc(report.formation.shape)}</strong><p>${esc(report.formation.reason)}</p><small>Evidence: ${refs(report.formation.fact_refs)}</small></section>`:""}${list(report.strengths,"Strengths")}${list(report.development_areas,"Development areas")}${list(report.training_suggestions,"Training suggestions")}${list(report.observations,"Observed performance")}${list(report.recommendations,"Staff recommendations")}${coachNote}${followup}${provenance}<p class="chart-note">AI interpretation is separate from imported facts. Atlas does not record injury, suspension or physical availability; this report cannot confirm them.</p>`;
+    return `<div class="commission-report-head"><strong>${esc(report.summary?.text||"Report generated.")}</strong><small><span class="commission-claim-kind ${esc(summaryKind)}">${esc(kindLabel(summaryKind))}</span> · ${esc(summarySource)}${report.summary?.model_generated === false && result.model ? ` · ${esc(result.model)}` : ""}${result.cached?" · cached report":" · generated now"}<br>Atlas facts: ${refs(report.summary?.fact_refs)}</small></div>${providerNote}${report.summary?.limitations?`<p class="commission-claim-limit">${tr("claimLimit")}: ${esc(report.summary.limitations)}</p>`:""}${note}${report.formation?`<section class="commission-formation"><span>Suggested formation · based on Atlas squad data</span><strong>${esc(report.formation.shape)}</strong><p>${esc(report.formation.reason)}</p><small>Evidence: ${refs(report.formation.fact_refs)}</small></section>`:""}${list(report.strengths,"Strengths")}${list(report.development_areas,"Development areas")}${list(report.training_suggestions,"Training suggestions")}${list(report.observations,"Observed performance")}${list(report.recommendations,"Staff recommendations")}${review}${provenance}`;
 }
 
-async function submitCommissionFollowup(form:HTMLFormElement):Promise<void> {
-    const output=form.closest("[data-commission-report-output]") as HTMLElement|null;
-    const questions=Array.from(form.querySelectorAll<HTMLInputElement>('input[name="question"]'));
-    const answers=Array.from(form.querySelectorAll<HTMLTextAreaElement>('textarea[name="answer"]'));
-    const priorQuestions=Array.from(form.querySelectorAll<HTMLInputElement>('input[name="prior_question"]'));
-    const priorAnswers=Array.from(form.querySelectorAll<HTMLInputElement>('input[name="prior_answer"]'));
-    const prior=priorQuestions.map((question,index)=>({question:question.value,answer:String(priorAnswers[index]?.value||"").trim()})).filter(item=>item.answer);
-    const clarifications=[...prior,...questions.map((question,index)=>({question:question.value,answer:String(answers[index]?.value||"").trim()})).filter(item=>item.answer)];
-    if(!clarifications.length){toast("Answer at least one question.");return;}
-    const button=form.querySelector<HTMLButtonElement>('button[type="submit"]');
-    if(button)button.disabled=true;
-    if(output)output.innerHTML=`<p>${esc(tr("contextSent"))}</p>`;
-    const payload:any={snapshot_id:Number(form.dataset.snapshotId||state.snapshotId),mode:String(form.dataset.mode||"match"),force_refresh:true,model:String(form.dataset.model||"")||undefined,clarifications};
-    if(Number(form.dataset.fixtureId||0))payload.fixture_id=Number(form.dataset.fixtureId);
-    if(Number(form.dataset.playerEaId||0))payload.player_ea_id=Number(form.dataset.playerEaId);
-    try{
-        const started:any=await api(`/api/careers/${state.careerId}/commission/report-jobs`,{method:"POST",body:JSON.stringify(payload)});
-        let job:any={status:started.status},attempt=0;
-        while(job.status==="queued"||job.status==="running"){
-            await new Promise(resolve=>setTimeout(resolve,1500));
-            job=await api(`/api/careers/${state.careerId}/commission/report-jobs/${started.job_id}`);
-            if(++attempt>240)throw new Error("The follow-up is taking longer than expected; refresh the saved report later.");
-        }
-        if(job.status==="failed")throw new Error(job.error||"The follow-up failed.");
-        const result=job.result||{};
-        if(output)output.innerHTML=result.available?commissionReportMarkup(result,payload):`<p>${esc(result.message||"AI report unavailable.")}</p>`;
-    }catch(error:any){if(output)output.innerHTML=`<p class="status-badge amber">${esc(String(error?.message||error))}</p>`;}
-    finally{if(button)button.disabled=false;}
+async function openRequestedReport(careerId: number, scope: JsonRecord, checkSaved: boolean, visible: () => boolean): Promise<JsonRecord | null> {
+    const base = `/api/careers/${careerId}/commission`;
+    let pendingId: string | undefined;
+    if (checkSaved && !scope.force_refresh) {
+        const query = new URLSearchParams({snapshot_id: String(scope.snapshot_id), mode: String(scope.mode)});
+        if (scope.fixture_id) query.set("fixture_id", String(scope.fixture_id));
+        if (scope.player_ea_id) query.set("player_ea_id", String(scope.player_ea_id));
+        const saved = await api(`${base}/report-cache?${query}`);
+        if (!visible()) return null;
+        if (saved.state === "ready" && saved.result) return {...saved.result, cached: true};
+        pendingId = saved.job_id;
+    }
+    let job: JsonRecord = pendingId ? {status: "running", job_id: pendingId}
+        : await api<JsonRecord>(`${base}/report-jobs`, {method: "POST", body: JSON.stringify(scope)});
+    const id = job.job_id;
+    for (let attempt = 0; job.status === "queued" || job.status === "running"; attempt++) {
+        if (!visible()) return null;
+        if (attempt >= 240) throw new Error(tr("readingTimeout"));
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        if (!visible()) return null;
+        job = await api(`${base}/report-jobs/${id}`);
+    }
+    if (job.status === "failed") throw new Error(job.error || tr("readingFailed"));
+    return job.result || {};
 }
-
 
 function bindContent() {
-    if(!(content as any).__commissionFollowupBound){
-        content.addEventListener("submit",(event:Event)=>{
-            const form=event.target as HTMLFormElement;
-            if(!form.matches("[data-commission-followup]"))return;
-            event.preventDefault();void submitCommissionFollowup(form);
-        });
-        (content as any).__commissionFollowupBound=true;
-    }
     bindSortableTables();
     $$('[data-club-tab]', content).forEach((button:any)=>button.onclick=async(event:Event)=>{event.preventDefault();state.clubTab=button.dataset.clubTab||"overview";await renderClub();applyIcons(content);bindContent();});
     $$('[data-competition-list-tab]', content).forEach((button:any)=>button.onclick=async(event:Event)=>{event.preventDefault();state.competitionListTab=button.dataset.competitionListTab||"deeper";await renderCompetitions();applyIcons(content);bindContent();});
@@ -121,7 +108,7 @@ function bindContent() {
     });
 
     $$('[data-route]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate(n.dataset.route);});
-    $$('[data-player]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('player',{id:Number(n.dataset.player),tab:'commission'});});
+    $$('[data-player]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('player',{id:Number(n.dataset.player),tab:'overview'});});
     $$('[data-club]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('club',{id:Number(n.dataset.club)});});
     $$('[data-competition]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('competition',{id:Number(n.dataset.competition),tab:state.competitionTab||'results'});});
     $$('[data-world-competition]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('world-competition',{id:Number(n.dataset.worldCompetition)});});
@@ -196,6 +183,7 @@ function bindContent() {
     const commissionMode=$<HTMLSelectElement>('[data-commission-mode]',content);
     const updateCommissionReportControls=()=>{const mode=commissionMode?.value||'match';const matchWrap=$('[data-commission-fixture-wrap]',content),nextWrap=$('[data-commission-next-wrap]',content),playerWrap=$('[data-commission-player-wrap]',content);if(matchWrap)matchWrap.toggleAttribute('hidden',mode!=='match');if(nextWrap)nextWrap.toggleAttribute('hidden',mode!=='next_match');if(playerWrap)playerWrap.toggleAttribute('hidden',mode!=='player');};
     if(commissionMode){commissionMode.onchange=updateCommissionReportControls;updateCommissionReportControls();}
+    const reportCareerId = state.careerId;
     $$<HTMLButtonElement>('[data-commission-report]',content).forEach(button=>button.onclick=async()=>{
       const mode=String(button.dataset.mode||commissionMode?.value||'match');
       const fixture=mode==='next_match'?$<HTMLSelectElement>('[data-commission-next-fixture]',content):$<HTMLSelectElement>('[data-commission-fixture]',content);
@@ -206,42 +194,21 @@ function bindContent() {
       const fixtureId=Number(button.dataset.fixtureId||fixture?.value||0),playerId=Number(button.dataset.playerEaId||player?.value||0);
       if(mode==='player'||mode==='player_form'||mode==='player_season'||mode==='match_player'||mode==='youth_development')payload.player_ea_id=playerId;
       if(mode==='match'||mode==='match_player'||mode==='next_match')payload.fixture_id=fixtureId;
-      button.disabled=true;const oldLabel=button.textContent;button.textContent='Starting staff report…';if(output)output.innerHTML='<p>The report is running in the background. You can keep using Atlas while the AI provider works.</p>';
+      button.disabled=true;const oldLabel=button.textContent;button.textContent=tr("readingPending");if(output)output.textContent=tr("readingPending");
       try{
-        const started:any=await api(`/api/careers/${state.careerId}/commission/report-jobs`,{method:'POST',body:JSON.stringify(payload)});
-        let job:any={status:started.status},attempt=0;
-        while(job.status==='queued'||job.status==='running'){
-          await new Promise(resolve=>setTimeout(resolve,1500));
-          job=await api(`/api/careers/${state.careerId}/commission/report-jobs/${started.job_id}`);
-          attempt++;
-          if(output&&attempt%20===0)output.innerHTML='<p>The AI provider is still working in the background. This does not block the rest of Atlas.</p>';
-          if(attempt>240)throw new Error('Report is taking longer than expected; it continues in the background. Refresh the report later to use its cache.');
-        }
-        if(job.status==='failed')throw new Error(job.error||'The background report failed.');
-        const result:any=job.result||{};
+        const result=await openRequestedReport(Number(reportCareerId), payload, button.hasAttribute("data-sport-reading"), () => button.isConnected);
+        if (!result || !button.isConnected) return;
         if(output){
           if(!result.available){output.innerHTML=`<p>${esc(result.message||'AI report unavailable.')}</p>`;}
           else {
-            output.innerHTML=commissionReportMarkup(result,payload);
-            if(mode==="player"&&target==="player-p1-integrated"){
-              const root=button.closest(".player-p1-ai");
-              root?.querySelector(".player-p1-warnings")?.remove();
-              const lang=atlasLanguage();
-              const messages=[result.review_required?(lang==="pt-BR"?"Algumas conclusões exigem revisão":lang==="es-ES"?"Algunas conclusiones requieren revisión":"Some findings require review"):null,result.report?.summary?.model_generated===false?(lang==="pt-BR"?"Resumo de fallback determinístico":lang==="es-ES"?"Resumen determinístico de apoyo":"Deterministic fallback summary"):null].filter(Boolean);
-              if(messages.length)output.insertAdjacentHTML("afterbegin",`<div class="player-p1-warnings">${messages.map(msg=>`<p>${esc(msg)}</p>`).join("")}</div>`);
-            }
+            output.innerHTML=commissionReportMarkup(result);
+            if (button.hasAttribute("data-sport-reading")) button.dataset.forceRefresh = "1";
           }
         }
-      }catch(error:any){if(output)output.textContent=`Report failed. Atlas metrics are unchanged. ${String(error?.message||error)}`;}
+      }catch(error:any){if(output)output.textContent=`${tr("readingFailed")} ${String(error?.message||error)}`;}
       finally{
         button.disabled=false;
-        const p1Ready=mode==="player"&&target==="player-p1-integrated"&&!!output?.querySelector(".commission-report-head");
-        if(p1Ready){
-          const badge=button.closest(".player-p1-ai")?.querySelector(".card-header .status-badge");
-          if(badge){badge.textContent="ready";badge.classList.remove("amber");badge.classList.add("good");}
-          button.textContent=atlasLanguage()==="pt-BR"?"Atualizar análise":atlasLanguage()==="es-ES"?"Actualizar análisis":"Refresh analysis";
-          button.dataset.forceRefresh="1";
-        }else{button.textContent=oldLabel;button.dataset.forceRefresh='0';}
+        button.textContent = button.dataset.forceRefresh === "1" ? tr("refreshReading") : oldLabel;
       }
     });
     const retroButton=$<HTMLButtonElement>('[data-retroactive-reports]',content);

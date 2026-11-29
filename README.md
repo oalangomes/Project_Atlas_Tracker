@@ -70,7 +70,7 @@ calendar semester, month, custom month range or full season. The panel uses the
 selected snapshot for its tables and Markdown download. The same reporting
 service supports the [command-line generator](docs/monthly-reports.md).
 
-The Tracker can use a local Ollama installation for evidence-based match, player, and team-style reports. Reports are tied to the selected career and source facts, saved locally, and reused while those facts remain unchanged. New completed matches are analyzed in the background when their data is available; historical match and player reports can also be generated from the Technical Commission page. Historical generation creates a database backup first. If Ollama is offline, Tracker continues to show its recorded statistics and the reports can be retried later.
+The Tracker can use a local Ollama installation for evidence-based match, player, and team-style reports. Reports are tied to the selected career and source facts, saved locally, and reused while those facts remain unchanged. Match and player screens open on recorded football data. The analysis button reuses a compatible saved report or starts a background report for the selected match, appearance or player. Historical batches can be requested from the Technical Commission page. Historical generation creates a database backup first. If Ollama is offline, Tracker continues to show its recorded statistics and the reports can be retried later.
 
 The interface and generated reports support Brazilian Portuguese, British English, and Spanish. Ollama is optional; all career tracking and statistics pages work without it. FC26 career data remains local, and the included LUA exporters read game data without changing the save.
 

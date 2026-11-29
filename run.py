@@ -191,16 +191,8 @@ def main() -> int:
         def reconcile_media_after_snapshot(results) -> None:
             if any(result.status == "imported" for result in results):
                 media_library.reconcile_assignments(limit=100000)
-            from atlas.commission import queue_auto_reports_for_imported_snapshots
-            queue_auto_reports_for_imported_snapshots(db, results)
-
-        def queue_reports_after_matchstats(linked_matches) -> None:
-            from atlas.commission import queue_auto_commission_reports
-            for item in linked_matches:
-                queue_auto_commission_reports(db, item["career_id"], item["fixture_id"], item.get("snapshot_id"))
 
         watcher.on_results = reconcile_media_after_snapshot
-        watcher.on_match_stats = queue_reports_after_matchstats
         port = available_port(args.port)
         server = AtlasHttpServer(("127.0.0.1", port), state)
         watcher.start()

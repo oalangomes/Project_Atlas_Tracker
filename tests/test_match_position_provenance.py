@@ -158,10 +158,12 @@ class HistoricalObservedPositionBackfillTests(unittest.TestCase):
                 conn.execute(f"ALTER TABLE player_match_performances ADD COLUMN {field} {kind}")
             conn.execute("UPDATE player_match_performances SET rating=7, minutes_played=45, display_name='Player'")
             conn.execute("CREATE TABLE fixtures (id INTEGER, home_team_ea_id INTEGER, away_team_ea_id INTEGER, competition_object_id INTEGER, static_competition_id INTEGER, stadium_ea_id INTEGER)")
-            conn.execute("INSERT INTO fixtures VALUES (99, NULL, NULL, NULL, NULL, NULL)")
+            conn.execute("INSERT INTO fixtures VALUES (99, 55, 56, NULL, NULL, NULL)")
             conn.execute("CREATE TABLE fixture_observations (snapshot_id INTEGER, fixture_id INTEGER, fixture_key TEXT, is_completed INTEGER, home_score INTEGER, away_score INTEGER, home_penalties INTEGER, away_penalties INTEGER)")
             conn.execute("INSERT INTO fixture_observations VALUES (3, 99, ?, 1, 1, 0, NULL, NULL)", (KEY,))
+            conn.execute("CREATE VIEW current_fixture_observations AS SELECT * FROM fixture_observations")
             conn.execute("CREATE TABLE player_states (snapshot_id INTEGER, ea_player_id INTEGER, overall INTEGER, potential INTEGER, primary_position TEXT, team_ea_id INTEGER, team_name TEXT)")
+            conn.execute("INSERT INTO player_states VALUES (3, 11, 70, 71, 'ST', 55, 'Current club')")
             conn.execute("CREATE TABLE roster_states (snapshot_id INTEGER, player_ea_id INTEGER, jersey_number INTEGER)")
             conn.execute("CREATE TABLE competition_states (snapshot_id INTEGER, competition_object_id INTEGER)")
             conn.execute("CREATE TABLE match_stat_exports (id INTEGER, fixture_id INTEGER, career_id INTEGER, snapshot_id INTEGER, superseded_by_export_id INTEGER)")
@@ -172,7 +174,7 @@ class HistoricalObservedPositionBackfillTests(unittest.TestCase):
 
             class Query(MatchQueryMixin):
                 state = SimpleNamespace(database=SimpleNamespace(connect=lambda: conn),
-                                        media=SimpleNamespace())
+                                        media=SimpleNamespace(team_identity=lambda *args, **kwargs: {}))
                 _snapshot = staticmethod(lambda db, snapshot_id: db.execute(
                     "SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone())
                 _season_start = staticmethod(lambda snapshot: 2025)
@@ -182,6 +184,9 @@ class HistoricalObservedPositionBackfillTests(unittest.TestCase):
             with patch("atlas.server_query_matches.reconstruct_match_stats", return_value={}), \
                  patch("atlas.server_query_matches.detailed_match", return_value=None):
                 result = Query()._match_detail(3, 99)
+            player = next(item for item in result["performances"] if item["player_ea_id"] == 11)
+            self.assertEqual(player["team_ea_id"], 55)
+            self.assertIsNone(player["match_team_ea_id"])
             player = next(item for item in result["performances"] if item["player_ea_id"] == 11)
             self.assertEqual(player["actual_position"], "CAM")
             self.assertEqual(player["observedPositionBackfill"],

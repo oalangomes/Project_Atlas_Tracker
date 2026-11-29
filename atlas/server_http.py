@@ -613,11 +613,6 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         if match:
             career_id = int(match.group(1))
             linked = self.state.match_stats.link_export(career_id, payload)
-            try:
-                from .commission import queue_auto_commission_reports
-                queue_auto_commission_reports(self.state.database, career_id, int(linked["fixtureId"]))
-            except (KeyError, ValueError):
-                pass
             self._json(linked)
             return
 

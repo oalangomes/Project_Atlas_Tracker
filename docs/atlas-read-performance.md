@@ -27,6 +27,8 @@ O frontend compartilha a promessa de um GET idêntico em curso para Análise, Ro
 
 ### Agendamento de relatórios da Comissão
 
+As fichas e a importação normal usam a geração sob demanda desde a entrega [Abrir pelo futebol](auditoria-ux-funcional-2026-11-27.md). A medição abaixo descreve o processamento em lote.
+
 `queue_auto_commission_reports` abre uma transação de leitura para checar a partida e os atletas. A carreira, a partida e o snapshot selecionado delimitam o contexto, incluindo a sequência de importação que define os exports elegíveis. Calendário, diário, contexto do adversário, histórico coletivo e MatchStats da partida são carregados uma vez. Cada relatório conserva seus fatos individuais, a comparação por atleta e o hash de evidências.
 
 O contexto compartilhado dura apenas durante a checagem do lote. A transação termina antes de os jobs entrarem na fila. Cada worker abre sua própria conexão e revalida os fatos e o cache persistente usando os dados disponíveis naquele momento. Isso inclui edições do diário ou importações confirmadas enquanto o job aguarda.
