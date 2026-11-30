@@ -95,6 +95,7 @@ const searchResults = $<HTMLElement>("#searchResults");
 const statusPopover = $<HTMLElement>("#statusPopover");
 const iconSvg = (path: string): string => `<svg viewBox="0 0 24 24" fill="none"><path d="${path}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICONS: Record<string, string> = {
+    menu: iconSvg("M4 6h16M4 12h16M4 18h16"),
     dashboard: iconSvg("M4 4h6v7H4zM14 4h6v4h-6zM4 15h6v5H4zM14 12h6v8h-6z"),
     users: iconSvg("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M17 11a3 3 0 1 0 0-6M22 21v-2a4 4 0 0 0-3-3.87"),
     match: iconSvg("M4 5h16v14H4zM9 5v14M15 5v14M4 12h16M12 9v6"),
@@ -136,6 +137,39 @@ Object.assign(ATLAS_TEXT["pt-BR"],{moreContextTitle:"A comissão pediu mais cont
 Object.assign(ATLAS_TEXT["en-GB"],{moreContextTitle:"The commission needs more context",moreContextHelp:"Answer only what you know. Your response is sent separately from imported statistics.",yourContext:"Your answer",sendContext:"Send context to the commission",contextSent:"Context sent to Ollama; refreshing the analysis…"});
 Object.assign(ATLAS_TEXT["es-ES"],{moreContextTitle:"La comisión necesita más contexto",moreContextHelp:"Responde solo lo que sepas. Tu respuesta se envía por separado de las estatísticas importadas.",yourContext:"Tu respuesta",sendContext:"Enviar contexto a la comisión",contextSent:"Contexto enviado a Ollama; atualizando el análisis…"});
 function atlasLanguage(): string { const selected=String(state.status?.settings?.language||"pt-BR");return ATLAS_TEXT[selected]?selected:"pt-BR"; }
+Object.assign(ATLAS_TEXT["pt-BR"], {
+    menuHome: "Início", menuMatches: "Partidas", menuSquad: "Elenco", menuPerformance: "Desempenho", menuSeason: "Temporada",
+    menuData: "Dados", menuHistory: "Histórico", menuAcademy: "Base", menuMovements: "Movimentações",
+    menuCommission: "Comissão técnica", menuComparePlayers: "Comparar jogadores", menuToggle: "Menu", navSchedule: "Agenda",
+    nextGame: "Próximo jogo", lastGame: "Última partida", noNextGame: "Sem jogo agendado neste corte",
+    noLastGame: "Sem resultado neste corte", fullSeason: "Temporada até o corte",
+    period: "Período", month: "Mês", monthReport: "Relatório do mês", observedPosition: "Posição observada",
+    openFixture: "Abrir partida", fixtureStatus: "Situação", everyCompetition: "Todas as competições",
+    navRotation: "Rotação", playerAnalysis: "Análise", playerDevelopment: "Evolução", playerAttributes: "Atributos",
+    playerSeasonStats: "Estatísticas da temporada", playerContractHistory: "Contrato e histórico",
+});
+Object.assign(ATLAS_TEXT["en-GB"], {
+    menuHome: "Home", menuMatches: "Matches", menuSquad: "Squad", menuPerformance: "Performance", menuSeason: "Season",
+    menuData: "Data", menuHistory: "History", menuAcademy: "Academy", menuMovements: "Transfers",
+    menuCommission: "Technical staff", menuComparePlayers: "Compare players", menuToggle: "Menu",
+    nextGame: "Next match", lastGame: "Last match", noNextGame: "No match scheduled at this cutoff",
+    noLastGame: "No result at this cutoff", fullSeason: "Season to cutoff",
+    period: "Period", month: "Month", monthReport: "Monthly report", observedPosition: "Observed position",
+    openFixture: "Open match", fixtureStatus: "Status", everyCompetition: "All competitions",
+    navRotation: "Rotation", playerAnalysis: "Analysis", playerDevelopment: "Development", playerAttributes: "Attributes",
+    playerSeasonStats: "Season statistics", playerContractHistory: "Contract and history",
+});
+Object.assign(ATLAS_TEXT["es-ES"], {
+    menuHome: "Inicio", menuMatches: "Partidos", menuSquad: "Plantilla", menuPerformance: "Rendimiento", menuSeason: "Temporada",
+    menuData: "Datos", menuHistory: "Historial", menuAcademy: "Cantera", menuMovements: "Traspasos",
+    menuCommission: "Cuerpo técnico", menuComparePlayers: "Comparar jugadores", menuToggle: "Menú",
+    nextGame: "Próximo partido", lastGame: "Último partido", noNextGame: "Sin próximo partido en este corte",
+    noLastGame: "Sin resultados en este corte", fullSeason: "Temporada hasta el corte",
+    period: "Periodo", month: "Mes", monthReport: "Informe del mes", observedPosition: "Posición observada",
+    openFixture: "Abrir partido", fixtureStatus: "Estado", everyCompetition: "Todas las competiciones",
+    navRotation: "Rotación", playerAnalysis: "Análisis", playerDevelopment: "Evolución", playerAttributes: "Atributos",
+    playerSeasonStats: "Estadísticas de temporada", playerContractHistory: "Contrato e historial",
+});
 function tr(key: string): string { return ATLAS_TEXT[atlasLanguage()][key]||ATLAS_TEXT["en-GB"][key]||key; }
 function applyAtlasLanguage(): void {
     const language = atlasLanguage();
@@ -149,6 +183,11 @@ function applyAtlasLanguage(): void {
         const button = $<HTMLButtonElement>(selector);
         button.title = label;
         button.setAttribute("aria-label", label);
+    }
+    const menu = $<HTMLButtonElement>("#mobileNavButton");
+    if (menu) {
+        menu.title = tr("menuToggle");
+        menu.setAttribute("aria-label", tr("menuToggle"));
     }
 }
 function esc(value: any) { return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;"); }

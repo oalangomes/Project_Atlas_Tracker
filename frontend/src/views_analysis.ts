@@ -92,7 +92,7 @@ function periodPicker(options: any[], selected: number, attribute: "analysis" | 
 }
 
 function analysisTabs(active: string): string {
-    return `<div class="page-tabs analysis-tabs"><button class="${active === "overview" ? "active" : ""}" data-analysis-tab="overview">Overview</button><button class="${active === "performance" ? "active" : ""}" data-analysis-tab="performance">Match data</button><button class="${active === "rotation" ? "active" : ""}" data-analysis-tab="rotation">Rotation</button><button class="${active === "commission" ? "active" : ""}" data-analysis-tab="commission">Technical commission</button><button class="${active === "squad" ? "active" : ""}" data-analysis-tab="squad">Squad analysis</button><button class="${active === "seasons" ? "active" : ""}" data-analysis-tab="seasons">Season comparison</button></div>`;
+    return `<div class="page-tabs analysis-tabs"><button class="${active === "overview" ? "active" : ""}" data-analysis-tab="overview">${tr("playerOverview")}</button><button class="${active === "performance" ? "active" : ""}" data-analysis-tab="performance">${tr("menuMatches")}</button><button class="${active === "rotation" ? "active" : ""}" data-analysis-tab="rotation">${tr("navRotation")}</button><button class="${active === "squad" ? "active" : ""}" data-analysis-tab="squad">${tr("menuSquad")}</button><button class="${active === "seasons" ? "active" : ""}" data-analysis-tab="seasons">${tr("menuSeason")}</button></div>`;
 }
 
 let rotationFilters:{competition:string;venue:string;opponentTier:string;opponentFormation:string}={competition:"",venue:"",opponentTier:"",opponentFormation:""};
@@ -418,12 +418,10 @@ async function renderSeasonReport(): Promise<void> {
     content.innerHTML = `<div class="content-inner wide season-report-page">${pageHead("Season report", `${esc(d.selectedSeasonLabel)} · structured career report`, `<button class="button" data-season-report-print>Print / PDF</button><button class="button" data-season-report-csv>CSV</button><button class="button" data-season-report-image="square">Square PNG</button><button class="button primary" data-season-report-image="portrait">Portrait PNG</button>`)}<div class="page-filter-bar">${seasonReportPicker(d.seasonOptions||[],Number(d.selectedSeasonIndex))}<span class="filter-hint">${reportStatus} Automatic and custom awards remain separate.</span></div>${seasonReportTabs(active)}${body}${active==="squad"?`<div class="grid">${defenseContextView(d.defenseContext)}</div>`:""}</div>`;
 }
 
-async function renderAnalysis(): Promise<void> {
-    const renderToken = ++analysisRenderToken;
+async function renderAnalysis(isCurrent: () => boolean): Promise<void> {
     const routeAtStart = state.route;
-    const isCurrent = () => renderToken === analysisRenderToken && state.route === routeAtStart;
-    const active = routeAtStart === "commission" ? "commission" : state.analysisTab || "overview";
-    const title = routeAtStart === "commission" ? "Technical commission" : "Analysis";
+    const active = routeAtStart === "commission" ? "commission" : state.analysisTab === "commission" ? "overview" : state.analysisTab || "overview";
+    const title = routeAtStart === "commission" ? tr("menuCommission") : tr("menuPerformance");
     const tabs = routeAtStart === "analysis" ? analysisTabs(active) : "";
     content.innerHTML = `<div class="content-inner wide">${pageHead(title, "Loading career analysis…")}${tabs}<div class="card skeleton" style="height:300px"></div></div>`;
     bindContent();

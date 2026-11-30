@@ -22,6 +22,7 @@
     "src/views_temporal_report.ts",
     "src/views_matches.ts",
     "src/views_people.ts",
+    "src/views_player_comparison.ts",
     "src/views_history.ts",
     "src/views_manual.ts",
     "src/views_media.ts",

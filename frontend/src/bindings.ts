@@ -51,6 +51,22 @@ async function openRequestedReport(careerId: number, scope: JsonRecord, checkSav
     return job.result || {};
 }
 
+function bindPlayerAndMatchLinks(root: ParentNode) {
+    $$<HTMLButtonElement>('[data-player]', root).forEach(button => button.onclick = event => {
+        event.stopPropagation();
+        navigate("player", {id: Number(button.dataset.player), tab: "overview"}, true, button);
+    });
+    $$<HTMLButtonElement>('[data-match]', root).forEach(button => button.onclick = event => {
+        event.stopPropagation();
+        const data: JsonRecord = {id: Number(button.dataset.match)};
+        if (button.dataset.observationSnapshot) {
+            data.observationSnapshotId = Number(button.dataset.observationSnapshot);
+            data.cutoffSnapshotId = state.snapshotId;
+        }
+        navigate("match", data, true, button);
+    });
+}
+
 function bindContent() {
     bindSortableTables();
     $$('[data-club-tab]', content).forEach((button:any)=>button.onclick=async(event:Event)=>{event.preventDefault();state.clubTab=button.dataset.clubTab||"overview";await renderClub();applyIcons(content);bindContent();});
@@ -112,15 +128,21 @@ function bindContent() {
         bindContent();
     });
 
-    $$('[data-route]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate(n.dataset.route);});
-    $$('[data-player]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('player',{id:Number(n.dataset.player),tab:'overview'},true,n);});
+    $$<HTMLButtonElement>('[data-route]', content).forEach(button => button.onclick = event => {
+        event.stopPropagation();
+        const data: JsonRecord = {};
+        if (button.dataset.comparePlayer) data.first = Number(button.dataset.comparePlayer);
+        if (button.dataset.comparePosition) data.filter = button.dataset.comparePosition;
+        if (button.hasAttribute("data-open-current-month")) data.currentMonth = true;
+        navigate(String(button.dataset.route), data, true, button);
+    });
+    bindPlayerAndMatchLinks(content);
     $$('[data-club]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('club',{id:Number(n.dataset.club)});});
     $$('[data-competition]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('competition',{id:Number(n.dataset.competition),tab:state.competitionTab||'results'});});
     $$('[data-world-competition]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('world-competition',{id:Number(n.dataset.worldCompetition)});});
-    $$('[data-match]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('match',{id:Number(n.dataset.match)});});
     $$('[data-player-tab]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('player',{...state.routeData,tab:n.dataset.playerTab},true);});
-    $$('[data-player-comparison-scope]',content).forEach((n:any)=>n.onclick=async(e:any)=>{e.stopPropagation();state.playerComparisonScope=n.dataset.playerComparisonScope==='league'?'league':'club';await renderPlayer();applyIcons(content);bindContent();});
-    $$<HTMLSelectElement>('[data-player-comparison-mode]',content).forEach(select=>select.onchange=async()=>{state.playerComparisonMode=select.value==='position'?'position':'group';await renderPlayer();applyIcons(content);bindContent();});
+    $$('[data-player-comparison-scope]',content).forEach((n:any)=>n.onclick=async(e:any)=>{e.stopPropagation();state.playerComparisonScope=n.dataset.playerComparisonScope==='league'?'league':'club';await render(false);});
+    $$<HTMLSelectElement>('[data-player-comparison-mode]',content).forEach(select=>select.onchange=async()=>{state.playerComparisonMode=select.value==='position'?'position':'group';await render(false);});
     $$('[data-competition-tab]',content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('competition',{...state.routeData,tab:n.dataset.competitionTab},true);});
     $$('[data-loan-scope]',content).forEach((n:any)=>n.onclick=async(e:any)=>{e.stopPropagation();state.loanScope=n.dataset.loanScope||'club';await renderLoans();applyIcons(content);bindContent();});
     $$<HTMLSelectElement>('[data-movement-season]',content).forEach(select=>select.onchange=async()=>{state.movementSeasonIndex=Number(select.value);state.movementEditId=null;clearApiCache();if(state.route==='loans')await renderLoans();else await renderTransfers();applyIcons(content);bindContent();});
@@ -274,7 +296,7 @@ function bindContent() {
 }
 
 function bindShell() {
-    careerSelect.onchange = async () => { clearApiCache(); state.careerId = Number(careerSelect.value); state.movementSeasonIndex = null; state.movementEditKind = null; state.movementEditId = null; state.analysisSeasonIndex = null; state.seasonReportSeasonIndex = null; state.clubTab="overview"; state.competitionListTab="deeper"; await loadSnapshots(); fillSelectors(); updateSystemUi(); navigate("overview"); };
+    careerSelect.onchange = () => { void selectCareer(Number(careerSelect.value)); };
     snapshotSelect.onchange = () => selectSnapshot(Number(snapshotSelect.value));
     $("#backButton").onclick = () => goHistory(-1);
     $("#forwardButton").onclick = () => goHistory(1);
@@ -282,14 +304,43 @@ function bindShell() {
     $("#workspaceBadge").onclick = () => navigate("setup");
     $("#globalSearch").onclick = openSearch;
     $("#windowMenu").onclick = toggleStatus;
-    $$('[data-route]', $("#mainNav")).forEach((n: any) => n.onclick = () => navigate(n.dataset.route));
-    $(".brand").onclick = () => navigate("overview");
+    const sidebar = $<HTMLElement>("#atlasSidebar");
+    const menu = $<HTMLButtonElement>("#mobileNavButton");
+    const backdrop = $<HTMLButtonElement>("#mobileNavBackdrop");
+    const mobile = matchMedia("(max-width: 1080px)");
+    const toggleMenu = (open: boolean, returnFocus = false) => {
+        sidebar.toggleAttribute("data-mobile-open", open);
+        menu.setAttribute("aria-expanded", String(open));
+        backdrop.hidden = !open;
+        if (open) (sidebar.querySelector<HTMLElement>("[aria-current='page']")
+            || sidebar.querySelector<HTMLElement>(".nav-primary"))?.focus();
+        else if (returnFocus) menu.focus();
+    };
+    menu.onclick = () => toggleMenu(!sidebar.hasAttribute("data-mobile-open"), true);
+    backdrop.onclick = () => toggleMenu(false, true);
+    mobile.addEventListener("change", () => toggleMenu(false));
+    $$<HTMLButtonElement>('[data-route]', sidebar).forEach(button => button.onclick = () => {
+        if (mobile.matches) toggleMenu(false, true);
+        navigate(String(button.dataset.route));
+    });
     document.addEventListener("keydown", (e: any) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
             e.preventDefault();
+            if (sidebar.hasAttribute("data-mobile-open")) toggleMenu(false);
             openSearch();
         }
+        if (e.key === "Tab" && sidebar.hasAttribute("data-mobile-open")) {
+            const controls = $$<HTMLElement>("button, summary", sidebar)
+                .filter(element => !element.closest("[hidden], button:disabled")
+                    && (!element.closest("details:not([open])") || element.tagName === "SUMMARY"));
+            const edge = e.shiftKey ? controls[0] : controls.at(-1);
+            if (document.activeElement === edge) {
+                e.preventDefault();
+                (e.shiftKey ? controls.at(-1) : controls[0])?.focus();
+            }
+        }
         if (e.key === "Escape") {
+            if (sidebar.hasAttribute("data-mobile-open")) toggleMenu(false, true);
             closeSearch();
             statusPopover.classList.add("hidden");
         }

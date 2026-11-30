@@ -1,17 +1,25 @@
-async function renderOverview() {
+async function renderOverview(isCurrent: () => boolean) {
     const d = await api(`/api/snapshots/${state.snapshotId}/dashboard`), team = d.team || {}, snap = d.snapshot, league = d.leagueState || {}, strength = d.squadStrength || {};
-    content.innerHTML = `<div class="content-inner">${pageHead("Career dashboard", `${dateText(snap.career_date)} · ${esc(snap.season_label || "Season unknown")}${snap.career_season_number ? ` · Career season ${num(snap.career_season_number)}` : ""}`, `<button class="button" data-route="chronology">Career timeline</button><button class="button" data-route="compare">Compare snapshots</button><button class="button primary" data-route="match-center">Match Center</button>`)}
+    if (!isCurrent()) return;
+    const matchShortcut = (label: string, fixture: any, empty: string) => `<section class="card pad home-match-shortcut">
+        <h2>${esc(label)}</h2>${fixture ? `
+            ${matchLink(fixture.fixture_id, `${fixture.home_team_name} ${fixture.is_completed ? `${num(fixture.home_score)} × ${num(fixture.away_score)}` : "×"} ${fixture.away_team_name}`)}
+            <small>${dateText(fixture.date)} · ${esc(fixture.competition_name || "")}</small>` : `<p class="muted">${esc(empty)}</p>`}
+    </section>`;
+    const next = (d.upcoming || []).find((fixture: any) => fixture.date >= snap.career_date);
+    const last = d.recent?.[0];
+    content.innerHTML = `<div class="content-inner">${pageHead(tr("menuHome"), `${dateText(snap.career_date)} · ${esc(snap.season_label || "")}`,
+          `<button class="button" data-route="season-report" data-open-current-month>${tr("monthReport")}</button>`)}
+      <div class="grid two-col home-matches">${matchShortcut(tr("nextGame"), next, tr("noNextGame"))}${matchShortcut(tr("lastGame"), last, tr("noLastGame"))}</div>
       <div class="grid metrics">${metric("Squad OVR", strength.overall==null?"–":num(strength.overall,2), `${num(strength.overallSum)} OVR ÷ ${num(strength.playerCount)} first-team players`)}${metric("League position", league.current_table_position ? `#${num(league.current_table_position)}` : "–", `${team.league_name || "League"}${league.position_source_label ? ` · ${league.position_source_label}` : ""}`, "green")}${metric("Squad", num(d.squadCount), "players in the current roster")}${metric("Club value", money(team.club_worth), "snapshot value", "blue")}${metric("Weekly payroll", money(d.contractSummary?.wage_total), `${num(d.contractSummary?.count)} contracts`, "amber")}</div>
       <div class="data-note"><b>Squad OVR:</b> ${esc(strength.formula||"Average OVR of the current first-team squad")}. The EA base team rating${strength.eaBaseOverall==null?"":` ${num(strength.eaBaseOverall)}`} is not used.</div>
       <div class="grid dashboard-layout"><div class="dashboard-main"><section class="card hero identity-hero" ${identityStyle(d.teamIdentity)}><div class="hero-content">${identityLogo(d.teamIdentity, team.team_name, "hero-club-logo")}<div class="hero-copy"><p>CURRENT CLUB</p><h1>${clubLink(team.ea_team_id, team.team_name)}</h1><p>${esc(team.league_name || "League unavailable")} · Manager ${esc(snap.manager_name || "–")}</p><div class="hero-meta"><span class="chip accent">Snapshot ${esc(snap.external_snapshot_id)}</span><span class="chip">EA Team ID ${num(team.ea_team_id)}</span><span class="chip">${num(d.completedMatches)} completed matches</span></div></div></div></section>
-      <div class="grid two-col"><section class="card"><header class="card-header"><h2>Recent matches</h2><button class="entity-link" data-route="results">All results</button></header>${renderMatchRows(d.recent, 5)}</section><section class="card"><header class="card-header"><h2>Upcoming matches</h2><button class="entity-link" data-route="schedule">Full schedule</button></header>${renderMatchRows(d.upcoming, 5)}</section></div>
+
       <section class="card"><header class="card-header"><h2>Competitions</h2><button class="entity-link" data-route="competitions">Open all</button></header><div class="card-body grid competition-grid">${d.competitions.length ? d.competitions.map((c: any) => `<button class="competition-card card" data-competition="${c.competition_object_id}"><div class="competition-top">${identityLogo(c.identity, c.competition_name, "competition-logo-card")}<div><h3>${esc(c.competition_name)}</h3><p>${num(c.played)} played · ${num(c.upcoming)} remaining</p></div></div></button>`).join("") : '<span class="muted">No competitions available.</span>'}</div></section></div>
       <aside class="dashboard-side"><section class="card"><header class="card-header"><h2>Top players</h2><button class="entity-link" data-route="squad">Squad</button></header><div class="card-body list">${d.topPlayers.map((p: any) => `<div class="list-row">${playerPortrait(p.media, p.display_name, "list-portrait")}<div class="list-main">${playerLink(p.ea_player_id, p.display_name)}<small>${pos(p.primary_position)} · #${num(p.jersey_number)}</small></div>${overallBadge(p.overall)}</div>`).join("")}</div></section><section class="card"><header class="card-header"><h2>Top scorers</h2></header><div class="card-body list">${d.leaders.map((p: any) => `<div class="list-row"><div class="list-main">${playerLink(p.player_ea_id, p.display_name)}<small>${num(p.appearances)} apps · ${ratingValue(p.average_rating, true)} avg.</small></div><div class="list-value"><strong>${num(p.goals)} G</strong><small>${num(p.assists)} A</small></div></div>`).join("") || '<span class="muted">No season statistics.</span>'}</div></section><section class="card"><header class="card-header"><h2>Snapshot timeline</h2><button class="entity-link" data-route="snapshots">Open</button></header><div class="card-body timeline">${d.timeline.slice(-6).reverse().map((s: any) => `<div class="timeline-item ${Number(s.id) === Number(state.snapshotId) ? "current" : ""}"><h3>${dateText(s.career_date)}</h3><p>${esc(s.season_label || "Season unknown")}${s.career_season_number ? ` · Career season ${num(s.career_season_number)}` : ""} · Sequence ${num(s.import_sequence)}</p></div>`).join("")}</div></section></aside></div></div>`;
 }
 
 type SquadFinanceState = "ready" | "loading" | "failed";
-let squadRenderToken = 0;
-
 type SavedSquadPlayer = {
     ea_player_id: number;
     display_name: string;
@@ -139,7 +147,7 @@ function mountSquad(d: JsonRecord, financeState: SquadFinanceState) {
         age: (a: any, b: any) => (a.age ?? 999) - (b.age ?? 999) || a.display_name.localeCompare(b.display_name, "en"),
         name: (a: any, b: any) => a.display_name.localeCompare(b.display_name, "en"),
     };
-    content.innerHTML = `<div class="content-inner wide">${pageHead("Squad", "", `<button class="button" data-route="contracts">Contracts</button><button class="button" data-route="loans">Loans</button><button class="button primary" data-route="youth">FC26 youth</button>`)}
+    content.innerHTML = `<div class="content-inner wide">${pageHead(tr("menuSquad"), "", `<button class="button primary" data-route="player-comparison" data-compare-position="${esc(state.squadPosition)}">${tr("menuComparePlayers")}</button>`)}
       ${renderSavedSquadLineup(d.players, d.snapshot?.career_date)}
       ${savedTacticsMarkup(d.saveTactics, d.players)}
       <div class="filter-row"><input class="filter-input" id="squadQuery" value="${esc(state.squadQuery)}" placeholder="Search players…"><select class="filter-select" id="squadPosition"><option value="all">All positions</option>${positions.map((p: any) => `<option ${p === state.squadPosition ? "selected" : ""}>${esc(p)}</option>`).join("")}</select><select class="filter-select" id="squadSort"><option value="number" ${state.squadSort === "number" ? "selected" : ""}>By shirt number</option><option value="position" ${state.squadSort === "position" ? "selected" : ""}>By position</option><option value="overall" ${state.squadSort === "overall" ? "selected" : ""}>By OVR</option><option value="potential" ${state.squadSort === "potential" ? "selected" : ""}>By POT</option><option value="age" ${state.squadSort === "age" ? "selected" : ""}>By age</option><option value="name" ${state.squadSort === "name" ? "selected" : ""}>By name</option></select></div>
@@ -150,6 +158,9 @@ function mountSquad(d: JsonRecord, financeState: SquadFinanceState) {
     const status = $<HTMLElement>("[data-squad-finance-status]", content);
     const results = $<HTMLElement>("[data-squad-results]", content);
     const draw = () => {
+        const comparison = $<HTMLButtonElement>('[data-route="player-comparison"]', content);
+        if (comparison) comparison.dataset.comparePosition = state.squadPosition;
+
         const rows = d.players.filter((p: any) =>
             (state.squadPosition === "all" || pos(p.primary_position) === state.squadPosition)
             && (!state.squadQuery || p.display_name.toLowerCase().includes(state.squadQuery.toLowerCase()))

@@ -41,6 +41,7 @@ const searchResults = $("#searchResults");
 const statusPopover = $("#statusPopover");
 const iconSvg = (path) => `<svg viewBox="0 0 24 24" fill="none"><path d="${path}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const ICONS = {
+    menu: iconSvg("M4 6h16M4 12h16M4 18h16"),
     dashboard: iconSvg("M4 4h6v7H4zM14 4h6v4h-6zM4 15h6v5H4zM14 12h6v8h-6z"),
     users: iconSvg("M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M17 11a3 3 0 1 0 0-6M22 21v-2a4 4 0 0 0-3-3.87"),
     match: iconSvg("M4 5h16v14H4zM9 5v14M15 5v14M4 12h16M12 9v6"),
@@ -85,6 +86,39 @@ Object.assign(ATLAS_TEXT["pt-BR"], { moreContextTitle: "A comissão pediu mais c
 Object.assign(ATLAS_TEXT["en-GB"], { moreContextTitle: "The commission needs more context", moreContextHelp: "Answer only what you know. Your response is sent separately from imported statistics.", yourContext: "Your answer", sendContext: "Send context to the commission", contextSent: "Context sent to Ollama; refreshing the analysis…" });
 Object.assign(ATLAS_TEXT["es-ES"], { moreContextTitle: "La comisión necesita más contexto", moreContextHelp: "Responde solo lo que sepas. Tu respuesta se envía por separado de las estatísticas importadas.", yourContext: "Tu respuesta", sendContext: "Enviar contexto a la comisión", contextSent: "Contexto enviado a Ollama; atualizando el análisis…" });
 function atlasLanguage() { const selected = String(state.status?.settings?.language || "pt-BR"); return ATLAS_TEXT[selected] ? selected : "pt-BR"; }
+Object.assign(ATLAS_TEXT["pt-BR"], {
+    menuHome: "Início", menuMatches: "Partidas", menuSquad: "Elenco", menuPerformance: "Desempenho", menuSeason: "Temporada",
+    menuData: "Dados", menuHistory: "Histórico", menuAcademy: "Base", menuMovements: "Movimentações",
+    menuCommission: "Comissão técnica", menuComparePlayers: "Comparar jogadores", menuToggle: "Menu", navSchedule: "Agenda",
+    nextGame: "Próximo jogo", lastGame: "Última partida", noNextGame: "Sem jogo agendado neste corte",
+    noLastGame: "Sem resultado neste corte", fullSeason: "Temporada até o corte",
+    period: "Período", month: "Mês", monthReport: "Relatório do mês", observedPosition: "Posição observada",
+    openFixture: "Abrir partida", fixtureStatus: "Situação", everyCompetition: "Todas as competições",
+    navRotation: "Rotação", playerAnalysis: "Análise", playerDevelopment: "Evolução", playerAttributes: "Atributos",
+    playerSeasonStats: "Estatísticas da temporada", playerContractHistory: "Contrato e histórico",
+});
+Object.assign(ATLAS_TEXT["en-GB"], {
+    menuHome: "Home", menuMatches: "Matches", menuSquad: "Squad", menuPerformance: "Performance", menuSeason: "Season",
+    menuData: "Data", menuHistory: "History", menuAcademy: "Academy", menuMovements: "Transfers",
+    menuCommission: "Technical staff", menuComparePlayers: "Compare players", menuToggle: "Menu",
+    nextGame: "Next match", lastGame: "Last match", noNextGame: "No match scheduled at this cutoff",
+    noLastGame: "No result at this cutoff", fullSeason: "Season to cutoff",
+    period: "Period", month: "Month", monthReport: "Monthly report", observedPosition: "Observed position",
+    openFixture: "Open match", fixtureStatus: "Status", everyCompetition: "All competitions",
+    navRotation: "Rotation", playerAnalysis: "Analysis", playerDevelopment: "Development", playerAttributes: "Attributes",
+    playerSeasonStats: "Season statistics", playerContractHistory: "Contract and history",
+});
+Object.assign(ATLAS_TEXT["es-ES"], {
+    menuHome: "Inicio", menuMatches: "Partidos", menuSquad: "Plantilla", menuPerformance: "Rendimiento", menuSeason: "Temporada",
+    menuData: "Datos", menuHistory: "Historial", menuAcademy: "Cantera", menuMovements: "Traspasos",
+    menuCommission: "Cuerpo técnico", menuComparePlayers: "Comparar jugadores", menuToggle: "Menú",
+    nextGame: "Próximo partido", lastGame: "Último partido", noNextGame: "Sin próximo partido en este corte",
+    noLastGame: "Sin resultados en este corte", fullSeason: "Temporada hasta el corte",
+    period: "Periodo", month: "Mes", monthReport: "Informe del mes", observedPosition: "Posición observada",
+    openFixture: "Abrir partido", fixtureStatus: "Estado", everyCompetition: "Todas las competiciones",
+    navRotation: "Rotación", playerAnalysis: "Análisis", playerDevelopment: "Evolución", playerAttributes: "Atributos",
+    playerSeasonStats: "Estadísticas de temporada", playerContractHistory: "Contrato e historial",
+});
 function tr(key) { return ATLAS_TEXT[atlasLanguage()][key] || ATLAS_TEXT["en-GB"][key] || key; }
 function applyAtlasLanguage() {
     const language = atlasLanguage();
@@ -99,6 +133,11 @@ function applyAtlasLanguage() {
         const button = $(selector);
         button.title = label;
         button.setAttribute("aria-label", label);
+    }
+    const menu = $("#mobileNavButton");
+    if (menu) {
+        menu.title = tr("menuToggle");
+        menu.setAttribute("aria-label", tr("menuToggle"));
     }
 }
 function esc(value) { return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;"); }
@@ -580,12 +619,18 @@ function rememberHistoryEntry(trigger) {
         entry.performanceTeam = content.querySelector("[data-match-performance-team].active")?.dataset.matchPerformanceTeam;
     }
     if (trigger) {
+        if (trigger.dataset.route) {
+            entry.focus = `[data-route="${CSS.escape(trigger.dataset.route)}"]`;
+            entry.focusIndex = Math.max(0, $$(entry.focus, content).indexOf(trigger));
+        }
         for (const key of ["match", "player"]) {
             const id = trigger.dataset[key];
             if (!id || !/^\d+$/.test(id))
                 continue;
             const panel = trigger.closest("[data-match-performance-panel]")?.dataset.matchPerformancePanel;
-            const scope = panel ? `[data-match-performance-panel="${CSS.escape(panel)}"] ` : "";
+            const detail = trigger.closest("details[data-history-detail]")?.dataset.historyDetail;
+            const scope = panel ? `[data-match-performance-panel="${CSS.escape(panel)}"] `
+                : detail ? `[data-history-detail="${CSS.escape(detail)}"] ` : "";
             entry.focus = `${scope}[data-${key}="${id}"]`;
             entry.focusIndex = Math.max(0, $$(entry.focus, content).indexOf(trigger));
             break;
@@ -622,6 +667,14 @@ function navigate(route, data = {}, push = true, trigger) {
     }
     state.route = route;
     state.routeData = { ...data };
+    if (route === "season-report" && data.currentMonth) {
+        const snapshot = currentSnapshot();
+        if (snapshot) {
+            state.seasonReportTab = "temporal";
+            temporalContext = { key: `${state.careerId}:${snapshot.id}`,
+                selection: { mode: "month", month: snapshot.career_date.slice(0, 7) }, search: "" };
+        }
+    }
     setActiveNav();
     renderBreadcrumbs();
     void render();
@@ -654,13 +707,33 @@ function goHistory(delta) {
     void render(true, e);
 }
 function setActiveNav() {
-    const map = { player: "squad", club: "overview", match: "match-center", competition: "competitions", "world-competition": "competitions" };
-    const active = map[state.route] || state.route;
-    $$('#mainNav [data-route]').forEach((n) => n.classList.toggle("active", n.dataset.route === active));
+    const aliases = { player: "squad", club: "overview", match: "match-center", competition: "competitions", "world-competition": "competitions" };
+    const active = aliases[state.route] || state.route;
+    const buttons = $$("#mainNav button[data-route]");
+    const current = buttons.find(button => button.classList.contains("nav-child") && button.dataset.route === active)
+        || buttons.find(button => button.dataset.route === active);
+    const currentGroup = current?.closest(".nav-group");
+    $$(".nav-group").forEach(group => {
+        const submenu = group.querySelector(".nav-submenu");
+        if (submenu)
+            submenu.hidden = group !== currentGroup;
+    });
+    if (current?.closest("#dataNavigation"))
+        $("#dataNavigation").open = true;
+    buttons.forEach(button => {
+        const selected = button === current;
+        const section = button.classList.contains("nav-primary") && button.parentElement === currentGroup;
+        button.classList.toggle("active", selected);
+        button.classList.toggle("nav-section-active", section);
+        if (selected)
+            button.setAttribute("aria-current", "page");
+        else
+            button.removeAttribute("aria-current");
+    });
     $("#backButton").disabled = state.historyIndex <= 0;
     $("#forwardButton").disabled = state.historyIndex + 1 >= state.history.length;
 }
-function renderBreadcrumbs() { const labels = { overview: tr("crumbOverview"), "match-center": tr("crumbMatches"), schedule: tr("navSchedule"), results: tr("navResults"), match: tr("crumbMatch"), competitions: tr("navCompetitions"), competition: tr("navCompetitions"), "world-competition": tr("navCompetitions"), squad: tr("crumbSquad"), player: tr("crumbPlayer"), club: tr("crumbOverview"), contracts: tr("navContracts"), loans: tr("navLoans"), transfers: tr("navTransfers"), youth: tr("navYouth"), compare: tr("navCompare"), chronology: tr("navChronology"), "manual-data": tr("navManual"), analysis: tr("crumbAnalysis"), commission: tr("crumbCommission"), records: tr("navRecords"), "season-report": tr("navSeasonReport"), snapshots: tr("navSnapshots"), imports: tr("navImports"), media: tr("navMedia"), setup: tr("crumbSetup") }; const club = currentSnapshot()?.managed_team_name || currentCareer()?.initial_team_name || "Career"; $("#breadcrumbs").innerHTML = `<button data-crumb="overview">${esc(club)}</button><span>›</span><b>${labels[state.route] || esc(state.route)}</b>`; $$('[data-crumb]').forEach((b) => b.onclick = () => navigate(b.dataset.crumb || "overview")); }
+function renderBreadcrumbs() { const labels = { overview: tr("crumbOverview"), "match-center": tr("crumbMatches"), schedule: tr("navSchedule"), results: tr("navResults"), match: tr("crumbMatch"), competitions: tr("navCompetitions"), competition: tr("navCompetitions"), "world-competition": tr("navCompetitions"), squad: tr("menuSquad"), "player-comparison": tr("menuComparePlayers"), player: tr("crumbPlayer"), club: tr("crumbOverview"), contracts: tr("navContracts"), loans: tr("navLoans"), transfers: tr("navTransfers"), youth: tr("navYouth"), compare: tr("navCompare"), chronology: tr("navChronology"), "manual-data": tr("navManual"), analysis: tr("crumbAnalysis"), commission: tr("crumbCommission"), records: tr("navRecords"), "season-report": tr("navSeasonReport"), snapshots: tr("navSnapshots"), imports: tr("navImports"), media: tr("navMedia"), setup: tr("crumbSetup") }; const club = currentSnapshot()?.managed_team_name || currentCareer()?.initial_team_name || "Career"; $("#breadcrumbs").innerHTML = `<button data-crumb="overview">${esc(club)}</button><span>›</span><b>${labels[state.route] || esc(state.route)}</b>`; $$('[data-crumb]').forEach((b) => b.onclick = () => navigate(b.dataset.crumb || "overview")); }
 async function refreshCareerBootstrap(preserveSnapshot = true, status) {
     const selection = careerSelectionVersion, snapshotId = state.snapshotId;
     const [nextStatus, careers] = await Promise.all([status ?? api("/api/status"), api("/api/careers")]);
@@ -701,7 +774,7 @@ async function render(resetScroll = true, restore) {
         displayedHistoryEntry = undefined;
         setLoading();
     }
-    const routes = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "match-center": renderMatchCenter, schedule: current => renderMatchList("schedule", current), results: current => renderMatchList("results", current), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
+    const routes = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "player-comparison": renderPlayerComparison, "match-center": renderMatchCenter, schedule: current => renderMatchList("schedule", current), results: current => renderMatchList("results", current), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
     try {
         await (routes[route] || renderOverview)(isCurrent);
         if (!isCurrent())
@@ -749,17 +822,26 @@ function lineChart(points, keys = ["overall", "potential"], options = {}) {
     }).join("");
     return `<div class="chart analysis-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(options.ariaLabel || "Timeline")}">${ticks.map(t => `<line class="chart-grid-line" x1="${left}" y1="${y(t)}" x2="${W - right}" y2="${y(t)}"/><text class="chart-axis-label" x="${left - 8}" y="${y(t) + 4}" text-anchor="end">${esc(format(t))}</text>`).join("")}${lines}${points.map((point, index) => index % labelsEvery === 0 || index === points.length - 1 ? `<text class="chart-axis-label" x="${x(index)}" y="${H - 15}" text-anchor="middle">${esc(point.season_label || dateText(point.career_date || point.effective_date))}</text>` : "").join("")}</svg></div>`;
 }
-async function renderOverview() {
+async function renderOverview(isCurrent) {
     const d = await api(`/api/snapshots/${state.snapshotId}/dashboard`), team = d.team || {}, snap = d.snapshot, league = d.leagueState || {}, strength = d.squadStrength || {};
-    content.innerHTML = `<div class="content-inner">${pageHead("Career dashboard", `${dateText(snap.career_date)} · ${esc(snap.season_label || "Season unknown")}${snap.career_season_number ? ` · Career season ${num(snap.career_season_number)}` : ""}`, `<button class="button" data-route="chronology">Career timeline</button><button class="button" data-route="compare">Compare snapshots</button><button class="button primary" data-route="match-center">Match Center</button>`)}
+    if (!isCurrent())
+        return;
+    const matchShortcut = (label, fixture, empty) => `<section class="card pad home-match-shortcut">
+        <h2>${esc(label)}</h2>${fixture ? `
+            ${matchLink(fixture.fixture_id, `${fixture.home_team_name} ${fixture.is_completed ? `${num(fixture.home_score)} × ${num(fixture.away_score)}` : "×"} ${fixture.away_team_name}`)}
+            <small>${dateText(fixture.date)} · ${esc(fixture.competition_name || "")}</small>` : `<p class="muted">${esc(empty)}</p>`}
+    </section>`;
+    const next = (d.upcoming || []).find((fixture) => fixture.date >= snap.career_date);
+    const last = d.recent?.[0];
+    content.innerHTML = `<div class="content-inner">${pageHead(tr("menuHome"), `${dateText(snap.career_date)} · ${esc(snap.season_label || "")}`, `<button class="button" data-route="season-report" data-open-current-month>${tr("monthReport")}</button>`)}
+      <div class="grid two-col home-matches">${matchShortcut(tr("nextGame"), next, tr("noNextGame"))}${matchShortcut(tr("lastGame"), last, tr("noLastGame"))}</div>
       <div class="grid metrics">${metric("Squad OVR", strength.overall == null ? "–" : num(strength.overall, 2), `${num(strength.overallSum)} OVR ÷ ${num(strength.playerCount)} first-team players`)}${metric("League position", league.current_table_position ? `#${num(league.current_table_position)}` : "–", `${team.league_name || "League"}${league.position_source_label ? ` · ${league.position_source_label}` : ""}`, "green")}${metric("Squad", num(d.squadCount), "players in the current roster")}${metric("Club value", money(team.club_worth), "snapshot value", "blue")}${metric("Weekly payroll", money(d.contractSummary?.wage_total), `${num(d.contractSummary?.count)} contracts`, "amber")}</div>
       <div class="data-note"><b>Squad OVR:</b> ${esc(strength.formula || "Average OVR of the current first-team squad")}. The EA base team rating${strength.eaBaseOverall == null ? "" : ` ${num(strength.eaBaseOverall)}`} is not used.</div>
       <div class="grid dashboard-layout"><div class="dashboard-main"><section class="card hero identity-hero" ${identityStyle(d.teamIdentity)}><div class="hero-content">${identityLogo(d.teamIdentity, team.team_name, "hero-club-logo")}<div class="hero-copy"><p>CURRENT CLUB</p><h1>${clubLink(team.ea_team_id, team.team_name)}</h1><p>${esc(team.league_name || "League unavailable")} · Manager ${esc(snap.manager_name || "–")}</p><div class="hero-meta"><span class="chip accent">Snapshot ${esc(snap.external_snapshot_id)}</span><span class="chip">EA Team ID ${num(team.ea_team_id)}</span><span class="chip">${num(d.completedMatches)} completed matches</span></div></div></div></section>
-      <div class="grid two-col"><section class="card"><header class="card-header"><h2>Recent matches</h2><button class="entity-link" data-route="results">All results</button></header>${renderMatchRows(d.recent, 5)}</section><section class="card"><header class="card-header"><h2>Upcoming matches</h2><button class="entity-link" data-route="schedule">Full schedule</button></header>${renderMatchRows(d.upcoming, 5)}</section></div>
+
       <section class="card"><header class="card-header"><h2>Competitions</h2><button class="entity-link" data-route="competitions">Open all</button></header><div class="card-body grid competition-grid">${d.competitions.length ? d.competitions.map((c) => `<button class="competition-card card" data-competition="${c.competition_object_id}"><div class="competition-top">${identityLogo(c.identity, c.competition_name, "competition-logo-card")}<div><h3>${esc(c.competition_name)}</h3><p>${num(c.played)} played · ${num(c.upcoming)} remaining</p></div></div></button>`).join("") : '<span class="muted">No competitions available.</span>'}</div></section></div>
       <aside class="dashboard-side"><section class="card"><header class="card-header"><h2>Top players</h2><button class="entity-link" data-route="squad">Squad</button></header><div class="card-body list">${d.topPlayers.map((p) => `<div class="list-row">${playerPortrait(p.media, p.display_name, "list-portrait")}<div class="list-main">${playerLink(p.ea_player_id, p.display_name)}<small>${pos(p.primary_position)} · #${num(p.jersey_number)}</small></div>${overallBadge(p.overall)}</div>`).join("")}</div></section><section class="card"><header class="card-header"><h2>Top scorers</h2></header><div class="card-body list">${d.leaders.map((p) => `<div class="list-row"><div class="list-main">${playerLink(p.player_ea_id, p.display_name)}<small>${num(p.appearances)} apps · ${ratingValue(p.average_rating, true)} avg.</small></div><div class="list-value"><strong>${num(p.goals)} G</strong><small>${num(p.assists)} A</small></div></div>`).join("") || '<span class="muted">No season statistics.</span>'}</div></section><section class="card"><header class="card-header"><h2>Snapshot timeline</h2><button class="entity-link" data-route="snapshots">Open</button></header><div class="card-body timeline">${d.timeline.slice(-6).reverse().map((s) => `<div class="timeline-item ${Number(s.id) === Number(state.snapshotId) ? "current" : ""}"><h3>${dateText(s.career_date)}</h3><p>${esc(s.season_label || "Season unknown")}${s.career_season_number ? ` · Career season ${num(s.career_season_number)}` : ""} · Sequence ${num(s.import_sequence)}</p></div>`).join("")}</div></section></aside></div></div>`;
 }
-let squadRenderToken = 0;
 async function renderSquad(isCurrent) {
     const snapshotId = state.snapshotId;
     const path = `/api/snapshots/${snapshotId}/squad`;
@@ -884,7 +966,7 @@ function mountSquad(d, financeState) {
         age: (a, b) => (a.age ?? 999) - (b.age ?? 999) || a.display_name.localeCompare(b.display_name, "en"),
         name: (a, b) => a.display_name.localeCompare(b.display_name, "en"),
     };
-    content.innerHTML = `<div class="content-inner wide">${pageHead("Squad", "", `<button class="button" data-route="contracts">Contracts</button><button class="button" data-route="loans">Loans</button><button class="button primary" data-route="youth">FC26 youth</button>`)}
+    content.innerHTML = `<div class="content-inner wide">${pageHead(tr("menuSquad"), "", `<button class="button primary" data-route="player-comparison" data-compare-position="${esc(state.squadPosition)}">${tr("menuComparePlayers")}</button>`)}
       ${renderSavedSquadLineup(d.players, d.snapshot?.career_date)}
       ${savedTacticsMarkup(d.saveTactics, d.players)}
       <div class="filter-row"><input class="filter-input" id="squadQuery" value="${esc(state.squadQuery)}" placeholder="Search players…"><select class="filter-select" id="squadPosition"><option value="all">All positions</option>${positions.map((p) => `<option ${p === state.squadPosition ? "selected" : ""}>${esc(p)}</option>`).join("")}</select><select class="filter-select" id="squadSort"><option value="number" ${state.squadSort === "number" ? "selected" : ""}>By shirt number</option><option value="position" ${state.squadSort === "position" ? "selected" : ""}>By position</option><option value="overall" ${state.squadSort === "overall" ? "selected" : ""}>By OVR</option><option value="potential" ${state.squadSort === "potential" ? "selected" : ""}>By POT</option><option value="age" ${state.squadSort === "age" ? "selected" : ""}>By age</option><option value="name" ${state.squadSort === "name" ? "selected" : ""}>By name</option></select></div>
@@ -895,6 +977,9 @@ function mountSquad(d, financeState) {
     const status = $("[data-squad-finance-status]", content);
     const results = $("[data-squad-results]", content);
     const draw = () => {
+        const comparison = $('[data-route="player-comparison"]', content);
+        if (comparison)
+            comparison.dataset.comparePosition = state.squadPosition;
         const rows = d.players.filter((p) => (state.squadPosition === "all" || pos(p.primary_position) === state.squadPosition)
             && (!state.squadQuery || p.display_name.toLowerCase().includes(state.squadQuery.toLowerCase())));
         rows.sort(sorters[state.squadSort] || sorters.position);
@@ -1015,7 +1100,7 @@ function periodPicker(options, selected, attribute) {
     return `<label class="page-filter"><span>Period</span><select ${dataAttribute}><option value="-1" ${selected === -1 ? "selected" : ""}>All seasons</option>${options.map((option) => `<option value="${option.season_index}" ${Number(option.season_index) === Number(selected) ? "selected" : ""}>${esc(option.label)}${option.is_current ? " · current" : ""}</option>`).join("")}</select></label>`;
 }
 function analysisTabs(active) {
-    return `<div class="page-tabs analysis-tabs"><button class="${active === "overview" ? "active" : ""}" data-analysis-tab="overview">Overview</button><button class="${active === "performance" ? "active" : ""}" data-analysis-tab="performance">Match data</button><button class="${active === "rotation" ? "active" : ""}" data-analysis-tab="rotation">Rotation</button><button class="${active === "commission" ? "active" : ""}" data-analysis-tab="commission">Technical commission</button><button class="${active === "squad" ? "active" : ""}" data-analysis-tab="squad">Squad analysis</button><button class="${active === "seasons" ? "active" : ""}" data-analysis-tab="seasons">Season comparison</button></div>`;
+    return `<div class="page-tabs analysis-tabs"><button class="${active === "overview" ? "active" : ""}" data-analysis-tab="overview">${tr("playerOverview")}</button><button class="${active === "performance" ? "active" : ""}" data-analysis-tab="performance">${tr("menuMatches")}</button><button class="${active === "rotation" ? "active" : ""}" data-analysis-tab="rotation">${tr("navRotation")}</button><button class="${active === "squad" ? "active" : ""}" data-analysis-tab="squad">${tr("menuSquad")}</button><button class="${active === "seasons" ? "active" : ""}" data-analysis-tab="seasons">${tr("menuSeason")}</button></div>`;
 }
 let rotationFilters = { competition: "", venue: "", opponentTier: "", opponentFormation: "" };
 let rotationFilterScope = null;
@@ -1349,12 +1434,10 @@ async function renderSeasonReport() {
     const body = active === "competitions" ? seasonReportCompetitions(d) : active === "squad" ? seasonReportSquad(d) : active === "transfers" ? seasonReportTransfers(d) : active === "awards" ? seasonReportAwards(d) : active === "quality" ? seasonReportQuality(d) : seasonReportOverview(d);
     content.innerHTML = `<div class="content-inner wide season-report-page">${pageHead("Season report", `${esc(d.selectedSeasonLabel)} · structured career report`, `<button class="button" data-season-report-print>Print / PDF</button><button class="button" data-season-report-csv>CSV</button><button class="button" data-season-report-image="square">Square PNG</button><button class="button primary" data-season-report-image="portrait">Portrait PNG</button>`)}<div class="page-filter-bar">${seasonReportPicker(d.seasonOptions || [], Number(d.selectedSeasonIndex))}<span class="filter-hint">${reportStatus} Automatic and custom awards remain separate.</span></div>${seasonReportTabs(active)}${body}${active === "squad" ? `<div class="grid">${defenseContextView(d.defenseContext)}</div>` : ""}</div>`;
 }
-async function renderAnalysis() {
-    const renderToken = ++analysisRenderToken;
+async function renderAnalysis(isCurrent) {
     const routeAtStart = state.route;
-    const isCurrent = () => renderToken === analysisRenderToken && state.route === routeAtStart;
-    const active = routeAtStart === "commission" ? "commission" : state.analysisTab || "overview";
-    const title = routeAtStart === "commission" ? "Technical commission" : "Analysis";
+    const active = routeAtStart === "commission" ? "commission" : state.analysisTab === "commission" ? "overview" : state.analysisTab || "overview";
+    const title = routeAtStart === "commission" ? tr("menuCommission") : tr("menuPerformance");
     const tabs = routeAtStart === "analysis" ? analysisTabs(active) : "";
     content.innerHTML = `<div class="content-inner wide">${pageHead(title, "Loading career analysis…")}${tabs}<div class="card skeleton" style="height:300px"></div></div>`;
     bindContent();
@@ -1861,7 +1944,7 @@ async function renderMatchCenter(isCurrent) {
         return;
     const recent = d.completed.slice(-5).reverse(), upcoming = d.upcoming.slice(0, 5), form = d.completed.slice(-10).map((m) => resultCode(m.managed_team_result));
     const next = upcoming[0];
-    content.innerHTML = `<div class="content-inner">${pageHead("Match Center", "Schedule, results and available match data", `<button class="button" data-route="schedule">Schedule</button><button class="button" data-route="results">Results</button>`)}<div class="grid metrics">${metric("Played", num(d.completed.length), "completed matches")}${metric("Open", num(d.upcoming.length), "upcoming matches", "blue")}${metric("Last 5", form.slice(-5).map(resultPill).join(" "), "across all competitions")}${metric("Last 10", form.map((c) => c).join(" · "), "Form sequence")}${metric("Competitions", num(d.competitions.length), "featuring your club", "green")}</div>${next ? `<section class="card fixture-hero"><div class="fixture-meta">NEXT MATCH · ${competitionLink(next.competition_object_id, next.competition_name)} · ${dateText(next.date)} ${esc(timeText(next.time))}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(next.homeIdentity, next.home_team_name, "fixture-club-logo")}<h2>${clubLink(next.home_team_ea_id, next.home_team_name)}</h2></div><div class="fixture-score">VS<small>${matchLink(next.fixture_id, "Open match")}</small></div><div class="fixture-club">${identityLogo(next.awayIdentity, next.away_team_name, "fixture-club-logo")}<h2>${clubLink(next.away_team_ea_id, next.away_team_name)}</h2></div></div></section>` : ""}<div class="grid two-col" style="margin-top:14px"><section class="card"><header class="card-header"><h2>Recent results</h2><button class="entity-link" data-route="results">All</button></header>${renderMatchRows(recent)}</section><section class="card"><header class="card-header"><h2>Upcoming matches</h2><button class="entity-link" data-route="schedule">All</button></header>${renderMatchRows(upcoming)}</section></div><section class="card" style="margin-top:14px"><header class="card-header"><h2>Competition status</h2></header><div class="card-body grid competition-grid">${d.competitions.map((c) => `<button class="competition-card card" data-competition="${c.competition_object_id}"><div class="competition-top">${identityLogo(c.identity, c.competition_name, "competition-logo-card")}<div><h3>${esc(c.competition_name)}</h3><p>${num(c.completed)} of ${num(c.total)} completed</p></div></div></button>`).join("")}</div></section></div>`;
+    content.innerHTML = `<div class="content-inner">${pageHead(tr("menuMatches"), dateText(d.snapshot?.career_date), `<button class="button" data-route="schedule">${tr("navSchedule")}</button><button class="button" data-route="results">${tr("navResults")}</button>`)}<div class="grid metrics">${metric("Played", num(d.completed.length), "completed matches")}${metric("Open", num(d.upcoming.length), "upcoming matches", "blue")}${metric("Last 5", form.slice(-5).map(resultPill).join(" "), "across all competitions")}${metric("Last 10", form.map((c) => c).join(" · "), "Form sequence")}${metric("Competitions", num(d.competitions.length), "featuring your club", "green")}</div>${next ? `<section class="card fixture-hero"><div class="fixture-meta">NEXT MATCH · ${competitionLink(next.competition_object_id, next.competition_name)} · ${dateText(next.date)} ${esc(timeText(next.time))}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(next.homeIdentity, next.home_team_name, "fixture-club-logo")}<h2>${clubLink(next.home_team_ea_id, next.home_team_name)}</h2></div><div class="fixture-score">VS<small>${matchLink(next.fixture_id, "Open match")}</small></div><div class="fixture-club">${identityLogo(next.awayIdentity, next.away_team_name, "fixture-club-logo")}<h2>${clubLink(next.away_team_ea_id, next.away_team_name)}</h2></div></div></section>` : ""}<div class="grid two-col" style="margin-top:14px"><section class="card"><header class="card-header"><h2>${tr("navResults")}</h2><button class="entity-link" data-route="results">All</button></header>${renderMatchRows(recent)}</section><section class="card"><header class="card-header"><h2>Upcoming matches</h2><button class="entity-link" data-route="schedule">All</button></header>${renderMatchRows(upcoming)}</section></div><section class="card" style="margin-top:14px"><header class="card-header"><h2>Competition status</h2></header><div class="card-body grid competition-grid">${d.competitions.map((c) => `<button class="competition-card card" data-competition="${c.competition_object_id}"><div class="competition-top">${identityLogo(c.identity, c.competition_name, "competition-logo-card")}<div><h3>${esc(c.competition_name)}</h3><p>${num(c.completed)} of ${num(c.total)} completed</p></div></div></button>`).join("")}</div></section></div>`;
 }
 async function renderMatchList(mode, isCurrent) {
     const d = await api(`/api/snapshots/${state.snapshotId}/matches`);
@@ -1870,21 +1953,21 @@ async function renderMatchList(mode, isCurrent) {
     const source = mode === "results" ? d.completed.slice().reverse() : d.upcoming;
     const comps = Array.from(new Map(d.competitions.map((c) => [Number(c.competition_object_id), c])).values());
     const rows = state.matchCompetition === "all" ? source : source.filter((m) => String(m.competition_object_id) === String(state.matchCompetition));
-    const title = mode === "results" ? "Results" : "Schedule";
-    const subtitle = mode === "results" ? "All completed matches for the managed club" : "All upcoming and open matches";
-    content.innerHTML = `<div class="content-inner wide">${pageHead(title, subtitle, `<button class="button" data-route="match-center">Match Center</button>`)}
-      <div class="filter-row"><select id="matchCompetition" class="filter-select"><option value="all">All competitions</option>${comps.map((c) => `<option value="${c.competition_object_id}" ${String(state.matchCompetition) === String(c.competition_object_id) ? "selected" : ""}>${esc(c.competition_name)}</option>`).join("")}</select><span class="chip">${num(rows.length)} matches</span></div>
+    const title = tr(mode === "results" ? "navResults" : "navSchedule");
+    const subtitle = dateText(d.snapshot?.career_date);
+    content.innerHTML = `<div class="content-inner wide">${pageHead(title, subtitle, `<button class="button" data-route="match-center">${tr("menuMatches")}</button>`)}
+      <div class="filter-row"><select id="matchCompetition" class="filter-select"><option value="all">${tr("everyCompetition")}</option>${comps.map((c) => `<option value="${c.competition_object_id}" ${String(state.matchCompetition) === String(c.competition_object_id) ? "selected" : ""}>${esc(c.competition_name)}</option>`).join("")}</select><span class="chip">${num(rows.length)} matches</span></div>
       <section class="card">${table([
-        { label: "Date" }, { label: "Competition" }, { label: "Home" }, { label: "Result", cls: "center" },
-        { label: "Away" }, { label: "Status", cls: "center" }, { label: "" }
+        { label: comparisonLabels().date }, { label: lineupLabels().competition }, { label: previewLabels().home }, { label: tr("navResults"), cls: "center" },
+        { label: previewLabels().away }, { label: tr("fixtureStatus"), cls: "center" }, { label: "" }
     ], rows.map((m) => `<tr>
         <td data-sort="${esc(m.date || "")}">${dateText(m.date)} <span class="muted">${esc(timeText(m.time))}</span></td>
         <td><span class="inline-identity">${identityLogo(m.competitionIdentity, m.competition_name, "inline-logo")}${competitionLink(m.competition_object_id, m.competition_name)}</span></td>
         <td><span class="inline-identity">${identityLogo(m.homeIdentity, m.home_team_name, "table-club-logo")}${clubLink(m.home_team_ea_id, m.home_team_name)}</span></td>
         <td class="center"><b>${m.is_completed ? `${num(m.home_score)} : ${num(m.away_score)}` : "–"}</b></td>
         <td><span class="inline-identity">${identityLogo(m.awayIdentity, m.away_team_name, "table-club-logo")}${clubLink(m.away_team_ea_id, m.away_team_name)}</span></td>
-        <td class="center">${m.is_completed ? resultPill(m.managed_team_result) : statusBadge("Scheduled")}${m.detailedStatsAvailable ? `<small class="table-subline">${statusBadge("FC26 Detail", "good")}</small>` : ""}</td>
-        <td>${matchLink(m.fixture_id, "Details")}</td>
+        <td class="center">${m.is_completed ? resultPill(m.managed_team_result) : statusBadge(matchHistoryLabels().scheduled)}${m.detailedStatsAvailable ? `<small class="table-subline">${statusBadge("FC26 Detail", "good")}</small>` : ""}</td>
+        <td>${matchLink(m.fixture_id, tr("openFixture"))}</td>
       </tr>`))}</section></div>`;
     $("#matchCompetition", content).onchange = (e) => { state.matchCompetition = e.target.value; void render(false); };
 }
@@ -2751,14 +2834,31 @@ async function renderTransfers() {
     const history = await renderLegacyTransfers();
     content.innerHTML = `<div class="content-inner wide">${pageHead("Transfer history", "Observed and manually recorded career movements", `<button class="button" data-route="loans">Loan history</button>`)}${history}</div>`;
 }
-async function renderYouth() {
+async function renderYouth(isCurrent) {
     const d = await api(`/api/snapshots/${state.snapshotId}/youth`);
+    if (!isCurrent())
+        return;
     const rows = d.players || [];
-    const report = (p) => `<details class="youth-development-report"><summary><b>Development report</b> · position review</summary><div class="card-body"><p class="data-note">The AI receives the registered position and OVR/POT path. Academy 5v5/11v11 matches, minutes and youth performance statistics are not imported, so it must not treat a position change as confirmed without professional evidence.</p><button class="button" data-commission-report data-mode="youth_development" data-player-ea-id="${num(p.player_ea_id)}" data-snapshot-id="${num(state.snapshotId)}" data-report-target="youth-development-${num(p.player_ea_id)}">Generate position review</button><div class="commission-report-output" data-commission-report-output data-report-slot="youth-development-${num(p.player_ea_id)}"></div></div></details>`;
-    content.innerHTML = `<div class="content-inner wide">${pageHead("FC26 youth players", `Snapshot ${dateText(d.snapshot.career_date)} · imported academy records`)}
-      <div class="data-note"><b>How to use this list:</b> open a player's development report for an AI-assisted position review. It distinguishes imported profile/history from unavailable academy match data; it does not approve a promotion or change the FC26 save.</div>
+    const pt = atlasLanguage() === "pt-BR", es = atlasLanguage() === "es-ES";
+    const words = pt ? { trajectory: "Trajetória e posição", reading: "Pedir leitura de posição", game: "Primeira atuação profissional registrada", ovr: "GER", potential: "POT" }
+        : es ? { trajectory: "Trayectoria y posición", reading: "Solicitar lectura de posición", game: "Primera actuación profesional registrada", ovr: "GRL", potential: "POT" }
+            : { trajectory: "Development and position", reading: "Request position review", game: "First recorded professional appearance", ovr: "OVR", potential: "POT" };
+    const report = (p) => {
+        const checkpoints = (p.academyCheckpoints || []).slice().reverse();
+        const debut = p.firstProfessionalAppearance;
+        const slot = `youth-development-${rawId(p.player_ea_id)}`;
+        return `<details class="youth-development-report" data-history-detail="${slot}"><summary>${words.trajectory}</summary>
+            <ul class="youth-checkpoints">${checkpoints.map((row) => `<li><time datetime="${esc(row.career_date)}">${dateText(row.career_date)}</time>
+                <span>${words.ovr} ${num(row.overall)} · ${words.potential} ${num(row.potential)}</span></li>`).join("")}</ul>
+            ${debut ? `<p><small>${words.game} · ${dateText(debut.date)}</small> ${matchLink(debut.fixture_id, `${debut.home_team_name} × ${debut.away_team_name}`)}</p>` : ""}
+            <button class="button" data-commission-report data-mode="youth_development" data-player-ea-id="${rawId(p.player_ea_id)}"
+                data-snapshot-id="${rawId(state.snapshotId)}" data-report-target="${slot}">${words.reading}</button>
+            <div class="commission-report-output" data-commission-report-output data-report-slot="${slot}" aria-live="polite"></div>
+            </details>`;
+    };
+    content.innerHTML = `<div class="content-inner wide">${pageHead(tr("menuAcademy"), dateText(d.snapshot.career_date))}
       <div class="grid metrics">${metric("Players", num(d.summary.count), "confirmed in the selected snapshot")}${metric("Average OVR", d.summary.average_overall == null ? "–" : num(d.summary.average_overall, 1), "current ability", "green")}${metric("Average POT", d.summary.average_potential == null ? "–" : num(d.summary.average_potential, 1), "FC26 potential", "blue")}</div>
-      <section class="card"><header class="card-header"><h2>Imported youth roster</h2><span>Open a report for position guidance</span></header>${rows.length ? table([{ label: "Player" }, { label: "Age", cls: "center" }, { label: "Pos.", cls: "center" }, { label: "OVR", cls: "center" }, { label: "POT", cls: "center" }, { label: "AI position report" }, { label: "Est. market value", cls: "num" }, { label: "Est. wage", cls: "num" }], rows.map((p) => `<tr><td><div class="player-line">${playerPortrait(p.media, p.display_name, "table-portrait")}<div class="player-line-copy">${p.player_ea_id ? playerLink(p.player_ea_id, p.display_name) : esc(p.display_name || "Unknown player")}<small>FC26 youth export</small></div></div></td><td class="center">${p.age == null ? "–" : num(p.age)}</td><td class="center">${positionBadge(p.primary_position)}</td><td class="center">${overallBadge(p.overall)}</td><td class="center">${overallBadge(p.potential)}</td><td>${report(p)}</td><td class="num" title="Project Atlas Tracker estimate">${money(p.market_value)}</td><td class="num" title="Project Atlas Tracker estimate">${money(p.weekly_wage)}</td></tr>`)) : '<div class="card-body muted">No FC26-confirmed youth players were found in this snapshot.</div>'}</section>
+      <section class="card"><header class="card-header"><h2>${tr("navYouth")}</h2></header>${rows.length ? table([{ label: "Player" }, { label: "Age", cls: "center" }, { label: "Pos.", cls: "center" }, { label: "OVR", cls: "center" }, { label: "POT", cls: "center" }, { label: words.trajectory }, { label: "Est. market value", cls: "num" }, { label: "Est. wage", cls: "num" }], rows.map((p) => `<tr><td><div class="player-line">${playerPortrait(p.media, p.display_name, "table-portrait")}<div class="player-line-copy">${p.player_ea_id ? playerLink(p.player_ea_id, p.display_name) : esc(p.display_name || "Unknown player")}<small>FC26 youth export</small></div></div></td><td class="center">${p.age == null ? "–" : num(p.age)}</td><td class="center">${positionBadge(p.primary_position)}</td><td class="center">${overallBadge(p.overall)}</td><td class="center">${overallBadge(p.potential)}</td><td>${report(p)}</td><td class="num" title="Project Atlas Tracker estimate">${money(p.market_value)}</td><td class="num" title="Project Atlas Tracker estimate">${money(p.weekly_wage)}</td></tr>`)) : '<div class="card-body muted">No FC26-confirmed youth players were found in this snapshot.</div>'}</section>
     </div>`;
 }
 function goalkeeperSeasonView(season) {
@@ -2823,15 +2923,14 @@ function detailedPlayerMatchesView(matches) {
         return '<div class="card-body muted">No linked detailed FC26 matches in this season yet.</div>';
     return table([{ label: "Season" }, { label: "Date" }, { label: "Match" }, { label: "Competition" }, { label: "Min.", cls: "num" }, { label: "Rating", cls: "num" }, { label: "G/A", cls: "num" }, { label: "NPK-xG", cls: "num" }, { label: "xA", cls: "num" }, { label: "SoT/Sh", cls: "num" }, { label: "Pass %", cls: "num" }, { label: "Key P.", cls: "num" }, { label: "Duels", cls: "num" }], matches.map((m) => { const s = m.stats || {}; const attempts = Number(s.offense_duels_attempted || 0) + Number(s.defense_duels_attempted || 0) + Number(s.aerial_duels_attempted || 0), wins = Number(s.offense_duels_won || 0) + Number(s.defense_duels_won || 0) + Number(s.aerial_duels_won || 0); return `<tr><td>S${num(Number(m.seasonIndex) + 1)}</td><td>${dateText(m.date)}</td><td>${matchLink(m.fixtureId, `${m.homeTeamName || "?"} – ${m.awayTeamName || "?"}`)}<details class="inline-match-detail"><summary>All values</summary>${detailedAggregateGroups(s)}</details></td><td>${esc(m.competitionName || "–")}</td><td class="num">${num(s.minutes_played)}</td><td class="num"><b>${s.game_rating == null ? "–" : num(s.game_rating, 1)}</b></td><td class="num">${num(s.goals_derived)}/${num(s.assists)}</td><td class="num">${num(s.npk_expected_goals, 2)}</td><td class="num">${num(s.expected_assists, 2)}</td><td class="num">${num(s.shots_on_target)}/${num(s.shots)}</td><td class="num">${s.pass_accuracy_pct_derived == null ? "–" : num(s.pass_accuracy_pct_derived, 1)}</td><td class="num">${num(s.key_passes)}</td><td class="num">${attempts ? `${num(wins)}/${num(attempts)}` : "–"}</td></tr>`; }));
 }
-async function renderPlayer() {
+async function renderPlayer(isCurrent) {
     const { snapshotId, routeData } = state;
-    const isCurrent = () => state.route === "player" && state.routeData === routeData && state.snapshotId === snapshotId;
-    const d = await api(`/api/snapshots/${snapshotId}/players/${Number(routeData.id)}`), p = d.player || {}, r = d.roster || {}, raw = p.raw || {}, financial = d.financial || {}, atlasFinance = d.playerFinance || {}, market = atlasFinance.market || financial.market_value || {}, wageModel = atlasFinance.wage || {}, wage = { value: wageModel.display, label: wageModel.displayLabel, annual: wageModel.annualDisplay }, tabs = ["overview", "stats", "matches", "development", "analysis", "commission", "attributes", "career"];
+    const d = await api(`/api/snapshots/${snapshotId}/players/${Number(routeData.id)}`), p = d.player || {}, r = d.roster || {}, raw = p.raw || {}, financial = d.financial || {}, atlasFinance = d.playerFinance || {}, market = atlasFinance.market || financial.market_value || {}, wageModel = atlasFinance.wage || {}, wage = { value: wageModel.display, label: wageModel.displayLabel, annual: wageModel.annualDisplay }, tabs = ["overview", "stats", "matches", "development", "analysis", "attributes", "career"];
     if (!isCurrent())
         return;
-    state.playerTab = tabs.includes(routeData.tab) ? routeData.tab : "overview";
+    state.playerTab = routeData.tab === "commission" ? "analysis" : tabs.includes(routeData.tab) ? routeData.tab : "overview";
     const playerReading = () => sportReportControl("player", Number(snapshotId), undefined, Number(p.ea_player_id));
-    const tabLabels = { overview: tr("playerOverview"), stats: "Season statistics", matches: "Matches", development: "Development", analysis: "Analysis", commission: "Technical commission", attributes: "Attributes", career: "Contract & history" };
+    const tabLabels = { overview: tr("playerOverview"), stats: tr("playerSeasonStats"), matches: tr("menuMatches"), development: tr("playerDevelopment"), analysis: tr("playerAnalysis"), attributes: tr("playerAttributes"), career: tr("playerContractHistory") };
     let body = "";
     if (state.playerTab === "overview")
         body = `<div class="grid split-65"><div class="grid"><section class="card pad"><h3 class="card-title">Current status</h3><div class="grid three-col">${metric("Appearances", num(d.totals.appearances), "across competitions")}${metric("Goals", num(d.totals.goals), "season total", "green")}${metric("Assists", num(d.totals.assists), "season total", "blue")}</div></section><section class="card"><header class="card-header"><h2>Development</h2><button class="entity-link" data-player-tab="development">Details</button></header><div class="card-body">${lineChart(d.history)}</div></section></div><aside class="grid"><section class="card pad"><h3 class="card-title">Player data</h3><div class="list"><div class="list-row"><div class="list-main"><strong>Club</strong></div>${p.team_ea_id ? clubLink(p.team_ea_id, p.team_name) : "–"}</div><div class="list-row"><div class="list-main"><strong>Shirt number</strong></div><b>${r.jersey_number ? `#${num(r.jersey_number)}` : "–"}</b></div><div class="list-row"><div class="list-main"><strong>Age</strong></div><b>${p.age == null ? "–" : `${num(p.age)} years`}</b></div><div class="list-row"><div class="list-main"><strong>Date of birth</strong></div><b>${p.birth_date ? dateText(p.birth_date) : "–"}</b></div><div class="list-row"><div class="list-main"><strong>Height / weight</strong></div><b>${num(p.height)} cm · ${num(p.weight)} kg</b></div><div class="list-row"><div class="list-main"><strong>Nationality</strong></div>${d.nationality ? nationalityFlag(d.nationality, "nationality-flag-small") : "–"}</div><div class="list-row" title="${financialHint(financial, "market")}"><div class="list-main"><strong>Market value</strong></div><b>${money(market.value)}</b></div><div class="list-row" title="${esc(wage.label || "Tracker wage estimate")}"><div class="list-main"><strong>Wage</strong><small>${esc(wage.label || "per week")}</small></div><b>${money(wage.value)} / week<small class="table-subline">${money(wage.annual)} / year</small></b></div><div class="list-row"><div class="list-main"><strong>Foot</strong></div><b>${Number(p.preferred_foot_id) === 1 ? "Right" : Number(p.preferred_foot_id) === 2 ? "Left" : "–"}</b></div><div class="list-row"><div class="list-main"><strong>Contract until</strong></div><b>${esc(p.contract_valid_until || "–")}</b></div></div></section><section class="card pad"><h3 class="card-title">Status</h3><div class="profile-badges">${p.is_captain ? statusBadge("Captain", "blue") : ""}${d.youth ? statusBadge("Youth player", "good") : ""}${d.loan ? statusBadge("Active loan") : ""}${r.injury ? statusBadge("Injured", "bad") : statusBadge("Available", "good")}${wage.value != null ? statusBadge(`${money(wage.value)} / week`) : ""}</div></section></aside></div>`;
@@ -2872,9 +2971,6 @@ async function renderPlayer() {
           <div class="grid two-col"><section class="card"><header class="card-header"><h2>Performance profile</h2><span>${num(performance.appearances)} Appearances</span></header>${table([{ label: "Metric" }, { label: "Value", cls: "num" }], [`<tr><td>Goals per match</td><td class="num">${performance.goals_per_game == null ? "–" : num(performance.goals_per_game, 2)}</td></tr>`, `<tr><td>Assists per match</td><td class="num">${performance.assists_per_game == null ? "–" : num(performance.assists_per_game, 2)}</td></tr>`, `<tr><td>Contributions per match</td><td class="num"><strong>${performance.contributions_per_game == null ? "–" : num(performance.contributions_per_game, 2)}</strong></td></tr>`, `<tr><td>Average rating</td><td class="num">${ratingValue(performance.average_rating, true)}</td></tr>`, `<tr><td>Clean sheets</td><td class="num">${num(performance.clean_sheets)}</td></tr>`])}</section><section class="card pad"><h3 class="card-title">Context</h3><div class="list"><div class="list-row"><div class="list-main"><strong>Comparison scope</strong><small>${scope === "club" ? "current club" : "current league"}</small></div><b>${esc(comparison.scope_label || "–")}</b></div><div class="list-row"><div class="list-main"><strong>Position filter</strong></div><b>${esc(comparison.mode_label || "–")}</b></div><div class="list-row"><div class="list-main"><strong>Peer group avg OVR</strong></div><b>${num(comparison.average_peer_overall, 1)}</b></div><div class="list-row"><div class="list-main"><strong>Attribute coverage</strong><small>${num(quality.available_attributes)} of ${num(quality.expected_attributes)} relevant values</small></div><b>${num(quality.coverage, 1)} %</b></div></div></section></div>
           <div class="data-note">This analysis is rule-based and uses attributes, position, height, weight, comparison data and available season statistics. League-wide comparisons use the selected snapshot.</div>`;
     }
-    else if (state.playerTab === "commission") {
-        body = `<div class="grid metrics">${metric("Sample", esc(d.analysis?.dataQuality?.coverage == null ? "N/D" : `${num(d.analysis.dataQuality.coverage, 0)} % attributes`), "registered profile")}${metric("Appearances", num(d.totals.appearances), "selected career data")}${metric("Average rating", ratingValue(d.totals.average_rating, true), "recorded ratings")}${metric("Detailed matches", num(d.detailedMatches?.length || 0), "linked MatchStats")}</div><div class="grid two-col"><section class="card"><header class="card-header"><div><h2>Evidence-based player analysis</h2><p>Strengths, development areas, and training suggestions linked to attributes and match statistics</p></div></header><div class="card-body">${playerReading()}</div></section><aside class="grid"><section class="card pad"><h3 class="card-title">Rule-based attribute strengths</h3>${horizontalBars(d.analysis?.strengths || [], "value", "label") || '<span class="muted">No attribute evidence.</span>'}</section><section class="card pad"><h3 class="card-title">Rule-based development areas</h3>${horizontalBars(d.analysis?.developmentAreas || [], "value", "label") || '<span class="muted">No attribute evidence.</span>'}<p class="chart-note">Attribute comparisons use the selected snapshot.</p></section></aside></div>`;
-    }
     else if (state.playerTab === "attributes") {
         const groups = { Pace: ["acceleration", "sprint_speed", "agility", "balance"], Technique: ["ball_control", "dribbling", "finishing", "shot_power", "long_shots", "volleys", "penalties", "crossing", "free_kick_accuracy", "curve"], BuildUp: ["vision", "short_passing", "long_passing", "positioning", "reactions", "composure"], Defending: ["interceptions", "heading_accuracy", "defensive_awareness", "standing_tackle", "sliding_tackle", "aggression"], Physical: ["jumping", "stamina", "strength"], Goalkeeping: ["gk_diving", "gk_handling", "gk_kicking", "gk_reflexes", "gk_positioning"] };
         body = `<div class="grid attribute-groups">${Object.entries(groups).map(([name, fields]) => `<section class="card pad"><h3 class="card-title">${esc(name)}</h3><div class="attribute-list">${fields.map((f) => { const v = Number(raw[f] ?? d.growth?.raw?.[f]); return Number.isFinite(v) ? `<div class="attribute-row"><div><span>${esc(f.replaceAll("_", " "))}</span><div class="attribute-bar"><i style="width:${Math.min(100, v)}%"></i></div></div><strong>${num(v)}</strong></div>` : ""; }).join("")}</div></section>`).join("")}</div>`;
@@ -2892,7 +2988,8 @@ async function renderPlayer() {
         body = `${appearance}<section class="card pad"><h3 class="card-title">Posição cadastrada e observada</h3><p>${positionBadge(position.registered || p.primary_position)} cadastrada · ${observedText}</p><p class="data-note">A posição observada vem do histórico de atuações do snapshot selecionado; minutos por fase da partida não foram registrados.</p></section>${body}`;
     }
     const activeKit = d.teamIdentity?.kits?.find((k) => Number(k.kitType) === (String(p.primary_position).toUpperCase() === "GK" ? 2 : 0));
-    content.innerHTML = `<div class="content-inner">${pageHead("Player profile", `Snapshot ${dateText(d.snapshot.career_date)}`)}<section class="card profile-hero media-profile-hero player-profile-banner" ${identityStyle(d.teamIdentity)}><div class="profile-media-stage"><div class="profile-kit-display">${activeKit ? kitCard(activeKit) : ""}</div><div class="profile-portrait-display">${playerPortrait(d.media, p.display_name, "player-portrait-large")}</div></div><div class="profile-copy"><div class="profile-club-line">${d.teamIdentity ? identityLogo(d.teamIdentity, p.team_name, "profile-club-logo") : ""}${p.team_ea_id ? clubLink(p.team_ea_id, p.team_name) : "Free agent"}</div><h1>${esc(p.display_name)}</h1><div class="profile-ea-id">EA ID ${num(p.ea_player_id)}</div><div class="profile-badges">${p.is_captain ? statusBadge("Captain", "blue") : ""}${positionBadge(p.primary_position)}${overallBadge(p.overall)}${overallBadge(p.potential)}${d.nationality ? nationalityFlag(d.nationality) : ""}<span class="chip player-age-chip"><b>Age</b>&nbsp; ${p.age == null ? "–" : `${num(p.age)} years`}</span><span class="chip" title="Estimated by Project Atlas Tracker"><b>Market value</b>&nbsp; ${money(market.value)}</span><span class="chip" title="${esc(wage.label || "Tracker wage estimate")} · ${money(wage.annual)} per year"><b>Wage/week</b>&nbsp; ${money(wage.value)}</span><span class="chip">${num(p.height)} cm</span><span class="chip">${num(p.weight)} kg</span>${d.youth ? statusBadge("Youth", "good") : ""}</div><div class="profile-hero-stats"><div><span>Appearances</span><strong>${num(d.totals.appearances)}</strong></div><div><span>Goals</span><strong>${num(d.totals.goals)}</strong></div><div><span>Assists</span><strong>${num(d.totals.assists)}</strong></div><div><span>Avg rating</span><strong>${ratingValue(d.totals.average_rating, true)}</strong></div></div></div><div class="profile-number" aria-label="Shirt number ${r.jersey_number ? num(r.jersey_number) : "not assigned"}">${r.jersey_number ? num(r.jersey_number) : "–"}</div></section><div class="tabbar" style="margin-top:14px">${tabs.map((t) => `<button data-player-tab="${t}" class="${state.playerTab === t ? "active" : ""}">${tabLabels[t]}</button>`).join("")}</div>${body}</div>`;
+    content.innerHTML = `<div class="content-inner">${pageHead(p.display_name || tr("playerOverview"), dateText(d.snapshot.career_date), d.roster?.player_ea_id
+        ? `<button class="button" data-route="player-comparison" data-compare-player="${rawId(p.ea_player_id)}">${tr("menuComparePlayers")}</button>` : "")}<section class="card profile-hero media-profile-hero player-profile-banner" ${identityStyle(d.teamIdentity)}><div class="profile-media-stage"><div class="profile-kit-display">${activeKit ? kitCard(activeKit) : ""}</div><div class="profile-portrait-display">${playerPortrait(d.media, p.display_name, "player-portrait-large")}</div></div><div class="profile-copy"><div class="profile-club-line">${d.teamIdentity ? identityLogo(d.teamIdentity, p.team_name, "profile-club-logo") : ""}${p.team_ea_id ? clubLink(p.team_ea_id, p.team_name) : "Free agent"}</div><h1>${esc(p.display_name)}</h1><div class="profile-ea-id">EA ID ${num(p.ea_player_id)}</div><div class="profile-badges">${p.is_captain ? statusBadge("Captain", "blue") : ""}${positionBadge(p.primary_position)}${overallBadge(p.overall)}${overallBadge(p.potential)}${d.nationality ? nationalityFlag(d.nationality) : ""}<span class="chip player-age-chip"><b>Age</b>&nbsp; ${p.age == null ? "–" : `${num(p.age)} years`}</span><span class="chip" title="Estimated by Project Atlas Tracker"><b>Market value</b>&nbsp; ${money(market.value)}</span><span class="chip" title="${esc(wage.label || "Tracker wage estimate")} · ${money(wage.annual)} per year"><b>Wage/week</b>&nbsp; ${money(wage.value)}</span><span class="chip">${num(p.height)} cm</span><span class="chip">${num(p.weight)} kg</span>${d.youth ? statusBadge("Youth", "good") : ""}</div><div class="profile-hero-stats"><div><span>Appearances</span><strong>${num(d.totals.appearances)}</strong></div><div><span>Goals</span><strong>${num(d.totals.goals)}</strong></div><div><span>Assists</span><strong>${num(d.totals.assists)}</strong></div><div><span>Avg rating</span><strong>${ratingValue(d.totals.average_rating, true)}</strong></div></div></div><div class="profile-number" aria-label="Shirt number ${r.jersey_number ? num(r.jersey_number) : "not assigned"}">${r.jersey_number ? num(r.jersey_number) : "–"}</div></section><div class="tabbar" style="margin-top:14px">${tabs.map((t) => `<button data-player-tab="${t}" class="${state.playerTab === t ? "active" : ""}">${tabLabels[t]}</button>`).join("")}</div>${body}</div>`;
     if (state.playerTab === "stats")
         bindPlayerManualEditor(d, p);
     if (state.playerTab === "development")
@@ -2949,6 +3046,309 @@ async function renderClub() {
     else
         body = mediaAndName;
     content.innerHTML = `<div class="content-inner wide">${pageHead(displayName, `EA Team ID ${num(t.ea_team_id)} · ${esc(t.league_name || "")}`)}<section class="card hero club-profile-hero" style="--club-primary:${esc(identity.colors?.[0] || '#123653')};--club-secondary:${esc(identity.colors?.[1] || '#0b1929')};--club-accent:${esc(identity.colors?.[2] || identity.colors?.[1] || '#20df83')};${stadiumImage ? `background-image:linear-gradient(90deg,rgba(4,12,22,.94),rgba(4,12,22,.65)),url('${esc(stadiumImage.url)}')` : ''}"><div class="hero-content">${identityLogo(identity, displayName, "hero-club-logo")}<div class="hero-copy"><p>CLUB PROFILE</p><h1>${esc(displayName)}</h1><p>${esc(t.league_name || "League unavailable")} · Table position ${l.current_table_position ? `#${num(l.current_table_position)}` : "–"}${l.position_source_label ? ` · ${esc(l.position_source_label)}` : ""}</p><div class="hero-meta"><span class="chip accent">OVR ${num(t.overall)}</span><span class="chip">ATT ${num(t.attack)}</span><span class="chip">MID ${num(t.midfield)}</span><span class="chip">DEF ${num(t.defence)}</span></div></div></div></section><div class="tabbar club-profile-tabs">${tabs.map(([id, label]) => `<button data-club-tab="${id}" class="${activeTab === id ? "active" : ""}">${label}</button>`).join("")}</div>${body}</div>`;
+}
+function comparisonLabels() {
+    const languages = {
+        "pt-BR": {
+            filter: "Posição cadastrada", all: "Todas", first: "Jogador 1", second: "Jogador 2", choose: "Selecione",
+            action: "Comparar", prompt: "Escolha dois jogadores do elenco para comparar o mesmo período.",
+            duplicate: "Selecione dois jogadores diferentes.", empty: "Sem atuações registradas neste período.",
+            ratedGames: "Jogos com nota", rating: "Nota média", games: "jogos", minutes: "min",
+            production: "Produção por 90 minutos", noCommon: "Sem posição observada em comum neste período.",
+            coverage: "Cada métrica exige pelo menos 5 jogos e 450 minutos com MatchStats na mesma posição para os dois atletas.",
+            metric: "Métrica", appearances: "Atuações registradas", match: "Partida", date: "Data",
+            goals_derived: "Gols", assists: "Assistências", npk_expected_goals: "NPK-xG", expected_assists: "xA",
+            tackles: "Desarmes", interceptions: "Interceptações", saves: "Defesas", goals_conceded: "Gols sofridos",
+        },
+        "en-GB": {
+            filter: "Registered position", all: "All", first: "Player 1", second: "Player 2", choose: "Select",
+            action: "Compare", prompt: "Choose two squad players to compare over the same period.",
+            duplicate: "Select two different players.", empty: "No recorded appearances in this period.",
+            ratedGames: "Rated matches", rating: "Average rating", games: "games", minutes: "min",
+            production: "Output per 90 minutes", noCommon: "No shared observed position in this period.",
+            coverage: "Each metric requires at least 5 games and 450 MatchStats minutes in the same position for both players.",
+            metric: "Metric", appearances: "Recorded appearances", match: "Match", date: "Date",
+            goals_derived: "Goals", assists: "Assists", npk_expected_goals: "NPK-xG", expected_assists: "xA",
+            tackles: "Tackles", interceptions: "Interceptions", saves: "Saves", goals_conceded: "Goals conceded",
+        },
+        "es-ES": {
+            filter: "Posición registrada", all: "Todas", first: "Jugador 1", second: "Jugador 2", choose: "Selecciona",
+            action: "Comparar", prompt: "Elige dos jugadores de la plantilla para comparar el mismo periodo.",
+            duplicate: "Selecciona dos jugadores distintos.", empty: "Sin actuaciones registradas en este periodo.",
+            ratedGames: "Partidos con nota", rating: "Nota media", games: "partidos", minutes: "min",
+            production: "Producción por 90 minutos", noCommon: "Sin posición observada en común en este periodo.",
+            coverage: "Cada métrica requiere al menos 5 partidos y 450 minutos de MatchStats en la misma posición para ambos jugadores.",
+            metric: "Métrica", appearances: "Actuaciones registradas", match: "Partido", date: "Fecha",
+            goals_derived: "Goles", assists: "Asistencias", npk_expected_goals: "NPK-xG", expected_assists: "xA",
+            tackles: "Entradas", interceptions: "Intercepciones", saves: "Paradas", goals_conceded: "Goles encajados",
+        },
+    };
+    return languages[atlasLanguage()] || languages["pt-BR"];
+}
+function comparisonCopy() {
+    const copy = {
+        "pt-BR": {
+            gamesTogether: "Jogos com atuação dos dois", fixtures: "Partidas no recorte", played: "Atuações",
+            detail: "Jogos com MatchStats", output: "Produção registrada no período", delta: "Jogador 1 − Jogador 2",
+            unsampled: "Amostra insuficiente", pending: "Comparando jogadores…", retry: "Tentar novamente",
+            draft: "Seleção alterada. Use Comparar para aplicar ao resultado.", swap: "Inverter jogadores",
+            error: "A comparação não carregou. A seleção está disponível para nova tentativa.",
+            noRoster: "Este corte precisa de pelo menos dois jogadores do elenco profissional.",
+            unavailableSelection: "Parte da seleção anterior não está disponível neste corte. Confira os jogadores e o período antes de comparar.",
+            noSample: "Confira abaixo os jogos e minutos que cada métrica conseguiu usar.",
+            recent: "Posição cadastrada no corte", sources: "Minutos e notas vêm do histórico da carreira, com MatchStats vinculado quando o histórico está ausente.",
+            shots: "Finalizações", shots_on_target: "Finalizações no alvo", key_passes: "Passes decisivos", possession_won: "Posse recuperada",
+        },
+        "en-GB": {
+            gamesTogether: "Matches both played in", fixtures: "Matches in scope", played: "Appearances",
+            detail: "Matches with MatchStats", output: "Recorded output in the period", delta: "Player 1 − Player 2",
+            unsampled: "Insufficient sample", pending: "Comparing players…", retry: "Try again",
+            draft: "Selection changed. Use Compare to apply it.", swap: "Swap players",
+            error: "The comparison could not load. Your selection is ready to retry.",
+            noRoster: "This cutoff needs at least two first-team players.",
+            unavailableSelection: "Part of the previous selection is unavailable at this cutoff. Check the players and period before comparing.",
+            noSample: "See the matches and minutes available for each metric below.",
+            recent: "Registered position at cutoff", sources: "Minutes and ratings use the career record, with linked MatchStats where the career record is missing.",
+            shots: "Shots", shots_on_target: "Shots on target", key_passes: "Key passes", possession_won: "Possession won",
+        },
+        "es-ES": {
+            gamesTogether: "Partidos con ambos jugadores", fixtures: "Partidos del periodo", played: "Actuaciones",
+            detail: "Partidos con MatchStats", output: "Producción registrada en el periodo", delta: "Jugador 1 − Jugador 2",
+            unsampled: "Muestra insuficiente", pending: "Comparando jugadores…", retry: "Reintentar",
+            draft: "Selección modificada. Usa Comparar para aplicarla.", swap: "Invertir jugadores",
+            error: "No se pudo cargar la comparación. La selección se mantiene para reintentar.",
+            noRoster: "Este corte requiere dos jugadores del primer equipo.",
+            unavailableSelection: "Parte de la selección anterior no está disponible en este corte. Revisa los jugadores y el periodo antes de comparar.",
+            noSample: "Consulta los partidos y minutos disponibles para cada métrica.",
+            recent: "Posición registrada en el corte", sources: "Minutos y notas usan el historial de carrera o MatchStats vinculado cuando falta el historial.",
+            shots: "Remates", shots_on_target: "Remates a puerta", key_passes: "Pases clave", possession_won: "Posesión recuperada",
+        },
+    };
+    return copy[atlasLanguage()] || copy["pt-BR"];
+}
+function comparisonMonth(month) {
+    return month ? new Intl.DateTimeFormat(atlasLanguage(), { month: "long", year: "numeric", timeZone: "UTC" })
+        .format(new Date(`${month}-01T00:00:00Z`)) : tr("fullSeason");
+}
+function comparisonResults(result, competitionName) {
+    const labels = comparisonLabels(), copy = comparisonCopy();
+    const players = result.players;
+    const metricLabels = { ...labels, ...copy };
+    const observed = (p) => p.observed.map((item) => `${pos(item.position)} · ${num(item.games)} ${labels.games} · ${num(item.minutes)} min`).join(" / ") || "–";
+    const rows = [
+        [copy.played, ...players.map(p => num(p.appearances.length))],
+        [tr("minutesPlayed"), ...players.map(p => num(p.minutes))],
+        [labels.ratedGames, ...players.map(p => num(p.ratedGames))],
+        [labels.rating, ...players.map(p => num(p.meanRating, 2))],
+        [tr("observedPosition"), ...players.map(p => observed(p))],
+        [copy.detail, ...players.map(p => num(p.detailGames))],
+    ];
+    const summary = `<section class="card comparison-summary"><header class="card-header"><div><h2>${esc(comparisonMonth(result.month))}</h2>
+        <p>${esc(competitionName)} · ${dateText(result.careerDate)}</p></div></header>
+        <div class="comparison-facts"><span>${copy.fixtures} <b>${num(result.fixtureCount)}</b></span>
+        <span>${copy.gamesTogether} <b>${num(result.sharedFixtures.length)}</b></span></div>
+        <div class="table-wrap"><table class="data-table comparison-table"><thead><tr><th scope="col">${labels.metric}</th>
+        ${players.map(p => `<th scope="col">${playerLink(p.player_ea_id, p.display_name)}
+            <small class="table-subline" title="${copy.recent}">${esc(pos(p.registered_position))}${p.overall != null ? ` · ${num(p.overall)} ${atlasLanguage() === "pt-BR" ? "GER" : "OVR"}` : ""}</small></th>`).join("")}</tr></thead>
+        <tbody>${rows.map(([heading, ...values]) => `<tr><th scope="row">${esc(heading)}</th>${values.map(value => `<td>${esc(value)}</td>`).join("")}</tr>`).join("")}</tbody>
+        </table></div><p class="data-note">${copy.sources}</p></section>`;
+    const production = players.some(p => Object.keys(p.production || {}).length)
+        ? `<section class="card pad comparison-production"><h2>${copy.output} · MatchStats</h2>
+          <div class="grid two-col">${players.map(p => `<div><h3>${esc(p.display_name)}</h3>
+            ${Object.entries(p.production || {}).map(([key, data]) => {
+            const item = data;
+            return `<span class="chip">${esc(metricLabels[key])} ${num(item.total)} · ${num(item.games)} ${labels.games}</span>`;
+        }).join(" ") || "–"}</div>`).join("")}</div></section>` : "";
+    const roles = result.positions;
+    const comparable = result.metrics.filter(row => row.values.every((value) => value.value != null));
+    const unavailable = result.metrics.filter(row => row.values.some((value) => value.value == null));
+    const performanceTable = (metrics, includeDelta) => table([
+        { label: labels.metric, sortable: false }, ...players.map(p => ({ label: p.display_name || String(p.player_ea_id), sortable: false })),
+        ...(includeDelta ? [{ label: copy.delta, sortable: false }] : []),
+    ], metrics.map(row => {
+        const difference = includeDelta ? Math.round((row.values[0].value - row.values[1].value) * 100) / 100 : 0;
+        return `<tr><th scope="row">${esc(metricLabels[row.metric] || row.metric)}</th>
+        ${row.values.map((item) => `<td>${item.value == null ? "–" : num(item.value, 2)}
+            <small class="table-subline">${num(item.games)} ${labels.games} · ${num(item.minutes)} min</small></td>`).join("")}
+        ${includeDelta ? `<td>${difference > 0 ? "+" : ""}${num(difference, 2)}</td>` : ""}</tr>`;
+    }));
+    const performance = roles.length ? `
+        <label class="page-filter"><span>${tr("observedPosition")}</span><select name="position" data-comparison-position>
+            ${roles.map(role => temporalOption(role, pos(role), result.position)).join("")}
+        </select></label>
+        ${comparable.length ? performanceTable(comparable, true) : `<p>${copy.unsampled}. ${copy.noSample}</p>`}
+        ${unavailable.length ? `<details data-history-detail="comparison-coverage"${comparable.length ? "" : " open"}>
+            <summary>${copy.unsampled} · ${num(unavailable.length)}</summary>${performanceTable(unavailable, false)}</details>` : ""}
+        <p class="data-note">${labels.coverage}</p>` : `<p>${labels.noCommon}</p>`;
+    const appearances = players.map(p => `<details class="card pad" data-history-detail="comparison-${p.player_ea_id}">
+        <summary>${esc(p.display_name || String(p.player_ea_id))} · ${labels.appearances}</summary>
+        ${p.appearances.length ? table([{ label: labels.date }, { label: labels.match }, { label: tr("observedPosition") }, { label: tr("minutesPlayed") }, { label: labels.rating }], p.appearances.map((row) => `<tr><td>${dateText(row.date)}</td><td>${matchLink(row.fixture_id, `${row.home_team_name} × ${row.away_team_name}`)}
+                <small class="table-subline">${esc(row.competition_name || "")}</small></td>
+                <td>${row.position ? esc(pos(row.position)) : "–"}</td><td>${num(row.minutes)}</td><td>${num(row.rating, 1)}</td></tr>`)) : `<p>${labels.empty}</p>`}
+      </details>`).join("");
+    return `${summary}${production}<section class="card pad comparison-rates"><h2>${labels.production}</h2>${performance}</section>
+        <div class="grid two-col comparison-appearances">${appearances}</div>`;
+}
+async function renderPlayerComparison(isCurrent) {
+    const labels = comparisonLabels(), copy = comparisonCopy();
+    const snapshot = currentSnapshot();
+    if (!snapshot)
+        return;
+    const routeData = state.routeData;
+    const base = `/api/snapshots/${snapshot.id}/player-comparison`;
+    const source = await api(base);
+    if (!isCurrent())
+        return;
+    const roster = source.players;
+    const months = source.months;
+    const competitions = source.competitions;
+    const competitionLabel = (id) => competitions.find(item => String(item.id) === id)?.name || tr("everyCompetition");
+    const registered = (player) => canonicalPosition(player.registered_position);
+    const positions = [...new Set(roster.map(registered).filter(Boolean))].sort((a, b) => positionOrder(a) - positionOrder(b));
+    const knownPlayer = (id) => roster.some(player => player.player_ea_id === Number(id)) ? Number(id) : 0;
+    const normalize = (input) => {
+        const first = knownPlayer(input.first);
+        const second = knownPlayer(input.second);
+        return { first, second: first === second ? 0 : second, month: months.includes(input.month) ? input.month : "",
+            competition: competitions.some(item => String(item.id) === String(input.competition)) ? String(input.competition) : "" };
+    };
+    const initial = normalize(routeData.draft || routeData);
+    const previous = routeData.applied;
+    const remembered = normalize(previous || {});
+    const canRestore = previous && remembered.first && remembered.second
+        && remembered.month === previous.month && remembered.competition === previous.competition;
+    let applied = canRestore ? { ...remembered, position: String(previous.position || "") } : null;
+    const filter = canonicalPosition(routeData.filter);
+    content.innerHTML = `<div class="content-inner player-comparison">
+        ${pageHead(tr("menuComparePlayers"), dateText(snapshot.career_date))}
+        ${roster.length < 2 ? `<p class="data-note">${copy.noRoster}</p>` : `
+        <form id="playerCompareForm" class="card pad comparison-filters">
+            <label class="page-filter"><span>${labels.filter}</span><select name="filter">${temporalOption("", labels.all, filter)}
+                ${positions.map(p => temporalOption(p, pos(p), filter)).join("")}</select></label>
+            <label class="page-filter"><span>${labels.first}</span><select name="first" required></select></label>
+            <label class="page-filter"><span>${labels.second}</span><select name="second" required></select></label>
+            <label class="page-filter"><span>${tr("period")}</span><select name="month">
+                ${temporalOption("", tr("fullSeason"), initial.month)}${months.map(m => temporalOption(m, comparisonMonth(m), initial.month)).join("")}
+            </select></label>
+            <label class="page-filter"><span>${lineupLabels().competition}</span><select name="competition">
+                ${temporalOption("", tr("everyCompetition"), initial.competition)}
+                ${competitions.map(c => temporalOption(String(c.id), c.name, initial.competition)).join("")}
+            </select></label>
+            <button type="submit" class="button primary">${labels.action}</button>
+            <button type="button" class="button" data-comparison-swap>${copy.swap}</button>
+            <p role="status" class="comparison-message" hidden></p>
+        </form>
+        <div id="playerComparisonResults" tabindex="-1" aria-busy="false"></div>`}
+    </div>`;
+    if (roster.length < 2)
+        return;
+    const form = $("#playerCompareForm", content);
+    const output = $("#playerComparisonResults", content);
+    const field = (name) => form.elements.namedItem(name);
+    const message = $(".comparison-message", form);
+    const swap = $("[data-comparison-swap]", form);
+    const read = () => ({
+        first: Number(field("first").value), second: Number(field("second").value),
+        month: field("month").value, competition: field("competition").value,
+    });
+    const fill = (first, second) => {
+        const selected = field("filter").value;
+        const options = (id, other) => temporalOption("", labels.choose, id || "") + roster
+            .filter(p => p.player_ea_id === id || !selected || registered(p) === selected)
+            .map(p => `<option value="${p.player_ea_id}"${p.player_ea_id === id ? " selected" : ""}
+                ${p.player_ea_id === other ? " disabled" : ""}>${esc(p.display_name || p.player_ea_id)} · ${esc(pos(p.registered_position))}</option>`).join("");
+        field("first").innerHTML = options(first, second);
+        field("second").innerHTML = options(second, first);
+        swap.disabled = !first || !second;
+    };
+    const save = () => {
+        routeData.draft = read();
+        routeData.filter = field("filter").value;
+        routeData.applied = applied;
+        const entry = state.history[state.historyIndex];
+        if (entry?.route === "player-comparison")
+            entry.data = { ...routeData };
+    };
+    const noteDraft = () => {
+        const draft = read();
+        const changed = applied && Object.keys(draft).some(key => draft[key] !== applied?.[key]);
+        message.textContent = changed ? copy.draft : "";
+        message.hidden = !changed;
+    };
+    let request = 0;
+    const load = async (selection, focus = "") => {
+        const version = ++request;
+        const stillHere = () => version === request && isCurrent() && output.isConnected;
+        output.setAttribute("aria-busy", "true");
+        output.innerHTML = `<p role="status" class="muted">${copy.pending}</p>`;
+        try {
+            const params = new URLSearchParams({ ...selection, first: String(selection.first), second: String(selection.second) });
+            const data = await api(`${base}?${params}`);
+            if (!stillHere())
+                return;
+            output.innerHTML = comparisonResults(data, competitionLabel(selection.competition));
+            bindPlayerAndMatchLinks(output);
+            bindSortableTables(output);
+            const position = output.querySelector("[data-comparison-position]");
+            if (position)
+                position.onchange = () => {
+                    applied = { ...selection, position: position.value };
+                    save();
+                    void load(applied, "position");
+                };
+            if (focus === "results")
+                output.focus();
+            if (focus === "position")
+                position?.focus();
+        }
+        catch {
+            if (!stillHere())
+                return;
+            output.innerHTML = `<div class="card pad"><p role="alert">${copy.error}</p>
+                <button type="button" class="button" data-comparison-retry>${copy.retry}</button></div>`;
+            const retry = $("[data-comparison-retry]", output);
+            retry.onclick = () => { void load(selection, "results"); };
+            if (focus)
+                retry.focus();
+        }
+        finally {
+            if (stillHere())
+                output.setAttribute("aria-busy", "false");
+        }
+    };
+    const editPair = (first, second) => {
+        fill(first, second);
+        save();
+        noteDraft();
+    };
+    fill(initial.first, initial.second);
+    form.onchange = () => {
+        const draft = read();
+        editPair(draft.first, draft.second);
+    };
+    swap.onclick = () => {
+        const draft = read();
+        editPair(draft.second, draft.first);
+    };
+    form.onsubmit = event => {
+        event.preventDefault();
+        const draft = read();
+        if (!draft.first || !draft.second || draft.first === draft.second) {
+            message.textContent = labels.duplicate;
+            message.hidden = false;
+            return;
+        }
+        applied = { ...draft, position: "" };
+        save();
+        noteDraft();
+        void load(applied, "results");
+    };
+    if (applied) {
+        noteDraft();
+        await load(applied);
+    }
+    else
+        output.innerHTML = `<p class="muted">${previous ? copy.unavailableSelection : labels.prompt}</p>`;
 }
 async function renderCompare() {
     const snaps = state.snapshots.slice().sort((a, b) => a.import_sequence - b.import_sequence);
@@ -3605,9 +4005,7 @@ function bindPlayerManualEditor(data, player) {
             await api(`/api/careers/${state.careerId}/manual-data/stats/delete`, { method: "POST", body: JSON.stringify({ id: Number(button.dataset.playerStatDelete) }) });
             clearApiCache();
             toast("Statistics deleted");
-            await renderPlayer();
-            applyIcons(content);
-            bindContent();
+            await render(false);
         }
         catch (error) {
             toast(error instanceof Error ? error.message : String(error));
@@ -3621,9 +4019,7 @@ function bindPlayerManualEditor(data, player) {
             const saved = await api(`/api/careers/${state.careerId}/manual-data/stats/save`, { method: "POST", body: JSON.stringify(payload) });
             clearApiCache();
             toast(saved.upsertedExisting ? "Existing statistics updated" : "Statistics saved");
-            await renderPlayer();
-            applyIcons(content);
-            bindContent();
+            await render(false);
         }
         catch (error) {
             toast(error instanceof Error ? error.message : String(error));
@@ -3697,9 +4093,7 @@ function bindPlayerDevelopmentEditor(data, player) {
             await api(`/api/careers/${state.careerId}/manual-data/development/delete`, { method: "POST", body: JSON.stringify({ id: Number(button.dataset.playerDevelopmentDelete) }) });
             clearApiCache();
             toast("Development point deleted");
-            await renderPlayer();
-            applyIcons(content);
-            bindContent();
+            await render(false);
         }
         catch (error) {
             toast(error instanceof Error ? error.message : String(error));
@@ -3713,9 +4107,7 @@ function bindPlayerDevelopmentEditor(data, player) {
             const saved = await api(`/api/careers/${state.careerId}/manual-data/development/save`, { method: "POST", body: JSON.stringify(payload) });
             clearApiCache();
             toast(saved.upsertedExisting ? "Existing development point updated" : "Development point saved");
-            await renderPlayer();
-            applyIcons(content);
-            bindContent();
+            await render(false);
         }
         catch (error) {
             toast(error instanceof Error ? error.message : String(error));
@@ -3931,6 +4323,21 @@ async function openRequestedReport(careerId, scope, checkSaved, visible) {
         throw new Error(job.error || tr("readingFailed"));
     return job.result || {};
 }
+function bindPlayerAndMatchLinks(root) {
+    $$('[data-player]', root).forEach(button => button.onclick = event => {
+        event.stopPropagation();
+        navigate("player", { id: Number(button.dataset.player), tab: "overview" }, true, button);
+    });
+    $$('[data-match]', root).forEach(button => button.onclick = event => {
+        event.stopPropagation();
+        const data = { id: Number(button.dataset.match) };
+        if (button.dataset.observationSnapshot) {
+            data.observationSnapshotId = Number(button.dataset.observationSnapshot);
+            data.cutoffSnapshotId = state.snapshotId;
+        }
+        navigate("match", data, true, button);
+    });
+}
 function bindContent() {
     bindSortableTables();
     $$('[data-club-tab]', content).forEach((button) => button.onclick = async (event) => { event.preventDefault(); state.clubTab = button.dataset.clubTab || "overview"; await renderClub(); applyIcons(content); bindContent(); });
@@ -4013,15 +4420,24 @@ function bindContent() {
         applyIcons(content);
         bindContent();
     });
-    $$('[data-route]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate(n.dataset.route); });
-    $$('[data-player]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate('player', { id: Number(n.dataset.player), tab: 'overview' }, true, n); });
+    $$('[data-route]', content).forEach(button => button.onclick = event => {
+        event.stopPropagation();
+        const data = {};
+        if (button.dataset.comparePlayer)
+            data.first = Number(button.dataset.comparePlayer);
+        if (button.dataset.comparePosition)
+            data.filter = button.dataset.comparePosition;
+        if (button.hasAttribute("data-open-current-month"))
+            data.currentMonth = true;
+        navigate(String(button.dataset.route), data, true, button);
+    });
+    bindPlayerAndMatchLinks(content);
     $$('[data-club]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate('club', { id: Number(n.dataset.club) }); });
     $$('[data-competition]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate('competition', { id: Number(n.dataset.competition), tab: state.competitionTab || 'results' }); });
     $$('[data-world-competition]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate('world-competition', { id: Number(n.dataset.worldCompetition) }); });
-    $$('[data-match]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate('match', { id: Number(n.dataset.match) }); });
     $$('[data-player-tab]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate('player', { ...state.routeData, tab: n.dataset.playerTab }, true); });
-    $$('[data-player-comparison-scope]', content).forEach((n) => n.onclick = async (e) => { e.stopPropagation(); state.playerComparisonScope = n.dataset.playerComparisonScope === 'league' ? 'league' : 'club'; await renderPlayer(); applyIcons(content); bindContent(); });
-    $$('[data-player-comparison-mode]', content).forEach(select => select.onchange = async () => { state.playerComparisonMode = select.value === 'position' ? 'position' : 'group'; await renderPlayer(); applyIcons(content); bindContent(); });
+    $$('[data-player-comparison-scope]', content).forEach((n) => n.onclick = async (e) => { e.stopPropagation(); state.playerComparisonScope = n.dataset.playerComparisonScope === 'league' ? 'league' : 'club'; await render(false); });
+    $$('[data-player-comparison-mode]', content).forEach(select => select.onchange = async () => { state.playerComparisonMode = select.value === 'position' ? 'position' : 'group'; await render(false); });
     $$('[data-competition-tab]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate('competition', { ...state.routeData, tab: n.dataset.competitionTab }, true); });
     $$('[data-loan-scope]', content).forEach((n) => n.onclick = async (e) => { e.stopPropagation(); state.loanScope = n.dataset.loanScope || 'club'; await renderLoans(); applyIcons(content); bindContent(); });
     $$('[data-movement-season]', content).forEach(select => select.onchange = async () => { state.movementSeasonIndex = Number(select.value); state.movementEditId = null; clearApiCache(); if (state.route === 'loans')
@@ -4251,7 +4667,7 @@ function bindContent() {
     $$('[data-save-competition-media]', content).forEach((n) => n.onclick = async () => { const objectId = Number(n.dataset.saveCompetitionMedia), input = $(`[data-competition-media-id="${objectId}"]`, content), raw = String(input?.value || '').trim(); await api('/api/media/competition-mappings', { method: 'POST', body: JSON.stringify({ snapshotId: state.snapshotId, competitionObjectId: objectId, mediaCompetitionId: raw ? Number(raw) : null }) }); clearApiCache(); toast(raw ? 'Competition logo assigned' : 'Assignment removed'); await renderMedia(); applyIcons(content); bindContent(); });
 }
 function bindShell() {
-    careerSelect.onchange = async () => { clearApiCache(); state.careerId = Number(careerSelect.value); state.movementSeasonIndex = null; state.movementEditKind = null; state.movementEditId = null; state.analysisSeasonIndex = null; state.seasonReportSeasonIndex = null; state.clubTab = "overview"; state.competitionListTab = "deeper"; await loadSnapshots(); fillSelectors(); updateSystemUi(); navigate("overview"); };
+    careerSelect.onchange = () => { void selectCareer(Number(careerSelect.value)); };
     snapshotSelect.onchange = () => selectSnapshot(Number(snapshotSelect.value));
     $("#backButton").onclick = () => goHistory(-1);
     $("#forwardButton").onclick = () => goHistory(1);
@@ -4259,14 +4675,48 @@ function bindShell() {
     $("#workspaceBadge").onclick = () => navigate("setup");
     $("#globalSearch").onclick = openSearch;
     $("#windowMenu").onclick = toggleStatus;
-    $$('[data-route]', $("#mainNav")).forEach((n) => n.onclick = () => navigate(n.dataset.route));
-    $(".brand").onclick = () => navigate("overview");
+    const sidebar = $("#atlasSidebar");
+    const menu = $("#mobileNavButton");
+    const backdrop = $("#mobileNavBackdrop");
+    const mobile = matchMedia("(max-width: 1080px)");
+    const toggleMenu = (open, returnFocus = false) => {
+        sidebar.toggleAttribute("data-mobile-open", open);
+        menu.setAttribute("aria-expanded", String(open));
+        backdrop.hidden = !open;
+        if (open)
+            (sidebar.querySelector("[aria-current='page']")
+                || sidebar.querySelector(".nav-primary"))?.focus();
+        else if (returnFocus)
+            menu.focus();
+    };
+    menu.onclick = () => toggleMenu(!sidebar.hasAttribute("data-mobile-open"), true);
+    backdrop.onclick = () => toggleMenu(false, true);
+    mobile.addEventListener("change", () => toggleMenu(false));
+    $$('[data-route]', sidebar).forEach(button => button.onclick = () => {
+        if (mobile.matches)
+            toggleMenu(false, true);
+        navigate(String(button.dataset.route));
+    });
     document.addEventListener("keydown", (e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
             e.preventDefault();
+            if (sidebar.hasAttribute("data-mobile-open"))
+                toggleMenu(false);
             openSearch();
         }
+        if (e.key === "Tab" && sidebar.hasAttribute("data-mobile-open")) {
+            const controls = $$("button, summary", sidebar)
+                .filter(element => !element.closest("[hidden], button:disabled")
+                && (!element.closest("details:not([open])") || element.tagName === "SUMMARY"));
+            const edge = e.shiftKey ? controls[0] : controls.at(-1);
+            if (document.activeElement === edge) {
+                e.preventDefault();
+                (e.shiftKey ? controls.at(-1) : controls[0])?.focus();
+            }
+        }
         if (e.key === "Escape") {
+            if (sidebar.hasAttribute("data-mobile-open"))
+                toggleMenu(false, true);
             closeSearch();
             statusPopover.classList.add("hidden");
         }

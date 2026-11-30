@@ -252,6 +252,42 @@ class ManagementQueryMixin:
             ).fetchall()
             plans = self.state.manual.youth_plans(int(snap["career_id"]))
             plans_by_player = {int(plan["player_ea_id"]): plan for plan in plans}
+            history: dict[int, list[dict[str, Any]]] = {}
+            first_professional = {}
+            if rows:
+                ids = list(dict.fromkeys(int(row["player_ea_id"]) for row in rows))
+                placeholders = ",".join("?" for _ in ids)
+                for observation in conn.execute(
+                    f"""WITH daily AS (
+                         SELECT y.player_ea_id,y.overall,y.potential,s.career_date,
+                                ROW_NUMBER() OVER (PARTITION BY y.player_ea_id,s.career_date ORDER BY s.import_sequence DESC,s.id DESC) latest
+                           FROM youth_player_states y JOIN snapshots s ON s.id=y.snapshot_id
+                          WHERE s.career_id=? AND s.import_sequence<=? AND s.career_date<=?
+                            AND y.player_ea_id IN ({placeholders})
+                     ), checkpoints AS (
+                         SELECT *,ROW_NUMBER() OVER (PARTITION BY player_ea_id ORDER BY career_date DESC) recent
+                           FROM daily WHERE latest=1
+                     )
+                     SELECT player_ea_id,overall,potential,career_date FROM checkpoints WHERE recent<=2
+                      ORDER BY career_date DESC""",
+                    (snap["career_id"], snap["import_sequence"], snap["career_date"], *ids),
+                ):
+                    history.setdefault(observation["player_ea_id"], []).append(dict(observation))
+                for appearance in conn.execute(
+                    f"""WITH ranked AS (
+                         SELECT p.player_ea_id,f.id fixture_id,fo.date,fo.home_team_name,fo.away_team_name,
+                                ROW_NUMBER() OVER(PARTITION BY p.player_ea_id ORDER BY fo.date,f.id) first_match
+                           FROM player_match_performances p
+                           JOIN fixtures f ON f.career_id=? AND f.fixture_key=p.fixture_key
+                           JOIN fixture_observations fo ON fo.snapshot_id=p.snapshot_id AND fo.fixture_id=f.id
+                          WHERE p.snapshot_id=? AND fo.date<>'' AND fo.date<=?
+                            AND fo.is_completed=1 AND fo.managed_team_involved=1 AND p.minutes_played>0
+                            AND CAST(json_extract(p.raw_json,'$.managed_team_id') AS INTEGER) IN (f.home_team_ea_id,f.away_team_ea_id)
+                            AND p.player_ea_id IN ({placeholders})
+                    ) SELECT player_ea_id,fixture_id,date,home_team_name,away_team_name FROM ranked WHERE first_match=1""",
+                    (snap["career_id"], snapshot_id, snap["career_date"], *ids),
+                ):
+                    first_professional[appearance["player_ea_id"]] = dict(appearance)
             items = []
             for row in rows:
                 source = dict(row)
@@ -274,6 +310,8 @@ class ManagementQueryMixin:
                     conn, snap, player_context, roster=roster_context, contract=contract_context
                 )
                 item = clean_raw(source) or {}
+                item["academyCheckpoints"] = history.get(row["player_ea_id"], [])
+                item["firstProfessionalAppearance"] = first_professional.get(row["player_ea_id"])
                 item["growth"] = parse_raw(growth_raw)
                 player_raw = parse_raw(player_raw_json)
                 item["playerRaw"] = player_raw

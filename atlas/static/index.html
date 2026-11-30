@@ -10,43 +10,56 @@
 <body>
   <div id="globalLoadingBar" class="global-loading-bar" aria-hidden="true"><i></i></div>
   <div id="app" class="app-shell">
-    <aside class="sidebar" aria-label="Main navigation">
+    <aside id="atlasSidebar" class="sidebar" aria-label="Main navigation">
       <button class="brand" data-route="overview" aria-label="Open overview">
         <span class="brand-mark"><i></i><i></i><i></i></span>
         <span class="brand-copy"><strong>PROJECT ATLAS</strong><small>TRACKER</small></span>
       </button>
 
-      <nav id="mainNav" class="nav">
-        <p class="nav-section">Career</p>
-        <button data-route="overview" class="nav-item active"><span data-icon="dashboard"></span><span data-nav-key="navOverview">Overview</span></button>
-        <button data-route="chronology" class="nav-item"><span data-icon="timeline"></span><span data-nav-key="navChronology">Career timeline</span></button>
-        <button data-route="manual-data" class="nav-item"><span data-icon="edit"></span><span data-nav-key="navManual">Historical data</span></button>
-
-        <p class="nav-section">Matches</p>
-        <button data-route="match-center" class="nav-item"><span data-icon="match"></span><span data-nav-key="navMatches">Match Center</span></button>
-        <button data-route="schedule" class="nav-item"><span data-icon="calendar"></span><span data-nav-key="navSchedule">Schedule</span></button>
-        <button data-route="results" class="nav-item"><span data-icon="result"></span><span data-nav-key="navResults">Results</span></button>
-        <button data-route="competitions" class="nav-item"><span data-icon="trophy"></span><span data-nav-key="navCompetitions">Competitions</span></button>
-
-        <p class="nav-section">Squad</p>
-        <button data-route="squad" class="nav-item"><span data-icon="users"></span><span data-nav-key="navSquad">Squad</span></button>
-        <button data-route="contracts" class="nav-item"><span data-icon="contract"></span><span data-nav-key="navContracts">Contracts</span></button>
-        <button data-route="transfers" class="nav-item"><span data-icon="transfer"></span><span data-nav-key="navTransfers">Transfer history</span></button>
-        <button data-route="loans" class="nav-item"><span data-icon="transfer"></span><span data-nav-key="navLoans">Loans</span></button>
-        <button data-route="youth" class="nav-item"><span data-icon="users"></span><span data-nav-key="navYouth">FC26 youth</span></button>
-
-        <p class="nav-section">Analysis</p>
-        <button data-route="commission" class="nav-item"><span data-icon="result"></span><span data-nav-key="navCommission">Technical commission</span></button>
-        <button data-route="analysis" class="nav-item"><span data-icon="dashboard"></span><span data-nav-key="navAnalysis">Analysis</span></button>
-        <button data-route="records" class="nav-item"><span data-icon="trophy"></span><span data-nav-key="navRecords">Records</span></button>
-        <button data-route="season-report" class="nav-item"><span data-icon="result"></span><span data-nav-key="navSeasonReport">Relatórios</span></button>
-        <button data-route="compare" class="nav-item"><span data-icon="compare"></span><span data-nav-key="navCompare">Snapshot comparison</span></button>
-        <button data-route="snapshots" class="nav-item"><span data-icon="timeline"></span><span data-nav-key="navSnapshots">Snapshots</span></button>
-
-        <p class="nav-section">System</p>
-        <button data-route="imports" class="nav-item"><span data-icon="download"></span><span data-nav-key="navImports">Imports</span><b id="readyBadge" class="nav-badge hidden">0</b></button>
-        <button data-route="media" class="nav-item"><span data-icon="media"></span><span data-nav-key="navMedia">Media library</span></button>
-        <button data-route="setup" class="nav-item"><span data-icon="settings"></span><span data-nav-key="navSetup">Setup</span></button>
+      <nav id="mainNav" class="nav" aria-label="Main navigation">
+        <div class="nav-group" data-nav-group="overview">
+          <button type="button" data-route="overview" class="nav-item nav-primary"><span data-icon="dashboard"></span><span data-nav-key="menuHome">Home</span></button>
+        </div>
+        <div class="nav-group" data-nav-group="match-center">
+          <button type="button" data-route="match-center" class="nav-item nav-primary"><span data-icon="match"></span><span data-nav-key="menuMatches">Matches</span></button>
+          <div class="nav-submenu" hidden>
+            <button type="button" data-route="schedule" class="nav-item nav-child"><span data-icon="calendar"></span><span data-nav-key="navSchedule">Schedule</span></button>
+            <button type="button" data-route="results" class="nav-item nav-child"><span data-icon="result"></span><span data-nav-key="navResults">Results</span></button>
+          </div>
+        </div>
+        <div class="nav-group" data-nav-group="squad">
+          <button type="button" data-route="squad" class="nav-item nav-primary"><span data-icon="users"></span><span data-nav-key="menuSquad">Squad</span></button>
+          <div class="nav-submenu" hidden>
+            <button type="button" data-route="player-comparison" class="nav-item nav-child"><span data-icon="compare"></span><span data-nav-key="menuComparePlayers">Compare players</span></button>
+            <button type="button" data-route="youth" class="nav-item nav-child"><span data-icon="users"></span><span data-nav-key="menuAcademy">Academy</span></button>
+            <button type="button" data-route="contracts" class="nav-item nav-child"><span data-icon="contract"></span><span data-nav-key="navContracts">Contracts</span></button>
+            <button type="button" data-route="transfers" class="nav-item nav-child"><span data-icon="transfer"></span><span data-nav-key="menuMovements">Transfers</span></button>
+            <button type="button" data-route="loans" class="nav-item nav-child"><span data-icon="transfer"></span><span data-nav-key="navLoans">Loans</span></button>
+          </div>
+        </div>
+        <div class="nav-group" data-nav-group="analysis">
+          <button type="button" data-route="analysis" class="nav-item nav-primary"><span data-icon="dashboard"></span><span data-nav-key="menuPerformance">Performance</span></button>
+          <div class="nav-submenu" hidden>
+            <button type="button" data-route="commission" class="nav-item nav-child"><span data-icon="result"></span><span data-nav-key="menuCommission">Staff reports</span></button>
+            <button type="button" data-route="records" class="nav-item nav-child"><span data-icon="trophy"></span><span data-nav-key="navRecords">Records</span></button>
+          </div>
+        </div>
+        <div class="nav-group" data-nav-group="season-report">
+          <button type="button" data-route="season-report" class="nav-item nav-primary"><span data-icon="result"></span><span data-nav-key="menuSeason">Season</span></button>
+          <div class="nav-submenu" hidden>
+            <button type="button" data-route="season-report" class="nav-item nav-child"><span data-icon="result"></span><span data-nav-key="navSeasonReport">Reports</span></button>
+            <button type="button" data-route="chronology" class="nav-item nav-child"><span data-icon="timeline"></span><span data-nav-key="menuHistory">History</span></button>
+            <button type="button" data-route="competitions" class="nav-item nav-child"><span data-icon="trophy"></span><span data-nav-key="navCompetitions">Competitions</span></button>
+          </div>
+        </div>
+        <details id="dataNavigation" class="nav-data"><summary class="nav-item"><span data-icon="settings"></span><span data-nav-key="menuData">Data</span></summary><div class="nav-submenu">
+          <button type="button" data-route="snapshots" class="nav-item nav-child"><span data-icon="timeline"></span><span data-nav-key="navSnapshots">Snapshots</span></button>
+          <button type="button" data-route="compare" class="nav-item nav-child"><span data-icon="compare"></span><span data-nav-key="navCompare">Snapshot comparison</span></button>
+          <button type="button" data-route="imports" class="nav-item nav-child"><span data-icon="download"></span><span data-nav-key="navImports">Imports</span><b id="readyBadge" class="nav-badge hidden">0</b></button>
+          <button type="button" data-route="media" class="nav-item nav-child"><span data-icon="media"></span><span data-nav-key="navMedia">Media library</span></button>
+          <button type="button" data-route="manual-data" class="nav-item nav-child"><span data-icon="edit"></span><span data-nav-key="navManual">Historical data</span></button>
+          <button type="button" data-route="setup" class="nav-item nav-child"><span data-icon="settings"></span><span data-nav-key="navSetup">Setup</span></button>
+        </div></details>
       </nav>
 
       <div class="sidebar-context">
@@ -58,10 +71,12 @@
         <small id="versionText">v1.2.3</small>
       </footer>
     </aside>
+    <button type="button" id="mobileNavBackdrop" class="mobile-nav-backdrop" hidden tabindex="-1" aria-label="Close menu"></button>
 
     <main class="main">
       <header class="topbar">
         <div class="topbar-left">
+          <button type="button" id="mobileNavButton" class="icon-button mobile-nav-toggle" aria-controls="atlasSidebar" aria-expanded="false" title="Menu" aria-label="Menu"><span data-icon="menu"></span></button>
           <button id="backButton" class="icon-button" title="Back" aria-label="Back"><span data-icon="back"></span></button>
           <button id="forwardButton" class="icon-button" title="Forward" aria-label="Forward"><span data-icon="forward"></span></button>
           <button id="workspaceBadge" class="workspace-badge workspace-main" type="button" title="Manage Tracker workspace">MAIN</button>

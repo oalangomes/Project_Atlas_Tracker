@@ -175,11 +175,17 @@ function rememberHistoryEntry(trigger?: HTMLElement) {
         entry.performanceTeam = content.querySelector<HTMLElement>("[data-match-performance-team].active")?.dataset.matchPerformanceTeam;
     }
     if (trigger) {
+        if (trigger.dataset.route) {
+            entry.focus = `[data-route="${CSS.escape(trigger.dataset.route)}"]`;
+            entry.focusIndex = Math.max(0, $$<HTMLElement>(entry.focus, content).indexOf(trigger));
+        }
         for (const key of ["match", "player"]) {
             const id = trigger.dataset[key];
             if (!id || !/^\d+$/.test(id)) continue;
             const panel = trigger.closest<HTMLElement>("[data-match-performance-panel]")?.dataset.matchPerformancePanel;
-            const scope = panel ? `[data-match-performance-panel="${CSS.escape(panel)}"] ` : "";
+            const detail = trigger.closest<HTMLElement>("details[data-history-detail]")?.dataset.historyDetail;
+            const scope = panel ? `[data-match-performance-panel="${CSS.escape(panel)}"] `
+                : detail ? `[data-history-detail="${CSS.escape(detail)}"] ` : "";
             entry.focus = `${scope}[data-${key}="${id}"]`;
             entry.focusIndex = Math.max(0, $$<HTMLElement>(entry.focus, content).indexOf(trigger));
             break;
@@ -216,6 +222,14 @@ function navigate(route: string, data: JsonRecord = {}, push = true, trigger?: H
     }
     state.route = route;
     state.routeData = { ...data };
+    if (route === "season-report" && data.currentMonth) {
+        const snapshot = currentSnapshot();
+        if (snapshot) {
+            state.seasonReportTab = "temporal";
+            temporalContext = {key: `${state.careerId}:${snapshot.id}`,
+                selection: {mode: "month", month: snapshot.career_date.slice(0, 7)}, search: ""};
+        }
+    }
     setActiveNav();
     renderBreadcrumbs();
     void render();
@@ -246,13 +260,29 @@ function goHistory(delta: number) {
     void render(true, e);
 }
 function setActiveNav() {
-    const map: Record<string, string> = { player: "squad", club: "overview", match: "match-center", competition: "competitions", "world-competition": "competitions" };
-    const active = map[state.route] || state.route;
-    $$('#mainNav [data-route]').forEach((n: any) => n.classList.toggle("active", n.dataset.route === active));
+    const aliases: Record<string, string> = {player: "squad", club: "overview", match: "match-center", competition: "competitions", "world-competition": "competitions"};
+    const active = aliases[state.route] || state.route;
+    const buttons = $$<HTMLButtonElement>("#mainNav button[data-route]");
+    const current = buttons.find(button => button.classList.contains("nav-child") && button.dataset.route === active)
+        || buttons.find(button => button.dataset.route === active);
+    const currentGroup = current?.closest<HTMLElement>(".nav-group");
+    $$(".nav-group").forEach(group => {
+        const submenu = group.querySelector<HTMLElement>(".nav-submenu");
+        if (submenu) submenu.hidden = group !== currentGroup;
+    });
+    if (current?.closest("#dataNavigation")) $<HTMLDetailsElement>("#dataNavigation").open = true;
+    buttons.forEach(button => {
+        const selected = button === current;
+        const section = button.classList.contains("nav-primary") && button.parentElement === currentGroup;
+        button.classList.toggle("active", selected);
+        button.classList.toggle("nav-section-active", section);
+        if (selected) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+    });
     $<HTMLButtonElement>("#backButton").disabled = state.historyIndex <= 0;
     $<HTMLButtonElement>("#forwardButton").disabled = state.historyIndex + 1 >= state.history.length;
 }
-function renderBreadcrumbs() { const labels: Record<string, string> = { overview:tr("crumbOverview"), "match-center":tr("crumbMatches"), schedule:tr("navSchedule"), results:tr("navResults"), match:tr("crumbMatch"), competitions:tr("navCompetitions"), competition:tr("navCompetitions"), "world-competition":tr("navCompetitions"), squad:tr("crumbSquad"), player:tr("crumbPlayer"), club:tr("crumbOverview"), contracts:tr("navContracts"), loans:tr("navLoans"), transfers:tr("navTransfers"), youth:tr("navYouth"), compare:tr("navCompare"), chronology:tr("navChronology"), "manual-data":tr("navManual"), analysis:tr("crumbAnalysis"), commission:tr("crumbCommission"), records:tr("navRecords"), "season-report":tr("navSeasonReport"), snapshots:tr("navSnapshots"), imports:tr("navImports"), media:tr("navMedia"), setup:tr("crumbSetup") }; const club = currentSnapshot()?.managed_team_name || currentCareer()?.initial_team_name || "Career"; $("#breadcrumbs").innerHTML = `<button data-crumb="overview">${esc(club)}</button><span>›</span><b>${labels[state.route] || esc(state.route)}</b>`; $$('[data-crumb]').forEach((b: any) => b.onclick = () => navigate(b.dataset.crumb || "overview")); }
+function renderBreadcrumbs() { const labels: Record<string, string> = { overview:tr("crumbOverview"), "match-center":tr("crumbMatches"), schedule:tr("navSchedule"), results:tr("navResults"), match:tr("crumbMatch"), competitions:tr("navCompetitions"), competition:tr("navCompetitions"), "world-competition":tr("navCompetitions"), squad:tr("menuSquad"), "player-comparison":tr("menuComparePlayers"), player:tr("crumbPlayer"), club:tr("crumbOverview"), contracts:tr("navContracts"), loans:tr("navLoans"), transfers:tr("navTransfers"), youth:tr("navYouth"), compare:tr("navCompare"), chronology:tr("navChronology"), "manual-data":tr("navManual"), analysis:tr("crumbAnalysis"), commission:tr("crumbCommission"), records:tr("navRecords"), "season-report":tr("navSeasonReport"), snapshots:tr("navSnapshots"), imports:tr("navImports"), media:tr("navMedia"), setup:tr("crumbSetup") }; const club = currentSnapshot()?.managed_team_name || currentCareer()?.initial_team_name || "Career"; $("#breadcrumbs").innerHTML = `<button data-crumb="overview">${esc(club)}</button><span>›</span><b>${labels[state.route] || esc(state.route)}</b>`; $$('[data-crumb]').forEach((b: any) => b.onclick = () => navigate(b.dataset.crumb || "overview")); }
 async function refreshCareerBootstrap(preserveSnapshot = true, status?: StatusResponse) {
     const selection = careerSelectionVersion, snapshotId = state.snapshotId;
     const [nextStatus, careers] = await Promise.all([status ?? api<StatusResponse>("/api/status"), api<CareerSummary[]>("/api/careers")]);
@@ -292,7 +322,7 @@ async function render(resetScroll = true, restore?: AtlasHistoryEntry) {
         displayedHistoryEntry = undefined;
         setLoading();
     }
-    const routes: Record<string, (current: () => boolean) => Promise<void>> = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "match-center": renderMatchCenter, schedule: current => renderMatchList("schedule", current), results: current => renderMatchList("results", current), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
+    const routes: Record<string, (current: () => boolean) => Promise<void>> = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "player-comparison": renderPlayerComparison, "match-center": renderMatchCenter, schedule: current => renderMatchList("schedule", current), results: current => renderMatchList("results", current), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
     try {
         await (routes[route] || renderOverview)(isCurrent);
         if (!isCurrent()) return;

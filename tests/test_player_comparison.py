@@ -1,0 +1,68 @@
+import unittest
+import sqlite3
+from unittest.mock import patch
+
+from atlas.player_comparison import _rates, compare_players, comparison_options
+
+
+class ComparisonCoverageTests(unittest.TestCase):
+    def test_per90_uses_minutes_only_from_matches_with_the_metric(self):
+        recorded = [
+            {"minutes_played": 90, "assists": 0},
+            {"minutes_played": 90, "assists": 1},
+            {"minutes_played": 90, "assists": 2},
+            {"minutes_played": 90, "assists": 0},
+            {"minutes_played": 90, "assists": 1},
+        ]
+        missing = [{"minutes_played": 200}, {"assists": 100}, {"minutes_played": 0, "assists": 100}]
+        self.assertEqual(_rates(recorded + missing, "assists"), {"games": 5, "minutes": 450, "value": 0.8})
+        self.assertEqual(_rates(recorded[:-1] + missing, "assists"), {"games": 4, "minutes": 360, "value": None})
+
+    def test_a_short_minute_sample_does_not_qualify_even_with_five_games(self):
+        rows = [{"minutes_played": 89, "saves": 0}] * 5
+        self.assertEqual(_rates(rows, "saves"), {"games": 5, "minutes": 445, "value": None})
+
+    def test_scope_keeps_competitions_and_individual_evidence_separate(self):
+        conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
+        conn.row_factory = sqlite3.Row
+        conn.executescript("""
+            CREATE TABLE roster_states (snapshot_id,team_ea_id,player_ea_id,primary_position);
+            CREATE TABLE player_states (snapshot_id,ea_player_id,display_name,overall,potential,primary_position);
+            CREATE TABLE fixtures (id,career_id,home_team_ea_id,away_team_ea_id,fixture_key,competition_object_id);
+            CREATE TABLE fixture_observations (snapshot_id,fixture_id,date,home_team_name,away_team_name,competition_name,is_completed);
+            CREATE TABLE snapshots (id,career_id,season_index,import_sequence);
+            CREATE TABLE player_match_performances (snapshot_id,player_ea_id,fixture_key,minutes_played,rating,
+                actual_position,actual_position_source,raw_json,artificial_key);
+            CREATE TABLE match_team_detailed_stats (export_id,team_index,team_ea_id);
+            INSERT INTO snapshots VALUES (13,1,0,13),(14,1,0,14);
+            INSERT INTO roster_states VALUES (13,1,31,'ST'),(13,1,32,'ST');
+            INSERT INTO player_states VALUES (13,31,'A',76,83,'ST'),(13,32,'B',73,80,'ST');
+            INSERT INTO fixtures VALUES (21,1,1,2,'league',5),(22,1,1,2,'cup',6),(23,1,1,2,'tomorrow',5);
+            INSERT INTO fixture_observations VALUES (13,21,'2026-04-08','Club','Rival','Liga',1),
+                (13,22,'2026-03-28','Club','Rival','Copa',1),(13,23,'2026-04-14','Club','Rival','Liga',1);
+            INSERT INTO player_match_performances VALUES
+                (13,31,'league',90,99,'ST','career_playerlastmatchhistory_latest_match','{"managed_team_id":"1"}','a'),
+                (13,32,'league',60,7,'ST','career_playerlastmatchhistory_latest_match','{"managed_team_id":"1"}','b'),
+                (14,32,'league',90,10,'ST','career_playerlastmatchhistory_latest_match','{"managed_team_id":"1"}','later');
+            INSERT INTO match_team_detailed_stats VALUES (41,0,1),(42,0,1),(43,0,2);
+        """)
+        snapshot = {"id": 13, "career_id": 1, "season_index": 0, "import_sequence": 13,
+                    "managed_team_ea_id": 1, "career_date": "2026-04-13"}
+        def detail(_conn, _career, player, **_filters):
+            if player == 32:
+                return [{"fixtureKey": "league", "fixtureId": 21, "exportId": 43, "teamIndex": 0,
+                         "stats": {"game_rating": 9, "minutes_played": 90, "goals_derived": 9}}]
+            return [{"fixtureKey": key, "fixtureId": fid, "exportId": eid, "teamIndex": 0,
+                     "stats": {"game_rating": 8, "minutes_played": 91, "goals_derived": goals}}
+                    for key, fid, eid, goals in [("league",21,41,0), ("cup",22,42,5)]]
+        self.assertEqual(comparison_options(conn, snapshot)["months"], ["2026-04", "2026-03"])
+        with patch("atlas.player_comparison.detailed_player_matches", side_effect=detail):
+            result = compare_players(conn, snapshot, 31, 32, competition=5)
+        self.assertEqual(result["fixtureCount"], 1)
+        self.assertEqual(result["sharedFixtures"], [21])
+        self.assertEqual((result["players"][0]["minutes"], result["players"][0]["meanRating"]), (90, 8))
+        self.assertEqual(result["players"][0]["production"]["goals_derived"], {"total": 0, "games": 1})
+        self.assertEqual((result["players"][1]["minutes"], result["players"][1]["meanRating"]), (60, 7))
+        self.assertEqual(result["players"][1]["production"], {})
+        self.assertIsNone(result["metrics"][0]["values"][0]["value"])

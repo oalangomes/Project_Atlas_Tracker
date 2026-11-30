@@ -420,6 +420,20 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         if match:
             self._json(self._match_detail(int(match.group(1)), int(match.group(2))))
             return
+        match = re.fullmatch(r"/api/snapshots/(\d+)/player-comparison", path)
+        if match:
+            from .player_comparison import compare_players, comparison_options
+            with self.state.database.connect() as conn:
+                snap = self._snapshot(conn, int(match.group(1)))
+                if "first" not in query and "second" not in query:
+                    result = comparison_options(conn, snap)
+                else:
+                    competition = query.get("competition", [""])[0]
+                    result = compare_players(conn, snap, int(query.get("first", ["0"])[0]),
+                                             int(query.get("second", ["0"])[0]), query.get("month", [""])[0],
+                                             query.get("position", [""])[0], int(competition) if competition else None)
+                self._json(result)
+            return
         match = re.fullmatch(r"/api/snapshots/(\d+)/players/(\d+)", path)
         if match:
             self._json(self._player(int(match.group(1)), int(match.group(2))))

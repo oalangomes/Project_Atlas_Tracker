@@ -12,6 +12,26 @@ const sources = files.filter(file => file !== "src/app.ts")
     .map(file => fs.readFileSync(path.join(root, file), "utf8")).join("\n");
 const {outputText} = ts.transpileModule(sources, {compilerOptions: {target: ts.ScriptTarget.ES2022}});
 
+test("comparison shows registered production even when one player has no qualified rate", () => {
+    const {run} = app();
+    const result = {
+        careerDate:"2026-04-13", month:"2026-04", fixtureCount:2, sharedFixtures:[4], positions:["ST"], position:"ST",
+        players:[
+            {player_ea_id:12, display_name:"A", registered_position:"ST", appearances:[], observed:[], detailGames:1,
+                production:{goals_derived:{total:0, games:1}}},
+            {player_ea_id:14, display_name:"B", registered_position:"ST", appearances:[], observed:[], detailGames:0},
+        ],
+        metrics:[{metric:"goals_derived", values:[{value:null,games:1,minutes:87},{value:null,games:0,minutes:0}]}],
+    };
+    const markup = run(`comparisonResults(${JSON.stringify(result)}, "EFL League One")`);
+    assert.match(markup, /abril de 2026/);
+    assert.match(markup, /EFL League One/);
+    assert.match(markup, /Jogos com atuação dos dois <b>1<\/b>/);
+    assert.match(markup, /Gols 0 · 1 jogos/);
+    assert.match(markup, /Amostra insuficiente/);
+    assert.doesNotMatch(markup, /Jogador 1 − Jogador 2/);
+});
+
 function app() {
     const page = {innerHTML: "", scrollTop: 0};
     const requests = [];

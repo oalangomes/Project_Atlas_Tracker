@@ -461,7 +461,7 @@ function bindPlayerManualEditor(data: any, player: any): void {
     });
     $$<HTMLButtonElement>("[data-player-stat-delete]", content).forEach(button => button.onclick = async () => {
         if (!confirm("Delete this manual statistics record?")) return;
-        try { await api(`/api/careers/${state.careerId}/manual-data/stats/delete`, { method: "POST", body: JSON.stringify({ id: Number(button.dataset.playerStatDelete) }) }); clearApiCache(); toast("Statistics deleted"); await renderPlayer(); applyIcons(content); bindContent(); }
+        try { await api(`/api/careers/${state.careerId}/manual-data/stats/delete`, { method: "POST", body: JSON.stringify({ id: Number(button.dataset.playerStatDelete) }) }); clearApiCache(); toast("Statistics deleted"); await render(false); }
         catch (error) { toast(error instanceof Error ? error.message : String(error)); }
     });
     form.onsubmit = async event => {
@@ -471,7 +471,7 @@ function bindPlayerManualEditor(data: any, player: any): void {
             saveManualPreferences({competitionId:Number(payload.competitionId),playerStatSeasonId:Number(payload.seasonId)});
             const saved = await api<JsonRecord>(`/api/careers/${state.careerId}/manual-data/stats/save`, { method: "POST", body: JSON.stringify(payload) });
             clearApiCache(); toast(saved.upsertedExisting ? "Existing statistics updated" : "Statistics saved");
-            await renderPlayer(); applyIcons(content); bindContent();
+            await render(false);
         } catch (error) { toast(error instanceof Error ? error.message : String(error)); }
     };
     bindManualKeyboard(form);
@@ -536,12 +536,12 @@ function bindPlayerDevelopmentEditor(data: any, player: any): void {
     });
     $$<HTMLButtonElement>("[data-player-development-delete]", content).forEach(button => button.onclick = async () => {
         if (!confirm("Delete this manual development point?")) return;
-        try { await api(`/api/careers/${state.careerId}/manual-data/development/delete`, {method:"POST",body:JSON.stringify({id:Number(button.dataset.playerDevelopmentDelete)})}); clearApiCache(); toast("Development point deleted"); await renderPlayer(); applyIcons(content); bindContent(); }
+        try { await api(`/api/careers/${state.careerId}/manual-data/development/delete`, {method:"POST",body:JSON.stringify({id:Number(button.dataset.playerDevelopmentDelete)})}); clearApiCache(); toast("Development point deleted"); await render(false); }
         catch (error) { toast(error instanceof Error ? error.message : String(error)); }
     });
     form.onsubmit = async event => {
         event.preventDefault();
-        try { const payload=formPayload(form); saveManualPreferences({developmentStage:payload.stage,developmentSeasonSelection:payload.seasonSelection}); const saved=await api<JsonRecord>(`/api/careers/${state.careerId}/manual-data/development/save`,{method:"POST",body:JSON.stringify(payload)}); clearApiCache(); toast(saved.upsertedExisting ? "Existing development point updated" : "Development point saved"); await renderPlayer(); applyIcons(content); bindContent(); }
+        try { const payload=formPayload(form); saveManualPreferences({developmentStage:payload.stage,developmentSeasonSelection:payload.seasonSelection}); const saved=await api<JsonRecord>(`/api/careers/${state.careerId}/manual-data/development/save`,{method:"POST",body:JSON.stringify(payload)}); clearApiCache(); toast(saved.upsertedExisting ? "Existing development point updated" : "Development point saved"); await render(false); }
         catch (error) { toast(error instanceof Error ? error.message : String(error)); }
     };
     bindManualKeyboard(form);
