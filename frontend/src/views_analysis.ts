@@ -400,7 +400,7 @@ async function renderSeasonReport(): Promise<void> {
     const selected = state.seasonReportSeasonIndex ?? fallback;
     const active = state.seasonReportTab || "temporal";
     if (active === "temporal") {
-        await renderTemporalSeasonReport(selected, isCurrent);
+        await renderTemporalSeasonReport(isCurrent);
         return;
     }
     let d;

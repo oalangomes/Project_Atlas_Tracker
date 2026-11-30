@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from threading import Lock
 from typing import Any
 
-from .commission_prompt_policy import (build_system_prompt, claim_signature, compatible_formations,
+from .commission_prompt_policy import (FORMATION_SLOTS, build_system_prompt, claim_signature, compatible_formations,
                                        is_generic_claim, report_focus, report_subject)
 from .claim_binding import score_claim_bindings
 from .commission_role_policy import (CROSS_ROLE_METRIC_FIELDS, goalkeeper_match_context,
@@ -27,6 +27,7 @@ from .commission_role_policy import (CROSS_ROLE_METRIC_FIELDS, goalkeeper_match_
 from .positions import trusted_actual_position
 from .metric_evidence import fixture_evidence
 from .match_diary import diary_at_fixture
+from .pre_match_selection import APPROACHES, REASONS, fixture_calendar_source, selection_evidence, suggest_lineup, validate_lineup
 from .llm_credentials import load_config
 from .secret_protection import unprotect_secret
 
@@ -1076,9 +1077,10 @@ def _prepare_fixture_briefing(
         if value is not None:
             facts.append({"id": key, "label": label, "value": value, "source": source})
 
+    observation_source = "fixture_observations" if completed_match else fixture_calendar_source(conn)
     row = conn.execute(
-        """SELECT fo.*,f.fixture_key,f.home_team_ea_id,f.away_team_ea_id,f.competition_object_id
-             FROM fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
+        f"""SELECT fo.*,f.fixture_key,f.home_team_ea_id,f.away_team_ea_id,f.competition_object_id
+             FROM {observation_source} fo JOIN fixtures f ON f.id=fo.fixture_id
              WHERE fo.snapshot_id=? AND fo.fixture_id=? AND fo.managed_team_involved=1""",
         (snapshot_id, fixture_id),
     ).fetchone()
@@ -1087,7 +1089,7 @@ def _prepare_fixture_briefing(
     completed = row["is_completed"] == 1
     if completed_match and not completed:
         raise ValueError("Match reports are available only for completed matches.")
-    if not completed_match and completed:
+    if not completed_match and (completed or not row["date"] or row["date"] < snapshot["career_date"]):
         raise ValueError("Preparation reports require an upcoming match.")
     home_team_id = int(row["home_team_ea_id"] or -1)
     away_team_id = int(row["away_team_ea_id"] or -1)
@@ -1104,23 +1106,25 @@ def _prepare_fixture_briefing(
         match["managed_score"] = row["home_score"] if managed_is_home else row["away_score"]
         match["opponent_score"] = row["away_score"] if managed_is_home else row["home_score"]
     fact("match", "Fixture", match, "Atlas fixture calendar")
-    coach_diary = diary_at_fixture(conn, career_id, int(fixture_id), snapshot)
-    if coach_diary:
-        fact("coach_diary", "Coach observation, manually recorded and versioned", {
-            "revision": coach_diary["revision"], "author": coach_diary["author"],
-            "recorded_at": coach_diary["updated_at"], "observed_at": coach_diary["observed_at"],
-            "retrospective_to_snapshot": coach_diary.get("retrospective"),
-            "note": coach_diary["content"].get("note"),
-            "own_formation": coach_diary["ownFormationContext"],
-            "opponent_formation": coach_diary["formationContext"],
-            "own_lineup": coach_diary["content"].get("ownLineup"),
-            "opponent_lineup": coach_diary["content"].get("opponentLineup"),
-        }, "coach-authored manual observation; not extracted from FC26 or independently verified")
+    if completed_match:
+        coach_diary = diary_at_fixture(conn, career_id, int(fixture_id), snapshot)
+        if coach_diary:
+            fact("coach_diary", "Coach observation, manually recorded and versioned", {
+                "revision": coach_diary["revision"], "author": coach_diary["author"],
+                "recorded_at": coach_diary["updated_at"], "observed_at": coach_diary["observed_at"],
+                "retrospective_to_snapshot": coach_diary.get("retrospective"),
+                "note": coach_diary["content"].get("note"),
+                "own_formation": coach_diary["ownFormationContext"],
+                "opponent_formation": coach_diary["formationContext"],
+                "own_lineup": coach_diary["content"].get("ownLineup"),
+                "opponent_lineup": coach_diary["content"].get("opponentLineup"),
+            }, "coach-authored manual observation; not extracted from FC26 or independently verified")
     if row["date"] and opponent_id > 0:
         from .match_competitive_context import pre_match_competitive_context
         competitive = pre_match_competitive_context(
             conn, career_id, snapshot, str(row["date"]), team_id, opponent_id,
-            row["raw_json"] if "raw_json" in row.keys() else None)
+            row["raw_json"] if "raw_json" in row.keys() else None,
+            allow_earlier_table=not completed_match)
         fact("pre_match_competitive_context", "Verified opponent context before this fixture",
              competitive, "same-career, same-season save snapshot strictly before fixture date; "
                           "available roster mean and league identity; table rank only from complete prior fixtures")
@@ -1316,62 +1320,30 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
                     fact("match_player_stats_missing", "Detailed player metrics", "N/D — no linked MatchStats export for this fixture", "Atlas linkage status")
                     scope = f"fixture:{fixture_id}:player:{player_ea_id}"
         else:
-            squad = conn.execute(
-                """SELECT p.ea_player_id,p.display_name,p.primary_position,p.overall
-                     FROM player_states p WHERE p.snapshot_id=? AND p.team_ea_id=? ORDER BY p.display_name""",
-                (snapshot_id, team_id),
-            ).fetchall()
-            loads = conn.execute(
-                """SELECT player_ea_id,date,minutes_played,rating FROM player_match_performances
-                     WHERE snapshot_id=? AND CAST(json_extract(raw_json,'$.managed_team_id') AS INTEGER)=?
-                     ORDER BY date DESC,fixture_key DESC""", (snapshot_id, team_id),
-            ).fetchall()
-            by_player: dict[int, list[dict[str, Any]]] = defaultdict(list)
-            for load in loads:
-                player_key = int(load["player_ea_id"])
-                if len(by_player[player_key]) < 3:
-                    by_player[player_key].append({"minutes": load["minutes_played"], "rating": load["rating"], "date": load["date"]})
-            people = []
-            for player in squad:
-                recent = by_player.get(int(player["ea_player_id"]), [])
-                rated = [float(item["rating"]) for item in recent if item.get("rating") is not None]
-                people.append({"player_ea_id": int(player["ea_player_id"]), "name": player["display_name"],
-                               "position": player["primary_position"], "overall": player["overall"],
-                               "last_3_recorded_appearances": len(recent),
-                               "last_3_minutes": sum(int(item["minutes"] or 0) for item in recent),
-                               "last_3_average_rating": round(sum(rated) / len(rated), 2) if rated else None})
-            # The former coarse defenders/midfielders/forwards counts could approve a
-            # shape without a goalkeeper, wide players or enough distinct CBs.
-            # Slot checks are conservative and do not infer selection or fitness.
+            competitive = next((item["value"] for item in facts if item["id"] == "pre_match_competitive_context"), {})
+            people, selection_context = selection_evidence(conn, snapshot, row, competitive)
             formations = compatible_formations(people)
-            fact("squad", "Current squad and recorded recent load", people, "selected Atlas snapshot and player match ratings")
-            fact("formation_options", "Potential shapes compatible with registered squad positions", formations, "conservative position-slot matching with distinct EA player IDs; NOT a confirmed XI, condition or tactical role")
+            fact("squad", "Professional squad, saved lineup group, recorded minutes and recent ratings", people,
+                 "roster and professional match rating history linked to completed fixtures at the selected cutoff")
+            fact("selection_context", "Competition, stage, opponent rank and calendar for the lineup",
+                 selection_context, "fixture calendar and verifiable standings in the career snapshot")
+            fact("formation_options", "Shapes compatible with registered squad positions", formations,
+                 "eleven distinct players in compatible registered positions")
+            baseline = suggest_lineup(people, selection_context)
+            if baseline:
+                fact("atlas_lineup_baseline", "Atlas rules-based XI for review", {
+                    "shape": baseline["shape"], "approach": baseline["approach"], "factor": baseline["factor"],
+                    "players": [{"player_ea_id": player["player_ea_id"], "slot": player["slot"],
+                                 "reason": player["reason"]} for player in baseline["players"]],
+                }, "Atlas lineup suggestion from the same evidence")
             fact("opponent", "Upcoming opponent", row["away_team_name"] if int(row["home_team_ea_id"] or -1) == team_id else row["home_team_name"], "fixture calendar only; no opponent style inferred")
-            previous = conn.execute(
-                """SELECT fixture_id,date,home_team_name,away_team_name FROM fixture_observations
-                     WHERE snapshot_id=? AND managed_team_involved=1 AND is_completed=1
-                     ORDER BY date DESC LIMIT 1""", (snapshot_id,),
-            ).fetchone()
-            if previous:
-                previous_fact = dict(previous)
-                try:
-                    previous_fact["days_before_selected_fixture"] = (date.fromisoformat(str(row["date"])) - date.fromisoformat(str(previous["date"]))).days
-                except (TypeError, ValueError):
-                    previous_fact["days_before_selected_fixture"] = None
-                fact("previous_fixture", "Most recent completed fixture and recovery interval", previous_fact, "Atlas fixture calendar")
-            following = conn.execute(
-                """SELECT fixture_id,date,home_team_name,away_team_name FROM fixture_observations
-                     WHERE snapshot_id=? AND managed_team_involved=1 AND COALESCE(is_completed,0)<>1 AND date>?
-                     ORDER BY date ASC LIMIT 1""", (snapshot_id, row["date"]),
-            ).fetchone()
-            if following:
-                following_fact = dict(following)
-                try:
-                    following_fact["days_after_selected_fixture"] = (date.fromisoformat(str(following["date"])) - date.fromisoformat(str(row["date"]))).days
-                except (TypeError, ValueError):
-                    following_fact["days_after_selected_fixture"] = None
-                fact("following_fixture", "Next fixture after this match", following_fact, "Atlas fixture calendar")
-        if mode == "match":
+            for key, gap in (("previous_fixture", "days_since_previous_game"),
+                             ("following_fixture", "days_until_following_game")):
+                if selection_context[key]:
+                    fact(key, "Adjacent fixture in the club calendar",
+                         {**selection_context[key], "days_from_selected_fixture": selection_context[gap]},
+                         "Atlas fixture calendar")
+        if mode in {"match", "next_match"}:
             scope = f"fixture:{fixture_id}"
     elif mode == "youth_development":
         if player_ea_id is None:
@@ -3967,6 +3939,9 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
             (career_id, snapshot_id, mode, scope, cached_model, source_hash,
              json.dumps(value, ensure_ascii=False, sort_keys=True)))
         return value
+    if mode == "next_match" and not context.get("allowed_formations"):
+        return {"available": False, "fallback": True, "cached": False,
+                "message": "O elenco deste corte não preenche onze vagas em uma formação suportada."}
     if provider == "ollama":
         tags = ollama_models(timeout=2.0)
         if not tags.get("available") or selected not in tags.get("models", []):
@@ -4034,15 +4009,31 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
     elif mode in PLAYER_REPORT_MODES:
         system += (" This is an accumulated individual report. Keep conclusions about the selected player, their recorded position and their own comparable history. Do not convert team totals into individual contribution.")
     system += (" Ask for more context only when a specific qualitative answer from the coach could materially change the interpretation or recommendation and Atlas does not record it. Ask only about coach-only context such as intended instructions, tactical plan, or an observed adjustment. Never ask the coach to supply performance statistics, recent or historical results, player minutes, goals, xG, shots, ratings, or other figures; these are Atlas data questions, not coach-context questions. Continue with a qualified analysis when no coach-only answer is needed. Return at most two concise information_requests, each with question and reason, in the selected language; return an empty list when there is no material coach-context gap. Treat coach_context as unverified user narrative, never as an imported Atlas statistic. If coach_context is supplied, use it only for the stated context and label any use as coach-provided. If six coach answers are already present, return no more requests.")
-    system += (" Treat coach_diary as a dated, attributed manual observation. It is not an FC26 export. An estimated opponent formation is a hypothesis, and an indeterminate formation is unknown. A retrospectively recorded note was not known at the selected snapshot. Never infer a complete formation from a defensive line or an incomplete XI.")
     allowed_shapes = context.get("allowed_formations") or []
     formation_schema = {"type": "null"}
     if mode == "next_match" and allowed_shapes:
-        formation_schema = {"type": "object", "additionalProperties": False,
-                            "properties": {"shape": {"type": "string", "enum": allowed_shapes},
-                                           "reason": {"type": "string", "maxLength": 500},
-                                           "fact_refs": {"type": "array", "items": {"type": "string"}, "minItems": 1}},
-                            "required": ["shape", "reason", "fact_refs"]}
+        system += (
+            " For this request, review atlas_lineup_baseline and keep it if justified. Return formation with an"
+            " approach: continuity for high-stakes documented games, rotation for short calendar intervals where"
+            " position peers merit a chance, or balanced otherwise. Use only registered roster IDs, each once."
+            " List players in the exact slot order supplied in lineup_slots. Select reason recent_form only with"
+            " at least 3 rated appearances and 180 rated minutes, recent_load only for a lower recorded minute"
+            " total than a position-compatible saved starter in the same window, or position otherwise."
+            " Do not equate earlier meetings with rivalry, missing minutes with rest, or calendar gaps with fatigue."
+        )
+        formation_schema = {
+            "type": "object", "additionalProperties": False,
+            "properties": {
+                "shape": {"type": "string", "enum": allowed_shapes},
+                "approach": {"type": "string", "enum": list(APPROACHES)},
+                "players": {"type": "array", "minItems": 11, "maxItems": 11, "items": {
+                    "type": "object", "additionalProperties": False,
+                    "properties": {"player_ea_id": {"type": "integer"}, "reason": {"type": "string", "enum": list(REASONS)}},
+                    "required": ["player_ea_id", "reason"],
+                }},
+            },
+            "required": ["shape", "approach", "players"],
+        }
     claim_schema = {"type": "object", "additionalProperties": False,
                     "properties": {"text": {"type": "string", "maxLength": 500},
                                    "kind": {"type": "string", "enum": ["fact", "inference", "hypothesis"]},
@@ -4070,7 +4061,10 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                        "required": ["summary", "observations", "recommendations", "strengths", "development_areas", "training_suggestions", "formation", "information_requests"]}
     if mode == "match_player":
         _apply_match_player_fact_contract(response_schema, claim_schema)
-    prompt_text = json.dumps(prompt_evidence(context), ensure_ascii=False, sort_keys=True)
+    projected = prompt_evidence(context)
+    if mode == "next_match":
+        projected["lineup_slots"] = {shape: FORMATION_SLOTS[shape] for shape in allowed_shapes}
+    prompt_text = json.dumps(projected, ensure_ascii=False, sort_keys=True)
     failover_note = ""
     try:
         timeout = min(300.0, max(20.0, float(os.environ.get("ATLAS_OLLAMA_TIMEOUT_SECONDS", "240"))))
@@ -4236,20 +4230,12 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
         if deterministic_note:
             report["commission_note"] = deterministic_note
         formation = report.get("formation")
-        report["formation"] = formation
-        if mode != "next_match":
-            report["formation"] = None
-        elif formation is not None:
-            allowed = set(context.get("allowed_formations") or [])
-            if not isinstance(formation, dict) or formation.get("shape") not in allowed:
-                report["formation"] = None
-            else:
-                reason = formation.get("reason") if isinstance(formation.get("reason"), str) else ""
-                forbidden = ("disponibilidade", "disponível", "lesão", "suspensão", "fisicamente", "fadiga", "cansaço", "confiabilidade baixa")
-                if any(term in reason.casefold() for term in forbidden):
-                    reason = "Esquema compatível com as posições registradas; o Atlas não confirma condição física ou disponibilidade."
-                report["formation"] = {"shape": formation["shape"], "reason": reason[:500],
-                                       "fact_refs": [item for item in ("formation_options", "squad") if item in valid_ids]}
+        report["formation"] = None
+        if mode == "next_match":
+            squad = _report_fact_map(context)["squad"]
+            report["formation"] = validate_lineup(formation, squad, allowed_shapes)
+            if report["formation"] is None:
+                raise ValueError("O provedor não devolveu um XI válido para o elenco e as posições do corte.")
         accepted_claims += int(report.get("formation") is not None)
         validation = {"method": "source-reference, evidence-scope, and objective-contradiction checks",
                       "accepted_claims": accepted_claims, "rejected_claims": rejected_claims,

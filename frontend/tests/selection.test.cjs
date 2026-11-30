@@ -29,6 +29,67 @@ function app() {
     return {page, requests, run};
 }
 
+test("historical line-ups, missing presets and feed counts retain their own source and date", () => {
+    const {run} = app();
+    const lineup = run(`renderSavedSquadLineup([{ea_player_id:7,display_name:"Goleiro",teamsheet_slot_raw:0}], "2026-03-29")`);
+    assert.match(lineup, /<summary>Escalação gravada · 29\/03\/2026/);
+    assert.match(lineup, /Dados parciais/);
+    assert.match(run("savedTacticsMarkup(null, [])"), /Nenhuma predefinição tática registrada neste corte/);
+    const tactics = run(`savedTacticsMarkup({source:{observedCareerDate:"2026-03-29"}, sheets:[
+        {name:"Equipe A",presets:[]}, {name:"Equipe B",presets:[{name:"Ofensiva",players:[]}]}
+    ]}, [])`);
+    assert.match(tactics, /Equipe A[\s\S]*Sem predefinições registradas nesta escalação/);
+    assert.match(tactics, /Ofensiva[\s\S]*XI completo indisponível/);
+    assert.match(run("careerFeedMarkup(null)"), /Nenhum registro do feed disponível até este corte/);
+    const feed = run(`careerFeedMarkup({source:{observedCareerDate:"2026-03-25"},
+        records:[{category:"news",key:"&code",count:4}],countsByCategory:{news:4}})`);
+    assert.match(feed, /Captura do feed em 25\/03\/2026/);
+    assert.match(feed, /texto e a data de cada ocorrência são indisponíveis/);
+    assert.match(feed, /Notícias · 4 ocorrências/);
+    assert.match(feed, /&amp;code/);
+});
+
+test("preview opens earlier meetings at the observation and shows the saved squad separately", async () => {
+    const {page, requests, run} = app();
+    run('state.route = "match"; state.routeData = {id: 18};');
+    const render = run("renderMatch(() => true)");
+    requests[0].resolve({
+        snapshot: {id: 113, managed_team_ea_id: 2, managed_team_name: "Away", career_date: "2026-03-20"},
+        match: {fixture_id: 18, is_completed: 0, home_team_ea_id: 1, away_team_ea_id: 2,
+            date: "2026-03-22", home_team_name: "Home", away_team_name: "Away"},
+        preMatch: {meetings: [{fixture_id: 6, home_team_name: "Away", away_team_name: "Home",
+            home_score: 1, away_score: 0, date: "2025-12-03", competition_name: "Cup"}],
+            recent: [], opponentRecent: [{fixture_id: 8, home_team_ea_id: 1, away_team_ea_id: 3, date: "2026-03-19",
+                home_team_name: "Home", away_team_name: "Other", home_score: 2, away_score: 0, competition_name: "League One"}],
+            savedSquad: [{ea_player_id: 7, display_name: "Defender", teamsheet_slot_raw: 3}],
+            selectionContext: {competition: "League One", league_calendar_order: 39, opponent_rank: 6,
+                opponent_league: "League One", opponent_table: {position: 6, points: 65, matches_played: 40,
+                    as_of_career_date: "2026-03-18"}, recent_team_game_count: 5,
+                following_fixture: {fixture_id: 19, home_team_name: "Away", away_team_name: "Other", date: "2026-03-25"},
+                days_until_following_game: 3},
+            suggestedLineup: {shape: "4-4-2", approach: "rotation", factor: "short_interval",
+                players: [{player_ea_id: 9, name: "Forward", slot: "ST", saved_group: "bench",
+                    reason: "recent_load", recorded_minutes_last_team_games: 160, recorded_appearances_last_team_games: 3}]}
+        },
+    });
+    await render;
+    assert.equal(requests.length, 1);
+    assert.match(page.innerHTML, /Pré-jogo/);
+    assert.match(page.innerHTML, /Confrontos anteriores/);
+    assert.match(page.innerHTML, /data-match="6" data-observation-snapshot="113"[^>]*>Away 1 × 0 Home/);
+    assert.match(page.innerHTML, /Contexto da partida[\s\S]*?Classificação de liga[\s\S]*?>#6<[\s\S]*?65 pts[\s\S]*?18\/03\/2026/);
+    assert.match(page.innerHTML, /Jogo seguinte · 3 dias[\s\S]*?data-match="19"/);
+    assert.match(page.innerHTML, /Forma recente[\s\S]*?preview-outcome won[\s\S]*?Home 2 × 0 Other/);
+    assert.match(page.innerHTML, /data-player="7"[^>]*>Defender/);
+    assert.match(page.innerHTML, /XI sugerido pelo Atlas/);
+    assert.match(page.innerHTML, /Banco → titular/);
+    assert.match(page.innerHTML, /Rivalidade sem registro/);
+    assert.match(page.innerHTML, /data-mode="next_match"[\s\S]*?data-snapshot-id="113" data-fixture-id="18"/);
+    assert.doesNotMatch(page.innerHTML, /p0-match-players|data-mode="match"/);
+    assert.match(run('participationCoverageMarkup(2, {home_team_ea_id:1, home_team_name:"Home", away_team_ea_id:2, away_team_name:"Away"})'),
+        /Home \(Sem registro\).*Away \(Registrada\)/);
+});
+
 test("a basic result renders its score and separates unknown appearances without contacting the commission", async () => {
     const {page, requests, run} = app();
     run('state.route = "match"; state.routeData = {id: 17};');
@@ -97,4 +158,96 @@ test("the match table preserves distinct sources and missing values", () => {
     assert.equal(run("appearanceValue(null, 8.1, 1)"), "8,1");
     assert.equal(run("appearanceValue(null, null, 1)"), "–");
     assert.match(run('matchComparisonRow("Shots", null, 0)'), /class="left">–<.*<strong>0<\/strong>/s);
+});
+
+test("a slower snapshot list cannot replace the new career's list or clock", async () => {
+    const {requests, run} = app();
+    const first = run("loadSnapshots()");
+    const next = run("state.careerId = 2; loadSnapshots()");
+    requests[2].resolve([{id: 200}]);
+    requests[3].resolve({snapshotId: 200});
+    await next;
+    requests[0].resolve([{id: 119}]);
+    requests[1].resolve({snapshotId: 119});
+    await first;
+    assert.equal(run("state.snapshotId"), 200);
+    assert.equal(run("state.careerClock.snapshotId"), 200);
+});
+
+test("a rotation fixture retains its observation and a different cutoff discards that reference", () => {
+    const {requests, run} = app();
+    run(`state.snapshots[0].import_sequence = 112; state.snapshots[1].import_sequence = 118;
+        state.snapshotId = 119; state.route = "match";
+        state.routeData = {id: 1707, cutoffSnapshotId: 119, observationSnapshotId: 113};
+        void render();`);
+    assert.equal(requests[0].path, "/api/snapshots/113/matches/1707");
+    assert.equal(run("state.snapshotId"), 119);
+    run("state.routeData.cutoffSnapshotId = 113; void render();");
+    assert.equal(requests[1].path, "/api/snapshots/119/matches/1707");
+});
+
+test("back and forward recover the report, match team, open appearance and point of return", async () => {
+    const {page, run} = app();
+    const fixtures = {dataset: {historyDetail: "fixtures"}, open: true};
+    const appearance = {dataset: {historyDetail: "appearance-23"}, open: true};
+    const target = {focus() { this.focused = true; }};
+    let activeTeam = "primary";
+    let viewed = [];
+    page.querySelectorAll = selector => {
+        if (selector.includes("[data-match=") || selector.includes("[data-player=")) return [target];
+        return selector.endsWith("[open]") ? viewed.filter(item => item.open) : viewed;
+    };
+    page.querySelector = selector => {
+        if (selector === "[data-match-performance-team].active") return {dataset: {matchPerformanceTeam: activeTeam}};
+        if (selector === '[data-match-performance-team="secondary"]') return {click: () => { activeTeam = "secondary"; }};
+        if (selector === '[data-match="17"]' || selector === '[data-match-performance-panel="secondary"] [data-player="23"]') return target;
+        return null;
+    };
+    run(`const CSS = {escape: value => value};
+        closeSearch = updateSystemUi = setActiveNav = renderBreadcrumbs = () => {};
+        renderSeasonReport = renderPlayer = renderMatch = async () => {};
+        state.snapshotId = 119; navigate("season-report");`);
+    const settled = () => new Promise(resolve => setImmediate(resolve));
+    await settled();
+    page.scrollTop = 620;
+    viewed = [fixtures];
+    run(`temporalContext = {key:"1:119", selection:{mode:"month",month:"2026-03"},search:"sorinola"};
+        navigate("match", {id:17}, true, {dataset:{match:"17"}, closest:()=>null});`);
+    await settled();
+    activeTeam = "secondary";
+    page.scrollTop = 387;
+    viewed = [appearance];
+    run(`navigate("player", {id:23,tab:"overview"}, true, {dataset:{player:"23"},
+        closest:()=>({dataset:{matchPerformancePanel:"secondary"}})});`);
+    await settled();
+    run('selectSnapshot(113);');
+    await settled();
+    run(`temporalContext = null; state.seasonReportTab = "squad"; goHistory(-1);`);
+    appearance.open = false;
+    activeTeam = "primary";
+    await settled();
+    assert.equal(run("state.snapshotId"), 119);
+    assert.equal(run("state.routeData.id"), 17);
+    assert.equal(page.scrollTop, 387);
+    assert.equal(activeTeam, "secondary");
+    assert.equal(appearance.open, true);
+    assert.equal(target.focused, true);
+
+    run("goHistory(-1)");
+    target.focused = false;
+    fixtures.open = false;
+    viewed = [fixtures];
+    await settled();
+    assert.equal(run("state.seasonReportTab"), "temporal");
+    assert.equal(run("temporalContext.selection.month"), "2026-03");
+    assert.equal(run("temporalContext.search"), "sorinola");
+    assert.equal(fixtures.open, true);
+    assert.equal(target.focused, true);
+    assert.equal(page.scrollTop, 620);
+    run("goHistory(1)");
+    await settled();
+    run("goHistory(1)");
+    await settled();
+    assert.equal(run("state.snapshotId"), 113);
+    assert.equal(run("state.routeData.id"), 23);
 });

@@ -48,7 +48,8 @@ def _prior_league_table(conn: Any, career_id: int, snapshot_id: int, snapshot_da
 
 def pre_match_competitive_context(conn: Any, career_id: int, snapshot: Any,
                                   match_date: str, managed_team_id: int,
-                                  opponent_team_id: int, fixture_raw: str | None = None) -> dict[str, Any]:
+                                  opponent_team_id: int, fixture_raw: str | None = None, *,
+                                  allow_earlier_table: bool = False) -> dict[str, Any]:
     """Use the last same-season snapshot strictly before the fixture date."""
     result: dict[str, Any] = {
         "available": False, "match_date": match_date, "as_of_snapshot_id": None,
@@ -99,17 +100,32 @@ def pre_match_competitive_context(conn: Any, career_id: int, snapshot: Any,
 
     managed, opponent = club(managed_team_id), club(opponent_team_id)
     result["managed_team"], result["opponent"] = managed, opponent
-    tables: dict[int, dict[int, dict[str, Any]]] = {}
+    earlier = []
+    if allow_earlier_table:
+        earlier = conn.execute(
+            """SELECT id,career_date FROM snapshots
+               WHERE career_id=? AND season_index=? AND import_sequence<=? AND id<>?
+                 AND career_date<? AND career_date>=date(?,'-14 days')
+               ORDER BY career_date DESC,import_sequence DESC,id DESC LIMIT 12""",
+            (career_id, snapshot["season_index"], snapshot["import_sequence"], prior_id, match_date, prior["career_date"]),
+        ).fetchall()
+    tables: dict[int, tuple[dict[int, dict[str, Any]], Any]] = {}
     for team in (managed, opponent):
         league_id, league_name = team.get("league_ea_id"), team.get("league_name")
         if league_id is None or not league_name:
             continue
         if league_id not in tables:
-            tables[league_id] = _prior_league_table(conn, career_id, prior_id, str(prior["career_date"]),
-                                                    league_id, league_name)
-        position = tables[league_id].get(team["team_ea_id"])
+            for checkpoint in (prior, *earlier):
+                table = _prior_league_table(conn, career_id, int(checkpoint["id"]), str(checkpoint["career_date"]),
+                                            league_id, league_name)
+                if table:
+                    break
+            tables[league_id] = table, checkpoint
+        table, checkpoint = tables[league_id]
+        position = table.get(team["team_ea_id"])
         if position and position["position"] is not None:
-            team["league_table"] = position
+            team["league_table"] = {**position, "as_of_career_date": checkpoint["career_date"],
+                                    "as_of_snapshot_id": checkpoint["id"]}
     opponent_table = opponent.get("league_table") or {}
     result["opponent_table_position"] = opponent_table.get("position")
     if result["opponent_table_position"] is not None:

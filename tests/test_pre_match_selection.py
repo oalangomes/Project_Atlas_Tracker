@@ -1,0 +1,92 @@
+import json
+import sqlite3
+import unittest
+from unittest.mock import MagicMock, patch
+
+from atlas.commission import get_commission_report
+from atlas.commission_prompt_policy import FORMATION_SLOTS
+from atlas.pre_match_selection import _match_approach, suggest_lineup, validate_lineup
+
+
+def lineup_evidence():
+    positions = ("GK", "LB", "CB", "CB", "RB", "CM", "CM", "CM", "LW", "ST", "RW", "ST")
+    return [{
+        "player_ea_id": idx, "name": f"Player {idx}", "position": position, "overall": 70,
+        "saved_group": "starter" if idx <= 11 else "bench",
+        "recorded_minutes_last_team_games": 410 if idx <= 11 else 175,
+        "recent_average_rating": 6.5 if idx <= 11 else 8.0,
+        "recent_rated_appearances": 4, "recent_rated_minutes": 250,
+        "observed_positions": [],
+    } for idx, position in enumerate(positions, 1)]
+
+
+def match_evidence(**changes):
+    return {"phase": None, "league_calendar_order": 30, "competition": "League One",
+            "opponent_league": "League One", "own_rank": 8, "opponent_rank": 10,
+            "identified_knockout_cup": False, "days_since_previous_game": 4,
+            "days_until_following_game": 5, **changes}
+
+
+class PreMatchSelectionTests(unittest.TestCase):
+    def test_earns_a_start_against_a_peer_with_more_minutes(self):
+        squad = lineup_evidence()
+        context = match_evidence(days_until_following_game=3)
+        result = suggest_lineup(squad, context)
+        self.assertEqual(result, suggest_lineup(list(reversed(squad)), context))
+        self.assertEqual((result["approach"], result["factor"]), ("rotation", "short_interval"))
+        self.assertEqual(len({p["player_ea_id"] for p in result["players"]}), 11)
+        self.assertEqual(tuple(p["slot"] for p in result["players"]), FORMATION_SLOTS[result["shape"]])
+        reserve = next(p for p in result["players"] if p["player_ea_id"] == 12)
+        self.assertEqual((reserve["reason"], reserve["load_reference"]["player_ea_id"]), ("recent_load", 10))
+
+    def test_verified_phase_or_table_preserves_continuity_even_with_a_tight_calendar(self):
+        self.assertEqual(_match_approach(match_evidence(phase="Semifinal", days_until_following_game=3)),
+                         ("continuity", "knockout_phase"))
+        self.assertEqual(_match_approach(match_evidence(own_rank=1, opponent_rank=6)), ("continuity", "top_six_match"))
+        self.assertEqual(_match_approach(match_evidence(own_rank=1, opponent_rank=None)), ("balanced", "standard"))
+        self.assertEqual(_match_approach(match_evidence(identified_knockout_cup=True)),
+                         ("continuity", "domestic_knockout_cup"))
+
+    def test_rejects_unknown_duplicate_or_incompatible_player_and_downgrades_short_sample(self):
+        squad = lineup_evidence()
+        squad[-1].update(recent_rated_appearances=2, recent_rated_minutes=70,
+                         recorded_minutes_last_team_games=None)
+        picks = [{"player_ea_id": index, "reason": "recent_load"} for index in range(1, 12)]
+        picks[9]["player_ea_id"] = 12
+        formation = {"shape": "4-3-3", "approach": "rotation", "players": picks}
+        self.assertEqual(validate_lineup(formation, squad, ["4-3-3"])["players"][9]["reason"], "position")
+        for invalid in (99, 2, 10):
+            picks[0]["player_ea_id"] = invalid
+            self.assertIsNone(validate_lineup(formation, squad, ["4-3-3"]))
+
+    def test_ai_review_validates_ids_and_reuses_successful_response(self):
+        conn = sqlite3.connect(":memory:")
+        conn.row_factory = sqlite3.Row
+        self.addCleanup(conn.close)
+        conn.executescript("""
+            CREATE TABLE snapshots (id INTEGER PRIMARY KEY, career_id INTEGER,
+                season_index INTEGER, import_sequence INTEGER);
+            INSERT INTO snapshots VALUES (7,1,0,1);
+        """)
+        squad = lineup_evidence()
+        baseline = suggest_lineup(squad, match_evidence())
+        facts = [{"id": "squad", "value": squad}, {"id": "selection_context", "value": match_evidence()}]
+        context = {"facts": facts, "mode": "next_match", "allowed_formations": ["4-3-3"]}
+        picks = [{"player_ea_id": p["player_ea_id"], "reason": p["reason"]} for p in baseline["players"]]
+        formation = {"shape": baseline["shape"], "approach": baseline["approach"], "players": picks}
+        model_response = MagicMock()
+        request_read = model_response.__enter__.return_value.read
+        with patch("atlas.commission._briefing_facts", return_value=(context, ["squad", "selection_context"], "fixture:10")), \
+             patch("atlas.commission.resolve_report_model", return_value=("ollama", "test-model", "")), \
+             patch("atlas.commission.ollama_models", return_value={"available": True, "models": ["test-model"]}), \
+             patch("atlas.commission.urllib.request.urlopen", return_value=model_response) as provider:
+            invalid = {"formation": {**formation, "players": [{**picks[0], "player_ea_id": 1234}, *picks[1:]]}}
+            request_read.return_value = json.dumps({"message": {"content": json.dumps(invalid)}}).encode()
+            self.assertFalse(get_commission_report(conn, 1, 7, "next_match", fixture_id=10)["available"])
+            request_read.return_value = json.dumps({"message": {"content": json.dumps({"formation": formation})}}).encode()
+            generated = get_commission_report(conn, 1, 7, "next_match", fixture_id=10)
+            self.assertTrue(generated["available"], generated.get("message"))
+            self.assertEqual(len(generated["report"]["formation"]["players"]), 11)
+            cached = get_commission_report(conn, 1, 7, "next_match", fixture_id=10)
+            self.assertTrue(cached["cached"])
+            self.assertEqual(provider.call_count, 2)

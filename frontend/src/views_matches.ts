@@ -1,6 +1,11 @@
-async function renderMatchCenter() { const d = await api(`/api/snapshots/${state.snapshotId}/matches`), recent = d.completed.slice(-5).reverse(), upcoming = d.upcoming.slice(0, 5), form = d.completed.slice(-10).map((m: any) => resultCode(m.managed_team_result)); const next = upcoming[0]; content.innerHTML = `<div class="content-inner">${pageHead("Match Center", "Schedule, results and available match data", `<button class="button" data-route="schedule">Schedule</button><button class="button" data-route="results">Results</button>`)}<div class="grid metrics">${metric("Played", num(d.completed.length), "completed matches")}${metric("Open", num(d.upcoming.length), "upcoming matches", "blue")}${metric("Last 5", form.slice(-5).map(resultPill).join(" "), "across all competitions")}${metric("Last 10", form.map((c: any) => c).join(" · "), "Form sequence")}${metric("Competitions", num(d.competitions.length), "featuring your club", "green")}</div>${next ? `<section class="card fixture-hero"><div class="fixture-meta">NEXT MATCH · ${competitionLink(next.competition_object_id, next.competition_name)} · ${dateText(next.date)} ${esc(timeText(next.time))}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(next.homeIdentity, next.home_team_name, "fixture-club-logo")}<h2>${clubLink(next.home_team_ea_id, next.home_team_name)}</h2></div><div class="fixture-score">VS<small>${matchLink(next.fixture_id, "Open match")}</small></div><div class="fixture-club">${identityLogo(next.awayIdentity, next.away_team_name, "fixture-club-logo")}<h2>${clubLink(next.away_team_ea_id, next.away_team_name)}</h2></div></div></section>` : ""}<div class="grid two-col" style="margin-top:14px"><section class="card"><header class="card-header"><h2>Recent results</h2><button class="entity-link" data-route="results">All</button></header>${renderMatchRows(recent)}</section><section class="card"><header class="card-header"><h2>Upcoming matches</h2><button class="entity-link" data-route="schedule">All</button></header>${renderMatchRows(upcoming)}</section></div><section class="card" style="margin-top:14px"><header class="card-header"><h2>Competition status</h2></header><div class="card-body grid competition-grid">${d.competitions.map((c: any) => `<button class="competition-card card" data-competition="${c.competition_object_id}"><div class="competition-top">${identityLogo(c.identity, c.competition_name, "competition-logo-card")}<div><h3>${esc(c.competition_name)}</h3><p>${num(c.completed)} of ${num(c.total)} completed</p></div></div></button>`).join("")}</div></section></div>`; }
-async function renderMatchList(mode: any) {
+async function renderMatchCenter(isCurrent: () => boolean) {
     const d = await api(`/api/snapshots/${state.snapshotId}/matches`);
+    if (!isCurrent()) return;
+    const recent = d.completed.slice(-5).reverse(), upcoming = d.upcoming.slice(0, 5), form = d.completed.slice(-10).map((m: any) => resultCode(m.managed_team_result));
+    const next = upcoming[0]; content.innerHTML = `<div class="content-inner">${pageHead("Match Center", "Schedule, results and available match data", `<button class="button" data-route="schedule">Schedule</button><button class="button" data-route="results">Results</button>`)}<div class="grid metrics">${metric("Played", num(d.completed.length), "completed matches")}${metric("Open", num(d.upcoming.length), "upcoming matches", "blue")}${metric("Last 5", form.slice(-5).map(resultPill).join(" "), "across all competitions")}${metric("Last 10", form.map((c: any) => c).join(" · "), "Form sequence")}${metric("Competitions", num(d.competitions.length), "featuring your club", "green")}</div>${next ? `<section class="card fixture-hero"><div class="fixture-meta">NEXT MATCH · ${competitionLink(next.competition_object_id, next.competition_name)} · ${dateText(next.date)} ${esc(timeText(next.time))}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(next.homeIdentity, next.home_team_name, "fixture-club-logo")}<h2>${clubLink(next.home_team_ea_id, next.home_team_name)}</h2></div><div class="fixture-score">VS<small>${matchLink(next.fixture_id, "Open match")}</small></div><div class="fixture-club">${identityLogo(next.awayIdentity, next.away_team_name, "fixture-club-logo")}<h2>${clubLink(next.away_team_ea_id, next.away_team_name)}</h2></div></div></section>` : ""}<div class="grid two-col" style="margin-top:14px"><section class="card"><header class="card-header"><h2>Recent results</h2><button class="entity-link" data-route="results">All</button></header>${renderMatchRows(recent)}</section><section class="card"><header class="card-header"><h2>Upcoming matches</h2><button class="entity-link" data-route="schedule">All</button></header>${renderMatchRows(upcoming)}</section></div><section class="card" style="margin-top:14px"><header class="card-header"><h2>Competition status</h2></header><div class="card-body grid competition-grid">${d.competitions.map((c: any) => `<button class="competition-card card" data-competition="${c.competition_object_id}"><div class="competition-top">${identityLogo(c.identity, c.competition_name, "competition-logo-card")}<div><h3>${esc(c.competition_name)}</h3><p>${num(c.completed)} of ${num(c.total)} completed</p></div></div></button>`).join("")}</div></section></div>`; }
+async function renderMatchList(mode: any, isCurrent: () => boolean) {
+    const d = await api(`/api/snapshots/${state.snapshotId}/matches`);
+    if (!isCurrent()) return;
     const source = mode === "results" ? d.completed.slice().reverse() : d.upcoming;
     const comps: JsonRecord[] = Array.from(new Map<number, JsonRecord>(d.competitions.map((c: JsonRecord) => [Number(c.competition_object_id), c] as [number, JsonRecord])).values());
     const rows = state.matchCompetition === "all" ? source : source.filter((m: any) => String(m.competition_object_id) === String(state.matchCompetition));
@@ -20,7 +25,7 @@ async function renderMatchList(mode: any) {
         <td class="center">${m.is_completed ? resultPill(m.managed_team_result) : statusBadge("Scheduled")}${m.detailedStatsAvailable ? `<small class="table-subline">${statusBadge("FC26 Detail","good")}</small>` : ""}</td>
         <td>${matchLink(m.fixture_id, "Details")}</td>
       </tr>`))}</section></div>`;
-    $("#matchCompetition", content).onchange = (e: any) => { state.matchCompetition = e.target.value; renderMatchList(mode); };
+    $("#matchCompetition", content).onchange = (e: any) => { state.matchCompetition = e.target.value; void render(false); };
 }
 const detailedStatLabels:Record<string,string>={
     goals_derived:"Goals",assists:"Assists",npk_expected_goals:"NPK-xG",expected_assists:"xA",shots:"Shots",shots_on_target:"Shots on target",shots_off_target_derived:"Off target",shots_blocked:"Blocked shots",key_passes:"Key passes",assists_from_shots:"Shot Assists",assists_from_dummy:"Dummy Assists",fk_goals:"Free-kick goals",pk_goals:"Penalty goals",offsides:"Offsides",offsides_caused:"Offsides caused",corners_won:"Corners won",
@@ -93,7 +98,7 @@ function detailedPlayerDrawer(p:any,analysis="",goalkeeperContext="",playerNames
     groups.splice(1, 0, {label: passingLabels.group, keys: [...detailedPassingKeys, ...extraPassingKeys]});
     const stats = {...savedStats, ...s};
     for (const key of extraPassingKeys) stats[key] = s[key] ?? extraPassing[key];
-    return `<details class="match-player-details"><summary>${esc(summary)}</summary>${goalkeeperContext}${hasDetailed&&!goalkeeperContext?`<div class="match-context-strip">${context.map((x:any)=>`<div><span>${esc(x[0])}</span><strong>${esc(x[1])}</strong></div>`).join("")}</div>`:""}<div class="detailed-stat-groups">${participation}${groups.map(g=>{const items=g.keys.filter((k:string)=>stats[k]!=null);return items.length?`<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${items.map((k:string)=>`<div><span>${esc(labels[k]||k)}</span><strong>${detailedStatText(k,stats[k])}</strong></div>`).join("")}</div>`:"";}).join("")}</div>${analysis}</details>`;
+    return `<details class="match-player-details" data-history-detail="appearance-${Number(p.player_ea_id)}"><summary>${esc(summary)}</summary>${goalkeeperContext}${hasDetailed&&!goalkeeperContext?`<div class="match-context-strip">${context.map((x:any)=>`<div><span>${esc(x[0])}</span><strong>${esc(x[1])}</strong></div>`).join("")}</div>`:""}<div class="detailed-stat-groups">${participation}${groups.map(g=>{const items=g.keys.filter((k:string)=>stats[k]!=null);return items.length?`<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${items.map((k:string)=>`<div><span>${esc(labels[k]||k)}</span><strong>${detailedStatText(k,stats[k])}</strong></div>`).join("")}</div>`:"";}).join("")}</div>${analysis}</details>`;
 }
 function matchComparisonRow(label:string,left:any,right:any,format:(v:any)=>string=(v:any)=>num(v)):string {
     const home = Number(left), away = Number(right);
@@ -217,13 +222,274 @@ function goalkeeperPlayerContext(side:any,keeper:any,interpretationLimit:string)
     </section>`;
 }
 
-async function renderMatch() {
-    const {snapshotId, routeData} = state;
-    const isCurrent = () => state.route === "match" && state.routeData === routeData && state.snapshotId === snapshotId;
+function matchHistoryLabels() {
+    const labels = {
+        "pt-BR": {preview:"Pré-jogo", scheduled:"Agendado", center:"Central de partidas", meetings:"Confrontos anteriores", recent:"Últimos jogos", through:"Corte da carreira", noMeeting:"Nenhum confronto anterior registrado neste calendário.", noRecent:"Sem resultados anteriores neste corte.", penalties:"pênaltis", participation:"Participação no arquivo da carreira", recorded:"Registrada", unavailable:"Sem registro"},
+        "en-GB": {preview:"Match preview", scheduled:"Scheduled", center:"Match centre", meetings:"Previous meetings", recent:"Recent results", through:"Career data as of", noMeeting:"No previous meeting recorded in this calendar.", noRecent:"No earlier results at this cutoff.", penalties:"penalties", participation:"Career file participation", recorded:"Recorded", unavailable:"No record"},
+        "es-ES": {preview:"Previa del partido", scheduled:"Programado", center:"Central de partidos", meetings:"Enfrentamientos anteriores", recent:"Últimos partidos", through:"Fecha de la carrera", noMeeting:"Ningún enfrentamiento anterior registrado en este calendario.", noRecent:"Sin resultados anteriores en este corte.", penalties:"penaltis", participation:"Participación en el archivo de la carrera", recorded:"Registrada", unavailable:"Sin registro"},
+    };
+    return labels[atlasLanguage() as keyof typeof labels] || labels["pt-BR"];
+}
+
+function lineupLabels() {
+    const translations = {
+        "pt-BR": {
+            atlas: "XI sugerido pelo Atlas", ai: "XI revisado pela IA", review: "Revisar escalação com IA",
+            none: "O elenco deste corte não preenche onze vagas nas formações avaliadas.",
+            competition: "Competição", missing: "Sem registro", minutes: "Minutos registrados", rating: "Nota recente",
+            slot: "Vaga", player: "Jogador", saved: "No save", reason: "Critério", games: "jogos",
+            starter: "XI gravado", bench: "Banco → titular", reserve: "Reserva → titular",
+            position: "Encaixe pela posição", recent_form: "Forma registrada", recent_load: "Menor minutagem registrada",
+            continuity: "Prioridade à continuidade", balanced: "Equilíbrio entre continuidade e rotação", rotation: "Mais espaço para rotação",
+            knockout_phase: "Fase eliminatória registrada", top_six_match: "Confronto entre equipes do G6",
+            domestic_knockout_cup: "Copa eliminatória",
+            short_interval: "Até três dias entre os jogos do calendário", standard: "Forma recente, posição e XI gravado",
+            sample: "Minutos nos últimos jogos do clube. A nota pondera até cinco atuações próprias, com pelo menos três jogos e 180 minutos com nota para influenciar a escolha.",
+            scope: "Sugestão para avaliar antes do jogo. Confira a disponibilidade no FC26.",
+        },
+        "en-GB": {
+            atlas: "Atlas suggested XI", ai: "AI-reviewed XI", review: "Review line-up with AI",
+            none: "The squad at this cutoff cannot fill eleven slots in the supported formations.",
+            competition: "Competition", missing: "No record", minutes: "Recorded minutes", rating: "Recent rating",
+            slot: "Slot", player: "Player", saved: "In save", reason: "Reason", games: "games",
+            starter: "Saved XI", bench: "Bench → starter", reserve: "Reserves → starter",
+            position: "Registered position fit", recent_form: "Recorded form", recent_load: "Fewer recorded minutes",
+            continuity: "Prioritise continuity", balanced: "Balance continuity and rotation", rotation: "More room for rotation",
+            knockout_phase: "Recorded knockout stage", top_six_match: "Match between top-six teams",
+            domestic_knockout_cup: "Knockout cup",
+            short_interval: "Up to three days between fixtures", standard: "Recent form, positions and saved XI",
+            sample: "Minutes in the club's latest games. Ratings weight up to five individual appearances, with at least three games and 180 rated minutes to influence selection.",
+            scope: "A suggestion for the upcoming fixture. Check availability in FC26.",
+        },
+        "es-ES": {
+            atlas: "Once sugerido por Atlas", ai: "Once revisado por la IA", review: "Revisar alineación con IA",
+            none: "La plantilla de este corte no cubre once plazas en las formaciones evaluadas.",
+            competition: "Competición", missing: "Sin registro", minutes: "Minutos registrados", rating: "Nota reciente",
+            slot: "Puesto", player: "Jugador", saved: "En el archivo", reason: "Criterio", games: "partidos",
+            starter: "Once guardado", bench: "Banquillo → titular", reserve: "Reservas → titular",
+            position: "Encaje por posición", recent_form: "Forma registrada", recent_load: "Menos minutos registrados",
+            continuity: "Priorizar continuidad", balanced: "Equilibrar continuidad y rotación", rotation: "Más margen de rotación",
+            knockout_phase: "Fase eliminatoria registrada", top_six_match: "Partido entre equipos de los seis primeros",
+            domestic_knockout_cup: "Copa eliminatoria",
+            short_interval: "Hasta tres días entre partidos", standard: "Forma reciente, posición y once guardado",
+            sample: "Minutos en los últimos partidos del club. La nota pondera hasta cinco actuaciones, con un mínimo de tres partidos y 180 minutos con nota para influir en la selección.",
+            scope: "Sugerencia para el próximo partido. Comprueba la disponibilidad en FC26.",
+        },
+    };
+    return translations[atlasLanguage() as keyof typeof translations] || translations["pt-BR"];
+}
+
+function suggestedLineupMarkup(lineup: any, context: any, ai = false): string {
+    const labels = lineupLabels();
+    const label = (key: keyof ReturnType<typeof lineupLabels>) => labels[key] || labels.missing;
+    const matches = context?.recent_team_game_count || 0;
+    return `<section class="lineup-suggestion"><h3 class="card-title">${ai ? labels.ai : labels.atlas}</h3>
+      ${lineup ? `<p><strong>${esc(lineup.shape)} · ${esc(label(lineup.approach))}</strong>${lineup.factor ? ` · ${esc(label(lineup.factor))}` : ""}</p>
+        ${table([
+            {label: labels.slot}, {label: labels.player}, {label: labels.saved}, {label: `${labels.minutes} · ${num(matches)} ${labels.games}`},
+            {label: labels.rating}, {label: labels.reason},
+        ], lineup.players.map((p: any) => {
+            const compare = p.load_reference
+                ? `${p.load_reference.name || p.load_reference.player_ea_id} · ${num(p.load_reference.recorded_minutes_last_team_games)} min`
+                : p.form_reference
+                    ? `${p.form_reference.name || p.form_reference.player_ea_id} · ${num(p.form_reference.recent_average_rating, 2)}` : "";
+            const saved = p.saved_group === "bench" || p.saved_group === "reserve"
+                ? statusBadge(label(p.saved_group), p.reason === "position" ? "" : "good") : esc(label(p.saved_group));
+            const minutes = p.recorded_minutes_last_team_games == null ? "–" : `${num(p.recorded_minutes_last_team_games)} (${num(p.recorded_appearances_last_team_games)}/${num(matches)})`;
+            const rating = p.recent_average_rating == null ? "–" : `${num(p.recent_average_rating, 2)} (${num(p.recent_rated_appearances)} ${labels.games})`;
+            return `<tr><td>${esc(p.slot)}</td><td>${playerLink(p.player_ea_id, p.name)}</td><td>${saved}</td>
+                <td class="num">${minutes}</td><td class="num">${rating}</td><td>${esc(label(p.reason))}${compare ? `<small class="table-subline">${esc(compare)}</small>` : ""}</td></tr>`;
+        }))}
+        <p class="chart-note">${labels.sample} ${labels.scope}</p>` : `<p class="muted">${labels.none}</p>`}
+    </section>`;
+}
+
+function previewLabels() {
+    const translations = {
+        "pt-BR": {
+            context:"Contexto da partida", preparation:"Preparar o XI", form:"Forma recente", schedule:"Calendário", venue:"Estádio",
+            home:"Mandante", away:"Visitante", standings:"Classificação de liga", calendarOrder:"º jogo de liga no calendário",
+            previous:"Jogo anterior", following:"Jogo seguinte", days:"dias", points:"pts", overall:"GER médio do elenco",
+            dataThrough:"Classificação em", noRank:"Tabela sem cobertura suficiente", noPhase:"Rodada ou fase sem registro",
+            noRivalry:"Rivalidade sem registro", recentSample:"resultados no Atlas", pastPending:"Resultado indisponível no corte",
+            decision:"Orientação para a escalação",
+            venueUnknown:"Estádio de referência do mandante", results:"Histórico de resultados",
+        },
+        "en-GB": {
+            context:"Match context", preparation:"Plan the XI", form:"Recent form", schedule:"Calendar", venue:"Stadium",
+            home:"Home", away:"Away", standings:"League standings", calendarOrder:" in league calendar order",
+            previous:"Previous match", following:"Following match", days:"days", points:"pts", overall:"Average squad OVR",
+            dataThrough:"Standings as of", noRank:"Insufficient league coverage", noPhase:"Round or stage unavailable",
+            noRivalry:"Rivalry unavailable", recentSample:"results in Atlas", pastPending:"Result unavailable at this cutoff",
+            decision:"Line-up approach",
+            venueUnknown:"Home club's reference stadium", results:"Result history",
+        },
+        "es-ES": {
+            context:"Contexto del partido", preparation:"Preparar el once", form:"Forma reciente", schedule:"Calendario", venue:"Estadio",
+            home:"Local", away:"Visitante", standings:"Clasificación de liga", calendarOrder:".º partido de liga en el calendario",
+            previous:"Partido anterior", following:"Partido siguiente", days:"días", points:"pts", overall:"GRL medio de la plantilla",
+            dataThrough:"Clasificación a", noRank:"Cobertura de liga insuficiente", noPhase:"Jornada o fase sin registro",
+            noRivalry:"Rivalidad sin registro", recentSample:"resultados en Atlas", pastPending:"Resultado no disponible en este corte",
+            decision:"Criterio para la alineación",
+            venueUnknown:"Estadio de referencia del club local", results:"Historial de resultados",
+        },
+    };
+    return translations[atlasLanguage() as keyof typeof translations] || translations["pt-BR"];
+}
+
+interface PreviewResult {
+    fixture_id: number;
+    date: string;
+    competition_name: string;
+    home_team_ea_id: number;
+    away_team_ea_id: number;
+    home_team_name: string;
+    away_team_name: string;
+    home_score: number;
+    away_score: number;
+    home_penalties: number | null;
+    away_penalties: number | null;
+}
+
+function previewMatchContext(d: any, snapshotId: number, ownName: string, rivalName: string): string {
+    const words = previewLabels(), labels = lineupLabels();
+    const context = d.preMatch?.selectionContext;
+    const fixtureInfo = (row: any, title: string, gap: number | null) => row ? `<div class="preview-calendar-row">
+        <span>${esc(title)}${gap == null ? "" : ` · ${num(gap)} ${words.days}`}</span>
+        ${matchLink(row.fixture_id, `${row.home_team_name} × ${row.away_team_name}`, snapshotId)}
+        <small>${dateText(row.date)} · ${esc(row.competition_name || "–")}</small>
+    </div>` : "";
+    const team = (name: string, league: string, table: any, overall: number | null) => `<div class="preview-standing">
+        <b>${esc(name)}</b>
+        ${table ? `<strong>#${num(table.position)}</strong><small>${[league, `${num(table.points)} ${words.points}`,
+            `${num(table.matches_played)} ${labels.games}`].filter(Boolean).map(esc).join(" · ")}</small>
+            <small>${words.dataThrough} ${dateText(table.as_of_career_date)}</small>`
+        : `<small>${[league, words.noRank].filter(Boolean).map(esc).join(" · ")}</small>`}
+        ${overall == null ? "" : `<small>${words.overall} · ${num(overall, 1)}${context.squad_as_of ? ` · ${dateText(context.squad_as_of)}` : ""}</small>`}
+    </div>`;
+    const phase = [context?.official_round, context?.phase].filter((value, i, values) => value && values.indexOf(value) === i).join(" · ");
+    const order = context?.league_calendar_order;
+    const recommendation = d.preMatch?.suggestedLineup;
+    const previous = fixtureInfo(context?.previous_fixture, words.previous, context?.days_since_previous_game);
+    const following = fixtureInfo(context?.following_fixture, words.following, context?.days_until_following_game);
+    return `<section class="card preview-context" id="preview-context"><header class="card-header"><h2>${words.context}</h2></header>
+        <div class="preview-context-grid">
+            <div class="preview-context-block"><h3>${labels.competition}</h3>
+                <strong>${esc(d.match.competition_name || labels.missing)}</strong>
+                <small>${esc(phase || (order != null ? `${num(order)}${words.calendarOrder}` : words.noPhase))}</small>
+                <small>${context?.registered_rivalry ? esc(context.registered_rivalry) : words.noRivalry}</small>
+                ${recommendation ? `<div class="preview-decision"><small>${words.decision}</small>
+                    <b>${esc(labels[recommendation.approach as keyof typeof labels])}</b>
+                    <small>${esc(labels[recommendation.factor as keyof typeof labels] || "")}</small></div>` : ""}
+            </div>
+            ${context ? `<div class="preview-context-block"><h3>${words.standings}</h3><div class="preview-standings">
+                ${team(ownName, context.own_league, context.own_table, context.own_squad_overall)}
+                ${team(rivalName, context.opponent_league, context.opponent_table, context.opponent_squad_overall)}
+            </div></div>` : ""}
+            ${previous || following ? `<div class="preview-context-block"><h3>${words.schedule}</h3>${previous}${following}</div>` : ""}
+        </div></section>`;
+}
+
+function previewResults(rows: PreviewResult[], snapshotId: number, perspective?: number): string {
+    const words = previewLabels(), labels = matchHistoryLabels();
+    if (!rows.length) return `<p class="muted preview-empty">${perspective == null ? labels.noMeeting : labels.noRecent}</p>`;
+    const language = atlasLanguage();
+    const outcomes = language === "en-GB" ? [["L", "Loss"], ["D", "Draw"], ["W", "Win"]]
+        : language === "es-ES" ? [["D", "Derrota"], ["E", "Empate"], ["V", "Victoria"]]
+        : [["D", "Derrota"], ["E", "Empate"], ["V", "Vitória"]];
+    return `<ul class="preview-results">${rows.map(row => {
+        const home = perspective === row.home_team_ea_id;
+        const difference = (row.home_score - row.away_score)
+            || (row.home_penalties != null && row.away_penalties != null ? row.home_penalties - row.away_penalties : 0);
+        const outcome = Math.sign(home ? difference : -difference);
+        const [symbol, description] = outcomes[outcome + 1];
+        const badge = perspective == null ? "" : `<span class="preview-outcome ${outcome > 0 ? "won" : outcome < 0 ? "lost" : "drawn"}" aria-label="${description}">${symbol}</span>`;
+        const score = `${row.home_team_name} ${num(row.home_score)} × ${num(row.away_score)} ${row.away_team_name}`;
+        const penalties = row.home_penalties != null && row.away_penalties != null
+            ? ` · ${labels.penalties} ${num(row.home_penalties)} × ${num(row.away_penalties)}` : "";
+        return `<li>${badge}<div>${matchLink(row.fixture_id, score + penalties, snapshotId)}
+            <small>${dateText(row.date)} · ${esc(row.competition_name || "–")}${perspective == null ? "" : ` · ${home ? words.home : words.away}`}</small></div></li>`;
+    }).join("")}</ul>`;
+}
+
+function matchStadiumMarkup(d: any): string {
+    const stadium = d.stadium;
+    return stadium ? `<section class="card stadium-match-card"><header class="card-header"><div><h2>${esc(stadium.name || "Stadium")}</h2><p>${d.stadiumSource === "fixture" ? "Stadium exported for this match" : "Home stadium fallback — the actual venue may differ for neutral finals"}</p></div><div class="row-actions">${statusBadge(stadium.stadiumTypeLabel || "Unknown type", stadium.stadiumType === "authentic" ? "good" : stadium.stadiumType === "generic" ? "blue" : "")}${statusBadge(d.stadiumSource === "fixture" ? "Fixture data" : "Fallback", d.stadiumSource === "fixture" ? "good" : "")}</div></header><div class="stadium-gallery">${(stadium.variants || []).length ? (stadium.variants || []).map((variant: any, index: any) => `<figure class="stadium-variant ${index === 0 ? "primary" : ""}">${mediaImg(variant, stadium.name, "stadium-match-image", false)}<figcaption>Variant ${esc(variant.variant || index + 1)}</figcaption></figure>`).join("") : `<div class="card-body muted">A stadium is assigned, but no image has been imported yet.</div>`}</div></section>` : "";
+}
+
+function renderMatchPreview(d: any, snapshotId: number): string {
+    const labels = matchHistoryLabels(), words = previewLabels(), m = d.match, history = d.preMatch || {};
+    const isHome = !history.savedSquad || Number(m.home_team_ea_id) === Number(d.snapshot?.managed_team_ea_id);
+    const ownName = isHome ? m.home_team_name : m.away_team_name;
+    const rivalName = isHome ? m.away_team_name : m.home_team_name;
+    const ownId = Number(isHome ? m.home_team_ea_id : m.away_team_ea_id);
+    const rivalId = Number(isHome ? m.away_team_ea_id : m.home_team_ea_id);
+    const cutoff = d.snapshot?.career_date;
+    const kickoff = [m.date && dateText(m.date), timeText(m.time)].filter(Boolean).join(" · ");
+    const status = cutoff && m.date && m.date < cutoff ? words.pastPending : labels.scheduled;
+    const team = (side: "home" | "away", identity: any) => `<div class="preview-club">
+        ${identityLogo(identity, m[`${side}_team_name`], "fixture-club-logo")}
+        <div><small>${words[side]}</small><h2>${clubLink(m[`${side}_team_ea_id`], m[`${side}_team_name`])}</h2></div>
+    </div>`;
+    const form = (name: string, id: number, rows: PreviewResult[]) => `<section class="preview-form-team"><h3>${esc(name)}</h3>
+        <small>${num(rows.length)} ${words.recentSample}</small>${previewResults(rows, snapshotId, id)}</section>`;
+    const suggestion = history.selectionContext
+        ? `<section class="card preview-preparation" id="preview-preparation"><header class="card-header"><h2>${words.preparation}</h2>
+             ${history.suggestedLineup ? sportReportControl("next_match", snapshotId, Number(m.fixture_id), undefined, true) : ""}</header>
+           <div class="card-body">${suggestedLineupMarkup(history.suggestedLineup, history.selectionContext)}
+             ${history.suggestedLineup ? sportReportOutput("next_match", Number(m.fixture_id)) : ""}
+             ${renderSavedSquadLineup(history.savedSquad || [], cutoff)}</div></section>` : "";
+    return `<div class="content-inner wide match-preview">
+        ${pageHead(labels.preview, cutoff ? `${labels.through} ${dateText(cutoff)}` : "", `<button class="button" data-route="match-center">${labels.center}</button>`)}
+        <section class="card preview-hero">
+            <div class="preview-clubs">${team("home", d.homeIdentity)}<span aria-hidden="true" class="preview-versus">×</span>${team("away", d.awayIdentity)}</div>
+            <div class="preview-kickoff">${statusBadge(status, "blue")}${kickoff ? `<b>${esc(kickoff)}</b>` : ""}
+                ${m.competition_name ? competitionLink(m.competition_object_id, m.competition_name) : ""}
+                ${d.stadium?.name ? `<span>${esc(d.stadium.name)} · ${d.stadiumSource === "fixture" ? words.venue : words.venueUnknown}</span>` : ""}
+            </div>
+        </section>
+        <nav class="match-p0-nav" aria-label="${labels.preview}">
+            <a href="#preview-context">${words.context}</a><a href="#preview-history">${words.results}</a>
+            ${suggestion ? `<a href="#preview-preparation">${words.preparation}</a>` : ""}
+        </nav>
+        ${previewMatchContext(d, snapshotId, ownName, rivalName)}
+        <div class="preview-history" id="preview-history">
+            <section class="card"><header class="card-header"><h2>${words.form}</h2></header><div class="preview-form-grid">
+                ${form(ownName, ownId, history.recent || [])}${form(rivalName, rivalId, history.opponentRecent || [])}
+            </div></section>
+            <section class="card"><header class="card-header"><h2>${labels.meetings}</h2></header>
+                ${previewResults(history.meetings || [], snapshotId)}
+            </section>
+        </div>
+        ${suggestion}
+        ${d.stadium?.variants?.length ? `<details class="card pad preview-stadium"><summary>${words.venue} · ${esc(d.stadium.name)}</summary>${matchStadiumMarkup(d)}</details>` : ""}
+    </div>`;
+}
+
+function participationCoverageMarkup(teamId: number | null | undefined, match: any): string {
+    const labels = matchHistoryLabels();
+    const sides = [[match.home_team_ea_id, match.home_team_name], [match.away_team_ea_id, match.away_team_name]];
+    return `<div class="data-note"><strong>${esc(labels.participation)}</strong> · ${sides.map(([id, name]) =>
+        `${esc(name || "–")} (${teamId != null && id === teamId ? labels.recorded : labels.unavailable})`).join(" · ")}</div>`;
+}
+
+async function renderMatch(isCurrent: () => boolean) {
+    const {routeData} = state;
+    // Rotation can include an earlier season whose fixtures are absent from this snapshot's calendar.
+    const cutoff = currentSnapshot();
+    const observation = routeData.cutoffSnapshotId === state.snapshotId && cutoff
+        ? state.snapshots.find(item => Number(item.id) === routeData.observationSnapshotId && item.import_sequence <= cutoff.import_sequence)
+        : undefined;
+    const snapshotId = observation ? Number(observation.id) : state.snapshotId;
     const d = await api(`/api/snapshots/${snapshotId}/matches/${Number(routeData.id)}`), m = d.match;
     if (!isCurrent()) return;
-    const stadium = d.stadium, detailed=d.detailedStats||{}, hasDetailed=!!detailed.available;
-    const stadiumSection = stadium ? `<section class="card stadium-match-card"><header class="card-header"><div><h2>${esc(stadium.name || "Stadium")}</h2><p>${d.stadiumSource === "fixture" ? "Stadium exported for this match" : "Home stadium fallback — the actual venue may differ for neutral finals"}</p></div><div class="row-actions">${statusBadge(stadium.stadiumTypeLabel || "Unknown type", stadium.stadiumType === "authentic" ? "good" : stadium.stadiumType === "generic" ? "blue" : "")}${statusBadge(d.stadiumSource === "fixture" ? "Fixture data" : "Fallback", d.stadiumSource === "fixture" ? "good" : "")}</div></header><div class="stadium-gallery">${(stadium.variants || []).length ? (stadium.variants || []).map((variant: any, index: any) => `<figure class="stadium-variant ${index === 0 ? "primary" : ""}">${mediaImg(variant, stadium.name, "stadium-match-image", false)}<figcaption>Variant ${esc(variant.variant || index + 1)}</figcaption></figure>`).join("") : `<div class="card-body muted">A stadium is assigned, but no image has been imported yet.</div>`}</div></section>` : "";
+    if (!m.is_completed) {
+        content.innerHTML = renderMatchPreview(d, Number(snapshotId));
+        return;
+    }
+    const detailed=d.detailedStats||{}, hasDetailed=!!detailed.available;
+    const stadiumSection = matchStadiumMarkup(d);
+    const hero = `<section class="card fixture-hero"><div class="fixture-meta"><span class="inline-identity">${identityLogo(d.competitionIdentity,m.competition_name,"inline-logo")}${competitionLink(m.competition_object_id,m.competition_name)}</span> · ${m.is_completed?"COMPLETED":matchHistoryLabels().scheduled}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(d.homeIdentity,m.home_team_name,"fixture-club-logo")}<h2>${clubLink(m.home_team_ea_id,m.home_team_name)}</h2></div><div class="fixture-score">${m.is_completed?`${num(m.home_score)} : ${num(m.away_score)}`:"VS"}<small>${m.home_penalties!=null||m.away_penalties!=null?`Penalty shoot-out ${num(m.home_penalties)}:${num(m.away_penalties)}`:esc(m.managed_team_result||"")}</small></div><div class="fixture-club">${identityLogo(d.awayIdentity,m.away_team_name,"fixture-club-logo")}<h2>${clubLink(m.away_team_ea_id,m.away_team_name)}</h2></div></div></section>`;
     const teamById=new Map<number,any>((detailed.teams||[]).map((t:any)=>[Number(t.teamEaId),t] as [number,any]));
     const savedTeamStats = d.saveShootingDefendingFallback;
     const homeStats=teamById.get(Number(m.home_team_ea_id))?.stats||savedTeamStats?.home||{};
@@ -235,7 +501,7 @@ async function renderMatch() {
     const possessionLabel = atlasLanguage() === "pt-BR" ? "Posse de bola" : atlasLanguage() === "es-ES" ? "Posesión del balón" : "Ball possession";
     const extraTeamPassing = d.savePasses;
     const statComparisons:[string,any,any,(v:any)=>string][]=[];
-    statComparisons.push([possessionLabel,savePossession?.homePct,savePossession?.awayPct,(v:any)=>`${num(v)}%`]);
+    statComparisons.push([`${possessionLabel} · ${savedStatsLabels.file}`,savePossession?.homePct,savePossession?.awayPct,(v:any)=>`${num(v)}%`]);
     statComparisons.push(["Team-xG",homeStats.expected_goals_derived,awayStats.expected_goals_derived,(v:any)=>num(v,2)]);
     statComparisons.push(["NPK-xG",homeStats.npk_expected_goals,awayStats.npk_expected_goals,(v:any)=>num(v,2)]);
     statComparisons.push(["NPK-xG per shot",homeStats.xg_per_shot,awayStats.xg_per_shot,(v:any)=>num(v,3)]);
@@ -358,10 +624,12 @@ async function renderMatch() {
     const p0HighlightsPanel = `<section class="card match-p0-highlights"><header class="card-header"><div><h2>${esc(p0T.highlights)}</h2><p>${esc(p0T.highlightsNote)}</p></div></header><div class="match-p0-leaders">${p0Leaders.length?p0Leaders.map(item=>`<div class="match-p0-leader"><span>${esc(item.label)}</span><strong>${playerLink(item.player.player_ea_id,item.player.display_name)}</strong><b>${item.value}</b></div>`).join(""):`<p class="muted">${esc(p0T.noPlayers)}</p>`}</div></section>`;
     const p0Navigation = `<nav class="match-p0-nav" aria-label="${esc(p0T.nav)}"><a href="#p0-match-comparison">${esc(p0T.stats)}</a><a href="#p0-match-players">${esc(p0T.players)}</a>${m.is_completed ? `<a href="#p0-match-commission">${esc(p0T.commission)}</a>` : ""}</nav>`;
 
-    content.innerHTML = `<div class="content-inner wide">${pageHead("Match report", `${dateText(m.date)} · ${esc(timeText(m.time))}`, `<button class="button" data-route="match-center">Match Center</button>`)}
-      <section class="card fixture-hero"><div class="fixture-meta"><span class="inline-identity">${identityLogo(d.competitionIdentity,m.competition_name,"inline-logo")}${competitionLink(m.competition_object_id,m.competition_name)}</span> · ${m.is_completed?"COMPLETED":"SCHEDULED"}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(d.homeIdentity,m.home_team_name,"fixture-club-logo")}<h2>${clubLink(m.home_team_ea_id,m.home_team_name)}</h2></div><div class="fixture-score">${m.is_completed?`${num(m.home_score)} : ${num(m.away_score)}`:"VS"}<small>${m.home_penalties!=null||m.away_penalties!=null?`Penalty shoot-out ${num(m.home_penalties)}:${num(m.away_penalties)}`:esc(m.managed_team_result||"")}</small></div><div class="fixture-club">${identityLogo(d.awayIdentity,m.away_team_name,"fixture-club-logo")}<h2>${clubLink(m.away_team_ea_id,m.away_team_name)}</h2></div></div></section>
+    const observationLabel = observation && snapshotId !== state.snapshotId
+        ? ` · ${temporalText("observation")} #${snapshotId} (${dateText(observation.career_date)})` : "";
+    content.innerHTML = `<div class="content-inner wide">${pageHead("Match report", `${dateText(m.date)} · ${esc(timeText(m.time))}${observationLabel}`, `<button class="button" data-route="match-center">Match Center</button>`)}
+      ${hero}
       ${p0Navigation}${p0QuickStats}
-      <section id="p0-match-players" class="card match-performance-section"><header class="card-header"><div><h2>Player performances</h2><p>${hasDetailed?"Direct FC26 match data for exported participants":"Detailed MatchStats unavailable; ratings and conservative snapshot reconstruction are shown when recorded"}</p></div></header>${d.performances.length?performanceBody:`<div class="card-body muted">No player performances were exported for this match.</div>`}</section>
+      <section id="p0-match-players" class="card match-performance-section"><header class="card-header"><div><h2>Player performances</h2><p>${hasDetailed?"Direct FC26 match data for exported participants":"Detailed MatchStats unavailable; ratings and conservative snapshot reconstruction are shown when recorded"}</p></div></header>${participationCoverageMarkup(d.saveParticipationTeamId, m)}${d.performances.length?performanceBody:`<div class="card-body muted">No player performances were exported for this match.</div>`}</section>
       <div class="match-p0-main"><div class="match-p0-primary" id="p0-match-comparison">${comparison||`<section class="card pad">${esc(p0T.noStats)}</section>`}${p0ContextPanel}</div><aside class="match-p0-secondary">${p0HighlightsPanel}</aside></div>
       ${events}${matchReportSection}${stadiumSection}<details class="match-p0-fold match-p0-provenance"><summary>${esc(p0T.coverage)}</summary><section class="card pad match-coverage-section"><h3 class="card-title">Data coverage</h3><div class="grid metrics compact">${metric("Match ratings",d.capabilities?.matchRatings?"Available":"Partial","ratings and minutes")}${metric("Detailed FC26 data",hasDetailed?"Available":"Not available",hasDetailed?`${num(detailed.players?.length||0)} participants`:"snapshot data fallback",hasDetailed?"green":"amber")}${metric("Events",hasDetailed?num(detailed.events?.length||0):"–",hasDetailed?"not chronological · no confirmed minutes":"no detailed source")}${metric("Link confidence",hasDetailed?`${num(detailed.linkageConfidence*100,0)} %`:"–","import linkage metadata")}${metric("xG model",hasDetailed?(homeStats.expected_goals_derived!=null||awayStats.expected_goals_derived!=null?"Team-xG + NPK-xG":"NPK-xG"):"–",hasDetailed?(homeStats.expected_goals_derived!=null||awayStats.expected_goals_derived!=null?"Team-xG = NPK-xG + 0.7 × penalty attempts":"direct FC26 NPK value"):"")}</div><p class="data-note">${esc(detailed.xgNote||"")} ${esc(detailed.eventTimingNote||"")}</p>${matchSourceAudit(d.savePassingComparison,m,d.performances,"passing")}${matchSourceAudit(d.saveShootingDefendingComparison,m,d.performances,"shootingDefending")}${matchEvidenceMarkup(d.evidence)}</section></details>
     </div>`;
@@ -371,8 +639,9 @@ async function renderMatch() {
         $$("[data-match-performance-panel]",content).forEach((panel:any)=>panel.hidden=panel.dataset.matchPerformancePanel!==key);
     });
 }
-async function renderCompetitions() {
+async function renderCompetitions(isCurrent: () => boolean) {
     const d = await api(`/api/snapshots/${state.snapshotId}/competitions`);
+    if (!isCurrent()) return;
     const mode=state.competitionListTab||"deeper";
     const q = state.competitionQuery.toLowerCase();
     const deeper=(d.competitions||[]).filter((c:any)=>!q||String(c.competition_name||"").toLowerCase().includes(q));
@@ -384,8 +653,9 @@ async function renderCompetitions() {
     content.innerHTML=`<div class="content-inner">${pageHead("Competitions","Reliable EA competitions and clearly separated Atlas league models")}${tabs}<div class="filter-row"><input id="competitionQuery" class="filter-input" value="${esc(state.competitionQuery)}" placeholder="Search competitions…"><span class="chip">${num(count)} competitions</span></div>${mode==="deeper"?deeperCards:atlasCards}</div>`;
     $("#competitionQuery",content).oninput=(event:any)=>{state.competitionQuery=event.target.value;render();};
 }
-async function renderWorldCompetition() {
+async function renderWorldCompetition(isCurrent: () => boolean) {
     const d=await api(`/api/snapshots/${state.snapshotId}/world-leagues/${Number(state.routeData.id)}`);
+    if (!isCurrent()) return;
     const calendar=d.calendar||{},isFc=d.tableSource==="fc_aggregate",partial=(d.items||[]).some((item:any)=>item.aggregate_only);
     const rows=(d.items||[]).map((r:any)=>`<tr><td class="center"><b>${num(r.position)}</b></td><td><span class="inline-identity">${identityLogo(r.identity,r.team_name,"table-club-logo")}${clubLink(r.team_ea_id,r.team_name)}</span></td><td class="num">${num(r.matches_played)}</td><td class="num">${r.aggregate_only?"–":num(r.wins)}</td><td class="num">${r.aggregate_only?"–":num(r.draws)}</td><td class="num">${r.aggregate_only?"–":num(r.losses)}</td><td class="num">${r.aggregate_only?"–":`${num(r.goals_for)}:${num(r.goals_against)}`}</td><td class="num">${r.aggregate_only?"–":`${Number(r.goal_difference)>0?"+":""}${num(r.goal_difference)}`}</td><td class="num"><b>${num(r.points)}</b></td></tr>`);
     const split=(title:string,items:any[])=>items?.length?`<details class="league-split-table"><summary>${esc(title)}</summary>${table([{label:"#",cls:"center"},{label:"Club"},{label:"P",cls:"num"},{label:"W",cls:"num"},{label:"D",cls:"num"},{label:"L",cls:"num"},{label:"Goals",cls:"num"},{label:"GD",cls:"num"},{label:"Pts",cls:"num"}],items.map((r:any)=>`<tr><td class="center"><b>${num(r.position)}</b></td><td><span class="inline-identity">${identityLogo(r.identity,r.team_name,"table-club-logo")}${clubLink(r.team_ea_id,r.team_name)}</span></td><td class="num">${num(r.matches_played)}</td><td class="num">${num(r.wins)}</td><td class="num">${num(r.draws)}</td><td class="num">${num(r.losses)}</td><td class="num">${num(r.goals_for)}:${num(r.goals_against)}</td><td class="num">${Number(r.goal_difference)>0?"+":""}${num(r.goal_difference)}</td><td class="num"><b>${num(r.points)}</b></td></tr>`).join(""))}</details>`:"";
@@ -450,8 +720,9 @@ function bindCompetitionGroups(view: any) {
         $$('[data-match]', host).forEach((n: any) => n.onclick = (e: any) => { e.stopPropagation(); navigate("match", { id: Number(n.dataset.match) }); });
     }));
 }
-async function renderCompetition() {
+async function renderCompetition(isCurrent: () => boolean) {
     const d = await api(`/api/snapshots/${state.snapshotId}/competitions/${Number(state.routeData.id)}`), c = d.competition;
+    if (!isCurrent()) return;
     const formatType = d.format?.type || "knockout";
     const mode = state.routeData.tab || state.competitionTab || "results";
     state.competitionTab = mode;

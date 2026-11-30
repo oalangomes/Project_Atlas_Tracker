@@ -12,10 +12,15 @@ async function renderOverview() {
 type SquadFinanceState = "ready" | "loading" | "failed";
 let squadRenderToken = 0;
 
-async function renderSquad() {
+type SavedSquadPlayer = {
+    ea_player_id: number;
+    display_name: string;
+    teamsheet_slot_raw?: number | null;
+};
+
+
+async function renderSquad(isCurrent: () => boolean) {
     const snapshotId = state.snapshotId;
-    const token = ++squadRenderToken;
-    const isCurrent = () => token === squadRenderToken && state.route === "squad" && state.snapshotId === snapshotId;
     const path = `/api/snapshots/${snapshotId}/squad`;
     const full = api(path).then(data => ({data, error: null}), error => ({data: null, error}));
     let timer = 0;
@@ -45,26 +50,78 @@ async function renderSquad() {
     mountSquad(result.data, "ready");
 }
 
-function savedTacticsMarkup(tactics: any, roster: Array<{ea_player_id: number; display_name: string}>): string {
-    if (!tactics?.sheets?.length) return "";
+function renderSavedSquadLineup(players: SavedSquadPlayer[], snapshotDate: string | null): string {
     const lexicon = {
-        "pt-BR": {title:"Tática gravada", source:"Arquivo da carreira", players:"XI gravado"},
-        "en-GB": {title:"Saved tactics", source:"Career file", players:"Saved XI"},
-        "es-ES": {title:"Táctica guardada", source:"Archivo de la carrera", players:"Once guardado"},
+        "pt-BR": {
+            title: "Escalação gravada", xi: "XI gravado", bench: "Banco", reserves: "Reserva", partial: "Dados parciais",
+            unavailable: "Escalação indisponível neste snapshot.", source: "Configuração gravada no FC26", empty: "Sem jogadores registrados",
+        },
+        "en-GB": {
+            title: "Saved line-up", xi: "Saved XI", bench: "Bench", reserves: "Reserves", partial: "Partial data",
+            unavailable: "Line-up unavailable in this snapshot.", source: "Line-up saved in FC26", empty: "No players recorded",
+        },
+        "es-ES": {
+            title: "Alineación guardada", xi: "Once guardado", bench: "Banquillo", reserves: "Reservas", partial: "Datos parciales",
+            unavailable: "Alineación no disponible en este snapshot.", source: "Alineación guardada en FC26", empty: "Sin jugadores registrados",
+        },
     };
     const language = atlasLanguage();
     const labels = language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
+    const xi: Array<{player: SavedSquadPlayer; slot: number}> = [];
+    const bench: SavedSquadPlayer[] = [];
+    const reserves: SavedSquadPlayer[] = [];
+    for (const player of players) {
+        const slot = player.teamsheet_slot_raw;
+        if (slot === 28) bench.push(player);
+        else if (slot === 29) reserves.push(player);
+        else if (typeof slot === "number" && Object.hasOwn(positionById, slot)) xi.push({player, slot});
+    }
+    const assigned = xi.length + bench.length + reserves.length;
+    if (assigned === 0) {
+        return `<section class="card pad saved-squad-lineup"><h2>${labels.title}</h2><p class="muted">${labels.unavailable}</p></section>`;
+    }
+    const partial = assigned < players.length || xi.length !== 11 || new Set(xi.map(({slot}) => slot)).size !== 11;
+    xi.sort((a, b) => a.slot - b.slot);
+    const groups = [
+        {label: labels.xi, count: xi.length, items: xi.map(({player, slot}) =>
+            `<li>${positionBadge(positionById[slot])}${playerLink(player.ea_player_id, player.display_name)}</li>`)},
+        {label: labels.bench, count: bench.length, items: bench.map(player =>
+            `<li>${playerLink(player.ea_player_id, player.display_name)}</li>`)},
+        {label: labels.reserves, count: reserves.length, items: reserves.map(player =>
+            `<li>${playerLink(player.ea_player_id, player.display_name)}</li>`)},
+    ];
+    return `<details class="card pad saved-squad-lineup" data-history-detail="saved-lineup">
+      <summary>${labels.title}${snapshotDate ? ` · ${dateText(snapshotDate)}` : ""}${partial ? ` <span class="muted">· ${labels.partial}</span>` : ""}</summary>
+      <p class="muted">${labels.source}</p>
+      <div class="grid saved-squad-groups">${groups.map(({label, count, items}) => `<section>
+        <h3 class="card-title">${label} · ${num(count)}</h3>
+        ${items.length ? `<ul>${items.join("")}</ul>` : `<p class="muted">${labels.empty}</p>`}
+      </section>`).join("")}</div>
+    </details>`;
+}
+
+function savedTacticsMarkup(tactics: any, roster: Array<{ea_player_id: number; display_name: string}>): string {
+    const lexicon = {
+        "pt-BR": {title:"Tática gravada", source:"Arquivo da carreira", players:"XI gravado", unavailable:"Nenhuma predefinição tática registrada neste corte.", emptySheet:"Sem predefinições registradas nesta escalação.", incomplete:"XI completo indisponível neste corte."},
+        "en-GB": {title:"Saved tactics", source:"Career file", players:"Saved XI", unavailable:"No tactical preset recorded at this snapshot.", emptySheet:"No presets recorded for this team sheet.", incomplete:"Full XI unavailable at this snapshot."},
+        "es-ES": {title:"Táctica guardada", source:"Archivo de la carrera", players:"Once guardado", unavailable:"No hay preajustes tácticos registrados en esta captura.", emptySheet:"Sin preajustes registrados en esta alineación.", incomplete:"Once completo no disponible en esta captura."},
+    };
+    const language = atlasLanguage();
+    const labels = language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
+    if (!tactics?.sheets?.length) {
+        return `<section class="card pad"><h2 class="card-title">${labels.title}</h2><p class="muted">${labels.unavailable}</p></section>`;
+    }
     const byId = new Map(roster.map(player => [player.ea_player_id, player]));
     const sheets = tactics.sheets.map((sheet: any) => `<section>
         <h3 class="card-title">${esc(sheet.name)}</h3>
         ${sheet.presets.map((preset: any) => {
             const lineup = preset.players.filter((slot: any) => byId.has(slot.playerId));
             const name = esc(preset.name);
-            if (lineup.length !== 11) return `<p>${name}</p>`;
+            if (lineup.length !== 11) return `<p>${name} · <span class="muted">${labels.incomplete}</span></p>`;
             return `<details class="youth-development-report"><summary>${name} <span class="muted">· ${labels.players}</span></summary>
               <ul>${lineup.map((slot: any) => `<li>${slot.position ? `${positionBadge(slot.position)} ` : ""}${playerLink(slot.playerId, byId.get(slot.playerId)!.display_name)}</li>`).join("")}</ul>
             </details>`;
-        }).join("")}
+        }).join("") || `<p class="muted">${labels.emptySheet}</p>`}
     </section>`).join("");
     return `<details class="card pad"><summary>${labels.title}</summary>
       <p class="muted">${labels.source} · ${dateText(tactics.source.observedCareerDate)}</p>
@@ -83,6 +140,7 @@ function mountSquad(d: JsonRecord, financeState: SquadFinanceState) {
         name: (a: any, b: any) => a.display_name.localeCompare(b.display_name, "en"),
     };
     content.innerHTML = `<div class="content-inner wide">${pageHead("Squad", "", `<button class="button" data-route="contracts">Contracts</button><button class="button" data-route="loans">Loans</button><button class="button primary" data-route="youth">FC26 youth</button>`)}
+      ${renderSavedSquadLineup(d.players, d.snapshot?.career_date)}
       ${savedTacticsMarkup(d.saveTactics, d.players)}
       <div class="filter-row"><input class="filter-input" id="squadQuery" value="${esc(state.squadQuery)}" placeholder="Search players…"><select class="filter-select" id="squadPosition"><option value="all">All positions</option>${positions.map((p: any) => `<option ${p === state.squadPosition ? "selected" : ""}>${esc(p)}</option>`).join("")}</select><select class="filter-select" id="squadSort"><option value="number" ${state.squadSort === "number" ? "selected" : ""}>By shirt number</option><option value="position" ${state.squadSort === "position" ? "selected" : ""}>By position</option><option value="overall" ${state.squadSort === "overall" ? "selected" : ""}>By OVR</option><option value="potential" ${state.squadSort === "potential" ? "selected" : ""}>By POT</option><option value="age" ${state.squadSort === "age" ? "selected" : ""}>By age</option><option value="name" ${state.squadSort === "name" ? "selected" : ""}>By name</option></select></div>
       <div data-squad-finance-status class="data-note" aria-live="polite" hidden></div>

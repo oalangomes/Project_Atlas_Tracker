@@ -15,7 +15,7 @@ interface AtlasState {
     snapshotId: number | null;
     route: string;
     routeData: JsonRecord;
-    history: Array<{route: string; data: JsonRecord}>;
+    history: AtlasHistoryEntry[];
     historyIndex: number;
     searchResults: SearchResult[];
     searchIndex: number;
@@ -137,17 +137,35 @@ Object.assign(ATLAS_TEXT["en-GB"],{moreContextTitle:"The commission needs more c
 Object.assign(ATLAS_TEXT["es-ES"],{moreContextTitle:"La comisión necesita más contexto",moreContextHelp:"Responde solo lo que sepas. Tu respuesta se envía por separado de las estatísticas importadas.",yourContext:"Tu respuesta",sendContext:"Enviar contexto a la comisión",contextSent:"Contexto enviado a Ollama; atualizando el análisis…"});
 function atlasLanguage(): string { const selected=String(state.status?.settings?.language||"pt-BR");return ATLAS_TEXT[selected]?selected:"pt-BR"; }
 function tr(key: string): string { return ATLAS_TEXT[atlasLanguage()][key]||ATLAS_TEXT["en-GB"][key]||key; }
-function applyAtlasLanguage(): void { const language=atlasLanguage();document.documentElement.lang=language;$$<HTMLElement>("[data-nav-key]").forEach(item=>{const key=String(item.dataset.navKey||"");if(key)item.textContent=tr(key);}); }
+function applyAtlasLanguage(): void {
+    const language = atlasLanguage();
+    document.documentElement.lang = language;
+    $$<HTMLElement>("[data-nav-key]").forEach(item => {
+        if (item.dataset.navKey) item.textContent = tr(item.dataset.navKey);
+    });
+    const [back, forward] = language === "en-GB" ? ["Back", "Forward"]
+        : language === "es-ES" ? ["Atrás", "Adelante"] : ["Voltar", "Avançar"];
+    for (const [selector, label] of [["#backButton", back], ["#forwardButton", forward]]) {
+        const button = $<HTMLButtonElement>(selector);
+        button.title = label;
+        button.setAttribute("aria-label", label);
+    }
+}
 function esc(value: any) { return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;"); }
 function num(value: any, digits: any = 0) { if(value==null||value==="")return "–";const n = Number(value); return Number.isFinite(n) ? new Intl.NumberFormat(atlasLanguage(), { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(n) : "–"; }
 function rawNumber(value: any): string { const n = Number(value); return Number.isFinite(n) ? String(n) : ""; }
-function sportReportControl(mode: "match" | "match_player" | "player", snapshotId: number, fixtureId?: number, playerId?: number): string {
+function sportReportOutput(mode: string, fixtureId?: number, playerId?: number): string {
     const slot = `sport-${mode}-${fixtureId || 0}-${playerId || 0}`;
-    const label = mode === "match_player" ? "readAppearance" : mode === "match" ? "readMatch" : "readPlayer";
+    return `<div data-report-slot="${slot}" data-commission-report-output class="commission-report-output" aria-live="polite"></div>`;
+}
+
+function sportReportControl(mode: "match" | "match_player" | "player" | "next_match", snapshotId: number, fixtureId?: number, playerId?: number, buttonOnly = false): string {
+    const slot = `sport-${mode}-${fixtureId || 0}-${playerId || 0}`;
+    const label = mode === "next_match" ? lineupLabels().review : tr(mode === "match_player" ? "readAppearance" : mode === "match" ? "readMatch" : "readPlayer");
     return `<button class="button" data-commission-report data-sport-reading data-report-target="${slot}" data-mode="${mode}"
         data-snapshot-id="${snapshotId}" ${fixtureId ? `data-fixture-id="${fixtureId}"` : ""}
-        ${playerId ? `data-player-ea-id="${playerId}"` : ""}>${esc(tr(label))}</button>
-        <div data-report-slot="${slot}" data-commission-report-output class="commission-report-output" aria-live="polite"></div>`;
+        ${playerId ? `data-player-ea-id="${playerId}"` : ""}>${esc(label)}</button>
+        ${buttonOnly ? "" : sportReportOutput(mode, fixtureId, playerId)}`;
 }
 function rawId(value: any): string { const n = Number(value); return Number.isSafeInteger(n) && n > 0 ? String(n) : ""; }
 function compact(value: any) { const n = Number(value); return Number.isFinite(n) ? new Intl.NumberFormat(atlasLanguage(), { notation: "compact", maximumFractionDigits: 1 }).format(n) : "–"; }
@@ -233,7 +251,10 @@ function kitCard(kit: any) { const image = kit.image ? mediaImg(kit.image, kit.l
 function playerLink(id: any, name: any) { return `<button class="entity-link" data-player="${Number(id)}">${esc(name || `Player ${id}`)}</button>`; }
 function clubLink(id: any, name: any) { return `<button class="entity-link" data-club="${Number(id)}">${esc(name || `Club ${id}`)}</button>`; }
 function competitionLink(id: any, name: any) { return `<button class="entity-link" data-competition="${Number(id)}">${esc(name || `Competition ${id}`)}</button>`; }
-function matchLink(id: any, label: any = "Open match") { return `<button class="entity-link" data-match="${Number(id)}">${esc(label)}</button>`; }
+function matchLink(id: any, label: any = "Open match", observationSnapshotId?: number) {
+    const observation = observationSnapshotId == null ? "" : ` data-observation-snapshot="${Number(observationSnapshotId)}"`;
+    return `<button class="entity-link" data-match="${Number(id)}"${observation}>${esc(label)}</button>`;
+}
 function positionBadge(v: any) { return `<span class="position-badge ${positionClass(v)}">${esc(pos(v))}</span>`; }
 function overallBadge(v: any) { return `<span class="overall-badge ${overallClass(v)}">${num(v)}</span>`; }
 function potentialRangeBadge(low: any, high: any) {
@@ -274,8 +295,8 @@ function parseSortValue(cell: HTMLTableCellElement): SortValue { const explicit 
     return { type: "number", value };
 } const normalized = raw.replace(/^#/, "").replace(/\s*(months|apps|matches|G|A)$/i, "").replaceAll(",", ""); if (/^[+-]?\d+(?:\.\d+)?$/.test(normalized))
     return { type: "number", value: Number(normalized) }; return { type: "text", value: raw.toLocaleLowerCase("en-GB") }; }
-function bindSortableTables() {
-    $$("table.sortable-table", content).forEach((tableEl: any) => {
+function bindSortableTables(root: ParentNode = content) {
+    $$("table.sortable-table", root).forEach((tableEl: any) => {
         const tbody = $("tbody", tableEl);
         if (!tbody) return;
 

@@ -36,8 +36,11 @@ async function bootstrap() {
     if (!new URLSearchParams(location.search).has("static"))
         setInterval(pollStatus, 5000);
 }
-async function loadSnapshots(preserve: any = false) {
-    if (!state.careerId) {
+let snapshotListRequest = 0;
+async function loadSnapshots(preserve = false) {
+    const request = ++snapshotListRequest;
+    const careerId = state.careerId;
+    if (!careerId) {
         state.snapshots = [];
         state.careerClock = null;
         state.snapshotId = null;
@@ -45,17 +48,68 @@ async function loadSnapshots(preserve: any = false) {
     }
     const old = state.snapshotId;
     const [snapshots, clock] = await Promise.all([
-        api<SnapshotSummary[]>(`/api/careers/${state.careerId}/snapshots`),
-        api<CareerClock>(`/api/careers/${state.careerId}/clock?view=summary`),
+        api<SnapshotSummary[]>(`/api/careers/${careerId}/snapshots`),
+        api<CareerClock>(`/api/careers/${careerId}/clock?view=summary`),
     ]);
+    if (request !== snapshotListRequest || careerId !== state.careerId) return;
+    const selected = state.snapshotId;
     state.snapshots = snapshots;
     state.careerClock = clock;
-    state.snapshotId = preserve && state.snapshots.some((s: any) => Number(s.id) === Number(old)) ? old : (state.snapshots.length ? Number(state.snapshots[0].id) : null);
+    state.snapshotId = (preserve || selected !== old) && snapshots.some(s => Number(s.id) === selected)
+        ? selected : (snapshots.length ? Number(snapshots[0].id) : null);
     state.compareFrom = state.snapshots.length > 1 ? Number(state.snapshots.at(-1)?.id) : state.snapshotId;
     state.compareTo = state.snapshotId;
 }
 function currentCareer() { return state.careers.find((c: any) => Number(c.id) === Number(state.careerId)); }
 function currentSnapshot() { return state.snapshots.find((s: any) => Number(s.id) === Number(state.snapshotId)); }
+function selectSnapshot(id: number) {
+    const next = state.snapshots.find(s => Number(s.id) === id);
+    if (!next) return;
+    clearApiCache();
+    if (currentSnapshot()?.season_index !== next.season_index) {
+        state.analysisSeasonIndex = null;
+        state.movementSeasonIndex = null;
+    }
+    state.snapshotId = id;
+    state.compareTo = id;
+    snapshotSelect.value = String(id);
+    closeSearch();
+    updateSystemUi();
+    navigate(state.route, state.routeData, false);
+}
+let careerSelectionVersion = 0;
+let loadingCareer = false;
+async function selectCareer(id: number) {
+    const selection = ++careerSelectionVersion;
+    loadingCareer = true;
+    clearApiCache();
+    Object.assign(state, {
+        careerId: id, snapshots: [], snapshotId: null, careerClock: null, history: [], historyIndex: -1,
+        movementSeasonIndex: null, movementEditKind: null, movementEditId: null,
+        analysisSeasonIndex: null, recordsSeasonIndex: null,
+        manualSeasonId: null, manualEditKind: null, manualEditId: null,
+        clubTab: "overview", competitionListTab: "deeper",
+    });
+    closeSearch();
+    fillSelectors();
+    updateSystemUi();
+    navigate("overview");
+    try {
+        await loadSnapshots();
+    } catch (error) {
+        if (selection === careerSelectionVersion) {
+            loadingCareer = false;
+            content.innerHTML = errorState("Career could not be loaded", error.message);
+        }
+        return;
+    }
+    if (selection !== careerSelectionVersion) return;
+    loadingCareer = false;
+    fillSelectors();
+    updateSystemUi();
+    renderBreadcrumbs();
+    await render();
+}
 function fillSelectors() {
     careerSelect.innerHTML = state.careers.length ? state.careers.map((c: any) => `<option value="${c.id}">${esc(c.initial_team_name || c.display_name)}</option>`).join("") : '<option>No career</option>';
     if (state.careerId)
@@ -104,40 +158,112 @@ function updateSystemUi() {
     const clockNote = state.careerClock?.careerDate ? ` · career date ${dateText(state.careerClock.careerDate)}` : "";
     $("#pageStatus").innerHTML = state.status ? `<span class="pulse"></span>${num(state.status.snapshotCount)} Snapshot${Number(state.status.snapshotCount) === 1 ? "" : "s"}${clockNote}` : "";
 }
-function navigate(route: any, data: any = {}, push: any = true) {
+let displayedHistoryEntry: AtlasHistoryEntry | undefined;
+
+function rememberHistoryEntry(trigger?: HTMLElement) {
+    const entry = state.history[state.historyIndex];
+    if (!entry || entry !== displayedHistoryEntry) return;
+    entry.scrollTop = content.scrollTop;
+    entry.details = $$<HTMLDetailsElement>("details[data-history-detail][open]", content)
+        .map(detail => detail.dataset.historyDetail!);
+    if (entry.route === "season-report") {
+        entry.reportTab = state.seasonReportTab;
+        entry.reportContext = temporalContext;
+    }
+    if (entry.route === "results" || entry.route === "schedule") entry.matchCompetition = state.matchCompetition;
+    if (entry.route === "match") {
+        entry.performanceTeam = content.querySelector<HTMLElement>("[data-match-performance-team].active")?.dataset.matchPerformanceTeam;
+    }
+    if (trigger) {
+        for (const key of ["match", "player"]) {
+            const id = trigger.dataset[key];
+            if (!id || !/^\d+$/.test(id)) continue;
+            const panel = trigger.closest<HTMLElement>("[data-match-performance-panel]")?.dataset.matchPerformancePanel;
+            const scope = panel ? `[data-match-performance-panel="${CSS.escape(panel)}"] ` : "";
+            entry.focus = `${scope}[data-${key}="${id}"]`;
+            entry.focusIndex = Math.max(0, $$<HTMLElement>(entry.focus, content).indexOf(trigger));
+            break;
+        }
+    }
+}
+
+function restoreHistoryPosition(entry: AtlasHistoryEntry) {
+    if (entry.performanceTeam) {
+        content.querySelector<HTMLButtonElement>(`[data-match-performance-team="${CSS.escape(entry.performanceTeam)}"]`)?.click();
+    }
+    if (entry.details) {
+        for (const detail of $$<HTMLDetailsElement>("details[data-history-detail]", content)) {
+            detail.open = entry.details.includes(detail.dataset.historyDetail!);
+        }
+    }
+    if (entry.focus) {
+        const target = $$<HTMLElement>(entry.focus, content)[entry.focusIndex ?? 0];
+        if (target && target.tabIndex < 0) target.tabIndex = -1;
+        target?.focus({preventScroll: true});
+    }
+    content.scrollTop = entry.scrollTop ?? 0;
+}
+
+function navigate(route: string, data: JsonRecord = {}, push = true, trigger?: HTMLElement) {
+    const entry = {route, data: {...data}, careerId: state.careerId, snapshotId: state.snapshotId};
     if (push) {
+        rememberHistoryEntry(trigger);
         state.history = state.history.slice(0, state.historyIndex + 1);
-        state.history.push({ route, data: { ...data } });
+        state.history.push(entry);
         state.historyIndex = state.history.length - 1;
+    } else if (state.historyIndex >= 0) {
+        state.history[state.historyIndex] = entry;
     }
     state.route = route;
     state.routeData = { ...data };
     setActiveNav();
     renderBreadcrumbs();
-    render().catch((e: any) => content.innerHTML = errorState("Page could not be loaded", e.message));
+    void render();
 }
-function goHistory(delta: any) {
+function goHistory(delta: number) {
     const next = state.historyIndex + delta;
     if (next < 0 || next >= state.history.length)
         return;
-    state.historyIndex = next;
     const e = state.history[next];
+    if (e.careerId !== state.careerId || (e.snapshotId != null && !state.snapshots.some(s => Number(s.id) === e.snapshotId))) return;
+    rememberHistoryEntry();
+    state.historyIndex = next;
+    if (e.snapshotId != null && e.snapshotId !== state.snapshotId) {
+        state.snapshotId = state.compareTo = e.snapshotId;
+        state.analysisSeasonIndex = state.movementSeasonIndex = null;
+        snapshotSelect.value = String(e.snapshotId);
+        updateSystemUi();
+    }
+    if (e.reportTab) {
+        state.seasonReportTab = e.reportTab;
+        temporalContext = e.reportContext ?? null;
+    }
+    if (e.matchCompetition !== undefined) state.matchCompetition = e.matchCompetition;
     state.route = e.route;
     state.routeData = { ...(e.data || {}) };
     setActiveNav();
     renderBreadcrumbs();
-    render().catch((err: any) => content.innerHTML = errorState("Page could not be loaded", err.message));
+    void render(true, e);
 }
-function setActiveNav() { const map: Record<string, string> = { player: "squad", club: "overview", match: "match-center", competition: "competitions", "world-competition": "competitions" }; const active = map[state.route] || state.route; $$('#mainNav [data-route]').forEach((n: any) => n.classList.toggle("active", n.dataset.route === active)); }
+function setActiveNav() {
+    const map: Record<string, string> = { player: "squad", club: "overview", match: "match-center", competition: "competitions", "world-competition": "competitions" };
+    const active = map[state.route] || state.route;
+    $$('#mainNav [data-route]').forEach((n: any) => n.classList.toggle("active", n.dataset.route === active));
+    $<HTMLButtonElement>("#backButton").disabled = state.historyIndex <= 0;
+    $<HTMLButtonElement>("#forwardButton").disabled = state.historyIndex + 1 >= state.history.length;
+}
 function renderBreadcrumbs() { const labels: Record<string, string> = { overview:tr("crumbOverview"), "match-center":tr("crumbMatches"), schedule:tr("navSchedule"), results:tr("navResults"), match:tr("crumbMatch"), competitions:tr("navCompetitions"), competition:tr("navCompetitions"), "world-competition":tr("navCompetitions"), squad:tr("crumbSquad"), player:tr("crumbPlayer"), club:tr("crumbOverview"), contracts:tr("navContracts"), loans:tr("navLoans"), transfers:tr("navTransfers"), youth:tr("navYouth"), compare:tr("navCompare"), chronology:tr("navChronology"), "manual-data":tr("navManual"), analysis:tr("crumbAnalysis"), commission:tr("crumbCommission"), records:tr("navRecords"), "season-report":tr("navSeasonReport"), snapshots:tr("navSnapshots"), imports:tr("navImports"), media:tr("navMedia"), setup:tr("crumbSetup") }; const club = currentSnapshot()?.managed_team_name || currentCareer()?.initial_team_name || "Career"; $("#breadcrumbs").innerHTML = `<button data-crumb="overview">${esc(club)}</button><span>›</span><b>${labels[state.route] || esc(state.route)}</b>`; $$('[data-crumb]').forEach((b: any) => b.onclick = () => navigate(b.dataset.crumb || "overview")); }
 async function refreshCareerBootstrap(preserveSnapshot = true, status?: StatusResponse) {
-    state.status = status ?? await api<StatusResponse>("/api/status");
-    state.careers = await api<CareerSummary[]>("/api/careers");
+    const selection = careerSelectionVersion, snapshotId = state.snapshotId;
+    const [nextStatus, careers] = await Promise.all([status ?? api<StatusResponse>("/api/status"), api<CareerSummary[]>("/api/careers")]);
+    if (selection !== careerSelectionVersion || loadingCareer) return;
+    state.status = nextStatus;
+    state.careers = careers;
     const currentStillExists = state.careers.some((career: any) => Number(career.id) === Number(state.careerId));
     if (!currentStillExists)
         state.careerId = state.careers.length ? Number(state.careers[0].id) : null;
     if (state.careerId)
-        await loadSnapshots(preserveSnapshot);
+        await loadSnapshots(preserveSnapshot || snapshotId !== state.snapshotId);
     else {
         state.snapshots = [];
         state.careerClock = null;
@@ -146,19 +272,39 @@ async function refreshCareerBootstrap(preserveSnapshot = true, status?: StatusRe
     fillSelectors();
     updateSystemUi();
 }
-async function render() {
+let pageRenderVersion = 0;
+async function render(resetScroll = true, restore?: AtlasHistoryEntry) {
+    const version = ++pageRenderVersion;
+    const {route, careerId, snapshotId} = state;
+    const isCurrent = () => version === pageRenderVersion && state.route === route
+        && state.careerId === careerId && state.snapshotId === snapshotId;
+    if (loadingCareer) {
+        setLoading();
+        return;
+    }
     const careerIndependentRoutes = ["setup", "imports", "media"];
     if ((!state.careers.length && !careerIndependentRoutes.includes(state.route)) ||
         (state.careers.length && !state.snapshotId && !["manual-data", ...careerIndependentRoutes].includes(state.route))) {
         renderNoData();
         return;
     }
-    setLoading();
-    const routes: Record<string, () => Promise<void>> = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "match-center": renderMatchCenter, schedule: () => renderMatchList("schedule"), results: () => renderMatchList("results"), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
-    await (routes[state.route] || renderOverview)();
-    content.scrollTop = 0;
-    applyIcons(content);
-    bindContent();
+    if (resetScroll) {
+        displayedHistoryEntry = undefined;
+        setLoading();
+    }
+    const routes: Record<string, (current: () => boolean) => Promise<void>> = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "match-center": renderMatchCenter, schedule: current => renderMatchList("schedule", current), results: current => renderMatchList("results", current), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
+    try {
+        await (routes[route] || renderOverview)(isCurrent);
+        if (!isCurrent()) return;
+        if (resetScroll) content.scrollTop = 0;
+        applyIcons(content);
+        bindContent();
+        displayedHistoryEntry = state.history[state.historyIndex];
+        if (displayedHistoryEntry) displayedHistoryEntry.snapshotId = state.snapshotId;
+        if (restore) restoreHistoryPosition(restore);
+    } catch (error) {
+        if (isCurrent()) content.innerHTML = errorState("Page could not be loaded", error.message);
+    }
 }
 function renderNoData() { const configured = Boolean(state.status?.snapshotRoot); content.innerHTML = `<div class="content-inner">${pageHead("Welcome to Project Atlas Tracker", "FC26 career statistics and world tracking")}${emptyState(configured ? "No career imported yet" : "Set up the snapshot folder", configured ? "Place a complete export in the ready folder and start a scan." : "Choose the shared root folder used by the LUA exporter and Project Atlas Tracker.", `<button class="button primary" data-action="${configured ? "scan" : "setup"}">${configured ? "Scan now" : "Open setup"}</button>`)}</div>`; applyIcons(content); bindContent(); }
 function renderMatchRows(rows: any, limit: any = Infinity) {

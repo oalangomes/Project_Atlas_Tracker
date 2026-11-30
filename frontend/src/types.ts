@@ -87,6 +87,21 @@ interface MediaProgressResponse extends JsonRecord {
   processing?: JsonRecord;
 }
 
+interface AtlasHistoryEntry {
+  careerId: number | null;
+  snapshotId: number | null;
+  route: string;
+  data: JsonRecord;
+  scrollTop?: number;
+  focus?: string;
+  focusIndex?: number;
+  details?: string[];
+  performanceTeam?: string;
+  reportTab?: string;
+  reportContext?: TemporalContext | null;
+  matchCompetition?: string;
+}
+
 interface AtlasState {
   status: StatusResponse | null;
   careers: CareerSummary[];
@@ -96,7 +111,7 @@ interface AtlasState {
   snapshotId: number | null;
   route: string;
   routeData: JsonRecord;
-  history: Array<{route: string; data: JsonRecord}>;
+  history: AtlasHistoryEntry[];
   historyIndex: number;
   searchResults: SearchResult[];
   searchIndex: number;

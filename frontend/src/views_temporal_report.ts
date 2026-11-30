@@ -16,6 +16,7 @@ interface TemporalPlayer {
 
 interface TemporalMatch {
     fixtureId: number;
+    possessionPct: number | null;
     date: string;
     opponent: string | null;
     competition: string | null;
@@ -30,6 +31,7 @@ interface TemporalMatch {
 
 interface TemporalMonth {
     month: string;
+    possessionShare: PossessionShare;
     partial: boolean;
     matches: TemporalMatch[];
     players: TemporalPlayer[];
@@ -44,6 +46,7 @@ interface TemporalMonth {
 
 interface TemporalReport {
     teamName: string;
+    possessionShare: PossessionShare;
     snapshotId: number;
     snapshotCareerDate: string;
     months: TemporalMonth[];
@@ -68,6 +71,7 @@ const temporalLabels = {
     quality: ["Qualidade dos dados", "Data quality", "Calidad de datos"],
     scope: ["Time e elenco", "Team and squad", "Equipo y plantilla"],
     season: ["Temporada", "Season", "Temporada"],
+    observation: ["Snapshot da partida", "Match source snapshot", "Snapshot del partido"],
     snapshot: ["Snapshot de corte", "Snapshot cut-off", "Snapshot de corte"],
     period: ["Recorte", "Period", "Período"],
     semester: ["Semestre", "Semester", "Semestre"],
@@ -107,6 +111,9 @@ const temporalLabels = {
     score: ["Placar", "Score", "Marcador"],
     shots: ["Finalizações", "Shots", "Remates"],
     passes: ["Passes", "Passes", "Pases"],
+    possession: ["Posse do clube", "Club possession", "Posesión del club"],
+    averagePossession: ["Posse média do clube", "Average club possession", "Posesión media del club"],
+    savedMatches: ["partidas com posse no save", "matches with saved possession", "partidos con posesión guardada"],
     squad: ["Evolução do elenco", "Squad development", "Evolución de la plantilla"],
     search: ["Buscar atleta", "Find a player", "Buscar jugador"],
     noPlayers: ["Nenhum atleta encontrado.", "No players found.", "No se encontraron jugadores."],
@@ -134,6 +141,24 @@ function temporalNumber(value: number | null, digits = 0): string {
     return value == null ? temporalText("noData") : num(value, digits);
 }
 
+interface PossessionShare {
+    averagePct: number | null;
+    coveredMatches: number;
+    totalMatches: number;
+}
+
+function possessionPercent(value: number | null, digits = 0): string {
+    return value == null ? temporalText("noData") : `${num(value, digits)}%`;
+}
+
+function possessionCoverage(share: PossessionShare): string {
+    return `${num(share.coveredMatches)}/${num(share.totalMatches)} ${temporalText("savedMatches")}`;
+}
+
+function possessionCard(share: PossessionShare): string {
+    return metric(temporalText("averagePossession"), possessionPercent(share.averagePct, 2), possessionCoverage(share));
+}
+
 function temporalMonthLabel(month: string): string {
     return new Intl.DateTimeFormat(atlasLanguage(), {
         month: "short", year: "numeric", timeZone: "UTC",
@@ -158,19 +183,24 @@ function temporalOption(value: string | number, label: string, selected: string 
     return `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`;
 }
 
-let temporalContext: { key: string; snapshotId: number; selection: TemporalSelection } | null = null;
+interface TemporalContext {
+    key: string;
+    selection: TemporalSelection;
+    search: string;
+}
+let temporalContext: TemporalContext | null = null;
 
-async function renderTemporalSeasonReport(selected: number, isCurrent: () => boolean): Promise<void> {
+async function renderTemporalSeasonReport(isCurrent: () => boolean): Promise<void> {
     const snapshots = state.snapshots;
-    const seasonSnapshots = snapshots.filter(snapshot => Number(snapshot.season_index) === selected);
-    const key = `${state.careerId}:${state.snapshotId}:${selected}`;
-    const context = temporalContext?.key === key ? temporalContext : null;
-    const snapshot = seasonSnapshots.find(item => Number(item.id) === (context?.snapshotId ?? state.snapshotId))
-        || seasonSnapshots[0] || currentSnapshot();
+    const snapshot = currentSnapshot();
     if (!snapshot) return;
+    const seasonSnapshots = snapshots.filter(item => Number(item.season_index) === Number(snapshot.season_index));
+    const key = `${state.careerId}:${snapshot.id}`;
+    const context = temporalContext?.key === key ? temporalContext : null;
 
     const cutMonth = snapshot.career_date.slice(0, 7);
     const selection = context?.selection ?? temporalSemester(cutMonth);
+    temporalContext = {key, selection, search: context?.search ?? ""};
     const params = new URLSearchParams({
         season_index: String(snapshot.season_index), snapshot_id: String(snapshot.id),
     });
@@ -180,8 +210,8 @@ async function renderTemporalSeasonReport(selected: number, isCurrent: () => boo
         params.set("end_month", selection.endMonth);
     }
     const url = `/api/careers/${state.careerId}/sporting-reports?${params}`;
-    const setSelection = (next: TemporalSelection, snapshotId = Number(snapshot.id)) => {
-        temporalContext = {key, snapshotId, selection: next};
+    const setSelection = (next: TemporalSelection) => {
+        temporalContext = {key, selection: next, search: ""};
         void render();
     };
     const shell = (subtitle: string, body: string, actions = "", periodControls = "") => {
@@ -201,10 +231,7 @@ async function renderTemporalSeasonReport(selected: number, isCurrent: () => boo
             ${body}
         </div>`;
         const picker = content.querySelector<HTMLSelectElement>("[data-temporal-snapshot]");
-        if (picker) picker.onchange = () => {
-            const next = seasonSnapshots.find(item => Number(item.id) === Number(picker.value));
-            if (next) setSelection(temporalSemester(next.career_date.slice(0, 7)), Number(next.id));
-        };
+        if (picker) picker.onchange = () => selectSnapshot(Number(picker.value));
     };
     shell(temporalText("scope"), `<p role="status" class="muted">${temporalText("loading")}</p><div class="card skeleton temporal-report-loading"></div>`);
     bindContent();
@@ -222,7 +249,7 @@ async function renderTemporalSeasonReport(selected: number, isCurrent: () => boo
     if (!isCurrent()) return;
     const available = report.availableMonths ?? report.months.map(month => month.month);
     const controls = temporalControls(selection, available, cutMonth);
-    const body = report.months.length ? temporalBody(report, Number(snapshot.id) === state.snapshotId)
+    const body = report.months.length ? temporalBody(report)
         : emptyState(temporalText("empty"), temporalText("emptyHelp"));
     const cutNotice = report.period?.partial || report.months.some(month => month.partial)
         ? ` · ${temporalText("partial")}` : "";
@@ -303,7 +330,8 @@ function bindTemporalReport(selection: TemporalSelection, months: string[], cutM
         }
     };
     const search = content.querySelector<HTMLInputElement>("[data-temporal-search]");
-    if (search) search.oninput = () => {
+    if (!search) return;
+    const filterPlayers = () => {
         const normalized = (text: string) => text.toLocaleLowerCase(atlasLanguage()).normalize("NFD").replace(/\p{M}/gu, "");
         const query = normalized(search.value.trim());
         const cards = $$<HTMLElement>("[data-temporal-player]", content);
@@ -315,13 +343,19 @@ function bindTemporalReport(selection: TemporalSelection, months: string[], cutM
         const count = content.querySelector("[data-temporal-player-count]");
         if (count) count.textContent = found ? `${num(found)} / ${num(cards.length)} ${temporalText("players")}` : temporalText("noPlayers");
     };
+    search.value = temporalContext?.search ?? "";
+    if (search.value) filterPlayers();
+    search.oninput = () => {
+        if (temporalContext) temporalContext = {...temporalContext, search: search.value};
+        filterPlayers();
+    };
 }
 
 function temporalRecord(matches: TemporalMatch[]): string {
     return ["V", "E", "D"].map(result => num(matches.filter(match => match.result === result).length)).join("–");
 }
 
-function temporalBody(report: TemporalReport, links: boolean): string {
+function temporalBody(report: TemporalReport): string {
     const months = report.months;
     const games = months.flatMap(month => month.matches);
     const sum = (key: "exports" | "resultCoverage") => months.reduce((total, month) => total + month[key], 0);
@@ -347,12 +381,15 @@ function temporalBody(report: TemporalReport, links: boolean): string {
         <td class="num">${month.pointsPct == null ? temporalText("noData") :
             `<div class="temporal-rate"><progress max="100" value="${month.pointsPct}" aria-label="${temporalText("rate")}"></progress>${num(month.pointsPct, 1)}%</div>`}</td>
         <td class="num">${num(month.exports)} / ${num(month.matches.length)}</td>
+        <td class="num">${possessionPercent(month.possessionShare?.averagePct, 2)}
+            <small>(${num(month.possessionShare?.coveredMatches)}/${num(month.possessionShare?.totalMatches)})</small></td>
     </tr>`);
     const monthlyTable = table([
         {label: temporalText("month"), sortable: false}, {label: temporalText("games"), cls: "num", sortable: false},
         {label: temporalText("record"), cls: "num", sortable: false}, {label: temporalText("goals"), cls: "num", sortable: false},
         {label: temporalText("league"), cls: "num", sortable: false}, {label: temporalText("rate"), cls: "num", sortable: false},
         {label: temporalText("exports"), cls: "num", sortable: false},
+        {label: temporalText("averagePossession"), cls: "num", sortable: false},
     ], monthlyRows);
     const coverage = ["expected_goals_derived", "shots", "passes"].map((key, index) => {
         const label = ["xG / xGA", temporalText("shots"), temporalText("passes")][index];
@@ -369,26 +406,27 @@ function temporalBody(report: TemporalReport, links: boolean): string {
             ${monthlyTable}
             <div class="data-note temporal-coverage"><strong>${temporalText("coverage")}</strong>${coverage}</div>
         </section>
-        <details class="card temporal-fixtures"${months.length === 1 ? " open" : ""}>
+        <details class="card temporal-fixtures" data-history-detail="fixtures"${months.length === 1 ? " open" : ""}>
             <summary class="card-header"><h2>${temporalText("fixtures")}</h2><span>${num(games.length)}</span></summary>
-            ${temporalFixtures(games, links)}
+            ${temporalFixtures(games)}
         </details>
-        ${temporalSquad(months, links)}
+        ${temporalSquad(months)}
     </div>`;
 }
 
-function temporalFixtures(games: TemporalMatch[], links: boolean): string {
+function temporalFixtures(games: TemporalMatch[]): string {
     return table([
         {label: temporalText("date")}, {label: temporalText("opponent")}, {label: temporalText("competition")},
         {label: temporalText("venue")}, {label: temporalText("score"), sortable: false},
         {label: "xG / xGA", sortable: false}, {label: temporalText("shots"), cls: "num"},
-        {label: temporalText("passes"), cls: "num"}, {label: "MatchStats"},
+        {label: temporalText("passes"), cls: "num"}, {label: temporalText("possession"), cls: "num"}, {label: "MatchStats"},
     ], games.map(game => `<tr><td>${dateText(game.date)}</td>
-        <td>${links ? matchLink(game.fixtureId, game.opponent || temporalText("noData")) : esc(game.opponent || temporalText("noData"))}</td>
+        <td>${matchLink(game.fixtureId, game.opponent || temporalText("noData"))}</td>
         <td>${esc(game.competition || temporalText("noData"))}</td><td>${temporalText(game.venue === "Casa" ? "home" : "away")}</td>
         <td><b>${temporalNumber(game.goalsFor)}–${temporalNumber(game.goalsAgainst)}</b></td>
         <td>${temporalNumber(game.teamStats.expected_goals_derived, 2)} / ${temporalNumber(game.opponentStats.expected_goals_derived, 2)}</td>
         <td class="num">${temporalNumber(game.teamStats.shots)}</td><td class="num">${temporalNumber(game.teamStats.passes)}</td>
+        <td class="num">${possessionPercent(game.possessionPct)}</td>
         <td>${game.exportId == null ? temporalText("noData") : statusBadge(temporalText("available"), "good")}</td></tr>`));
 }
 
@@ -404,7 +442,7 @@ function temporalCategory(category: string): string {
         || category || temporalText("noData");
 }
 
-function temporalSquad(months: TemporalMonth[], links: boolean): string {
+function temporalSquad(months: TemporalMonth[]): string {
     const series = new Map<number, { month: string; player: TemporalPlayer }[]>();
     for (const month of months) {
         for (const player of month.players) {
@@ -436,10 +474,10 @@ function temporalSquad(months: TemporalMonth[], links: boolean): string {
             <td class="num">${temporalNumber(player.averageRating, 2)} <small>(${num(player.matchesWithRating)})</small></td>
             <td class="num">${metrics(player, "npk_goals")}</td><td class="num">${metrics(player, "assists")}</td>
         </tr>`);
-        return `<details class="story-player" data-temporal-player="${esc(`${last.name} ${last.playerEaId} ${temporalCategory(last.category)} ${last.position || ""}`)}">
+        return `<details class="story-player" data-history-detail="player-${last.playerEaId}" data-temporal-player="${esc(`${last.name} ${last.playerEaId} ${temporalCategory(last.category)} ${last.position || ""}`)}">
             <summary><span><strong>${esc(last.name)}</strong><small>${esc(temporalCategory(last.category))} · ${esc(last.position || temporalText("noData"))}</small></span>
                 <span>${temporalNumber(minutes)} min · ${temporalNumber(rating, 2)} (${num(ratedMatches)})</span></summary>
-            <div class="story-player-body">${links ? `<div>${playerLink(last.playerEaId, last.name)}</div>` : ""}
+            <div class="story-player-body"><div>${playerLink(last.playerEaId, last.name)}</div>
                 ${table([
                     {label: temporalText("month")}, {label: temporalText("category")}, {label: temporalText("position")},
                     {label: temporalText("overall"), cls: "num"}, {label: temporalText("potential"), cls: "num"},

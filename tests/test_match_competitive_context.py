@@ -147,6 +147,27 @@ class MatchCompetitiveContextTests(unittest.TestCase):
         incomplete = pre_match_competitive_context(self.conn, 1, snapshot, "2025-09-23", 1929, 9)
         self.assertIsNone(incomplete["opponent_table_position"])
 
+    def test_upcoming_fixture_labels_last_verified_table_and_does_not_use_future_cutoff(self):
+        self.conn.executemany("INSERT INTO team_states VALUES(?,?,?,?,?)", [
+            (s, team, f"Team {team}", 13, "Premier League")
+            for s in (1, 2, 3) for team in (10, 11, 12)
+        ])
+        self.conn.executemany("INSERT INTO fixtures VALUES(?,?,?,?)",
+                              [(101, 1, 9, 10), (102, 1, 11, 12)])
+        self.conn.executemany("INSERT INTO fixture_observations VALUES(?,?,?,?,?,?,?,?,?)", [
+            (1, 101, "Premier League", "2025-09-20", 1, "Liverpool", "Ten", 3, 0),
+            (1, 102, "Premier League", "2025-09-20", 1, "Eleven", "Twelve", 1, 0),
+            (3, 101, "Premier League", "2025-09-20", 1, "Liverpool", "Ten", 0, 5),
+            (3, 102, "Premier League", "2025-09-20", 1, "Eleven", "Twelve", 1, 0),
+        ])
+        snapshot = self.conn.execute("SELECT * FROM snapshots WHERE id=2").fetchone()
+        result = pre_match_competitive_context(self.conn, 1, snapshot, "2025-10-01",
+                                               1929, 9, allow_earlier_table=True)
+        self.assertEqual(result["as_of_career_date"], "2025-09-23")
+        table = result["opponent"]["league_table"]
+        self.assertEqual((table["position"], table["as_of_career_date"], table["matches_played"]),
+                         (1, "2025-09-20", 1))
+
     def test_generated_match_report_keeps_verified_strength_context(self):
         snapshot = self.conn.execute("SELECT * FROM snapshots WHERE id=3").fetchone()
         competitive = pre_match_competitive_context(self.conn, 1, snapshot, "2025-09-23", 1929, 9)

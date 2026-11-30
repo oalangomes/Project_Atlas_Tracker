@@ -35,6 +35,18 @@ A Comissão Técnica é uma camada do Project Atlas Tracker existente. Ela usa a
 
 ## Relatórios estruturados
 
+### Sugestão de XI no pré-jogo
+
+O **Pré-jogo** apresenta competição, mando, data, a classificação de cada clube em sua própria liga, os compromissos anterior e seguinte e até cinco resultados por equipe. Os links de calendário e confrontos abrem cada partida no mesmo corte. A classificação requer cobertura suficiente dos clubes e desempate verificável. Quando o corte do pré-jogo tem cobertura incompleta, o Atlas procura uma tabela válida nos 14 dias anteriores da mesma temporada e exibe sua data. Os campos importados de posição com zero partidas não sustentam a classificação. Quando falta rodada oficial de liga, a tela mostra a ordem no calendário da carreira. Rivalidade aparece como **Sem registro**.
+
+Em **Preparar o XI**, o Atlas calcula a sugestão mesmo com a IA desligada. A escalação gravada pode ser expandida abaixo para comparação. O cálculo preserva mais titulares em fase eliminatória identificada, em FA Cup e Carabao Cup, ou no confronto de dois clubes do G6 da mesma liga. Nos demais jogos, um intervalo de até três dias antes ou depois do compromisso dá mais peso à rotação. O critério aplicado aparece no contexto da partida.
+
+O cálculo combina encaixe de posição, GER, nota média ponderada por minutos e XI gravado. A forma pesa a partir de três atuações somando pelo menos 180 minutos com nota, nas últimas cinco atuações registradas do atleta. A carga usa a minutagem registrada nos últimos cinco jogos do clube. A falta de minutos registrados não dá vantagem de rotação. As indicações de banco ou reserva no XI sugerido incluem a evidência individual. Quando a justificativa é carga ou forma comparável, a ficha aponta o titular de referência da posição.
+
+O botão **Revisar escalação com IA** usa o mesmo recorte e a sugestão inicial como referência. A revisão precisa trazer 11 IDs distintos do elenco em vagas compatíveis. A interface mostra os números do banco do Atlas, com o modelo separado do XI calculado. A sugestão é para consulta. As alterações de escalação e a checagem de disponibilidade acontecem no FC26.
+
+A regra de comparar a mesma vaga com amostra suficiente foi inspirada em `gerar_contexto_tatico_funcional.py` do Sheffield Hub. O leitor `fc26_match_context.py` do Hub identifica rodada e fase a partir de partidas já concluídas. O pré-jogo do Atlas usa somente os campos ligados ao jogo futuro. [Regressões da escalação](../tests/test_pre_match_selection.py)
+
 Cada resumo e conclusão tem `kind`: `fact`, `inference` ou `hypothesis`. Hipóteses exigem campo `limitations`. Todas citam IDs de fatos presentes no contexto. A validação local verifica JSON, IDs de fontes citadas, números contidos nos valores dessas fontes, limites de fonte e contradições objetivas conhecidas; ela não mede qualidade esportiva nem usa o mesmo LLM como único avaliador. O prompt orienta o modelo a usar comparações pré-calculadas e evitar misturar equipes, unidades ou recortes temporais.
 
 As fichas de partida e jogador abrem pelos dados do jogo. O botão de análise escolhe o escopo da partida, da atuação ou do perfil e reutiliza a leitura compatível antes de consultar o provedor. A captura, o vínculo do MatchStats e a navegação não iniciam geração de relatórios. O processamento retroativo continua disponível por ação explícita na Comissão. O cartão mostra a origem do resumo, as referências das afirmações aceitas e a quantidade filtrada pela validação. O diário legado e as perguntas ao treinador ficam fora das fichas esportivas.

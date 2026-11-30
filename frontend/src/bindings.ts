@@ -6,6 +6,11 @@ function applyClubAliasLocally(teamId:number, displayName:string):void {
 
 function commissionReportMarkup(result:any):string {
     const report=result.report||{},catalog=new Map((result.fact_catalog||[]).map((item:any)=>[item.id,item.label]));
+    if (result.mode === "next_match" && report.formation?.players) {
+        const context = result.fact_catalog?.find((item: any) => item.id === "selection_context")?.value;
+        const provider = result.model ? `<p class="muted">${esc(result.model)}</p>` : "";
+        return suggestedLineupMarkup(report.formation, context, true) + provider;
+    }
     const refs=(ids:string[])=>esc((ids||[]).map((id:string)=>catalog.get(id)||id).join(" · "));
     const kindLabel=(kind:string)=>kind==="fact"?tr("claimFact"):kind==="hypothesis"?tr("claimHypothesis"):tr("claimInference");
     const items=(values:any[])=>values?.length?`<ul>${values.map((item:any)=>`<li><span class="commission-claim-kind ${esc(item.kind||"inference")}">${esc(kindLabel(item.kind))}</span> ${esc(item.text)}${item.kind==="hypothesis"&&item.limitations?`<small class="commission-claim-limit">${tr("claimLimit")}: ${esc(item.limitations)}</small>`:""}<small class="table-subline">Evidence: ${refs(item.fact_refs)}</small></li>`).join("")}</ul>`:"";
@@ -49,7 +54,7 @@ async function openRequestedReport(careerId: number, scope: JsonRecord, checkSav
 function bindContent() {
     bindSortableTables();
     $$('[data-club-tab]', content).forEach((button:any)=>button.onclick=async(event:Event)=>{event.preventDefault();state.clubTab=button.dataset.clubTab||"overview";await renderClub();applyIcons(content);bindContent();});
-    $$('[data-competition-list-tab]', content).forEach((button:any)=>button.onclick=async(event:Event)=>{event.preventDefault();state.competitionListTab=button.dataset.competitionListTab||"deeper";await renderCompetitions();applyIcons(content);bindContent();});
+    $$('[data-competition-list-tab]', content).forEach((button:any)=>button.onclick=async(event:Event)=>{event.preventDefault();state.competitionListTab=button.dataset.competitionListTab||"deeper";await render(false);});
     const womensToggle=$<HTMLInputElement>('[data-hide-womens-football]',content);
     if(womensToggle) womensToggle.onchange=async()=>{const settings=await api('/api/settings',{method:'POST',body:JSON.stringify({hideWomensFootball:womensToggle.checked})});if(state.status)state.status.settings=settings;clearApiCache();toast(womensToggle.checked?'Women’s football is hidden':'Women’s football is visible');await render();};
     const languageSave=$<HTMLButtonElement>('[data-save-atlas-language]',content);
@@ -108,7 +113,7 @@ function bindContent() {
     });
 
     $$('[data-route]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate(n.dataset.route);});
-    $$('[data-player]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('player',{id:Number(n.dataset.player),tab:'overview'});});
+    $$('[data-player]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('player',{id:Number(n.dataset.player),tab:'overview'},true,n);});
     $$('[data-club]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('club',{id:Number(n.dataset.club)});});
     $$('[data-competition]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('competition',{id:Number(n.dataset.competition),tab:state.competitionTab||'results'});});
     $$('[data-world-competition]', content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('world-competition',{id:Number(n.dataset.worldCompetition)});});
@@ -202,6 +207,12 @@ function bindContent() {
           if(!result.available){output.innerHTML=`<p>${esc(result.message||'AI report unavailable.')}</p>`;}
           else {
             output.innerHTML=commissionReportMarkup(result);
+            if (mode === "next_match") {
+              $$<HTMLButtonElement>("[data-player]", output).forEach(link => {
+                link.onclick = () => navigate("player", {id: Number(link.dataset.player), tab: "overview"}, true, link);
+              });
+              bindSortableTables(output);
+            }
             if (button.hasAttribute("data-sport-reading")) button.dataset.forceRefresh = "1";
           }
         }
@@ -254,7 +265,7 @@ function bindContent() {
     };
     const pendingRetro=sessionStorage.getItem(`atlas-retro-${state.careerId}`);
     if(pendingRetro&&retroButton)void pollRetroactive(pendingRetro);
-    $$('[data-snapshot]',content).forEach((n:any)=>n.onclick=async()=>{state.snapshotId=Number(n.dataset.snapshot);snapshotSelect.value=String(state.snapshotId);updateSystemUi();await render();});
+    $$('[data-snapshot]',content).forEach((n:any)=>n.onclick=()=>selectSnapshot(Number(n.dataset.snapshot)));
     $$('[data-action]',content).forEach((n:any)=>n.onclick=()=>handleAction(n.dataset.action));
     $$('[data-media-source]',content).forEach((n:any)=>n.onclick=async()=>{const result=await api('/api/media/sources/pick',{method:'POST',body:JSON.stringify({sourceType:n.dataset.mediaSource})});if(result.ok){toast('Media source added');await renderMedia();applyIcons(content);bindContent();}});
     $$('[data-remove-source]',content).forEach((n:any)=>n.onclick=async()=>{await api('/api/media/sources/remove',{method:'POST',body:JSON.stringify({sourceId:Number(n.dataset.removeSource)})});await renderMedia();applyIcons(content);bindContent();});
@@ -264,7 +275,7 @@ function bindContent() {
 
 function bindShell() {
     careerSelect.onchange = async () => { clearApiCache(); state.careerId = Number(careerSelect.value); state.movementSeasonIndex = null; state.movementEditKind = null; state.movementEditId = null; state.analysisSeasonIndex = null; state.seasonReportSeasonIndex = null; state.clubTab="overview"; state.competitionListTab="deeper"; await loadSnapshots(); fillSelectors(); updateSystemUi(); navigate("overview"); };
-    snapshotSelect.onchange = () => { clearApiCache(); state.snapshotId = Number(snapshotSelect.value); state.compareTo = state.snapshotId; updateSystemUi(); navigate(state.route, state.routeData, false); };
+    snapshotSelect.onchange = () => selectSnapshot(Number(snapshotSelect.value));
     $("#backButton").onclick = () => goHistory(-1);
     $("#forwardButton").onclick = () => goHistory(1);
     $("#scanButton").onclick = () => handleAction("scan");

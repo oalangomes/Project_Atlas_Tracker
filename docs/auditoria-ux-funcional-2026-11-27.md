@@ -181,3 +181,17 @@ A ficha da partida abre com o placar, os indicadores e as atuações. O jogador 
 No Chrome, em cópia da carreira com o provedor desligado, abrir Bradford 0 × 1 Plymouth e expandir Matthew Sorinola gerou **zero consultas à Comissão**. A ficha distingue o histórico da carreira (**90 min, nota 8,0, lateral-direito**) do MatchStats (**91 min, nota 8,1**). Pedir a análise individual consultou apenas o escopo dessa atuação. O link do atleta abriu em Resumo. A ficha básica do jogo 305786 apresentou o placar de 4 × 0 e 16 atuações.
 
 Os botões de análise reutilizam o relatório compatível ou solicitam uma leitura do escopo escolhido. Diário e perguntas saíram das fichas esportivas. O lote retroativo continua disponível por ação explícita na Comissão. [Funcionamento dos relatórios](comissao-tecnica-atlas.md) · [Testes de navegação e leitura sob demanda](../frontend/tests/selection.test.cjs)
+
+### Entrega 3 · Conectar o histórico · 29/11/2026
+
+Em **Relatórios**, escolha um mês e abra um adversário na lista de partidas. Na ficha do jogo, expanda uma atuação e clique no nome do atleta para abrir o **Resumo**. O primeiro **Voltar** recupera a equipe, a atuação expandida e a posição na ficha. O segundo recupera o período, a busca por atleta, os painéis abertos e a posição no relatório. As setas do Atlas guardam o corte de cada visita enquanto a carreira está aberta. Trocar de carreira inicia outro histórico.
+
+Na **Agenda**, a ficha de um jogo futuro traz os confrontos já concluídos entre os dois clubes que constam no calendário do corte. Para jogos do clube gerenciado, mostra também os últimos cinco resultados disponíveis e a escalação gravada com a data do save. A escalação pode ser consultada antes de jogar. A participação individual observada pertence ao pós-jogo, com a cobertura identificada separadamente para cada clube.
+
+Na carreira do Plymouth, o corte de 29/03/2026 liga o pré-jogo de 01/04 a **Bolton 0 × 7 Plymouth** (09/08/2025) e **Plymouth 5 × 2 Bolton** (12/11/2025). O save de 29/03 registra 11 titulares, sete jogadores no banco e 14 reservas. Em Wycombe e Bradford, há participação de 16 atletas do Plymouth em cada partida. O outro lado aparece como **Sem registro**.
+
+No **Elenco**, a ausência de predefinição no corte, uma folha sem predefinições e um XI incompleto têm indicações próprias. Na **Linha do tempo**, o feed informa a data da captura, a categoria, o código e a contagem que o save fornece. No corte de 20/03, não havia feed nem predefinições. Com os dados disponíveis nesta verificação para 29/03, havia dez predefinições e 135 ocorrências no feed, agrupadas por código.
+
+No Chrome, em cópia da carreira ARGILA e com escritas HTTP bloqueadas, a jornada **março → Wycombe → Matthew Sorinola** recuperou a atuação aberta e o foco no atleta na primeira volta. A segunda recuperou a busca por Sorinola, a linha filtrada e o foco em Wycombe. A posição de rolagem coincidiu nas duas voltas. O confronto de novembro contra o Bolton abriu no mesmo corte 119. Esses percursos fizeram zero consultas à Comissão.
+
+As regressões cobrem os dois mandos, a exclusão de jogos posteriores ao corte, os estados de cobertura e o percurso de ida e volta. [Pré-jogo](../tests/test_pre_match_history.py) · [Navegação e fontes](../frontend/tests/selection.test.cjs)

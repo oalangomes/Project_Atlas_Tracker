@@ -86,19 +86,36 @@ Object.assign(ATLAS_TEXT["en-GB"], { moreContextTitle: "The commission needs mor
 Object.assign(ATLAS_TEXT["es-ES"], { moreContextTitle: "La comisión necesita más contexto", moreContextHelp: "Responde solo lo que sepas. Tu respuesta se envía por separado de las estatísticas importadas.", yourContext: "Tu respuesta", sendContext: "Enviar contexto a la comisión", contextSent: "Contexto enviado a Ollama; atualizando el análisis…" });
 function atlasLanguage() { const selected = String(state.status?.settings?.language || "pt-BR"); return ATLAS_TEXT[selected] ? selected : "pt-BR"; }
 function tr(key) { return ATLAS_TEXT[atlasLanguage()][key] || ATLAS_TEXT["en-GB"][key] || key; }
-function applyAtlasLanguage() { const language = atlasLanguage(); document.documentElement.lang = language; $$("[data-nav-key]").forEach(item => { const key = String(item.dataset.navKey || ""); if (key)
-    item.textContent = tr(key); }); }
+function applyAtlasLanguage() {
+    const language = atlasLanguage();
+    document.documentElement.lang = language;
+    $$("[data-nav-key]").forEach(item => {
+        if (item.dataset.navKey)
+            item.textContent = tr(item.dataset.navKey);
+    });
+    const [back, forward] = language === "en-GB" ? ["Back", "Forward"]
+        : language === "es-ES" ? ["Atrás", "Adelante"] : ["Voltar", "Avançar"];
+    for (const [selector, label] of [["#backButton", back], ["#forwardButton", forward]]) {
+        const button = $(selector);
+        button.title = label;
+        button.setAttribute("aria-label", label);
+    }
+}
 function esc(value) { return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;"); }
 function num(value, digits = 0) { if (value == null || value === "")
     return "–"; const n = Number(value); return Number.isFinite(n) ? new Intl.NumberFormat(atlasLanguage(), { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(n) : "–"; }
 function rawNumber(value) { const n = Number(value); return Number.isFinite(n) ? String(n) : ""; }
-function sportReportControl(mode, snapshotId, fixtureId, playerId) {
+function sportReportOutput(mode, fixtureId, playerId) {
     const slot = `sport-${mode}-${fixtureId || 0}-${playerId || 0}`;
-    const label = mode === "match_player" ? "readAppearance" : mode === "match" ? "readMatch" : "readPlayer";
+    return `<div data-report-slot="${slot}" data-commission-report-output class="commission-report-output" aria-live="polite"></div>`;
+}
+function sportReportControl(mode, snapshotId, fixtureId, playerId, buttonOnly = false) {
+    const slot = `sport-${mode}-${fixtureId || 0}-${playerId || 0}`;
+    const label = mode === "next_match" ? lineupLabels().review : tr(mode === "match_player" ? "readAppearance" : mode === "match" ? "readMatch" : "readPlayer");
     return `<button class="button" data-commission-report data-sport-reading data-report-target="${slot}" data-mode="${mode}"
         data-snapshot-id="${snapshotId}" ${fixtureId ? `data-fixture-id="${fixtureId}"` : ""}
-        ${playerId ? `data-player-ea-id="${playerId}"` : ""}>${esc(tr(label))}</button>
-        <div data-report-slot="${slot}" data-commission-report-output class="commission-report-output" aria-live="polite"></div>`;
+        ${playerId ? `data-player-ea-id="${playerId}"` : ""}>${esc(label)}</button>
+        ${buttonOnly ? "" : sportReportOutput(mode, fixtureId, playerId)}`;
 }
 function rawId(value) { const n = Number(value); return Number.isSafeInteger(n) && n > 0 ? String(n) : ""; }
 function compact(value) { const n = Number(value); return Number.isFinite(n) ? new Intl.NumberFormat(atlasLanguage(), { notation: "compact", maximumFractionDigits: 1 }).format(n) : "–"; }
@@ -195,7 +212,10 @@ function kitCard(kit) { const image = kit.image ? mediaImg(kit.image, kit.label,
 function playerLink(id, name) { return `<button class="entity-link" data-player="${Number(id)}">${esc(name || `Player ${id}`)}</button>`; }
 function clubLink(id, name) { return `<button class="entity-link" data-club="${Number(id)}">${esc(name || `Club ${id}`)}</button>`; }
 function competitionLink(id, name) { return `<button class="entity-link" data-competition="${Number(id)}">${esc(name || `Competition ${id}`)}</button>`; }
-function matchLink(id, label = "Open match") { return `<button class="entity-link" data-match="${Number(id)}">${esc(label)}</button>`; }
+function matchLink(id, label = "Open match", observationSnapshotId) {
+    const observation = observationSnapshotId == null ? "" : ` data-observation-snapshot="${Number(observationSnapshotId)}"`;
+    return `<button class="entity-link" data-match="${Number(id)}"${observation}>${esc(label)}</button>`;
+}
 function positionBadge(v) { return `<span class="position-badge ${positionClass(v)}">${esc(pos(v))}</span>`; }
 function overallBadge(v) { return `<span class="overall-badge ${overallClass(v)}">${num(v)}</span>`; }
 function potentialRangeBadge(low, high) {
@@ -251,8 +271,8 @@ function parseSortValue(cell) {
         return { type: "number", value: Number(normalized) };
     return { type: "text", value: raw.toLocaleLowerCase("en-GB") };
 }
-function bindSortableTables() {
-    $$("table.sortable-table", content).forEach((tableEl) => {
+function bindSortableTables(root = content) {
+    $$("table.sortable-table", root).forEach((tableEl) => {
         const tbody = $("tbody", tableEl);
         if (!tbody)
             return;
@@ -415,8 +435,11 @@ async function bootstrap() {
     if (!new URLSearchParams(location.search).has("static"))
         setInterval(pollStatus, 5000);
 }
+let snapshotListRequest = 0;
 async function loadSnapshots(preserve = false) {
-    if (!state.careerId) {
+    const request = ++snapshotListRequest;
+    const careerId = state.careerId;
+    if (!careerId) {
         state.snapshots = [];
         state.careerClock = null;
         state.snapshotId = null;
@@ -424,17 +447,72 @@ async function loadSnapshots(preserve = false) {
     }
     const old = state.snapshotId;
     const [snapshots, clock] = await Promise.all([
-        api(`/api/careers/${state.careerId}/snapshots`),
-        api(`/api/careers/${state.careerId}/clock?view=summary`),
+        api(`/api/careers/${careerId}/snapshots`),
+        api(`/api/careers/${careerId}/clock?view=summary`),
     ]);
+    if (request !== snapshotListRequest || careerId !== state.careerId)
+        return;
+    const selected = state.snapshotId;
     state.snapshots = snapshots;
     state.careerClock = clock;
-    state.snapshotId = preserve && state.snapshots.some((s) => Number(s.id) === Number(old)) ? old : (state.snapshots.length ? Number(state.snapshots[0].id) : null);
+    state.snapshotId = (preserve || selected !== old) && snapshots.some(s => Number(s.id) === selected)
+        ? selected : (snapshots.length ? Number(snapshots[0].id) : null);
     state.compareFrom = state.snapshots.length > 1 ? Number(state.snapshots.at(-1)?.id) : state.snapshotId;
     state.compareTo = state.snapshotId;
 }
 function currentCareer() { return state.careers.find((c) => Number(c.id) === Number(state.careerId)); }
 function currentSnapshot() { return state.snapshots.find((s) => Number(s.id) === Number(state.snapshotId)); }
+function selectSnapshot(id) {
+    const next = state.snapshots.find(s => Number(s.id) === id);
+    if (!next)
+        return;
+    clearApiCache();
+    if (currentSnapshot()?.season_index !== next.season_index) {
+        state.analysisSeasonIndex = null;
+        state.movementSeasonIndex = null;
+    }
+    state.snapshotId = id;
+    state.compareTo = id;
+    snapshotSelect.value = String(id);
+    closeSearch();
+    updateSystemUi();
+    navigate(state.route, state.routeData, false);
+}
+let careerSelectionVersion = 0;
+let loadingCareer = false;
+async function selectCareer(id) {
+    const selection = ++careerSelectionVersion;
+    loadingCareer = true;
+    clearApiCache();
+    Object.assign(state, {
+        careerId: id, snapshots: [], snapshotId: null, careerClock: null, history: [], historyIndex: -1,
+        movementSeasonIndex: null, movementEditKind: null, movementEditId: null,
+        analysisSeasonIndex: null, recordsSeasonIndex: null,
+        manualSeasonId: null, manualEditKind: null, manualEditId: null,
+        clubTab: "overview", competitionListTab: "deeper",
+    });
+    closeSearch();
+    fillSelectors();
+    updateSystemUi();
+    navigate("overview");
+    try {
+        await loadSnapshots();
+    }
+    catch (error) {
+        if (selection === careerSelectionVersion) {
+            loadingCareer = false;
+            content.innerHTML = errorState("Career could not be loaded", error.message);
+        }
+        return;
+    }
+    if (selection !== careerSelectionVersion)
+        return;
+    loadingCareer = false;
+    fillSelectors();
+    updateSystemUi();
+    renderBreadcrumbs();
+    await render();
+}
 function fillSelectors() {
     careerSelect.innerHTML = state.careers.length ? state.careers.map((c) => `<option value="${c.id}">${esc(c.initial_team_name || c.display_name)}</option>`).join("") : '<option>No career</option>';
     if (state.careerId)
@@ -484,40 +562,117 @@ function updateSystemUi() {
     const clockNote = state.careerClock?.careerDate ? ` · career date ${dateText(state.careerClock.careerDate)}` : "";
     $("#pageStatus").innerHTML = state.status ? `<span class="pulse"></span>${num(state.status.snapshotCount)} Snapshot${Number(state.status.snapshotCount) === 1 ? "" : "s"}${clockNote}` : "";
 }
-function navigate(route, data = {}, push = true) {
+let displayedHistoryEntry;
+function rememberHistoryEntry(trigger) {
+    const entry = state.history[state.historyIndex];
+    if (!entry || entry !== displayedHistoryEntry)
+        return;
+    entry.scrollTop = content.scrollTop;
+    entry.details = $$("details[data-history-detail][open]", content)
+        .map(detail => detail.dataset.historyDetail);
+    if (entry.route === "season-report") {
+        entry.reportTab = state.seasonReportTab;
+        entry.reportContext = temporalContext;
+    }
+    if (entry.route === "results" || entry.route === "schedule")
+        entry.matchCompetition = state.matchCompetition;
+    if (entry.route === "match") {
+        entry.performanceTeam = content.querySelector("[data-match-performance-team].active")?.dataset.matchPerformanceTeam;
+    }
+    if (trigger) {
+        for (const key of ["match", "player"]) {
+            const id = trigger.dataset[key];
+            if (!id || !/^\d+$/.test(id))
+                continue;
+            const panel = trigger.closest("[data-match-performance-panel]")?.dataset.matchPerformancePanel;
+            const scope = panel ? `[data-match-performance-panel="${CSS.escape(panel)}"] ` : "";
+            entry.focus = `${scope}[data-${key}="${id}"]`;
+            entry.focusIndex = Math.max(0, $$(entry.focus, content).indexOf(trigger));
+            break;
+        }
+    }
+}
+function restoreHistoryPosition(entry) {
+    if (entry.performanceTeam) {
+        content.querySelector(`[data-match-performance-team="${CSS.escape(entry.performanceTeam)}"]`)?.click();
+    }
+    if (entry.details) {
+        for (const detail of $$("details[data-history-detail]", content)) {
+            detail.open = entry.details.includes(detail.dataset.historyDetail);
+        }
+    }
+    if (entry.focus) {
+        const target = $$(entry.focus, content)[entry.focusIndex ?? 0];
+        if (target && target.tabIndex < 0)
+            target.tabIndex = -1;
+        target?.focus({ preventScroll: true });
+    }
+    content.scrollTop = entry.scrollTop ?? 0;
+}
+function navigate(route, data = {}, push = true, trigger) {
+    const entry = { route, data: { ...data }, careerId: state.careerId, snapshotId: state.snapshotId };
     if (push) {
+        rememberHistoryEntry(trigger);
         state.history = state.history.slice(0, state.historyIndex + 1);
-        state.history.push({ route, data: { ...data } });
+        state.history.push(entry);
         state.historyIndex = state.history.length - 1;
+    }
+    else if (state.historyIndex >= 0) {
+        state.history[state.historyIndex] = entry;
     }
     state.route = route;
     state.routeData = { ...data };
     setActiveNav();
     renderBreadcrumbs();
-    render().catch((e) => content.innerHTML = errorState("Page could not be loaded", e.message));
+    void render();
 }
 function goHistory(delta) {
     const next = state.historyIndex + delta;
     if (next < 0 || next >= state.history.length)
         return;
-    state.historyIndex = next;
     const e = state.history[next];
+    if (e.careerId !== state.careerId || (e.snapshotId != null && !state.snapshots.some(s => Number(s.id) === e.snapshotId)))
+        return;
+    rememberHistoryEntry();
+    state.historyIndex = next;
+    if (e.snapshotId != null && e.snapshotId !== state.snapshotId) {
+        state.snapshotId = state.compareTo = e.snapshotId;
+        state.analysisSeasonIndex = state.movementSeasonIndex = null;
+        snapshotSelect.value = String(e.snapshotId);
+        updateSystemUi();
+    }
+    if (e.reportTab) {
+        state.seasonReportTab = e.reportTab;
+        temporalContext = e.reportContext ?? null;
+    }
+    if (e.matchCompetition !== undefined)
+        state.matchCompetition = e.matchCompetition;
     state.route = e.route;
     state.routeData = { ...(e.data || {}) };
     setActiveNav();
     renderBreadcrumbs();
-    render().catch((err) => content.innerHTML = errorState("Page could not be loaded", err.message));
+    void render(true, e);
 }
-function setActiveNav() { const map = { player: "squad", club: "overview", match: "match-center", competition: "competitions", "world-competition": "competitions" }; const active = map[state.route] || state.route; $$('#mainNav [data-route]').forEach((n) => n.classList.toggle("active", n.dataset.route === active)); }
+function setActiveNav() {
+    const map = { player: "squad", club: "overview", match: "match-center", competition: "competitions", "world-competition": "competitions" };
+    const active = map[state.route] || state.route;
+    $$('#mainNav [data-route]').forEach((n) => n.classList.toggle("active", n.dataset.route === active));
+    $("#backButton").disabled = state.historyIndex <= 0;
+    $("#forwardButton").disabled = state.historyIndex + 1 >= state.history.length;
+}
 function renderBreadcrumbs() { const labels = { overview: tr("crumbOverview"), "match-center": tr("crumbMatches"), schedule: tr("navSchedule"), results: tr("navResults"), match: tr("crumbMatch"), competitions: tr("navCompetitions"), competition: tr("navCompetitions"), "world-competition": tr("navCompetitions"), squad: tr("crumbSquad"), player: tr("crumbPlayer"), club: tr("crumbOverview"), contracts: tr("navContracts"), loans: tr("navLoans"), transfers: tr("navTransfers"), youth: tr("navYouth"), compare: tr("navCompare"), chronology: tr("navChronology"), "manual-data": tr("navManual"), analysis: tr("crumbAnalysis"), commission: tr("crumbCommission"), records: tr("navRecords"), "season-report": tr("navSeasonReport"), snapshots: tr("navSnapshots"), imports: tr("navImports"), media: tr("navMedia"), setup: tr("crumbSetup") }; const club = currentSnapshot()?.managed_team_name || currentCareer()?.initial_team_name || "Career"; $("#breadcrumbs").innerHTML = `<button data-crumb="overview">${esc(club)}</button><span>›</span><b>${labels[state.route] || esc(state.route)}</b>`; $$('[data-crumb]').forEach((b) => b.onclick = () => navigate(b.dataset.crumb || "overview")); }
 async function refreshCareerBootstrap(preserveSnapshot = true, status) {
-    state.status = status ?? await api("/api/status");
-    state.careers = await api("/api/careers");
+    const selection = careerSelectionVersion, snapshotId = state.snapshotId;
+    const [nextStatus, careers] = await Promise.all([status ?? api("/api/status"), api("/api/careers")]);
+    if (selection !== careerSelectionVersion || loadingCareer)
+        return;
+    state.status = nextStatus;
+    state.careers = careers;
     const currentStillExists = state.careers.some((career) => Number(career.id) === Number(state.careerId));
     if (!currentStillExists)
         state.careerId = state.careers.length ? Number(state.careers[0].id) : null;
     if (state.careerId)
-        await loadSnapshots(preserveSnapshot);
+        await loadSnapshots(preserveSnapshot || snapshotId !== state.snapshotId);
     else {
         state.snapshots = [];
         state.careerClock = null;
@@ -526,19 +681,45 @@ async function refreshCareerBootstrap(preserveSnapshot = true, status) {
     fillSelectors();
     updateSystemUi();
 }
-async function render() {
+let pageRenderVersion = 0;
+async function render(resetScroll = true, restore) {
+    const version = ++pageRenderVersion;
+    const { route, careerId, snapshotId } = state;
+    const isCurrent = () => version === pageRenderVersion && state.route === route
+        && state.careerId === careerId && state.snapshotId === snapshotId;
+    if (loadingCareer) {
+        setLoading();
+        return;
+    }
     const careerIndependentRoutes = ["setup", "imports", "media"];
     if ((!state.careers.length && !careerIndependentRoutes.includes(state.route)) ||
         (state.careers.length && !state.snapshotId && !["manual-data", ...careerIndependentRoutes].includes(state.route))) {
         renderNoData();
         return;
     }
-    setLoading();
-    const routes = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "match-center": renderMatchCenter, schedule: () => renderMatchList("schedule"), results: () => renderMatchList("results"), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
-    await (routes[state.route] || renderOverview)();
-    content.scrollTop = 0;
-    applyIcons(content);
-    bindContent();
+    if (resetScroll) {
+        displayedHistoryEntry = undefined;
+        setLoading();
+    }
+    const routes = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "match-center": renderMatchCenter, schedule: current => renderMatchList("schedule", current), results: current => renderMatchList("results", current), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
+    try {
+        await (routes[route] || renderOverview)(isCurrent);
+        if (!isCurrent())
+            return;
+        if (resetScroll)
+            content.scrollTop = 0;
+        applyIcons(content);
+        bindContent();
+        displayedHistoryEntry = state.history[state.historyIndex];
+        if (displayedHistoryEntry)
+            displayedHistoryEntry.snapshotId = state.snapshotId;
+        if (restore)
+            restoreHistoryPosition(restore);
+    }
+    catch (error) {
+        if (isCurrent())
+            content.innerHTML = errorState("Page could not be loaded", error.message);
+    }
 }
 function renderNoData() { const configured = Boolean(state.status?.snapshotRoot); content.innerHTML = `<div class="content-inner">${pageHead("Welcome to Project Atlas Tracker", "FC26 career statistics and world tracking")}${emptyState(configured ? "No career imported yet" : "Set up the snapshot folder", configured ? "Place a complete export in the ready folder and start a scan." : "Choose the shared root folder used by the LUA exporter and Project Atlas Tracker.", `<button class="button primary" data-action="${configured ? "scan" : "setup"}">${configured ? "Scan now" : "Open setup"}</button>`)}</div>`; applyIcons(content); bindContent(); }
 function renderMatchRows(rows, limit = Infinity) {
@@ -579,10 +760,8 @@ async function renderOverview() {
       <aside class="dashboard-side"><section class="card"><header class="card-header"><h2>Top players</h2><button class="entity-link" data-route="squad">Squad</button></header><div class="card-body list">${d.topPlayers.map((p) => `<div class="list-row">${playerPortrait(p.media, p.display_name, "list-portrait")}<div class="list-main">${playerLink(p.ea_player_id, p.display_name)}<small>${pos(p.primary_position)} · #${num(p.jersey_number)}</small></div>${overallBadge(p.overall)}</div>`).join("")}</div></section><section class="card"><header class="card-header"><h2>Top scorers</h2></header><div class="card-body list">${d.leaders.map((p) => `<div class="list-row"><div class="list-main">${playerLink(p.player_ea_id, p.display_name)}<small>${num(p.appearances)} apps · ${ratingValue(p.average_rating, true)} avg.</small></div><div class="list-value"><strong>${num(p.goals)} G</strong><small>${num(p.assists)} A</small></div></div>`).join("") || '<span class="muted">No season statistics.</span>'}</div></section><section class="card"><header class="card-header"><h2>Snapshot timeline</h2><button class="entity-link" data-route="snapshots">Open</button></header><div class="card-body timeline">${d.timeline.slice(-6).reverse().map((s) => `<div class="timeline-item ${Number(s.id) === Number(state.snapshotId) ? "current" : ""}"><h3>${dateText(s.career_date)}</h3><p>${esc(s.season_label || "Season unknown")}${s.career_season_number ? ` · Career season ${num(s.career_season_number)}` : ""} · Sequence ${num(s.import_sequence)}</p></div>`).join("")}</div></section></aside></div></div>`;
 }
 let squadRenderToken = 0;
-async function renderSquad() {
+async function renderSquad(isCurrent) {
     const snapshotId = state.snapshotId;
-    const token = ++squadRenderToken;
-    const isCurrent = () => token === squadRenderToken && state.route === "squad" && state.snapshotId === snapshotId;
     const path = `/api/snapshots/${snapshotId}/squad`;
     const full = api(path).then(data => ({ data, error: null }), error => ({ data: null, error }));
     let timer = 0;
@@ -617,16 +796,66 @@ async function renderSquad() {
         throw result.error;
     mountSquad(result.data, "ready");
 }
-function savedTacticsMarkup(tactics, roster) {
-    if (!tactics?.sheets?.length)
-        return "";
+function renderSavedSquadLineup(players, snapshotDate) {
     const lexicon = {
-        "pt-BR": { title: "Tática gravada", source: "Arquivo da carreira", players: "XI gravado" },
-        "en-GB": { title: "Saved tactics", source: "Career file", players: "Saved XI" },
-        "es-ES": { title: "Táctica guardada", source: "Archivo de la carrera", players: "Once guardado" },
+        "pt-BR": {
+            title: "Escalação gravada", xi: "XI gravado", bench: "Banco", reserves: "Reserva", partial: "Dados parciais",
+            unavailable: "Escalação indisponível neste snapshot.", source: "Configuração gravada no FC26", empty: "Sem jogadores registrados",
+        },
+        "en-GB": {
+            title: "Saved line-up", xi: "Saved XI", bench: "Bench", reserves: "Reserves", partial: "Partial data",
+            unavailable: "Line-up unavailable in this snapshot.", source: "Line-up saved in FC26", empty: "No players recorded",
+        },
+        "es-ES": {
+            title: "Alineación guardada", xi: "Once guardado", bench: "Banquillo", reserves: "Reservas", partial: "Datos parciales",
+            unavailable: "Alineación no disponible en este snapshot.", source: "Alineación guardada en FC26", empty: "Sin jugadores registrados",
+        },
     };
     const language = atlasLanguage();
     const labels = language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
+    const xi = [];
+    const bench = [];
+    const reserves = [];
+    for (const player of players) {
+        const slot = player.teamsheet_slot_raw;
+        if (slot === 28)
+            bench.push(player);
+        else if (slot === 29)
+            reserves.push(player);
+        else if (typeof slot === "number" && Object.hasOwn(positionById, slot))
+            xi.push({ player, slot });
+    }
+    const assigned = xi.length + bench.length + reserves.length;
+    if (assigned === 0) {
+        return `<section class="card pad saved-squad-lineup"><h2>${labels.title}</h2><p class="muted">${labels.unavailable}</p></section>`;
+    }
+    const partial = assigned < players.length || xi.length !== 11 || new Set(xi.map(({ slot }) => slot)).size !== 11;
+    xi.sort((a, b) => a.slot - b.slot);
+    const groups = [
+        { label: labels.xi, count: xi.length, items: xi.map(({ player, slot }) => `<li>${positionBadge(positionById[slot])}${playerLink(player.ea_player_id, player.display_name)}</li>`) },
+        { label: labels.bench, count: bench.length, items: bench.map(player => `<li>${playerLink(player.ea_player_id, player.display_name)}</li>`) },
+        { label: labels.reserves, count: reserves.length, items: reserves.map(player => `<li>${playerLink(player.ea_player_id, player.display_name)}</li>`) },
+    ];
+    return `<details class="card pad saved-squad-lineup" data-history-detail="saved-lineup">
+      <summary>${labels.title}${snapshotDate ? ` · ${dateText(snapshotDate)}` : ""}${partial ? ` <span class="muted">· ${labels.partial}</span>` : ""}</summary>
+      <p class="muted">${labels.source}</p>
+      <div class="grid saved-squad-groups">${groups.map(({ label, count, items }) => `<section>
+        <h3 class="card-title">${label} · ${num(count)}</h3>
+        ${items.length ? `<ul>${items.join("")}</ul>` : `<p class="muted">${labels.empty}</p>`}
+      </section>`).join("")}</div>
+    </details>`;
+}
+function savedTacticsMarkup(tactics, roster) {
+    const lexicon = {
+        "pt-BR": { title: "Tática gravada", source: "Arquivo da carreira", players: "XI gravado", unavailable: "Nenhuma predefinição tática registrada neste corte.", emptySheet: "Sem predefinições registradas nesta escalação.", incomplete: "XI completo indisponível neste corte." },
+        "en-GB": { title: "Saved tactics", source: "Career file", players: "Saved XI", unavailable: "No tactical preset recorded at this snapshot.", emptySheet: "No presets recorded for this team sheet.", incomplete: "Full XI unavailable at this snapshot." },
+        "es-ES": { title: "Táctica guardada", source: "Archivo de la carrera", players: "Once guardado", unavailable: "No hay preajustes tácticos registrados en esta captura.", emptySheet: "Sin preajustes registrados en esta alineación.", incomplete: "Once completo no disponible en esta captura." },
+    };
+    const language = atlasLanguage();
+    const labels = language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
+    if (!tactics?.sheets?.length) {
+        return `<section class="card pad"><h2 class="card-title">${labels.title}</h2><p class="muted">${labels.unavailable}</p></section>`;
+    }
     const byId = new Map(roster.map(player => [player.ea_player_id, player]));
     const sheets = tactics.sheets.map((sheet) => `<section>
         <h3 class="card-title">${esc(sheet.name)}</h3>
@@ -634,11 +863,11 @@ function savedTacticsMarkup(tactics, roster) {
         const lineup = preset.players.filter((slot) => byId.has(slot.playerId));
         const name = esc(preset.name);
         if (lineup.length !== 11)
-            return `<p>${name}</p>`;
+            return `<p>${name} · <span class="muted">${labels.incomplete}</span></p>`;
         return `<details class="youth-development-report"><summary>${name} <span class="muted">· ${labels.players}</span></summary>
               <ul>${lineup.map((slot) => `<li>${slot.position ? `${positionBadge(slot.position)} ` : ""}${playerLink(slot.playerId, byId.get(slot.playerId).display_name)}</li>`).join("")}</ul>
             </details>`;
-    }).join("")}
+    }).join("") || `<p class="muted">${labels.emptySheet}</p>`}
     </section>`).join("");
     return `<details class="card pad"><summary>${labels.title}</summary>
       <p class="muted">${labels.source} · ${dateText(tactics.source.observedCareerDate)}</p>
@@ -656,6 +885,7 @@ function mountSquad(d, financeState) {
         name: (a, b) => a.display_name.localeCompare(b.display_name, "en"),
     };
     content.innerHTML = `<div class="content-inner wide">${pageHead("Squad", "", `<button class="button" data-route="contracts">Contracts</button><button class="button" data-route="loans">Loans</button><button class="button primary" data-route="youth">FC26 youth</button>`)}
+      ${renderSavedSquadLineup(d.players, d.snapshot?.career_date)}
       ${savedTacticsMarkup(d.saveTactics, d.players)}
       <div class="filter-row"><input class="filter-input" id="squadQuery" value="${esc(state.squadQuery)}" placeholder="Search players…"><select class="filter-select" id="squadPosition"><option value="all">All positions</option>${positions.map((p) => `<option ${p === state.squadPosition ? "selected" : ""}>${esc(p)}</option>`).join("")}</select><select class="filter-select" id="squadSort"><option value="number" ${state.squadSort === "number" ? "selected" : ""}>By shirt number</option><option value="position" ${state.squadSort === "position" ? "selected" : ""}>By position</option><option value="overall" ${state.squadSort === "overall" ? "selected" : ""}>By OVR</option><option value="potential" ${state.squadSort === "potential" ? "selected" : ""}>By POT</option><option value="age" ${state.squadSort === "age" ? "selected" : ""}>By age</option><option value="name" ${state.squadSort === "name" ? "selected" : ""}>By name</option></select></div>
       <div data-squad-finance-status class="data-note" aria-live="polite" hidden></div>
@@ -1099,7 +1329,7 @@ async function renderSeasonReport() {
     const selected = state.seasonReportSeasonIndex ?? fallback;
     const active = state.seasonReportTab || "temporal";
     if (active === "temporal") {
-        await renderTemporalSeasonReport(selected, isCurrent);
+        await renderTemporalSeasonReport(isCurrent);
         return;
     }
     let d;
@@ -1210,6 +1440,7 @@ const temporalLabels = {
     quality: ["Qualidade dos dados", "Data quality", "Calidad de datos"],
     scope: ["Time e elenco", "Team and squad", "Equipo y plantilla"],
     season: ["Temporada", "Season", "Temporada"],
+    observation: ["Snapshot da partida", "Match source snapshot", "Snapshot del partido"],
     snapshot: ["Snapshot de corte", "Snapshot cut-off", "Snapshot de corte"],
     period: ["Recorte", "Period", "Período"],
     semester: ["Semestre", "Semester", "Semestre"],
@@ -1249,6 +1480,9 @@ const temporalLabels = {
     score: ["Placar", "Score", "Marcador"],
     shots: ["Finalizações", "Shots", "Remates"],
     passes: ["Passes", "Passes", "Pases"],
+    possession: ["Posse do clube", "Club possession", "Posesión del club"],
+    averagePossession: ["Posse média do clube", "Average club possession", "Posesión media del club"],
+    savedMatches: ["partidas com posse no save", "matches with saved possession", "partidos con posesión guardada"],
     squad: ["Evolução do elenco", "Squad development", "Evolución de la plantilla"],
     search: ["Buscar atleta", "Find a player", "Buscar jugador"],
     noPlayers: ["Nenhum atleta encontrado.", "No players found.", "No se encontraron jugadores."],
@@ -1273,6 +1507,15 @@ function temporalText(key) {
 function temporalNumber(value, digits = 0) {
     return value == null ? temporalText("noData") : num(value, digits);
 }
+function possessionPercent(value, digits = 0) {
+    return value == null ? temporalText("noData") : `${num(value, digits)}%`;
+}
+function possessionCoverage(share) {
+    return `${num(share.coveredMatches)}/${num(share.totalMatches)} ${temporalText("savedMatches")}`;
+}
+function possessionCard(share) {
+    return metric(temporalText("averagePossession"), possessionPercent(share.averagePct, 2), possessionCoverage(share));
+}
 function temporalMonthLabel(month) {
     return new Intl.DateTimeFormat(atlasLanguage(), {
         month: "short", year: "numeric", timeZone: "UTC",
@@ -1294,17 +1537,17 @@ function temporalOption(value, label, selected) {
     return `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`;
 }
 let temporalContext = null;
-async function renderTemporalSeasonReport(selected, isCurrent) {
+async function renderTemporalSeasonReport(isCurrent) {
     const snapshots = state.snapshots;
-    const seasonSnapshots = snapshots.filter(snapshot => Number(snapshot.season_index) === selected);
-    const key = `${state.careerId}:${state.snapshotId}:${selected}`;
-    const context = temporalContext?.key === key ? temporalContext : null;
-    const snapshot = seasonSnapshots.find(item => Number(item.id) === (context?.snapshotId ?? state.snapshotId))
-        || seasonSnapshots[0] || currentSnapshot();
+    const snapshot = currentSnapshot();
     if (!snapshot)
         return;
+    const seasonSnapshots = snapshots.filter(item => Number(item.season_index) === Number(snapshot.season_index));
+    const key = `${state.careerId}:${snapshot.id}`;
+    const context = temporalContext?.key === key ? temporalContext : null;
     const cutMonth = snapshot.career_date.slice(0, 7);
     const selection = context?.selection ?? temporalSemester(cutMonth);
+    temporalContext = { key, selection, search: context?.search ?? "" };
     const params = new URLSearchParams({
         season_index: String(snapshot.season_index), snapshot_id: String(snapshot.id),
     });
@@ -1315,8 +1558,8 @@ async function renderTemporalSeasonReport(selected, isCurrent) {
         params.set("end_month", selection.endMonth);
     }
     const url = `/api/careers/${state.careerId}/sporting-reports?${params}`;
-    const setSelection = (next, snapshotId = Number(snapshot.id)) => {
-        temporalContext = { key, snapshotId, selection: next };
+    const setSelection = (next) => {
+        temporalContext = { key, selection: next, search: "" };
         void render();
     };
     const shell = (subtitle, body, actions = "", periodControls = "") => {
@@ -1337,11 +1580,7 @@ async function renderTemporalSeasonReport(selected, isCurrent) {
         </div>`;
         const picker = content.querySelector("[data-temporal-snapshot]");
         if (picker)
-            picker.onchange = () => {
-                const next = seasonSnapshots.find(item => Number(item.id) === Number(picker.value));
-                if (next)
-                    setSelection(temporalSemester(next.career_date.slice(0, 7)), Number(next.id));
-            };
+            picker.onchange = () => selectSnapshot(Number(picker.value));
     };
     shell(temporalText("scope"), `<p role="status" class="muted">${temporalText("loading")}</p><div class="card skeleton temporal-report-loading"></div>`);
     bindContent();
@@ -1362,7 +1601,7 @@ async function renderTemporalSeasonReport(selected, isCurrent) {
         return;
     const available = report.availableMonths ?? report.months.map(month => month.month);
     const controls = temporalControls(selection, available, cutMonth);
-    const body = report.months.length ? temporalBody(report, Number(snapshot.id) === state.snapshotId)
+    const body = report.months.length ? temporalBody(report)
         : emptyState(temporalText("empty"), temporalText("emptyHelp"));
     const cutNotice = report.period?.partial || report.months.some(month => month.partial)
         ? ` · ${temporalText("partial")}` : "";
@@ -1456,26 +1695,35 @@ function bindTemporalReport(selection, months, cutMonth, setSelection, url) {
             }
         };
     const search = content.querySelector("[data-temporal-search]");
-    if (search)
-        search.oninput = () => {
-            const normalized = (text) => text.toLocaleLowerCase(atlasLanguage()).normalize("NFD").replace(/\p{M}/gu, "");
-            const query = normalized(search.value.trim());
-            const cards = $$("[data-temporal-player]", content);
-            let found = 0;
-            for (const card of cards) {
-                card.hidden = !normalized(card.dataset.temporalPlayer || "").includes(query);
-                if (!card.hidden)
-                    found++;
-            }
-            const count = content.querySelector("[data-temporal-player-count]");
-            if (count)
-                count.textContent = found ? `${num(found)} / ${num(cards.length)} ${temporalText("players")}` : temporalText("noPlayers");
-        };
+    if (!search)
+        return;
+    const filterPlayers = () => {
+        const normalized = (text) => text.toLocaleLowerCase(atlasLanguage()).normalize("NFD").replace(/\p{M}/gu, "");
+        const query = normalized(search.value.trim());
+        const cards = $$("[data-temporal-player]", content);
+        let found = 0;
+        for (const card of cards) {
+            card.hidden = !normalized(card.dataset.temporalPlayer || "").includes(query);
+            if (!card.hidden)
+                found++;
+        }
+        const count = content.querySelector("[data-temporal-player-count]");
+        if (count)
+            count.textContent = found ? `${num(found)} / ${num(cards.length)} ${temporalText("players")}` : temporalText("noPlayers");
+    };
+    search.value = temporalContext?.search ?? "";
+    if (search.value)
+        filterPlayers();
+    search.oninput = () => {
+        if (temporalContext)
+            temporalContext = { ...temporalContext, search: search.value };
+        filterPlayers();
+    };
 }
 function temporalRecord(matches) {
     return ["V", "E", "D"].map(result => num(matches.filter(match => match.result === result).length)).join("–");
 }
-function temporalBody(report, links) {
+function temporalBody(report) {
     const months = report.months;
     const games = months.flatMap(month => month.matches);
     const sum = (key) => months.reduce((total, month) => total + month[key], 0);
@@ -1498,12 +1746,15 @@ function temporalBody(report, links) {
         <td class="num">${month.pointsPct == null ? temporalText("noData") :
         `<div class="temporal-rate"><progress max="100" value="${month.pointsPct}" aria-label="${temporalText("rate")}"></progress>${num(month.pointsPct, 1)}%</div>`}</td>
         <td class="num">${num(month.exports)} / ${num(month.matches.length)}</td>
+        <td class="num">${possessionPercent(month.possessionShare?.averagePct, 2)}
+            <small>(${num(month.possessionShare?.coveredMatches)}/${num(month.possessionShare?.totalMatches)})</small></td>
     </tr>`);
     const monthlyTable = table([
         { label: temporalText("month"), sortable: false }, { label: temporalText("games"), cls: "num", sortable: false },
         { label: temporalText("record"), cls: "num", sortable: false }, { label: temporalText("goals"), cls: "num", sortable: false },
         { label: temporalText("league"), cls: "num", sortable: false }, { label: temporalText("rate"), cls: "num", sortable: false },
         { label: temporalText("exports"), cls: "num", sortable: false },
+        { label: temporalText("averagePossession"), cls: "num", sortable: false },
     ], monthlyRows);
     const coverage = ["expected_goals_derived", "shots", "passes"].map((key, index) => {
         const label = ["xG / xGA", temporalText("shots"), temporalText("passes")][index];
@@ -1520,25 +1771,26 @@ function temporalBody(report, links) {
             ${monthlyTable}
             <div class="data-note temporal-coverage"><strong>${temporalText("coverage")}</strong>${coverage}</div>
         </section>
-        <details class="card temporal-fixtures"${months.length === 1 ? " open" : ""}>
+        <details class="card temporal-fixtures" data-history-detail="fixtures"${months.length === 1 ? " open" : ""}>
             <summary class="card-header"><h2>${temporalText("fixtures")}</h2><span>${num(games.length)}</span></summary>
-            ${temporalFixtures(games, links)}
+            ${temporalFixtures(games)}
         </details>
-        ${temporalSquad(months, links)}
+        ${temporalSquad(months)}
     </div>`;
 }
-function temporalFixtures(games, links) {
+function temporalFixtures(games) {
     return table([
         { label: temporalText("date") }, { label: temporalText("opponent") }, { label: temporalText("competition") },
         { label: temporalText("venue") }, { label: temporalText("score"), sortable: false },
         { label: "xG / xGA", sortable: false }, { label: temporalText("shots"), cls: "num" },
-        { label: temporalText("passes"), cls: "num" }, { label: "MatchStats" },
+        { label: temporalText("passes"), cls: "num" }, { label: temporalText("possession"), cls: "num" }, { label: "MatchStats" },
     ], games.map(game => `<tr><td>${dateText(game.date)}</td>
-        <td>${links ? matchLink(game.fixtureId, game.opponent || temporalText("noData")) : esc(game.opponent || temporalText("noData"))}</td>
+        <td>${matchLink(game.fixtureId, game.opponent || temporalText("noData"))}</td>
         <td>${esc(game.competition || temporalText("noData"))}</td><td>${temporalText(game.venue === "Casa" ? "home" : "away")}</td>
         <td><b>${temporalNumber(game.goalsFor)}–${temporalNumber(game.goalsAgainst)}</b></td>
         <td>${temporalNumber(game.teamStats.expected_goals_derived, 2)} / ${temporalNumber(game.opponentStats.expected_goals_derived, 2)}</td>
         <td class="num">${temporalNumber(game.teamStats.shots)}</td><td class="num">${temporalNumber(game.teamStats.passes)}</td>
+        <td class="num">${possessionPercent(game.possessionPct)}</td>
         <td>${game.exportId == null ? temporalText("noData") : statusBadge(temporalText("available"), "good")}</td></tr>`));
 }
 function temporalCategory(category) {
@@ -1552,7 +1804,7 @@ function temporalCategory(category) {
     return labels[category]?.[atlasLanguage() === "en-GB" ? 1 : atlasLanguage() === "es-ES" ? 2 : 0]
         || category || temporalText("noData");
 }
-function temporalSquad(months, links) {
+function temporalSquad(months) {
     const series = new Map();
     for (const month of months) {
         for (const player of month.players) {
@@ -1583,10 +1835,10 @@ function temporalSquad(months, links) {
             <td class="num">${temporalNumber(player.averageRating, 2)} <small>(${num(player.matchesWithRating)})</small></td>
             <td class="num">${metrics(player, "npk_goals")}</td><td class="num">${metrics(player, "assists")}</td>
         </tr>`);
-        return `<details class="story-player" data-temporal-player="${esc(`${last.name} ${last.playerEaId} ${temporalCategory(last.category)} ${last.position || ""}`)}">
+        return `<details class="story-player" data-history-detail="player-${last.playerEaId}" data-temporal-player="${esc(`${last.name} ${last.playerEaId} ${temporalCategory(last.category)} ${last.position || ""}`)}">
             <summary><span><strong>${esc(last.name)}</strong><small>${esc(temporalCategory(last.category))} · ${esc(last.position || temporalText("noData"))}</small></span>
                 <span>${temporalNumber(minutes)} min · ${temporalNumber(rating, 2)} (${num(ratedMatches)})</span></summary>
-            <div class="story-player-body">${links ? `<div>${playerLink(last.playerEaId, last.name)}</div>` : ""}
+            <div class="story-player-body"><div>${playerLink(last.playerEaId, last.name)}</div>
                 ${table([
             { label: temporalText("month") }, { label: temporalText("category") }, { label: temporalText("position") },
             { label: temporalText("overall"), cls: "num" }, { label: temporalText("potential"), cls: "num" },
@@ -1603,9 +1855,18 @@ function temporalSquad(months, links) {
         <div class="story-player-list">${players || `<p class="muted">${temporalText("noPlayers")}</p>`}</div>
     </section>`;
 }
-async function renderMatchCenter() { const d = await api(`/api/snapshots/${state.snapshotId}/matches`), recent = d.completed.slice(-5).reverse(), upcoming = d.upcoming.slice(0, 5), form = d.completed.slice(-10).map((m) => resultCode(m.managed_team_result)); const next = upcoming[0]; content.innerHTML = `<div class="content-inner">${pageHead("Match Center", "Schedule, results and available match data", `<button class="button" data-route="schedule">Schedule</button><button class="button" data-route="results">Results</button>`)}<div class="grid metrics">${metric("Played", num(d.completed.length), "completed matches")}${metric("Open", num(d.upcoming.length), "upcoming matches", "blue")}${metric("Last 5", form.slice(-5).map(resultPill).join(" "), "across all competitions")}${metric("Last 10", form.map((c) => c).join(" · "), "Form sequence")}${metric("Competitions", num(d.competitions.length), "featuring your club", "green")}</div>${next ? `<section class="card fixture-hero"><div class="fixture-meta">NEXT MATCH · ${competitionLink(next.competition_object_id, next.competition_name)} · ${dateText(next.date)} ${esc(timeText(next.time))}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(next.homeIdentity, next.home_team_name, "fixture-club-logo")}<h2>${clubLink(next.home_team_ea_id, next.home_team_name)}</h2></div><div class="fixture-score">VS<small>${matchLink(next.fixture_id, "Open match")}</small></div><div class="fixture-club">${identityLogo(next.awayIdentity, next.away_team_name, "fixture-club-logo")}<h2>${clubLink(next.away_team_ea_id, next.away_team_name)}</h2></div></div></section>` : ""}<div class="grid two-col" style="margin-top:14px"><section class="card"><header class="card-header"><h2>Recent results</h2><button class="entity-link" data-route="results">All</button></header>${renderMatchRows(recent)}</section><section class="card"><header class="card-header"><h2>Upcoming matches</h2><button class="entity-link" data-route="schedule">All</button></header>${renderMatchRows(upcoming)}</section></div><section class="card" style="margin-top:14px"><header class="card-header"><h2>Competition status</h2></header><div class="card-body grid competition-grid">${d.competitions.map((c) => `<button class="competition-card card" data-competition="${c.competition_object_id}"><div class="competition-top">${identityLogo(c.identity, c.competition_name, "competition-logo-card")}<div><h3>${esc(c.competition_name)}</h3><p>${num(c.completed)} of ${num(c.total)} completed</p></div></div></button>`).join("")}</div></section></div>`; }
-async function renderMatchList(mode) {
+async function renderMatchCenter(isCurrent) {
     const d = await api(`/api/snapshots/${state.snapshotId}/matches`);
+    if (!isCurrent())
+        return;
+    const recent = d.completed.slice(-5).reverse(), upcoming = d.upcoming.slice(0, 5), form = d.completed.slice(-10).map((m) => resultCode(m.managed_team_result));
+    const next = upcoming[0];
+    content.innerHTML = `<div class="content-inner">${pageHead("Match Center", "Schedule, results and available match data", `<button class="button" data-route="schedule">Schedule</button><button class="button" data-route="results">Results</button>`)}<div class="grid metrics">${metric("Played", num(d.completed.length), "completed matches")}${metric("Open", num(d.upcoming.length), "upcoming matches", "blue")}${metric("Last 5", form.slice(-5).map(resultPill).join(" "), "across all competitions")}${metric("Last 10", form.map((c) => c).join(" · "), "Form sequence")}${metric("Competitions", num(d.competitions.length), "featuring your club", "green")}</div>${next ? `<section class="card fixture-hero"><div class="fixture-meta">NEXT MATCH · ${competitionLink(next.competition_object_id, next.competition_name)} · ${dateText(next.date)} ${esc(timeText(next.time))}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(next.homeIdentity, next.home_team_name, "fixture-club-logo")}<h2>${clubLink(next.home_team_ea_id, next.home_team_name)}</h2></div><div class="fixture-score">VS<small>${matchLink(next.fixture_id, "Open match")}</small></div><div class="fixture-club">${identityLogo(next.awayIdentity, next.away_team_name, "fixture-club-logo")}<h2>${clubLink(next.away_team_ea_id, next.away_team_name)}</h2></div></div></section>` : ""}<div class="grid two-col" style="margin-top:14px"><section class="card"><header class="card-header"><h2>Recent results</h2><button class="entity-link" data-route="results">All</button></header>${renderMatchRows(recent)}</section><section class="card"><header class="card-header"><h2>Upcoming matches</h2><button class="entity-link" data-route="schedule">All</button></header>${renderMatchRows(upcoming)}</section></div><section class="card" style="margin-top:14px"><header class="card-header"><h2>Competition status</h2></header><div class="card-body grid competition-grid">${d.competitions.map((c) => `<button class="competition-card card" data-competition="${c.competition_object_id}"><div class="competition-top">${identityLogo(c.identity, c.competition_name, "competition-logo-card")}<div><h3>${esc(c.competition_name)}</h3><p>${num(c.completed)} of ${num(c.total)} completed</p></div></div></button>`).join("")}</div></section></div>`;
+}
+async function renderMatchList(mode, isCurrent) {
+    const d = await api(`/api/snapshots/${state.snapshotId}/matches`);
+    if (!isCurrent())
+        return;
     const source = mode === "results" ? d.completed.slice().reverse() : d.upcoming;
     const comps = Array.from(new Map(d.competitions.map((c) => [Number(c.competition_object_id), c])).values());
     const rows = state.matchCompetition === "all" ? source : source.filter((m) => String(m.competition_object_id) === String(state.matchCompetition));
@@ -1625,7 +1886,7 @@ async function renderMatchList(mode) {
         <td class="center">${m.is_completed ? resultPill(m.managed_team_result) : statusBadge("Scheduled")}${m.detailedStatsAvailable ? `<small class="table-subline">${statusBadge("FC26 Detail", "good")}</small>` : ""}</td>
         <td>${matchLink(m.fixture_id, "Details")}</td>
       </tr>`))}</section></div>`;
-    $("#matchCompetition", content).onchange = (e) => { state.matchCompetition = e.target.value; renderMatchList(mode); };
+    $("#matchCompetition", content).onchange = (e) => { state.matchCompetition = e.target.value; void render(false); };
 }
 const detailedStatLabels = {
     goals_derived: "Goals", assists: "Assists", npk_expected_goals: "NPK-xG", expected_assists: "xA", shots: "Shots", shots_on_target: "Shots on target", shots_off_target_derived: "Off target", shots_blocked: "Blocked shots", key_passes: "Key passes", assists_from_shots: "Shot Assists", assists_from_dummy: "Dummy Assists", fk_goals: "Free-kick goals", pk_goals: "Penalty goals", offsides: "Offsides", offsides_caused: "Offsides caused", corners_won: "Corners won",
@@ -1708,7 +1969,7 @@ function detailedPlayerDrawer(p, analysis = "", goalkeeperContext = "", playerNa
     const stats = { ...savedStats, ...s };
     for (const key of extraPassingKeys)
         stats[key] = s[key] ?? extraPassing[key];
-    return `<details class="match-player-details"><summary>${esc(summary)}</summary>${goalkeeperContext}${hasDetailed && !goalkeeperContext ? `<div class="match-context-strip">${context.map((x) => `<div><span>${esc(x[0])}</span><strong>${esc(x[1])}</strong></div>`).join("")}</div>` : ""}<div class="detailed-stat-groups">${participation}${groups.map(g => { const items = g.keys.filter((k) => stats[k] != null); return items.length ? `<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${items.map((k) => `<div><span>${esc(labels[k] || k)}</span><strong>${detailedStatText(k, stats[k])}</strong></div>`).join("")}</div>` : ""; }).join("")}</div>${analysis}</details>`;
+    return `<details class="match-player-details" data-history-detail="appearance-${Number(p.player_ea_id)}"><summary>${esc(summary)}</summary>${goalkeeperContext}${hasDetailed && !goalkeeperContext ? `<div class="match-context-strip">${context.map((x) => `<div><span>${esc(x[0])}</span><strong>${esc(x[1])}</strong></div>`).join("")}</div>` : ""}<div class="detailed-stat-groups">${participation}${groups.map(g => { const items = g.keys.filter((k) => stats[k] != null); return items.length ? `<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${items.map((k) => `<div><span>${esc(labels[k] || k)}</span><strong>${detailedStatText(k, stats[k])}</strong></div>`).join("")}</div>` : ""; }).join("")}</div>${analysis}</details>`;
 }
 function matchComparisonRow(label, left, right, format = (v) => num(v)) {
     const home = Number(left), away = Number(right);
@@ -1827,14 +2088,251 @@ function goalkeeperPlayerContext(side, keeper, interpretationLimit) {
       <p class="goalkeeper-player-source">Fonte: atuação do goleiro e estatísticas coletivas FC26. ${esc(interpretationLimit || "")}</p>
     </section>`;
 }
-async function renderMatch() {
-    const { snapshotId, routeData } = state;
-    const isCurrent = () => state.route === "match" && state.routeData === routeData && state.snapshotId === snapshotId;
+function matchHistoryLabels() {
+    const labels = {
+        "pt-BR": { preview: "Pré-jogo", scheduled: "Agendado", center: "Central de partidas", meetings: "Confrontos anteriores", recent: "Últimos jogos", through: "Corte da carreira", noMeeting: "Nenhum confronto anterior registrado neste calendário.", noRecent: "Sem resultados anteriores neste corte.", penalties: "pênaltis", participation: "Participação no arquivo da carreira", recorded: "Registrada", unavailable: "Sem registro" },
+        "en-GB": { preview: "Match preview", scheduled: "Scheduled", center: "Match centre", meetings: "Previous meetings", recent: "Recent results", through: "Career data as of", noMeeting: "No previous meeting recorded in this calendar.", noRecent: "No earlier results at this cutoff.", penalties: "penalties", participation: "Career file participation", recorded: "Recorded", unavailable: "No record" },
+        "es-ES": { preview: "Previa del partido", scheduled: "Programado", center: "Central de partidos", meetings: "Enfrentamientos anteriores", recent: "Últimos partidos", through: "Fecha de la carrera", noMeeting: "Ningún enfrentamiento anterior registrado en este calendario.", noRecent: "Sin resultados anteriores en este corte.", penalties: "penaltis", participation: "Participación en el archivo de la carrera", recorded: "Registrada", unavailable: "Sin registro" },
+    };
+    return labels[atlasLanguage()] || labels["pt-BR"];
+}
+function lineupLabels() {
+    const translations = {
+        "pt-BR": {
+            atlas: "XI sugerido pelo Atlas", ai: "XI revisado pela IA", review: "Revisar escalação com IA",
+            none: "O elenco deste corte não preenche onze vagas nas formações avaliadas.",
+            competition: "Competição", missing: "Sem registro", minutes: "Minutos registrados", rating: "Nota recente",
+            slot: "Vaga", player: "Jogador", saved: "No save", reason: "Critério", games: "jogos",
+            starter: "XI gravado", bench: "Banco → titular", reserve: "Reserva → titular",
+            position: "Encaixe pela posição", recent_form: "Forma registrada", recent_load: "Menor minutagem registrada",
+            continuity: "Prioridade à continuidade", balanced: "Equilíbrio entre continuidade e rotação", rotation: "Mais espaço para rotação",
+            knockout_phase: "Fase eliminatória registrada", top_six_match: "Confronto entre equipes do G6",
+            domestic_knockout_cup: "Copa eliminatória",
+            short_interval: "Até três dias entre os jogos do calendário", standard: "Forma recente, posição e XI gravado",
+            sample: "Minutos nos últimos jogos do clube. A nota pondera até cinco atuações próprias, com pelo menos três jogos e 180 minutos com nota para influenciar a escolha.",
+            scope: "Sugestão para avaliar antes do jogo. Confira a disponibilidade no FC26.",
+        },
+        "en-GB": {
+            atlas: "Atlas suggested XI", ai: "AI-reviewed XI", review: "Review line-up with AI",
+            none: "The squad at this cutoff cannot fill eleven slots in the supported formations.",
+            competition: "Competition", missing: "No record", minutes: "Recorded minutes", rating: "Recent rating",
+            slot: "Slot", player: "Player", saved: "In save", reason: "Reason", games: "games",
+            starter: "Saved XI", bench: "Bench → starter", reserve: "Reserves → starter",
+            position: "Registered position fit", recent_form: "Recorded form", recent_load: "Fewer recorded minutes",
+            continuity: "Prioritise continuity", balanced: "Balance continuity and rotation", rotation: "More room for rotation",
+            knockout_phase: "Recorded knockout stage", top_six_match: "Match between top-six teams",
+            domestic_knockout_cup: "Knockout cup",
+            short_interval: "Up to three days between fixtures", standard: "Recent form, positions and saved XI",
+            sample: "Minutes in the club's latest games. Ratings weight up to five individual appearances, with at least three games and 180 rated minutes to influence selection.",
+            scope: "A suggestion for the upcoming fixture. Check availability in FC26.",
+        },
+        "es-ES": {
+            atlas: "Once sugerido por Atlas", ai: "Once revisado por la IA", review: "Revisar alineación con IA",
+            none: "La plantilla de este corte no cubre once plazas en las formaciones evaluadas.",
+            competition: "Competición", missing: "Sin registro", minutes: "Minutos registrados", rating: "Nota reciente",
+            slot: "Puesto", player: "Jugador", saved: "En el archivo", reason: "Criterio", games: "partidos",
+            starter: "Once guardado", bench: "Banquillo → titular", reserve: "Reservas → titular",
+            position: "Encaje por posición", recent_form: "Forma registrada", recent_load: "Menos minutos registrados",
+            continuity: "Priorizar continuidad", balanced: "Equilibrar continuidad y rotación", rotation: "Más margen de rotación",
+            knockout_phase: "Fase eliminatoria registrada", top_six_match: "Partido entre equipos de los seis primeros",
+            domestic_knockout_cup: "Copa eliminatoria",
+            short_interval: "Hasta tres días entre partidos", standard: "Forma reciente, posición y once guardado",
+            sample: "Minutos en los últimos partidos del club. La nota pondera hasta cinco actuaciones, con un mínimo de tres partidos y 180 minutos con nota para influir en la selección.",
+            scope: "Sugerencia para el próximo partido. Comprueba la disponibilidad en FC26.",
+        },
+    };
+    return translations[atlasLanguage()] || translations["pt-BR"];
+}
+function suggestedLineupMarkup(lineup, context, ai = false) {
+    const labels = lineupLabels();
+    const label = (key) => labels[key] || labels.missing;
+    const matches = context?.recent_team_game_count || 0;
+    return `<section class="lineup-suggestion"><h3 class="card-title">${ai ? labels.ai : labels.atlas}</h3>
+      ${lineup ? `<p><strong>${esc(lineup.shape)} · ${esc(label(lineup.approach))}</strong>${lineup.factor ? ` · ${esc(label(lineup.factor))}` : ""}</p>
+        ${table([
+        { label: labels.slot }, { label: labels.player }, { label: labels.saved }, { label: `${labels.minutes} · ${num(matches)} ${labels.games}` },
+        { label: labels.rating }, { label: labels.reason },
+    ], lineup.players.map((p) => {
+        const compare = p.load_reference
+            ? `${p.load_reference.name || p.load_reference.player_ea_id} · ${num(p.load_reference.recorded_minutes_last_team_games)} min`
+            : p.form_reference
+                ? `${p.form_reference.name || p.form_reference.player_ea_id} · ${num(p.form_reference.recent_average_rating, 2)}` : "";
+        const saved = p.saved_group === "bench" || p.saved_group === "reserve"
+            ? statusBadge(label(p.saved_group), p.reason === "position" ? "" : "good") : esc(label(p.saved_group));
+        const minutes = p.recorded_minutes_last_team_games == null ? "–" : `${num(p.recorded_minutes_last_team_games)} (${num(p.recorded_appearances_last_team_games)}/${num(matches)})`;
+        const rating = p.recent_average_rating == null ? "–" : `${num(p.recent_average_rating, 2)} (${num(p.recent_rated_appearances)} ${labels.games})`;
+        return `<tr><td>${esc(p.slot)}</td><td>${playerLink(p.player_ea_id, p.name)}</td><td>${saved}</td>
+                <td class="num">${minutes}</td><td class="num">${rating}</td><td>${esc(label(p.reason))}${compare ? `<small class="table-subline">${esc(compare)}</small>` : ""}</td></tr>`;
+    }))}
+        <p class="chart-note">${labels.sample} ${labels.scope}</p>` : `<p class="muted">${labels.none}</p>`}
+    </section>`;
+}
+function previewLabels() {
+    const translations = {
+        "pt-BR": {
+            context: "Contexto da partida", preparation: "Preparar o XI", form: "Forma recente", schedule: "Calendário", venue: "Estádio",
+            home: "Mandante", away: "Visitante", standings: "Classificação de liga", calendarOrder: "º jogo de liga no calendário",
+            previous: "Jogo anterior", following: "Jogo seguinte", days: "dias", points: "pts", overall: "GER médio do elenco",
+            dataThrough: "Classificação em", noRank: "Tabela sem cobertura suficiente", noPhase: "Rodada ou fase sem registro",
+            noRivalry: "Rivalidade sem registro", recentSample: "resultados no Atlas", pastPending: "Resultado indisponível no corte",
+            decision: "Orientação para a escalação",
+            venueUnknown: "Estádio de referência do mandante", results: "Histórico de resultados",
+        },
+        "en-GB": {
+            context: "Match context", preparation: "Plan the XI", form: "Recent form", schedule: "Calendar", venue: "Stadium",
+            home: "Home", away: "Away", standings: "League standings", calendarOrder: " in league calendar order",
+            previous: "Previous match", following: "Following match", days: "days", points: "pts", overall: "Average squad OVR",
+            dataThrough: "Standings as of", noRank: "Insufficient league coverage", noPhase: "Round or stage unavailable",
+            noRivalry: "Rivalry unavailable", recentSample: "results in Atlas", pastPending: "Result unavailable at this cutoff",
+            decision: "Line-up approach",
+            venueUnknown: "Home club's reference stadium", results: "Result history",
+        },
+        "es-ES": {
+            context: "Contexto del partido", preparation: "Preparar el once", form: "Forma reciente", schedule: "Calendario", venue: "Estadio",
+            home: "Local", away: "Visitante", standings: "Clasificación de liga", calendarOrder: ".º partido de liga en el calendario",
+            previous: "Partido anterior", following: "Partido siguiente", days: "días", points: "pts", overall: "GRL medio de la plantilla",
+            dataThrough: "Clasificación a", noRank: "Cobertura de liga insuficiente", noPhase: "Jornada o fase sin registro",
+            noRivalry: "Rivalidad sin registro", recentSample: "resultados en Atlas", pastPending: "Resultado no disponible en este corte",
+            decision: "Criterio para la alineación",
+            venueUnknown: "Estadio de referencia del club local", results: "Historial de resultados",
+        },
+    };
+    return translations[atlasLanguage()] || translations["pt-BR"];
+}
+function previewMatchContext(d, snapshotId, ownName, rivalName) {
+    const words = previewLabels(), labels = lineupLabels();
+    const context = d.preMatch?.selectionContext;
+    const fixtureInfo = (row, title, gap) => row ? `<div class="preview-calendar-row">
+        <span>${esc(title)}${gap == null ? "" : ` · ${num(gap)} ${words.days}`}</span>
+        ${matchLink(row.fixture_id, `${row.home_team_name} × ${row.away_team_name}`, snapshotId)}
+        <small>${dateText(row.date)} · ${esc(row.competition_name || "–")}</small>
+    </div>` : "";
+    const team = (name, league, table, overall) => `<div class="preview-standing">
+        <b>${esc(name)}</b>
+        ${table ? `<strong>#${num(table.position)}</strong><small>${[league, `${num(table.points)} ${words.points}`,
+        `${num(table.matches_played)} ${labels.games}`].filter(Boolean).map(esc).join(" · ")}</small>
+            <small>${words.dataThrough} ${dateText(table.as_of_career_date)}</small>`
+        : `<small>${[league, words.noRank].filter(Boolean).map(esc).join(" · ")}</small>`}
+        ${overall == null ? "" : `<small>${words.overall} · ${num(overall, 1)}${context.squad_as_of ? ` · ${dateText(context.squad_as_of)}` : ""}</small>`}
+    </div>`;
+    const phase = [context?.official_round, context?.phase].filter((value, i, values) => value && values.indexOf(value) === i).join(" · ");
+    const order = context?.league_calendar_order;
+    const recommendation = d.preMatch?.suggestedLineup;
+    const previous = fixtureInfo(context?.previous_fixture, words.previous, context?.days_since_previous_game);
+    const following = fixtureInfo(context?.following_fixture, words.following, context?.days_until_following_game);
+    return `<section class="card preview-context" id="preview-context"><header class="card-header"><h2>${words.context}</h2></header>
+        <div class="preview-context-grid">
+            <div class="preview-context-block"><h3>${labels.competition}</h3>
+                <strong>${esc(d.match.competition_name || labels.missing)}</strong>
+                <small>${esc(phase || (order != null ? `${num(order)}${words.calendarOrder}` : words.noPhase))}</small>
+                <small>${context?.registered_rivalry ? esc(context.registered_rivalry) : words.noRivalry}</small>
+                ${recommendation ? `<div class="preview-decision"><small>${words.decision}</small>
+                    <b>${esc(labels[recommendation.approach])}</b>
+                    <small>${esc(labels[recommendation.factor] || "")}</small></div>` : ""}
+            </div>
+            ${context ? `<div class="preview-context-block"><h3>${words.standings}</h3><div class="preview-standings">
+                ${team(ownName, context.own_league, context.own_table, context.own_squad_overall)}
+                ${team(rivalName, context.opponent_league, context.opponent_table, context.opponent_squad_overall)}
+            </div></div>` : ""}
+            ${previous || following ? `<div class="preview-context-block"><h3>${words.schedule}</h3>${previous}${following}</div>` : ""}
+        </div></section>`;
+}
+function previewResults(rows, snapshotId, perspective) {
+    const words = previewLabels(), labels = matchHistoryLabels();
+    if (!rows.length)
+        return `<p class="muted preview-empty">${perspective == null ? labels.noMeeting : labels.noRecent}</p>`;
+    const language = atlasLanguage();
+    const outcomes = language === "en-GB" ? [["L", "Loss"], ["D", "Draw"], ["W", "Win"]]
+        : language === "es-ES" ? [["D", "Derrota"], ["E", "Empate"], ["V", "Victoria"]]
+            : [["D", "Derrota"], ["E", "Empate"], ["V", "Vitória"]];
+    return `<ul class="preview-results">${rows.map(row => {
+        const home = perspective === row.home_team_ea_id;
+        const difference = (row.home_score - row.away_score)
+            || (row.home_penalties != null && row.away_penalties != null ? row.home_penalties - row.away_penalties : 0);
+        const outcome = Math.sign(home ? difference : -difference);
+        const [symbol, description] = outcomes[outcome + 1];
+        const badge = perspective == null ? "" : `<span class="preview-outcome ${outcome > 0 ? "won" : outcome < 0 ? "lost" : "drawn"}" aria-label="${description}">${symbol}</span>`;
+        const score = `${row.home_team_name} ${num(row.home_score)} × ${num(row.away_score)} ${row.away_team_name}`;
+        const penalties = row.home_penalties != null && row.away_penalties != null
+            ? ` · ${labels.penalties} ${num(row.home_penalties)} × ${num(row.away_penalties)}` : "";
+        return `<li>${badge}<div>${matchLink(row.fixture_id, score + penalties, snapshotId)}
+            <small>${dateText(row.date)} · ${esc(row.competition_name || "–")}${perspective == null ? "" : ` · ${home ? words.home : words.away}`}</small></div></li>`;
+    }).join("")}</ul>`;
+}
+function matchStadiumMarkup(d) {
+    const stadium = d.stadium;
+    return stadium ? `<section class="card stadium-match-card"><header class="card-header"><div><h2>${esc(stadium.name || "Stadium")}</h2><p>${d.stadiumSource === "fixture" ? "Stadium exported for this match" : "Home stadium fallback — the actual venue may differ for neutral finals"}</p></div><div class="row-actions">${statusBadge(stadium.stadiumTypeLabel || "Unknown type", stadium.stadiumType === "authentic" ? "good" : stadium.stadiumType === "generic" ? "blue" : "")}${statusBadge(d.stadiumSource === "fixture" ? "Fixture data" : "Fallback", d.stadiumSource === "fixture" ? "good" : "")}</div></header><div class="stadium-gallery">${(stadium.variants || []).length ? (stadium.variants || []).map((variant, index) => `<figure class="stadium-variant ${index === 0 ? "primary" : ""}">${mediaImg(variant, stadium.name, "stadium-match-image", false)}<figcaption>Variant ${esc(variant.variant || index + 1)}</figcaption></figure>`).join("") : `<div class="card-body muted">A stadium is assigned, but no image has been imported yet.</div>`}</div></section>` : "";
+}
+function renderMatchPreview(d, snapshotId) {
+    const labels = matchHistoryLabels(), words = previewLabels(), m = d.match, history = d.preMatch || {};
+    const isHome = !history.savedSquad || Number(m.home_team_ea_id) === Number(d.snapshot?.managed_team_ea_id);
+    const ownName = isHome ? m.home_team_name : m.away_team_name;
+    const rivalName = isHome ? m.away_team_name : m.home_team_name;
+    const ownId = Number(isHome ? m.home_team_ea_id : m.away_team_ea_id);
+    const rivalId = Number(isHome ? m.away_team_ea_id : m.home_team_ea_id);
+    const cutoff = d.snapshot?.career_date;
+    const kickoff = [m.date && dateText(m.date), timeText(m.time)].filter(Boolean).join(" · ");
+    const status = cutoff && m.date && m.date < cutoff ? words.pastPending : labels.scheduled;
+    const team = (side, identity) => `<div class="preview-club">
+        ${identityLogo(identity, m[`${side}_team_name`], "fixture-club-logo")}
+        <div><small>${words[side]}</small><h2>${clubLink(m[`${side}_team_ea_id`], m[`${side}_team_name`])}</h2></div>
+    </div>`;
+    const form = (name, id, rows) => `<section class="preview-form-team"><h3>${esc(name)}</h3>
+        <small>${num(rows.length)} ${words.recentSample}</small>${previewResults(rows, snapshotId, id)}</section>`;
+    const suggestion = history.selectionContext
+        ? `<section class="card preview-preparation" id="preview-preparation"><header class="card-header"><h2>${words.preparation}</h2>
+             ${history.suggestedLineup ? sportReportControl("next_match", snapshotId, Number(m.fixture_id), undefined, true) : ""}</header>
+           <div class="card-body">${suggestedLineupMarkup(history.suggestedLineup, history.selectionContext)}
+             ${history.suggestedLineup ? sportReportOutput("next_match", Number(m.fixture_id)) : ""}
+             ${renderSavedSquadLineup(history.savedSquad || [], cutoff)}</div></section>` : "";
+    return `<div class="content-inner wide match-preview">
+        ${pageHead(labels.preview, cutoff ? `${labels.through} ${dateText(cutoff)}` : "", `<button class="button" data-route="match-center">${labels.center}</button>`)}
+        <section class="card preview-hero">
+            <div class="preview-clubs">${team("home", d.homeIdentity)}<span aria-hidden="true" class="preview-versus">×</span>${team("away", d.awayIdentity)}</div>
+            <div class="preview-kickoff">${statusBadge(status, "blue")}${kickoff ? `<b>${esc(kickoff)}</b>` : ""}
+                ${m.competition_name ? competitionLink(m.competition_object_id, m.competition_name) : ""}
+                ${d.stadium?.name ? `<span>${esc(d.stadium.name)} · ${d.stadiumSource === "fixture" ? words.venue : words.venueUnknown}</span>` : ""}
+            </div>
+        </section>
+        <nav class="match-p0-nav" aria-label="${labels.preview}">
+            <a href="#preview-context">${words.context}</a><a href="#preview-history">${words.results}</a>
+            ${suggestion ? `<a href="#preview-preparation">${words.preparation}</a>` : ""}
+        </nav>
+        ${previewMatchContext(d, snapshotId, ownName, rivalName)}
+        <div class="preview-history" id="preview-history">
+            <section class="card"><header class="card-header"><h2>${words.form}</h2></header><div class="preview-form-grid">
+                ${form(ownName, ownId, history.recent || [])}${form(rivalName, rivalId, history.opponentRecent || [])}
+            </div></section>
+            <section class="card"><header class="card-header"><h2>${labels.meetings}</h2></header>
+                ${previewResults(history.meetings || [], snapshotId)}
+            </section>
+        </div>
+        ${suggestion}
+        ${d.stadium?.variants?.length ? `<details class="card pad preview-stadium"><summary>${words.venue} · ${esc(d.stadium.name)}</summary>${matchStadiumMarkup(d)}</details>` : ""}
+    </div>`;
+}
+function participationCoverageMarkup(teamId, match) {
+    const labels = matchHistoryLabels();
+    const sides = [[match.home_team_ea_id, match.home_team_name], [match.away_team_ea_id, match.away_team_name]];
+    return `<div class="data-note"><strong>${esc(labels.participation)}</strong> · ${sides.map(([id, name]) => `${esc(name || "–")} (${teamId != null && id === teamId ? labels.recorded : labels.unavailable})`).join(" · ")}</div>`;
+}
+async function renderMatch(isCurrent) {
+    const { routeData } = state;
+    const cutoff = currentSnapshot();
+    const observation = routeData.cutoffSnapshotId === state.snapshotId && cutoff
+        ? state.snapshots.find(item => Number(item.id) === routeData.observationSnapshotId && item.import_sequence <= cutoff.import_sequence)
+        : undefined;
+    const snapshotId = observation ? Number(observation.id) : state.snapshotId;
     const d = await api(`/api/snapshots/${snapshotId}/matches/${Number(routeData.id)}`), m = d.match;
     if (!isCurrent())
         return;
-    const stadium = d.stadium, detailed = d.detailedStats || {}, hasDetailed = !!detailed.available;
-    const stadiumSection = stadium ? `<section class="card stadium-match-card"><header class="card-header"><div><h2>${esc(stadium.name || "Stadium")}</h2><p>${d.stadiumSource === "fixture" ? "Stadium exported for this match" : "Home stadium fallback — the actual venue may differ for neutral finals"}</p></div><div class="row-actions">${statusBadge(stadium.stadiumTypeLabel || "Unknown type", stadium.stadiumType === "authentic" ? "good" : stadium.stadiumType === "generic" ? "blue" : "")}${statusBadge(d.stadiumSource === "fixture" ? "Fixture data" : "Fallback", d.stadiumSource === "fixture" ? "good" : "")}</div></header><div class="stadium-gallery">${(stadium.variants || []).length ? (stadium.variants || []).map((variant, index) => `<figure class="stadium-variant ${index === 0 ? "primary" : ""}">${mediaImg(variant, stadium.name, "stadium-match-image", false)}<figcaption>Variant ${esc(variant.variant || index + 1)}</figcaption></figure>`).join("") : `<div class="card-body muted">A stadium is assigned, but no image has been imported yet.</div>`}</div></section>` : "";
+    if (!m.is_completed) {
+        content.innerHTML = renderMatchPreview(d, Number(snapshotId));
+        return;
+    }
+    const detailed = d.detailedStats || {}, hasDetailed = !!detailed.available;
+    const stadiumSection = matchStadiumMarkup(d);
+    const hero = `<section class="card fixture-hero"><div class="fixture-meta"><span class="inline-identity">${identityLogo(d.competitionIdentity, m.competition_name, "inline-logo")}${competitionLink(m.competition_object_id, m.competition_name)}</span> · ${m.is_completed ? "COMPLETED" : matchHistoryLabels().scheduled}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(d.homeIdentity, m.home_team_name, "fixture-club-logo")}<h2>${clubLink(m.home_team_ea_id, m.home_team_name)}</h2></div><div class="fixture-score">${m.is_completed ? `${num(m.home_score)} : ${num(m.away_score)}` : "VS"}<small>${m.home_penalties != null || m.away_penalties != null ? `Penalty shoot-out ${num(m.home_penalties)}:${num(m.away_penalties)}` : esc(m.managed_team_result || "")}</small></div><div class="fixture-club">${identityLogo(d.awayIdentity, m.away_team_name, "fixture-club-logo")}<h2>${clubLink(m.away_team_ea_id, m.away_team_name)}</h2></div></div></section>`;
     const teamById = new Map((detailed.teams || []).map((t) => [Number(t.teamEaId), t]));
     const savedTeamStats = d.saveShootingDefendingFallback;
     const homeStats = teamById.get(Number(m.home_team_ea_id))?.stats || savedTeamStats?.home || {};
@@ -1846,7 +2344,7 @@ async function renderMatch() {
     const possessionLabel = atlasLanguage() === "pt-BR" ? "Posse de bola" : atlasLanguage() === "es-ES" ? "Posesión del balón" : "Ball possession";
     const extraTeamPassing = d.savePasses;
     const statComparisons = [];
-    statComparisons.push([possessionLabel, savePossession?.homePct, savePossession?.awayPct, (v) => `${num(v)}%`]);
+    statComparisons.push([`${possessionLabel} · ${savedStatsLabels.file}`, savePossession?.homePct, savePossession?.awayPct, (v) => `${num(v)}%`]);
     statComparisons.push(["Team-xG", homeStats.expected_goals_derived, awayStats.expected_goals_derived, (v) => num(v, 2)]);
     statComparisons.push(["NPK-xG", homeStats.npk_expected_goals, awayStats.npk_expected_goals, (v) => num(v, 2)]);
     statComparisons.push(["NPK-xG per shot", homeStats.xg_per_shot, awayStats.xg_per_shot, (v) => num(v, 3)]);
@@ -1979,10 +2477,12 @@ async function renderMatch() {
     ].filter(item => item.player);
     const p0HighlightsPanel = `<section class="card match-p0-highlights"><header class="card-header"><div><h2>${esc(p0T.highlights)}</h2><p>${esc(p0T.highlightsNote)}</p></div></header><div class="match-p0-leaders">${p0Leaders.length ? p0Leaders.map(item => `<div class="match-p0-leader"><span>${esc(item.label)}</span><strong>${playerLink(item.player.player_ea_id, item.player.display_name)}</strong><b>${item.value}</b></div>`).join("") : `<p class="muted">${esc(p0T.noPlayers)}</p>`}</div></section>`;
     const p0Navigation = `<nav class="match-p0-nav" aria-label="${esc(p0T.nav)}"><a href="#p0-match-comparison">${esc(p0T.stats)}</a><a href="#p0-match-players">${esc(p0T.players)}</a>${m.is_completed ? `<a href="#p0-match-commission">${esc(p0T.commission)}</a>` : ""}</nav>`;
-    content.innerHTML = `<div class="content-inner wide">${pageHead("Match report", `${dateText(m.date)} · ${esc(timeText(m.time))}`, `<button class="button" data-route="match-center">Match Center</button>`)}
-      <section class="card fixture-hero"><div class="fixture-meta"><span class="inline-identity">${identityLogo(d.competitionIdentity, m.competition_name, "inline-logo")}${competitionLink(m.competition_object_id, m.competition_name)}</span> · ${m.is_completed ? "COMPLETED" : "SCHEDULED"}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(d.homeIdentity, m.home_team_name, "fixture-club-logo")}<h2>${clubLink(m.home_team_ea_id, m.home_team_name)}</h2></div><div class="fixture-score">${m.is_completed ? `${num(m.home_score)} : ${num(m.away_score)}` : "VS"}<small>${m.home_penalties != null || m.away_penalties != null ? `Penalty shoot-out ${num(m.home_penalties)}:${num(m.away_penalties)}` : esc(m.managed_team_result || "")}</small></div><div class="fixture-club">${identityLogo(d.awayIdentity, m.away_team_name, "fixture-club-logo")}<h2>${clubLink(m.away_team_ea_id, m.away_team_name)}</h2></div></div></section>
+    const observationLabel = observation && snapshotId !== state.snapshotId
+        ? ` · ${temporalText("observation")} #${snapshotId} (${dateText(observation.career_date)})` : "";
+    content.innerHTML = `<div class="content-inner wide">${pageHead("Match report", `${dateText(m.date)} · ${esc(timeText(m.time))}${observationLabel}`, `<button class="button" data-route="match-center">Match Center</button>`)}
+      ${hero}
       ${p0Navigation}${p0QuickStats}
-      <section id="p0-match-players" class="card match-performance-section"><header class="card-header"><div><h2>Player performances</h2><p>${hasDetailed ? "Direct FC26 match data for exported participants" : "Detailed MatchStats unavailable; ratings and conservative snapshot reconstruction are shown when recorded"}</p></div></header>${d.performances.length ? performanceBody : `<div class="card-body muted">No player performances were exported for this match.</div>`}</section>
+      <section id="p0-match-players" class="card match-performance-section"><header class="card-header"><div><h2>Player performances</h2><p>${hasDetailed ? "Direct FC26 match data for exported participants" : "Detailed MatchStats unavailable; ratings and conservative snapshot reconstruction are shown when recorded"}</p></div></header>${participationCoverageMarkup(d.saveParticipationTeamId, m)}${d.performances.length ? performanceBody : `<div class="card-body muted">No player performances were exported for this match.</div>`}</section>
       <div class="match-p0-main"><div class="match-p0-primary" id="p0-match-comparison">${comparison || `<section class="card pad">${esc(p0T.noStats)}</section>`}${p0ContextPanel}</div><aside class="match-p0-secondary">${p0HighlightsPanel}</aside></div>
       ${events}${matchReportSection}${stadiumSection}<details class="match-p0-fold match-p0-provenance"><summary>${esc(p0T.coverage)}</summary><section class="card pad match-coverage-section"><h3 class="card-title">Data coverage</h3><div class="grid metrics compact">${metric("Match ratings", d.capabilities?.matchRatings ? "Available" : "Partial", "ratings and minutes")}${metric("Detailed FC26 data", hasDetailed ? "Available" : "Not available", hasDetailed ? `${num(detailed.players?.length || 0)} participants` : "snapshot data fallback", hasDetailed ? "green" : "amber")}${metric("Events", hasDetailed ? num(detailed.events?.length || 0) : "–", hasDetailed ? "not chronological · no confirmed minutes" : "no detailed source")}${metric("Link confidence", hasDetailed ? `${num(detailed.linkageConfidence * 100, 0)} %` : "–", "import linkage metadata")}${metric("xG model", hasDetailed ? (homeStats.expected_goals_derived != null || awayStats.expected_goals_derived != null ? "Team-xG + NPK-xG" : "NPK-xG") : "–", hasDetailed ? (homeStats.expected_goals_derived != null || awayStats.expected_goals_derived != null ? "Team-xG = NPK-xG + 0.7 × penalty attempts" : "direct FC26 NPK value") : "")}</div><p class="data-note">${esc(detailed.xgNote || "")} ${esc(detailed.eventTimingNote || "")}</p>${matchSourceAudit(d.savePassingComparison, m, d.performances, "passing")}${matchSourceAudit(d.saveShootingDefendingComparison, m, d.performances, "shootingDefending")}${matchEvidenceMarkup(d.evidence)}</section></details>
     </div>`;
@@ -1992,8 +2492,10 @@ async function renderMatch() {
         $$("[data-match-performance-panel]", content).forEach((panel) => panel.hidden = panel.dataset.matchPerformancePanel !== key);
     });
 }
-async function renderCompetitions() {
+async function renderCompetitions(isCurrent) {
     const d = await api(`/api/snapshots/${state.snapshotId}/competitions`);
+    if (!isCurrent())
+        return;
     const mode = state.competitionListTab || "deeper";
     const q = state.competitionQuery.toLowerCase();
     const deeper = (d.competitions || []).filter((c) => !q || String(c.competition_name || "").toLowerCase().includes(q));
@@ -2005,8 +2507,10 @@ async function renderCompetitions() {
     content.innerHTML = `<div class="content-inner">${pageHead("Competitions", "Reliable EA competitions and clearly separated Atlas league models")}${tabs}<div class="filter-row"><input id="competitionQuery" class="filter-input" value="${esc(state.competitionQuery)}" placeholder="Search competitions…"><span class="chip">${num(count)} competitions</span></div>${mode === "deeper" ? deeperCards : atlasCards}</div>`;
     $("#competitionQuery", content).oninput = (event) => { state.competitionQuery = event.target.value; render(); };
 }
-async function renderWorldCompetition() {
+async function renderWorldCompetition(isCurrent) {
     const d = await api(`/api/snapshots/${state.snapshotId}/world-leagues/${Number(state.routeData.id)}`);
+    if (!isCurrent())
+        return;
     const calendar = d.calendar || {}, isFc = d.tableSource === "fc_aggregate", partial = (d.items || []).some((item) => item.aggregate_only);
     const rows = (d.items || []).map((r) => `<tr><td class="center"><b>${num(r.position)}</b></td><td><span class="inline-identity">${identityLogo(r.identity, r.team_name, "table-club-logo")}${clubLink(r.team_ea_id, r.team_name)}</span></td><td class="num">${num(r.matches_played)}</td><td class="num">${r.aggregate_only ? "–" : num(r.wins)}</td><td class="num">${r.aggregate_only ? "–" : num(r.draws)}</td><td class="num">${r.aggregate_only ? "–" : num(r.losses)}</td><td class="num">${r.aggregate_only ? "–" : `${num(r.goals_for)}:${num(r.goals_against)}`}</td><td class="num">${r.aggregate_only ? "–" : `${Number(r.goal_difference) > 0 ? "+" : ""}${num(r.goal_difference)}`}</td><td class="num"><b>${num(r.points)}</b></td></tr>`);
     const split = (title, items) => items?.length ? `<details class="league-split-table"><summary>${esc(title)}</summary>${table([{ label: "#", cls: "center" }, { label: "Club" }, { label: "P", cls: "num" }, { label: "W", cls: "num" }, { label: "D", cls: "num" }, { label: "L", cls: "num" }, { label: "Goals", cls: "num" }, { label: "GD", cls: "num" }, { label: "Pts", cls: "num" }], items.map((r) => `<tr><td class="center"><b>${num(r.position)}</b></td><td><span class="inline-identity">${identityLogo(r.identity, r.team_name, "table-club-logo")}${clubLink(r.team_ea_id, r.team_name)}</span></td><td class="num">${num(r.matches_played)}</td><td class="num">${num(r.wins)}</td><td class="num">${num(r.draws)}</td><td class="num">${num(r.losses)}</td><td class="num">${num(r.goals_for)}:${num(r.goals_against)}</td><td class="num">${Number(r.goal_difference) > 0 ? "+" : ""}${num(r.goal_difference)}</td><td class="num"><b>${num(r.points)}</b></td></tr>`).join(""))}</details>` : "";
@@ -2070,8 +2574,10 @@ function bindCompetitionGroups(view) {
         $$('[data-match]', host).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate("match", { id: Number(n.dataset.match) }); });
     }));
 }
-async function renderCompetition() {
+async function renderCompetition(isCurrent) {
     const d = await api(`/api/snapshots/${state.snapshotId}/competitions/${Number(state.routeData.id)}`), c = d.competition;
+    if (!isCurrent())
+        return;
     const formatType = d.format?.type || "knockout";
     const mode = state.routeData.tab || state.competitionTab || "results";
     state.competitionTab = mode;
@@ -2472,15 +2978,16 @@ function chronologyEntityLink(event) {
 }
 function chronologyIcon(type) { const icons = { match: "⚽", contract: "✍", loan: "↔", transfer: "⇄", season: "S", competition_result: "★", youth: "◇", award: "★", squad: "+", development: "↗", snapshot: "●", milestone: "◆" }; return icons[String(type)] || "•"; }
 function careerFeedMarkup(feed) {
-    if (!feed?.records?.length)
-        return "";
     const language = atlasLanguage();
     const lexicon = {
-        "pt-BR": { title: "Feed da carreira", types: { news: "Notícias", social: "Publicações", chat: "Conversas" }, key: "Código do jogo", count: "Ocorrências", source: "Arquivo da carreira registrado no snapshot de" },
-        "en-GB": { title: "Career feed", types: { news: "News", social: "Posts", chat: "Conversations" }, key: "Game key", count: "Occurrences", source: "Career file recorded at the snapshot from" },
-        "es-ES": { title: "Actividad de la carrera", types: { news: "Noticias", social: "Publicaciones", chat: "Conversaciones" }, key: "Código del juego", count: "Ocurrencias", source: "Archivo de carrera registrado en la captura del" },
+        "pt-BR": { title: "Feed da carreira", types: { news: "Notícias", social: "Publicações", chat: "Conversas" }, key: "Código do jogo", count: "Ocorrências", source: "Captura do feed em", empty: "Nenhum registro do feed disponível até este corte.", details: "O arquivo da carreira traz códigos e contagens. O texto e a data de cada ocorrência são indisponíveis." },
+        "en-GB": { title: "Career feed", types: { news: "News", social: "Posts", chat: "Conversations" }, key: "Game key", count: "Occurrences", source: "Feed captured on", empty: "No feed records available by this snapshot.", details: "The career file contains game keys and counts. Individual messages and their dates are unavailable." },
+        "es-ES": { title: "Actividad de la carrera", types: { news: "Noticias", social: "Publicaciones", chat: "Conversaciones" }, key: "Código del juego", count: "Ocurrencias", source: "Captura de actividad del", empty: "No hay registros de actividad disponibles hasta esta captura.", details: "El archivo de carrera contiene códigos y cantidades. El texto y la fecha de cada aparición no están disponibles." },
     };
     const words = language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
+    if (!feed?.records?.length) {
+        return `<section class="card pad"><h2 class="card-title">${words.title}</h2><p class="data-note">${words.empty}</p></section>`;
+    }
     const groups = Object.entries(words.types).flatMap(([category, label]) => {
         const records = feed.records.filter((item) => item.category === category);
         if (!records.length)
@@ -2488,7 +2995,7 @@ function careerFeedMarkup(feed) {
         const rows = records.map((item) => `<tr><td class="mono">${esc(item.key)}</td><td class="num">${num(item.count)}</td></tr>`);
         return [`<details class="match-p0-fold"><summary>${esc(label)} · ${num(feed.countsByCategory[category])} ${esc(words.count.toLowerCase())}</summary>${table([{ label: words.key }, { label: words.count, cls: "num" }], rows)}</details>`];
     });
-    return `<section class="card pad" aria-label="${esc(words.title)}"><h2 class="card-title">${esc(words.title)}</h2><p class="data-note">${esc(words.source)} ${dateText(feed.source.observedCareerDate)}</p>${groups.join("")}</section>`;
+    return `<section class="card pad" aria-label="${esc(words.title)}"><h2 class="card-title">${esc(words.title)}</h2><p class="data-note">${esc(words.source)} ${dateText(feed.source.observedCareerDate)}. ${esc(words.details)}</p>${groups.join("")}</section>`;
 }
 async function renderChronology() {
     const d = await api(`/api/careers/${state.careerId}/chronology?snapshot_id=${state.snapshotId}`);
@@ -3373,6 +3880,11 @@ function applyClubAliasLocally(teamId, displayName) {
 }
 function commissionReportMarkup(result) {
     const report = result.report || {}, catalog = new Map((result.fact_catalog || []).map((item) => [item.id, item.label]));
+    if (result.mode === "next_match" && report.formation?.players) {
+        const context = result.fact_catalog?.find((item) => item.id === "selection_context")?.value;
+        const provider = result.model ? `<p class="muted">${esc(result.model)}</p>` : "";
+        return suggestedLineupMarkup(report.formation, context, true) + provider;
+    }
     const refs = (ids) => esc((ids || []).map((id) => catalog.get(id) || id).join(" · "));
     const kindLabel = (kind) => kind === "fact" ? tr("claimFact") : kind === "hypothesis" ? tr("claimHypothesis") : tr("claimInference");
     const items = (values) => values?.length ? `<ul>${values.map((item) => `<li><span class="commission-claim-kind ${esc(item.kind || "inference")}">${esc(kindLabel(item.kind))}</span> ${esc(item.text)}${item.kind === "hypothesis" && item.limitations ? `<small class="commission-claim-limit">${tr("claimLimit")}: ${esc(item.limitations)}</small>` : ""}<small class="table-subline">Evidence: ${refs(item.fact_refs)}</small></li>`).join("")}</ul>` : "";
@@ -3422,7 +3934,7 @@ async function openRequestedReport(careerId, scope, checkSaved, visible) {
 function bindContent() {
     bindSortableTables();
     $$('[data-club-tab]', content).forEach((button) => button.onclick = async (event) => { event.preventDefault(); state.clubTab = button.dataset.clubTab || "overview"; await renderClub(); applyIcons(content); bindContent(); });
-    $$('[data-competition-list-tab]', content).forEach((button) => button.onclick = async (event) => { event.preventDefault(); state.competitionListTab = button.dataset.competitionListTab || "deeper"; await renderCompetitions(); applyIcons(content); bindContent(); });
+    $$('[data-competition-list-tab]', content).forEach((button) => button.onclick = async (event) => { event.preventDefault(); state.competitionListTab = button.dataset.competitionListTab || "deeper"; await render(false); });
     const womensToggle = $('[data-hide-womens-football]', content);
     if (womensToggle)
         womensToggle.onchange = async () => { const settings = await api('/api/settings', { method: 'POST', body: JSON.stringify({ hideWomensFootball: womensToggle.checked }) }); if (state.status)
@@ -3502,7 +4014,7 @@ function bindContent() {
         bindContent();
     });
     $$('[data-route]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate(n.dataset.route); });
-    $$('[data-player]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate('player', { id: Number(n.dataset.player), tab: 'overview' }); });
+    $$('[data-player]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate('player', { id: Number(n.dataset.player), tab: 'overview' }, true, n); });
     $$('[data-club]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate('club', { id: Number(n.dataset.club) }); });
     $$('[data-competition]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate('competition', { id: Number(n.dataset.competition), tab: state.competitionTab || 'results' }); });
     $$('[data-world-competition]', content).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate('world-competition', { id: Number(n.dataset.worldCompetition) }); });
@@ -3649,6 +4161,12 @@ function bindContent() {
                 }
                 else {
                     output.innerHTML = commissionReportMarkup(result);
+                    if (mode === "next_match") {
+                        $$("[data-player]", output).forEach(link => {
+                            link.onclick = () => navigate("player", { id: Number(link.dataset.player), tab: "overview" }, true, link);
+                        });
+                        bindSortableTables(output);
+                    }
                     if (button.hasAttribute("data-sport-reading"))
                         button.dataset.forceRefresh = "1";
                 }
@@ -3720,7 +4238,7 @@ function bindContent() {
     const pendingRetro = sessionStorage.getItem(`atlas-retro-${state.careerId}`);
     if (pendingRetro && retroButton)
         void pollRetroactive(pendingRetro);
-    $$('[data-snapshot]', content).forEach((n) => n.onclick = async () => { state.snapshotId = Number(n.dataset.snapshot); snapshotSelect.value = String(state.snapshotId); updateSystemUi(); await render(); });
+    $$('[data-snapshot]', content).forEach((n) => n.onclick = () => selectSnapshot(Number(n.dataset.snapshot)));
     $$('[data-action]', content).forEach((n) => n.onclick = () => handleAction(n.dataset.action));
     $$('[data-media-source]', content).forEach((n) => n.onclick = async () => { const result = await api('/api/media/sources/pick', { method: 'POST', body: JSON.stringify({ sourceType: n.dataset.mediaSource }) }); if (result.ok) {
         toast('Media source added');
@@ -3734,7 +4252,7 @@ function bindContent() {
 }
 function bindShell() {
     careerSelect.onchange = async () => { clearApiCache(); state.careerId = Number(careerSelect.value); state.movementSeasonIndex = null; state.movementEditKind = null; state.movementEditId = null; state.analysisSeasonIndex = null; state.seasonReportSeasonIndex = null; state.clubTab = "overview"; state.competitionListTab = "deeper"; await loadSnapshots(); fillSelectors(); updateSystemUi(); navigate("overview"); };
-    snapshotSelect.onchange = () => { clearApiCache(); state.snapshotId = Number(snapshotSelect.value); state.compareTo = state.snapshotId; updateSystemUi(); navigate(state.route, state.routeData, false); };
+    snapshotSelect.onchange = () => selectSnapshot(Number(snapshotSelect.value));
     $("#backButton").onclick = () => goHistory(-1);
     $("#forwardButton").onclick = () => goHistory(1);
     $("#scanButton").onclick = () => handleAction("scan");
