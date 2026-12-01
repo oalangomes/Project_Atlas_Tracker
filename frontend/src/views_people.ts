@@ -1,5 +1,6 @@
-async function renderContracts() {
+async function renderContracts(isCurrent: () => boolean) {
     const d = await api(`/api/snapshots/${state.snapshotId}/contracts`);
+    if (!isCurrent()) return;
     const structure = d.wageStructure || {distribution:[],byPosition:[],topEarners:[],risks:[]};
     const distribution = (structure.distribution || []).map((row:any)=>({...row,season_label:row.label}));
     content.innerHTML = `<div class="content-inner wide">${pageHead("Contracts & wage structure", `Snapshot ${dateText(d.snapshot.career_date)} · imported FC26 contracts only`)}
@@ -59,14 +60,16 @@ function movementManualEditor(kind: "transfer" | "loan", d: any, data: ManualDat
       </form>${manualDataLists(data)}</section>`;
 }
 
-async function renderLoans() {
+async function renderLoans(isCurrent: () => boolean) {
     const fallbackSeason = Number(currentSnapshot()?.season_index ?? 0);
     const selected = state.movementSeasonIndex ?? fallbackSeason;
     const d = await api(`/api/snapshots/${state.snapshotId}/loans?season_index=${selected}`);
+    if (!isCurrent()) return;
     state.movementSeasonIndex = Number(d.seasonIndex);
     const scope = state.loanScope || "club";
     const editorOpen = state.movementEditKind === "loan";
     const manualData = editorOpen ? await api<ManualDataResponse>(`/api/careers/${state.careerId}/manual-data`) : null;
+    if (!isCurrent()) return;
     const editing = editorOpen && state.movementEditId ? d.all.find((item:any)=>Number(item.manual_id)===Number(state.movementEditId)) : undefined;
     const actions = (item:any) => item.source === "manual" ? `<div class="movement-manual-actions"><button class="entity-link" data-movement-editor-edit="loan" data-id="${rawNumber(item.manual_id)}">Edit</button><button class="entity-link danger-link" data-movement-editor-delete="loan" data-id="${rawNumber(item.manual_id)}">Delete</button></div>` : "";
     const loanCard = (l: any, direction: any) => `<article class="movement-card">
@@ -103,12 +106,15 @@ function transferPlayerCell(item:any): string {
     return `<div class="player-line transfer-player-line">${playerPortrait(player.media??item.media,name,"table-portrait")}<div class="player-line-copy">${id?playerLink(id,name):esc(name)}${player.age==null?"":`<small>${num(player.age)} years${player.position?` · ${esc(player.position)}`:""}</small>`}</div></div>`;
 }
 
-async function renderLegacyTransfers(): Promise<string> {
+async function renderLegacyTransfers(isCurrent: () => boolean): Promise<string> {
     const fallbackSeason=Number(currentSnapshot()?.season_index??0), selected=state.movementSeasonIndex??fallbackSeason;
-    const d=await api(`/api/snapshots/${state.snapshotId}/transfers?season_index=${selected}`); state.movementSeasonIndex=Number(d.seasonIndex);
+    const d=await api(`/api/snapshots/${state.snapshotId}/transfers?season_index=${selected}`);
+    if (!isCurrent()) return "";
+    state.movementSeasonIndex=Number(d.seasonIndex);
     const incoming=(d.own||[]).filter((t:any)=>t.direction==="Incoming"), outgoing=(d.own||[]).filter((t:any)=>t.direction==="Outgoing");
     const editorOpen=state.movementEditKind==="transfer";
     const manualData=editorOpen?await api<ManualDataResponse>(`/api/careers/${state.careerId}/manual-data`):null;
+    if (!isCurrent()) return "";
     const editing=editorOpen&&state.movementEditId?(d.own||[]).find((item:any)=>Number(item.manual_id)===Number(state.movementEditId)):undefined;
     const actions=(t:any)=>t.source==="manual"?`<div class="movement-manual-actions"><button class="entity-link" data-movement-editor-edit="transfer" data-id="${rawNumber(t.manual_id)}">Edit</button><button class="entity-link danger-link" data-movement-editor-delete="transfer" data-id="${rawNumber(t.manual_id)}">Delete</button></div>`:"";
     const feeSum=(rows:any[])=>rows.reduce((sum:number,t:any)=>sum+(t.fee==null?0:Number(t.fee)||0),0);
@@ -118,13 +124,14 @@ async function renderLegacyTransfers(): Promise<string> {
     const movementTable=(title:string,items:any[],empty:string)=>`<section class="card transfer-history-section"><header class="card-header"><div><h2>${title}</h2><span>${num(items.length)} movements</span></div></header>${items.length?table([{label:"Player"},{label:"From"},{label:"",cls:"center"},{label:"To"},{label:"Date"},{label:"Fee",cls:"num"},{label:"Source"}],rows(items)):`<div class="card-body muted">${empty}</div>`}</section>`;
     const editor=editorOpen&&manualData?movementManualEditor("transfer",d,manualData,editing):"";
     const output=`<div class="page-filter-bar">${seasonPicker(d.seasonOptions,d.seasonIndex,"data-movement-season")}<button class="button primary" data-movement-editor-open="transfer">Add historical transfer</button></div>${editor}<div class="grid metrics transfer-history-metrics">${metric("Arrivals",transferMoneyFull(incomingFees),`${num(incoming.length)} players${unknownIncoming?` · ${num(unknownIncoming)} fees unknown`:""}`,"blue")}${metric("Departures",transferMoneyFull(outgoingFees),`${num(outgoing.length)} players${unknownOutgoing?` · ${num(unknownOutgoing)} fees unknown`:""}`,"green")}${metric("Transfer balance",`${balance>=0?"+":"−"}${transferMoneyFull(Math.abs(balance))}`,"Departures minus Arrivals",balance>=0?"green":"amber")}</div><div class="grid transfer-history-split">${movementTable("Arrivals",incoming,"No arrivals this season.")}${movementTable("Departures",outgoing,"No departures this season.")}</div><div class="data-note">Totals include all known fees. Movements without a recorded fee remain in the player count but not in the monetary total.</div>`;
-    if(editorOpen) setTimeout(()=>bindMovementManualEditor(),0);
     return output;
 }
 
-async function renderTransfers() {
-    const history = await renderLegacyTransfers();
+async function renderTransfers(isCurrent: () => boolean) {
+    const history = await renderLegacyTransfers(isCurrent);
+    if (!isCurrent()) return;
     content.innerHTML = `<div class="content-inner wide">${pageHead("Transfer history", "Observed and manually recorded career movements", `<button class="button" data-route="loans">Loan history</button>`)}${history}</div>`;
+    if (state.movementEditKind === "transfer") bindMovementManualEditor();
 }
 
 async function renderYouth(isCurrent: () => boolean) {
@@ -296,11 +303,12 @@ function clubLeagueTable(data: any, currentTeamId: number, aliases: Map<number,s
     return `<section class="card club-league-table"><header class="card-header"><div><h2>${esc(data.leagueName||"League table")}</h2><span>${calendar.lastUpdateDate?`As of ${dateText(calendar.lastUpdateDate)} · `:""}${num(calendar.completedRounds)} of ${num(calendar.totalRounds)} rounds</span></div>${statusBadge(data.modelId||"Atlas World Simulation","blue")}</header>${table([{label:"#",cls:"center"},{label:"Club"},{label:"P",cls:"num"},{label:"W",cls:"num"},{label:"D",cls:"num"},{label:"L",cls:"num"},{label:"Goals",cls:"num"},{label:"GD",cls:"num"},{label:"Pts",cls:"num"},{label:"Source"}],rows)}${splitTables}<div class="data-note">${esc(data.notice||"")}</div></section>`;
 }
 
-async function renderClub() {
+async function renderClub(isCurrent: () => boolean) {
     const [d,clubNames]=await Promise.all([
         api(`/api/snapshots/${state.snapshotId}/clubs/${Number(state.routeData.id)}`),
         api(`/api/careers/${state.careerId}/club-names`),
     ]);
+    if (!isCurrent()) return;
     const t=d.team||{}, l=d.leagueState||{}, identity=d.identity||{};
     const aliases=new Map<number,string>((clubNames.items||[]).map((item:any)=>[Number(item.eaTeamId),String(item.displayName)]));
     const clubNameOverride=(clubNames.items||[]).find((item:any)=>Number(item.eaTeamId)===Number(t.ea_team_id));

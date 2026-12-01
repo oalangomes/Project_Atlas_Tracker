@@ -192,14 +192,14 @@ function bindPlayerAndMatchLinks(root: ParentNode) {
 
 function bindContent() {
     bindSortableTables();
-    $$('[data-club-tab]', content).forEach((button:any)=>button.onclick=async(event:Event)=>{event.preventDefault();state.clubTab=button.dataset.clubTab||"overview";await renderClub();applyIcons(content);bindContent();});
+    $$('[data-club-tab]', content).forEach((button:any)=>button.onclick=async(event:Event)=>{event.preventDefault();state.clubTab=button.dataset.clubTab||"overview";await render(false);});
     $$('[data-competition-list-tab]', content).forEach((button:any)=>button.onclick=async(event:Event)=>{event.preventDefault();state.competitionListTab=button.dataset.competitionListTab||"deeper";await render(false);});
     const womensToggle=$<HTMLInputElement>('[data-hide-womens-football]',content);
     if(womensToggle) womensToggle.onchange=async()=>{const settings=await api('/api/settings',{method:'POST',body:JSON.stringify({hideWomensFootball:womensToggle.checked})});if(state.status)state.status.settings=settings;clearApiCache();toast(womensToggle.checked?'Women’s football is hidden':'Women’s football is visible');await render();};
     const languageSave=$<HTMLButtonElement>('[data-save-atlas-language]',content);
-    if(languageSave)languageSave.onclick=async()=>{const language=$<HTMLSelectElement>('[data-atlas-language]',content)?.value||'pt-BR';const settings=await api('/api/settings',{method:'POST',body:JSON.stringify({language})});if(state.status)state.status.settings=settings;clearApiCache();updateSystemUi();toast(tr('languageSaved'));await render();applyIcons(content);bindContent();};
+    if(languageSave)languageSave.onclick=async()=>{const language=$<HTMLSelectElement>('[data-atlas-language]',content)?.value||'pt-BR';const settings=await api('/api/settings',{method:'POST',body:JSON.stringify({language})});if(state.status)state.status.settings=settings;clearApiCache();updateSystemUi();toast(tr('languageSaved'));await render();};
 
-    const refreshSetup=async()=>{await renderSetup();applyIcons(content);bindContent();};
+    const refreshSetup=async()=>{await render(false);};
     const workspaceCreateForm=$<HTMLFormElement>('[data-workspace-create-form]',content);
     if(workspaceCreateForm) workspaceCreateForm.onsubmit=async(event:SubmitEvent)=>{event.preventDefault();const name=String(new FormData(workspaceCreateForm).get('name')||'').trim();if(!name)return;await api('/api/workspaces/create',{method:'POST',body:JSON.stringify({name})});toast(`Career save “${name}” created`);await refreshSetup();};
     const workspaceCloneForm=$<HTMLFormElement>('[data-workspace-clone-form]',content);
@@ -232,9 +232,7 @@ function bindContent() {
         } finally {
             $$<HTMLInputElement>('[data-llm-key]', content).forEach(input => { input.value = ''; });
         }
-        await renderSetup();
-        applyIcons(content);
-        bindContent();
+        await render(false);
     });
 
     $$<HTMLButtonElement>('[data-remove-llm-key]', content).forEach(button => button.onclick = async () => {
@@ -246,9 +244,7 @@ function bindContent() {
         } catch (error: any) {
             toast(`Error removing key: ${error.message}`);
         }
-        await renderSetup();
-        applyIcons(content);
-        bindContent();
+        await render(false);
     });
 
     $$<HTMLButtonElement>('[data-route]', content).forEach(button => button.onclick = event => {
@@ -267,17 +263,17 @@ function bindContent() {
     $$('[data-player-comparison-scope]',content).forEach((n:any)=>n.onclick=async(e:any)=>{e.stopPropagation();state.playerComparisonScope=n.dataset.playerComparisonScope==='league'?'league':'club';await render(false);});
     $$<HTMLSelectElement>('[data-player-comparison-mode]',content).forEach(select=>select.onchange=async()=>{state.playerComparisonMode=select.value==='position'?'position':'group';await render(false);});
     $$('[data-competition-tab]',content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('competition',{...state.routeData,tab:n.dataset.competitionTab},true);});
-    $$('[data-loan-scope]',content).forEach((n:any)=>n.onclick=async(e:any)=>{e.stopPropagation();state.loanScope=n.dataset.loanScope||'club';await renderLoans();applyIcons(content);bindContent();});
-    $$<HTMLSelectElement>('[data-movement-season]',content).forEach(select=>select.onchange=async()=>{state.movementSeasonIndex=Number(select.value);state.movementEditId=null;clearApiCache();if(state.route==='loans')await renderLoans();else await renderTransfers();applyIcons(content);bindContent();});
-    $$<HTMLButtonElement>('[data-movement-editor-open]',content).forEach(button=>button.onclick=async()=>{state.movementEditKind=button.dataset.movementEditorOpen==='loan'?'loan':'transfer';state.movementEditId=null;if(state.route==='loans')await renderLoans();else await renderTransfers();applyIcons(content);bindContent();});
-    $$<HTMLButtonElement>('[data-movement-editor-edit]',content).forEach(button=>button.onclick=async()=>{state.movementEditKind=button.dataset.movementEditorEdit==='loan'?'loan':'transfer';state.movementEditId=Number(button.dataset.id);if(state.route==='loans')await renderLoans();else await renderTransfers();applyIcons(content);bindContent();});
-    $$<HTMLButtonElement>('[data-movement-editor-delete]',content).forEach(button=>button.onclick=async()=>{if(!confirm('Delete this manual history entry?'))return;await api(`/api/careers/${state.careerId}/manual-data/transactions/delete`,{method:'POST',body:JSON.stringify({id:Number(button.dataset.id)})});state.movementEditKind=null;state.movementEditId=null;clearApiCache();toast('Manual history entry deleted');if(state.route==='loans')await renderLoans();else await renderTransfers();applyIcons(content);bindContent();});
+    $$('[data-loan-scope]',content).forEach((n:any)=>n.onclick=async(e:any)=>{e.stopPropagation();state.loanScope=n.dataset.loanScope||'club';await render(false);});
+    $$<HTMLSelectElement>('[data-movement-season]',content).forEach(select=>select.onchange=async()=>{state.movementSeasonIndex=Number(select.value);state.movementEditId=null;clearApiCache();await render(false);});
+    $$<HTMLButtonElement>('[data-movement-editor-open]',content).forEach(button=>button.onclick=async()=>{state.movementEditKind=button.dataset.movementEditorOpen==='loan'?'loan':'transfer';state.movementEditId=null;await render(false);});
+    $$<HTMLButtonElement>('[data-movement-editor-edit]',content).forEach(button=>button.onclick=async()=>{state.movementEditKind=button.dataset.movementEditorEdit==='loan'?'loan':'transfer';state.movementEditId=Number(button.dataset.id);await render(false);});
+    $$<HTMLButtonElement>('[data-movement-editor-delete]',content).forEach(button=>button.onclick=async()=>{if(!confirm('Delete this manual history entry?'))return;await api(`/api/careers/${state.careerId}/manual-data/transactions/delete`,{method:'POST',body:JSON.stringify({id:Number(button.dataset.id)})});state.movementEditKind=null;state.movementEditId=null;clearApiCache();toast('Manual history entry deleted');await render(false);});
 
     $$<HTMLSelectElement>('[data-analysis-season]',content).forEach(select=>select.onchange=()=>{state.analysisSeasonIndex=Number(select.value);clearApiCache();void render();});
-    $$<HTMLSelectElement>('[data-records-season]',content).forEach(select=>select.onchange=async()=>{state.recordsSeasonIndex=Number(select.value);clearApiCache();await renderRecords();applyIcons(content);bindContent();});
+    $$<HTMLSelectElement>('[data-records-season]',content).forEach(select=>select.onchange=async()=>{state.recordsSeasonIndex=Number(select.value);clearApiCache();await render(false);});
     $$<HTMLSelectElement>('[data-season-report-season]', content).forEach(select => select.onchange = () => {
-        state.seasonReportSeasonIndex = Number(select.value);
-        void render();
+        const snapshot = state.snapshots.find(item => Number(item.season_index) === Number(select.value));
+        if (snapshot) selectSnapshot(Number(snapshot.id));
     });
     $$<HTMLButtonElement>('[data-season-report-tab]', content).forEach(button => button.onclick = () => {
         state.seasonReportTab = button.dataset.seasonReportTab || "temporal";
@@ -286,17 +282,17 @@ function bindContent() {
     const awardPlayerSelect=$<HTMLSelectElement>('[data-season-award-player]',content);
     if(awardPlayerSelect)awardPlayerSelect.onchange=()=>{const option=awardPlayerSelect.selectedOptions[0],name=$<HTMLInputElement>('[data-season-award-name]',content);if(name&&option?.dataset.name)name.value=option.dataset.name;};
     const awardForm=$<HTMLFormElement>('[data-season-award-form]',content);
-    if(awardForm)awardForm.onsubmit=async(event:SubmitEvent)=>{event.preventDefault();const fd=new FormData(awardForm);await api(`/api/careers/${state.careerId}/manual-data/awards/save`,{method:'POST',body:JSON.stringify({id:fd.get('id')||null,seasonIndex:state.seasonReportSeasonIndex,awardKey:fd.get('awardKey'),awardLabel:fd.get('awardLabel'),playerEaId:fd.get('playerEaId')||null,displayName:fd.get('displayName'),relatedTransactionId:fd.get('relatedTransactionId')||null,reason:fd.get('reason')})});clearApiCache();toast('Season award saved');await renderSeasonReport();applyIcons(content);bindContent();};
-    $$<HTMLButtonElement>('[data-season-award-delete]',content).forEach(button=>button.onclick=async()=>{if(!confirm('Delete this manager award?'))return;await api(`/api/careers/${state.careerId}/manual-data/awards/delete`,{method:'POST',body:JSON.stringify({id:Number(button.dataset.seasonAwardDelete)})});clearApiCache();toast('Season award deleted');await renderSeasonReport();applyIcons(content);bindContent();});
+    if(awardForm)awardForm.onsubmit=async(event:SubmitEvent)=>{event.preventDefault();const fd=new FormData(awardForm);await api(`/api/careers/${state.careerId}/manual-data/awards/save`,{method:'POST',body:JSON.stringify({id:fd.get('id')||null,seasonIndex:currentSnapshot()?.season_index,awardKey:fd.get('awardKey'),awardLabel:fd.get('awardLabel'),playerEaId:fd.get('playerEaId')||null,displayName:fd.get('displayName'),relatedTransactionId:fd.get('relatedTransactionId')||null,reason:fd.get('reason')})});clearApiCache();toast('Season award saved');await render(false);};
+    $$<HTMLButtonElement>('[data-season-award-delete]',content).forEach(button=>button.onclick=async()=>{if(!confirm('Delete this manager award?'))return;await api(`/api/careers/${state.careerId}/manual-data/awards/delete`,{method:'POST',body:JSON.stringify({id:Number(button.dataset.seasonAwardDelete)})});clearApiCache();toast('Season award deleted');await render(false);});
     const reportNoteForm=$<HTMLFormElement>('[data-season-report-note-form]',content);
-    if(reportNoteForm)reportNoteForm.onsubmit=async(event:SubmitEvent)=>{event.preventDefault();const fd=new FormData(reportNoteForm);await api(`/api/careers/${state.careerId}/manual-data/season-report/save`,{method:'POST',body:JSON.stringify({seasonIndex:state.seasonReportSeasonIndex,summaryNote:fd.get('summaryNote')})});clearApiCache();toast('Season note saved');await renderSeasonReport();applyIcons(content);bindContent();};
+    if(reportNoteForm)reportNoteForm.onsubmit=async(event:SubmitEvent)=>{event.preventDefault();const fd=new FormData(reportNoteForm);await api(`/api/careers/${state.careerId}/manual-data/season-report/save`,{method:'POST',body:JSON.stringify({seasonIndex:currentSnapshot()?.season_index,summaryNote:fd.get('summaryNote')})});clearApiCache();toast('Season note saved');await render(false);};
     $$<HTMLButtonElement>('[data-season-report-print]',content).forEach(button=>button.onclick=()=>window.print());
     $$<HTMLButtonElement>('[data-season-report-csv]',content).forEach(button=>button.onclick=()=>exportSeasonReportCsv());
     $$<HTMLButtonElement>('[data-season-report-image]',content).forEach(button=>button.onclick=()=>exportSeasonInfographic(button.dataset.seasonReportImage==='square'?'square':'portrait'));
 
     const clubNameForm=$<HTMLFormElement>('[data-club-name-form]',content);
-    if(clubNameForm)clubNameForm.onsubmit=async(event:SubmitEvent)=>{event.preventDefault();const fd=new FormData(clubNameForm),teamId=Number(fd.get('eaTeamId')),displayName=String(fd.get('displayName')||'').trim();await api(`/api/careers/${state.careerId}/club-names/save`,{method:'POST',body:JSON.stringify({eaTeamId:teamId,displayName,note:fd.get('note')})});clearApiCache();applyClubAliasLocally(teamId,displayName);state.careers=await api<CareerSummary[]>('/api/careers');await loadSnapshots(true);fillSelectors();updateSystemUi();toast(`Club name applied: ${displayName}`);await renderClub();applyIcons(content);bindContent();};
-    $$<HTMLButtonElement>('[data-club-name-reset]',content).forEach(button=>button.onclick=async()=>{if(!confirm('Remove the custom club name?'))return;const teamId=Number(button.dataset.clubNameReset);await api(`/api/careers/${state.careerId}/club-names/delete`,{method:'POST',body:JSON.stringify({eaTeamId:teamId})});clearApiCache();state.careers=await api<CareerSummary[]>('/api/careers');await loadSnapshots(true);fillSelectors();updateSystemUi();toast('Snapshot club name restored');await renderClub();applyIcons(content);bindContent();});
+    if(clubNameForm)clubNameForm.onsubmit=async(event:SubmitEvent)=>{event.preventDefault();const fd=new FormData(clubNameForm),teamId=Number(fd.get('eaTeamId')),displayName=String(fd.get('displayName')||'').trim();await api(`/api/careers/${state.careerId}/club-names/save`,{method:'POST',body:JSON.stringify({eaTeamId:teamId,displayName,note:fd.get('note')})});clearApiCache();applyClubAliasLocally(teamId,displayName);state.careers=await api<CareerSummary[]>('/api/careers');await loadSnapshots(true);fillSelectors();updateSystemUi();toast(`Club name applied: ${displayName}`);await render(false);};
+    $$<HTMLButtonElement>('[data-club-name-reset]',content).forEach(button=>button.onclick=async()=>{if(!confirm('Remove the custom club name?'))return;const teamId=Number(button.dataset.clubNameReset);await api(`/api/careers/${state.careerId}/club-names/delete`,{method:'POST',body:JSON.stringify({eaTeamId:teamId})});clearApiCache();state.careers=await api<CareerSummary[]>('/api/careers');await loadSnapshots(true);fillSelectors();updateSystemUi();toast('Snapshot club name restored');await render(false);});
 
     const resetCareerButton=$<HTMLButtonElement>('[data-reset-career]',content);
     if(resetCareerButton)resetCareerButton.onclick=async()=>{
@@ -372,14 +368,14 @@ function bindContent() {
     const retroButton=$<HTMLButtonElement>('[data-retroactive-reports]',content);
     const retroOutput=$<HTMLElement>('[data-retroactive-progress]',content);
     const pollRetroactive=async(jobId:string)=>{
-      const win=window as any;
-      if(win.__atlasRetroPollingId===jobId)return;
-      win.__atlasRetroPollingId=jobId;
+      if(!retroButton || (retroButton as any).__pollingJob === jobId) return;
+      (retroButton as any).__pollingJob = jobId;
       if(retroButton)retroButton.disabled=true;
       try{
         let job:any;
         do{
-          job=await api(`/api/careers/${state.careerId}/commission/retroactive-report-jobs/${jobId}`);
+          if (!retroButton.isConnected) return;
+          job=await api(`/api/careers/${reportCareerId}/commission/retroactive-report-jobs/${jobId}`);
           if(retroOutput){
             const totalCount=Number(job.total_tasks??job.total??0),completedCount=Number(job.completed_tasks??job.completed??0),total=num(totalCount),completed=num(completedCount),pct=totalCount?Math.round(completedCount*100/totalCount):0;
             const heading=job.status==='paused_offline'?tr('retroPaused'):job.status==='complete_with_warnings'||job.status==='failed'?tr('retroFailed'):job.status==='complete'?tr('retroDone'):tr('retroWorking');
@@ -388,13 +384,13 @@ function bindContent() {
           }
           if(['queued','running'].includes(job.status))await new Promise(resolve=>setTimeout(resolve,2000));
         }while(['queued','running'].includes(job.status));
-        sessionStorage.removeItem(`atlas-retro-${state.careerId}`);
+        sessionStorage.removeItem(`atlas-retro-${reportCareerId}`);
         if(job.status==='complete')toast(tr('retroDone'));
       }catch(error:any){
         if(retroOutput)retroOutput.innerHTML=`<p class="status-badge amber">${esc(String(error?.message||error))}</p>`;
-        sessionStorage.removeItem(`atlas-retro-${state.careerId}`);
+        sessionStorage.removeItem(`atlas-retro-${reportCareerId}`);
       }finally{
-        win.__atlasRetroPollingId='';
+        delete (retroButton as any).__pollingJob;
         if(retroButton)retroButton.disabled=false;
       }
     };
@@ -402,22 +398,24 @@ function bindContent() {
       retroButton.disabled=true;
       if(retroOutput)retroOutput.innerHTML=`<p>${tr('retroBackup')}…</p>`;
       try{
-        const started:any=await api(`/api/careers/${state.careerId}/commission/retroactive-report-jobs`,{method:'POST',body:JSON.stringify({season_index:Number(retroButton.dataset.seasonIndex)})});
-        sessionStorage.setItem(`atlas-retro-${state.careerId}`,started.job_id);
+        const started:any=await api(`/api/careers/${reportCareerId}/commission/retroactive-report-jobs`,{method:'POST',body:JSON.stringify({season_index:Number(retroButton.dataset.seasonIndex)})});
+        sessionStorage.setItem(`atlas-retro-${reportCareerId}`,started.job_id);
         await pollRetroactive(started.job_id);
       }catch(error:any){
         retroButton.disabled=false;
         if(retroOutput)retroOutput.innerHTML=`<p class="status-badge amber">${esc(String(error?.message||error))}</p>`;
       }
     };
-    const pendingRetro=sessionStorage.getItem(`atlas-retro-${state.careerId}`);
+    const pendingRetro=sessionStorage.getItem(`atlas-retro-${reportCareerId}`);
     if(pendingRetro&&retroButton)void pollRetroactive(pendingRetro);
     $$('[data-snapshot]',content).forEach((n:any)=>n.onclick=()=>selectSnapshot(Number(n.dataset.snapshot)));
+    const commissionSeason = $<HTMLSelectElement>("[data-commission-season]", content);
+    if (commissionSeason) commissionSeason.onchange = () => selectSnapshot(Number(commissionSeason.value));
     $$('[data-action]',content).forEach((n:any)=>n.onclick=()=>handleAction(n.dataset.action));
-    $$('[data-media-source]',content).forEach((n:any)=>n.onclick=async()=>{const result=await api('/api/media/sources/pick',{method:'POST',body:JSON.stringify({sourceType:n.dataset.mediaSource})});if(result.ok){toast('Media source added');await renderMedia();applyIcons(content);bindContent();}});
-    $$('[data-remove-source]',content).forEach((n:any)=>n.onclick=async()=>{await api('/api/media/sources/remove',{method:'POST',body:JSON.stringify({sourceId:Number(n.dataset.removeSource)})});await renderMedia();applyIcons(content);bindContent();});
-    $$('[data-assign-asset]',content).forEach((n:any)=>n.onclick=async()=>{const id=Number(n.dataset.assignAsset),entityType=$(`[data-assign-type="${id}"]`,content).value,eaId=Number($(`[data-assign-id="${id}"]`,content).value);await api('/api/media/assign',{method:'POST',body:JSON.stringify({assetId:id,entityType,eaId})});clearApiCache();toast('Media asset assigned');await renderMedia();applyIcons(content);bindContent();});
-    $$('[data-save-competition-media]',content).forEach((n:any)=>n.onclick=async()=>{const objectId=Number(n.dataset.saveCompetitionMedia),input=$(`[data-competition-media-id="${objectId}"]`,content),raw=String(input?.value||'').trim();await api('/api/media/competition-mappings',{method:'POST',body:JSON.stringify({snapshotId:state.snapshotId,competitionObjectId:objectId,mediaCompetitionId:raw?Number(raw):null})});clearApiCache();toast(raw?'Competition logo assigned':'Assignment removed');await renderMedia();applyIcons(content);bindContent();});
+    $$('[data-media-source]',content).forEach((n:any)=>n.onclick=async()=>{const result=await api('/api/media/sources/pick',{method:'POST',body:JSON.stringify({sourceType:n.dataset.mediaSource})});if(result.ok){toast('Media source added');await render(false);}});
+    $$('[data-remove-source]',content).forEach((n:any)=>n.onclick=async()=>{await api('/api/media/sources/remove',{method:'POST',body:JSON.stringify({sourceId:Number(n.dataset.removeSource)})});await render(false);});
+    $$('[data-assign-asset]',content).forEach((n:any)=>n.onclick=async()=>{const id=Number(n.dataset.assignAsset),entityType=$(`[data-assign-type="${id}"]`,content).value,eaId=Number($(`[data-assign-id="${id}"]`,content).value);await api('/api/media/assign',{method:'POST',body:JSON.stringify({assetId:id,entityType,eaId})});clearApiCache();toast('Media asset assigned');await render(false);});
+    $$('[data-save-competition-media]',content).forEach((n:any)=>n.onclick=async()=>{const objectId=Number(n.dataset.saveCompetitionMedia),input=$(`[data-competition-media-id="${objectId}"]`,content),raw=String(input?.value||'').trim();await api('/api/media/competition-mappings',{method:'POST',body:JSON.stringify({snapshotId:state.snapshotId,competitionObjectId:objectId,mediaCompetitionId:raw?Number(raw):null})});clearApiCache();toast(raw?'Competition logo assigned':'Assignment removed');await render(false);});
 }
 
 function bindShell() {
@@ -510,14 +508,14 @@ async function handleAction(action: any) {
     if (action === "rebuild-competition-media") {
         await api("/api/media/competition-mappings/rebuild", { method: "POST", body: JSON.stringify({ snapshotId: state.snapshotId }) });
         toast("Competition mappings rebuilt");
-        if (state.route === "media") { await renderMedia(); applyIcons(content); bindContent(); }
+        if (state.route === "media") { await render(false); }
         return;
     }
     if (action === "scan-media") {
         const r = await api("/api/media/scan", { method: "POST", body: "{}" });
         toast(r.alreadyRunning ? "A media index is already running" : "Quick media index started");
         startMediaProgressPolling();
-        if (state.route === "media") { await renderMedia(); applyIcons(content); bindContent(); }
+        if (state.route === "media") { await render(false); }
         return;
     }
     if (action === "media-pause") {
@@ -572,20 +570,24 @@ function matchStatsChanged(
 }
 
 async function pollStatus() {
-    if (statusPollInProgress) return;
+    if (statusPollInProgress || loadingCareer) return;
     statusPollInProgress = true;
     try {
         const previousStatus = state.status;
         const previousCareerId = state.careerId;
+        const selection = careerSelectionVersion;
+        const followedLatest = Number(state.snapshots[0]?.id) === state.snapshotId;
+        const previousSnapshot = state.snapshotId;
         const oldCareerDate = String(state.careerClock?.careerDate || "");
         const nextStatus = await api<StatusResponse>("/api/status");
+        if (selection !== careerSelectionVersion) return;
         const snapshotChanged = Number(nextStatus.snapshotCount || 0) !== Number(previousStatus?.snapshotCount || 0);
         const statsChanged = matchStatsChanged(previousStatus?.matchStats, nextStatus.matchStats);
         if (snapshotChanged || statsChanged)
             clearApiCache();
         let clockChanged = false;
         if (snapshotChanged)
-            await refreshCareerBootstrap(false, nextStatus);
+            await refreshCareerBootstrap(!followedLatest || state.snapshotId !== previousSnapshot, nextStatus);
         else {
             const careerId = state.careerId;
             if (careerId) {
@@ -600,6 +602,7 @@ async function pollStatus() {
                 fillSelectors();
             updateSystemUi();
         }
+        if (selection !== careerSelectionVersion) return;
         const refreshMatchStats = statsChanged && matchStatsRoutes.has(state.route);
         if (snapshotChanged || clockChanged || refreshMatchStats || state.pendingLiveRender) {
             state.pendingLiveRender = false;
@@ -615,14 +618,19 @@ async function pollStatus() {
 }
 function toggleStatus() { statusPopover.classList.toggle("hidden"); statusPopover.innerHTML = `<div class="status-line"><span>Version</span><b>v${esc(state.status?.version || "–")}</b></div><div class="status-line"><span>Careers</span><b>${num(state.status?.careerCount)}</b></div><div class="status-line"><span>Snapshots</span><b>${num(state.status?.snapshotCount)}</b></div><div class="status-line"><span>Ready</span><b>${num(state.status?.readyCount)}</b></div><div class="status-line"><span>Watcher</span><b class="positive">Active</b></div>`; }
 function openSearch() { searchPalette.classList.remove("hidden"); searchInput.value = ""; searchResults.innerHTML = '<div class="muted" style="padding:18px">Enter a name or EA ID.</div>'; state.searchResults = []; state.searchIndex = -1; setTimeout(() => searchInput.focus(), 30); }
-function closeSearch() { searchPalette.classList.add("hidden"); }
+function closeSearch() { searchPalette.classList.add("hidden"); state.searchResults = []; state.searchIndex = -1; }
 async function runSearch() {
     const q = searchInput.value.trim();
+    const snapshotId = state.snapshotId;
     if (!q) {
+        state.searchResults = [];
+        state.searchIndex = -1;
         searchResults.innerHTML = '<div class="muted" style="padding:18px">Enter a name or EA ID.</div>';
         return;
     }
-    state.searchResults = await api<SearchResult[]>(`/api/search?snapshot_id=${state.snapshotId}&q=${encodeURIComponent(q)}`);
+    const results = await api<SearchResult[]>(`/api/search?snapshot_id=${snapshotId}&q=${encodeURIComponent(q)}`);
+    if (state.snapshotId !== snapshotId || searchInput.value.trim() !== q || searchPalette.classList.contains("hidden")) return;
+    state.searchResults = results;
     state.searchIndex = state.searchResults.length ? 0 : -1;
     renderSearchResults();
 }

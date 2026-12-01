@@ -190,8 +190,9 @@ function manualChangesSection(data: ManualDataResponse): string {
     ], data.changes.map((c: any) => `<tr><td>${esc(c.occurred_at)}</td><td>${statusBadge(c.action)}</td><td>${esc(labels[c.entity_type] || c.entity_type)}</td><td class="mono">#${num(c.entity_id)}</td></tr>`)) : `<div class="card-body"><span class="muted">No manual changes yet.</span></div>`}</section>`;
 }
 
-async function renderManualData(): Promise<void> {
+async function renderManualData(isCurrent: () => boolean): Promise<void> {
     const data = await api<ManualDataResponse>(`/api/careers/${state.careerId}/manual-data`);
+    if (!isCurrent()) return;
     if (!state.manualSeasonId || !data.seasons.some(s => Number(s.id) === Number(state.manualSeasonId))) state.manualSeasonId = data.seasons.length ? Number(data.seasons[0].id) : null;
     const season = data.seasons.find(s => Number(s.id) === Number(state.manualSeasonId));
     const competitions = data.competitions.filter(c => Number(c.manual_season_id) === Number(state.manualSeasonId));
@@ -271,7 +272,7 @@ async function saveManualForm(entity: string, form: HTMLFormElement, data: Manua
     state.manualEditId = null;
     clearApiCache();
     toast(saved.upsertedExisting ? "Existing record updated" : "Manual data saved");
-    await renderManualData(); applyIcons(content); bindContent();
+    await render(false);
     if (keepOpen) $<HTMLInputElement>(entity === "stats" ? "#manualStatForm [name='displayName']" : "#manualTransactionForm [name='displayName']", content)?.focus();
     return saved;
 }
@@ -283,8 +284,7 @@ function bindMovementManualEditor(): void {
     $<HTMLButtonElement>("[data-movement-editor-cancel]", form)?.addEventListener("click", async () => {
         state.movementEditKind = null;
         state.movementEditId = null;
-        if (state.route === "loans") await renderLoans(); else await renderTransfers();
-        applyIcons(content); bindContent();
+        await render(false);
     });
     form.onsubmit = async event => {
         event.preventDefault();
@@ -298,8 +298,7 @@ function bindMovementManualEditor(): void {
         state.movementEditId = null;
         clearApiCache();
         toast(payload.transactionType === "loan" ? "Historical loan saved" : "Historical transfer saved");
-        if (state.route === "loans") await renderLoans(); else await renderTransfers();
-        applyIcons(content); bindContent();
+        await render(false);
     };
 }
 
@@ -338,12 +337,12 @@ function bindManualPlayerPicker(form: HTMLFormElement): void {
 }
 
 function bindManualData(data: ManualDataResponse): void {
-    $$<HTMLButtonElement>("[data-manual-season]", content).forEach(button => button.onclick = async () => { state.manualSeasonId = Number(button.dataset.manualSeason); state.manualEditKind = null; state.manualEditId = null; await renderManualData(); applyIcons(content); bindContent(); });
-    $$<HTMLButtonElement>("[data-manual-tab]", content).forEach(button => button.onclick = async () => { state.manualTab = button.dataset.manualTab || "competitions"; state.manualEditKind = null; state.manualEditId = null; await renderManualData(); applyIcons(content); bindContent(); });
-    $$<HTMLButtonElement>("[data-manual-new]", content).forEach(button => button.onclick = async () => { state.manualEditKind = button.dataset.manualNew || null; state.manualEditId = null; await renderManualData(); applyIcons(content); bindContent(); });
-    $$<HTMLButtonElement>("[data-manual-quick-toggle]", content).forEach(button => button.onclick = async () => { state.manualQuickEntry = !state.manualQuickEntry; state.manualEditKind = null; state.manualEditId = null; await renderManualData(); applyIcons(content); bindContent(); });
-    $$<HTMLButtonElement>("[data-manual-edit]", content).forEach(button => button.onclick = async () => { state.manualEditKind = button.dataset.manualEdit || null; state.manualEditId = Number(button.dataset.id); await renderManualData(); applyIcons(content); bindContent(); });
-    $$<HTMLButtonElement>("[data-manual-cancel]", content).forEach(button => button.onclick = async () => { state.manualEditKind = null; state.manualEditId = null; await renderManualData(); applyIcons(content); bindContent(); });
+    $$<HTMLButtonElement>("[data-manual-season]", content).forEach(button => button.onclick = async () => { state.manualSeasonId = Number(button.dataset.manualSeason); state.manualEditKind = null; state.manualEditId = null; await render(false); });
+    $$<HTMLButtonElement>("[data-manual-tab]", content).forEach(button => button.onclick = async () => { state.manualTab = button.dataset.manualTab || "competitions"; state.manualEditKind = null; state.manualEditId = null; await render(false); });
+    $$<HTMLButtonElement>("[data-manual-new]", content).forEach(button => button.onclick = async () => { state.manualEditKind = button.dataset.manualNew || null; state.manualEditId = null; await render(false); });
+    $$<HTMLButtonElement>("[data-manual-quick-toggle]", content).forEach(button => button.onclick = async () => { state.manualQuickEntry = !state.manualQuickEntry; state.manualEditKind = null; state.manualEditId = null; await render(false); });
+    $$<HTMLButtonElement>("[data-manual-edit]", content).forEach(button => button.onclick = async () => { state.manualEditKind = button.dataset.manualEdit || null; state.manualEditId = Number(button.dataset.id); await render(false); });
+    $$<HTMLButtonElement>("[data-manual-cancel]", content).forEach(button => button.onclick = async () => { state.manualEditKind = null; state.manualEditId = null; await render(false); });
     $$<HTMLButtonElement>("[data-manual-delete]", content).forEach(button => button.onclick = async () => {
         const entity = button.dataset.manualDelete || "";
         if (!confirm("Delete this manual record? Related manual entries will also be removed.")) return;
@@ -351,11 +350,11 @@ function bindManualData(data: ManualDataResponse): void {
             await api(`/api/careers/${state.careerId}/manual-data/${entity}/delete`, { method: "POST", body: JSON.stringify({ id: Number(button.dataset.id) }) });
             if (entity === "seasons" && Number(button.dataset.id) === Number(state.manualSeasonId)) state.manualSeasonId = null;
             state.manualEditKind = null; state.manualEditId = null; clearApiCache(); toast("Manual record deleted");
-            await renderManualData(); applyIcons(content); bindContent();
+            await render(false);
         } catch (error) { toast(error instanceof Error ? error.message : String(error)); }
     });
     $$<HTMLButtonElement>("[data-manual-backup]", content).forEach(button => button.onclick = async () => {
-        try { const result = await api<JsonRecord>("/api/backups/create", { method: "POST", body: JSON.stringify({ label: "manual_history" }) }); clearApiCache(); toast(`Backup created: ${result.name}`); await renderManualData(); applyIcons(content); bindContent(); }
+        try { const result = await api<JsonRecord>("/api/backups/create", { method: "POST", body: JSON.stringify({ label: "manual_history" }) }); clearApiCache(); toast(`Backup created: ${result.name}`); await render(false); }
         catch (error) { toast(error instanceof Error ? error.message : String(error)); }
     });
     const seasonForm = $<HTMLFormElement>("#manualSeasonForm", content);
@@ -391,7 +390,7 @@ function bindManualData(data: ManualDataResponse): void {
             try {
                 for (const payload of payloads) await api(`/api/careers/${state.careerId}/manual-data/stats/save`, {method:"POST",body:JSON.stringify(payload)});
                 state.manualDraftCompetitionId = Number(competition?.value); saveManualPreferences({competitionId:state.manualDraftCompetitionId});
-                clearApiCache(); toast(`${payloads.length} statistics row${payloads.length === 1 ? "" : "n"} saved`); await renderManualData(); applyIcons(content); bindContent();
+                clearApiCache(); toast(`${payloads.length} statistics row${payloads.length === 1 ? "" : "n"} saved`); await render(false);
             } catch (error) { toast(error instanceof Error ? error.message : String(error)); }
         };
         bindManualKeyboard(quickStatsForm);

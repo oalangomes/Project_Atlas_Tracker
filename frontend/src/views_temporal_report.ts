@@ -420,6 +420,7 @@ function temporalBody(report: TemporalReport): string {
             `${num(sum("resultCoverage"))}/${num(games.length)} ${temporalText("results").toLocaleLowerCase(atlasLanguage())}`)}
         ${metric(temporalText("league"), temporalNumber(completeTotal("pointsLeague")), "", "blue")}
         ${metric(temporalText("exports"), `${num(sum("exports"))} / ${num(games.length)}`)}
+        ${possessionCard(report.possessionShare)}
     </div>`;
     const monthlyRows = months.map(month => `<tr>
         <td><button class="entity-link" data-temporal-open-month="${esc(month.month)}">${esc(temporalMonthLabel(month.month))}</button>
@@ -429,8 +430,8 @@ function temporalBody(report: TemporalReport): string {
         <td class="num">${month.pointsPct == null ? temporalText("noData") :
             `<div class="temporal-rate"><progress max="100" value="${month.pointsPct}" aria-label="${temporalText("rate")}"></progress>${num(month.pointsPct, 1)}%</div>`}</td>
         <td class="num">${num(month.exports)} / ${num(month.matches.length)}</td>
-        <td class="num">${possessionPercent(month.possessionShare?.averagePct, 2)}
-            <small>(${num(month.possessionShare?.coveredMatches)}/${num(month.possessionShare?.totalMatches)})</small></td>
+        <td class="num">${possessionPercent(month.possessionShare.averagePct, 2)}
+            <small>(${num(month.possessionShare.coveredMatches)}/${num(month.possessionShare.totalMatches)})</small></td>
     </tr>`);
     const monthlyTable = table([
         {label: temporalText("month"), sortable: false}, {label: temporalText("games"), cls: "num", sortable: false},

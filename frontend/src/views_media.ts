@@ -29,7 +29,7 @@ async function refreshMediaProgress() {
         if ((indexJustFinished || queueJustFinished) && state.route === "media" && !mediaRefreshPending) {
             mediaRefreshPending = true;
             setTimeout(async () => {
-                try { await renderMedia(); applyIcons(content); bindContent(); }
+                try { await render(false); }
                 finally { mediaRefreshPending = false; }
             }, 80);
         }
@@ -53,14 +53,17 @@ function llmKeyField(configured: Record<string, boolean>, hints: Record<string, 
     return `<label class="page-filter"><span>${label}</span><input type="password" class="filter-input" data-llm-key="${name}" autocomplete="off" spellcheck="false" placeholder="${placeholder}"></label>${action}`;
 }
 
-async function renderMedia() {
+async function renderMedia(isCurrent: () => boolean) {
     const status = await api("/api/media/status");
+    if (!isCurrent()) return;
     const params = new URLSearchParams();
     if (state.mediaStatus !== "all") params.set("status", state.mediaStatus);
     if (state.mediaType !== "all") params.set("type", state.mediaType);
     params.set("limit", "500");
     const assets = await api(`/api/media/assets?${params.toString()}`);
+    if (!isCurrent()) return;
     const competitionMappings = state.snapshotId ? await api(`/api/media/competition-mappings?snapshotId=${state.snapshotId}`) : { items: [], choices: [] };
+    if (!isCurrent()) return;
     const types = [["players","Player portraits"],["club_logos","Club logos"],["competition_logos","Competition logos"],["trophies","Trophies"],["stadiums","Stadiums"],["kits","Kits"],["auto","Mixed folder"]];
     const typeOptions = [["all","All media types"],["player_portrait","Player portraits"],["club_logo","Club logos"],["competition_logo","Competition logos"],["trophy","Trophies"],["stadium","Stadiums"],["kit","Kits"]];
     const statusOptions = [["all","All statuses"],["assigned","Assigned"],["conflict","Conflicts"],["unknown","Unknown"],["ignored","Ignored"],["error","Errors"]];
@@ -74,18 +77,19 @@ async function renderMedia() {
       <div class="filter-row"><select id="mediaType" class="filter-select">${typeOptions.map(([key,label]: any) => `<option value="${key}" ${state.mediaType===key?"selected":""}>${label}</option>`).join("")}</select><select id="mediaStatus" class="filter-select">${statusOptions.map(([key,label]: any) => `<option value="${key}" ${state.mediaStatus===key?"selected":""}>${label}</option>`).join("")}</select><span class="chip">${num(assets.length)} media assets</span></div>
       ${assets.length ? `<div class="media-grid">${assets.map((asset: any) => `<article class="media-card card status-${esc(asset.status)}"><div class="media-preview">${asset.thumbUrl ? `<img src="${esc(asset.thumbUrl)}" alt="${esc(asset.original_name)}" loading="lazy">` : `<span data-icon="media"></span>`}</div><div class="media-card-copy"><div class="media-card-title"><strong>${esc(asset.original_name)}</strong>${statusBadge(asset.status, asset.status === "assigned" ? "good" : asset.status === "error" ? "bad" : asset.status === "conflict" ? "warn" : "")}</div><small>${esc(asset.media_type)} · ${asset.entity_type ? `${esc(asset.entity_type)} ${num(asset.ea_id)}` : "unassigned"}${asset.season_start ? ` · Season ${num(asset.season_start)}` : ""}${asset.variant ? ` · ${esc(asset.variant)}` : ""}</small><small>${asset.processing_state === "ready" ? `${num(asset.width)} × ${num(asset.height)} px · WebP ready` : asset.status === "assigned" ? `Processing: ${esc(asset.processing_state || "pending")}` : esc(asset.source_type || "")}</small>${asset.warning || asset.ignored_reason ? `<p>${esc(asset.warning || asset.ignored_reason)}</p>` : ""}${["conflict","unknown"].includes(asset.status) ? `<div class="media-assign"><select data-assign-type="${asset.id}"><option value="club">Club</option><option value="competition">Competition</option><option value="player">Player</option><option value="stadium">Stadium</option></select><input data-assign-id="${asset.id}" inputmode="numeric" placeholder="EA-ID" value="${asset.ea_id || ""}"><button class="button small" data-assign-asset="${asset.id}">Assign</button></div>` : ""}</div></article>`).join("")}</div>` : emptyState("No media in this view", "Add sources, start the quick index, or adjust the filters.")}
     </div>`;
-    $("#mediaType", content).onchange = (e: any) => { state.mediaType = e.target.value; renderMedia().then(() => { applyIcons(content); bindContent(); }); };
-    $("#mediaStatus", content).onchange = (e: any) => { state.mediaStatus = e.target.value; renderMedia().then(() => { applyIcons(content); bindContent(); }); };
+    $("#mediaType", content).onchange = (e: any) => { state.mediaType = e.target.value; void render(false); };
+    $("#mediaStatus", content).onchange = (e: any) => { state.mediaStatus = e.target.value; void render(false); };
     $$('[data-media-control]', content).forEach((button: any) => button.onclick = () => handleAction(`media-${button.dataset.mediaControl}`));
     if (progress.active || Number(progress.queue || 0) > 0 || Number(progress.processing?.processing || 0) > 0) startMediaProgressPolling();
 }
-async function renderSetup() {
+async function renderSetup(isCurrent: () => boolean) {
     const [reference, media, workspaces, llm] = await Promise.all([
         api("/api/reference/status"),
         api("/api/media/status"),
         api("/api/workspaces"),
         api("/api/llm/config"),
     ]);
+    if (!isCurrent()) return;
     const llmConfigured = (llm.configured || {}) as Record<string, boolean>;
     const llmHints = (llm.key_hints || {}) as Record<string, string>;
     const llmProvider = String(llm.provider || state.llmProvider || "ollama");

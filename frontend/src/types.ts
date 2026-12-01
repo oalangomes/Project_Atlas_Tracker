@@ -135,7 +135,6 @@ interface AtlasState {
   movementEditId: number | null;
   analysisSeasonIndex: number | null;
   recordsSeasonIndex: number | null;
-  seasonReportSeasonIndex: number | null;
   seasonReportTab: string;
   analysisTab: string;
   clubTab: string;

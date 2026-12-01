@@ -341,6 +341,47 @@ test("Commission evidence opens the matching player's group and focuses only tha
     assert.equal(summary.scrolled, true);
 });
 
+for (const failure of [false, true]) {
+    test(`a delayed manual-data ${failure ? "failure" : "response"} preserves Transfer history`, async () => {
+        const {page, requests, run} = app();
+        const old = run('state.route = "manual-data"; render()');
+        const next = run('state.route = "transfers"; render()');
+        assert.match(requests[0].path, /manual-data$/);
+        assert.match(requests[1].path, /snapshots\/113\/transfers/);
+        requests[1].resolve({seasonOptions: [], seasonIndex: 0, own: []});
+        await next;
+        assert.match(page.innerHTML, /Transfer history/);
+        const displayed = page.innerHTML;
+        if (failure) requests[0].reject(new Error("late failure"));
+        else requests[0].resolve({seasons: [{id: 7}]});
+        await old;
+        assert.equal(page.innerHTML, displayed);
+        assert.equal(run("state.manualSeasonId"), null);
+    });
+}
+
+test("returning to the original snapshot still discards both earlier Commission requests", async () => {
+    const {page, requests, run} = app();
+    run('state.route = "commission"; technicalCommission = data => data.managed_team_name;');
+    const first = run("render()");
+    const middle = run("state.snapshotId = 119; render()");
+    const last = run("state.snapshotId = 113; render()");
+    assert.deepEqual(requests.map(item => item.path), [113, 119, 113].map(id => `/api/careers/1/commission?snapshot_id=${id}`));
+    requests[2].resolve({snapshot_id: 113, career_date: "2026-03-20", selectedSeasonIndex: 0, managed_team_name: "Plymouth"});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(requests[3].path, /report-cache\?snapshot_id=113&mode=team_identity$/);
+    requests[3].resolve({state: "missing"});
+    await last;
+    assert.match(page.innerHTML, /Snapshot #113/);
+    assert.match(page.innerHTML, /Plymouth/);
+    const displayed = page.innerHTML;
+    requests[1].reject(new Error("late failure"));
+    requests[0].resolve({snapshot_id: 113, managed_team_name: "superseded"});
+    await Promise.all([first, middle]);
+    assert.equal(page.innerHTML, displayed);
+    assert.equal(requests.length, 4);
+});
+
 test("a slower snapshot list cannot replace the new career's list or clock", async () => {
     const {requests, run} = app();
     const first = run("loadSnapshots()");
@@ -353,6 +394,26 @@ test("a slower snapshot list cannot replace the new career's list or clock", asy
     await first;
     assert.equal(run("state.snapshotId"), 200);
     assert.equal(run("state.careerClock.snapshotId"), 200);
+});
+
+test("the temporal report picker changes the snapshot used by the next match and Commission", async () => {
+    const {page, requests, run} = app();
+    const picker = {value: "113"};
+    page.querySelector = selector => selector === "[data-temporal-snapshot]" ? picker : null;
+    run(`state.snapshotId = 119; state.route = "season-report";
+        state.snapshots[0].career_date = "2026-03-20"; state.snapshots[1].career_date = "2026-03-29";
+        closeSearch = updateSystemUi = setActiveNav = renderBreadcrumbs = () => {};`);
+    const original = run("render()");
+    picker.onchange();
+    assert.equal(run("snapshotSelect.value"), "113");
+    assert.match(requests[1].path, /sporting-reports\?season_index=0&snapshot_id=113&/);
+    run('navigate("match", {id: 1707}); navigate("commission");');
+    assert.equal(requests[2].path, "/api/snapshots/113/matches/1707");
+    assert.equal(requests[3].path, "/api/careers/1/commission?snapshot_id=113");
+    requests[0].resolve({months: []});
+    await original;
+    assert.equal(run("state.careerId"), 1);
+    assert.equal(run("state.snapshotId"), 113);
 });
 
 test("a rotation fixture retains its observation and a different cutoff discards that reference", () => {
