@@ -298,6 +298,38 @@ class PlayerFinanceService:
                 )
         return result
 
+    def comparison_many(self, conn: sqlite3.Connection, snapshot: Any,
+                        player_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
+        """Read-only valuation at the exact cutoff, without advancing the live clock.
+
+        Reuse an existing dynamics state; opening a comparison must not generate
+        world simulations. Missing model inputs are reported rather than invented.
+        """
+        result = {}
+        for player_id in player_ids:
+            player = conn.execute("SELECT * FROM player_states WHERE snapshot_id=? AND ea_player_id=?",
+                                  (snapshot["id"], player_id)).fetchone()
+            dynamic = conn.execute("SELECT * FROM player_dynamic_states WHERE snapshot_id=? AND player_ea_id=?",
+                                   (snapshot["id"], player_id)).fetchone()
+            if player is None or dynamic is None:
+                continue
+            contract = conn.execute("SELECT * FROM contract_states WHERE snapshot_id=? AND player_ea_id=?",
+                                    (snapshot["id"], player_id)).fetchone()
+            roster = conn.execute("SELECT * FROM roster_states WHERE snapshot_id=? AND player_ea_id=?",
+                                  (snapshot["id"], player_id)).fetchone()
+            team = conn.execute("SELECT * FROM team_states WHERE snapshot_id=? AND ea_team_id=?",
+                                (snapshot["id"], player["team_ea_id"])).fetchone()
+            legacy = self.financial.calculate_player(conn, snapshot, player, roster=roster, contract=contract, team_state=team)
+            date_at_cut = str(snapshot["career_date"])
+            value = self._analyze_player(conn, snapshot, player, contract,
+                                        PlayerDynamicsService._analysis_payload(dynamic), legacy, date_at_cut,
+                                        team, self._league_market_context(team, snapshot, date_at_cut),
+                                        live_squad_strength(conn, int(snapshot["id"]), player["team_ea_id"])["average"])
+            result[player_id] = {"marketValue": value["market"]["value"], "weeklyWage": value["wage"]["display"],
+                                 "wageSource": value["wage"]["operativeSource"], "modelId": value["modelId"],
+                                 "careerDate": date_at_cut, "snapshotId": snapshot["id"], "reason": None}
+        return result
+
     def _analyze_player(
         self, conn: sqlite3.Connection, snapshot: sqlite3.Row, player: sqlite3.Row,
         contract: sqlite3.Row | None, dynamic: dict[str, Any], legacy: dict[str, Any],

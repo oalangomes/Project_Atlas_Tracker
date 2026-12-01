@@ -87,6 +87,21 @@ class SquadFinanceTests(unittest.TestCase):
         self.finance = PlayerFinanceService(self.database, self.financial,
                                             FinanceCoreService(self.database), self.dynamics)
 
+    def test_comparison_finance_uses_exact_cutoff_and_does_not_generate_states(self):
+        with self.database.connect() as conn:
+            snapshot = conn.execute("SELECT * FROM snapshots WHERE id=2").fetchone()
+            with patch.object(self.dynamics, "ensure_snapshot", side_effect=AssertionError("must remain read-only")), \
+                 patch("atlas.player_finance.effective_career_date", side_effect=AssertionError("must retain cutoff")), \
+                 patch.object(self.finance, "_analyze_player", wraps=self.finance._analyze_player) as calculate:
+                result = self.finance.comparison_many(conn, snapshot, [11,22])
+            self.assertEqual(calculate.call_args_list[0].args[6], "2026-03-01")
+            self.assertEqual(result[11]["careerDate"], "2026-03-01")
+            self.assertEqual(result[11]["weeklyWage"],1500)
+            self.assertEqual(result[11]["wageSource"],"snapshot_contract")
+            self.assertGreater(result[11]["marketValue"],0)
+            self.assertEqual(result[22]["wageSource"],"atlas_player_finance_v4")
+            self.assertEqual(self.finance.comparison_many(conn,snapshot,[999]),{})
+
     def test_batch_reuses_snapshot_and_club_inputs_without_merging_player_evidence(self):
         with patch.object(self.dynamics, "ensure_snapshot", wraps=self.dynamics.ensure_snapshot) as ensure, \
              patch("atlas.player_finance.effective_career_date", wraps=effective_career_date) as clock, \

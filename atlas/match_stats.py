@@ -365,7 +365,7 @@ def _rolling_mean(items: list[dict[str, Any]], key: str, window: int = 5) -> lis
     return out
 
 
-def aggregate_detailed_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
+def aggregate_detailed_stats(rows: list[dict[str, Any]], *, precise: bool = False) -> dict[str, Any]:
     """Aggregate player/team detailed rows without averaging pre-computed percentages."""
     aggregate: dict[str, Any] = {}
     ratings: list[float] = []
@@ -394,6 +394,10 @@ def aggregate_detailed_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
                     field_minutes[key] += played
                     field_minutes_counts[key] += 1
     for key, value in list(aggregate.items()):
+        # Comparisons subtract/compose source sums before presentation rounding.
+        # Existing report callers retain their original rounded public contract.
+        if precise:
+            continue
         if abs(value - round(value)) < 1e-9 and key not in {"npk_expected_goals", "expected_assists"}:
             aggregate[key] = int(round(value))
         elif key in {"npk_expected_goals", "expected_assists"}:

@@ -46,6 +46,31 @@ def _prior_league_table(conn: Any, career_id: int, snapshot_id: int, snapshot_da
     } for index, row in enumerate(table)}
 
 
+def pre_match_division_context(conn: Any, snapshot: Any, match_date: str,
+                               managed_team_id: int, opponent_team_id: int) -> dict[str, Any]:
+    """Lightweight division-only projection of the same pre-match source contract."""
+    prior = conn.execute(
+        """SELECT id,career_date FROM snapshots WHERE career_id=? AND season_index=?
+             AND import_sequence<=? AND career_date<?
+             ORDER BY career_date DESC,import_sequence DESC,id DESC LIMIT 1""",
+        (snapshot["career_id"], snapshot["season_index"], snapshot["import_sequence"], match_date),
+    ).fetchone()
+    if not prior:
+        return {"division": None, "reason": "no_prior_same_season_snapshot"}
+    teams = {row["ea_team_id"]: dict(row) for row in conn.execute(
+        """SELECT t.ea_team_id,t.league_ea_id,l.country_id,l.level FROM team_states t
+             LEFT JOIN league_states l ON l.snapshot_id=t.snapshot_id AND l.ea_league_id=t.league_ea_id
+            WHERE t.snapshot_id=? AND t.ea_team_id IN (?,?)""",
+        (prior["id"], managed_team_id, opponent_team_id))}
+    own, rival = teams.get(managed_team_id, {}), teams.get(opponent_team_id, {})
+    comparable = (own.get("country_id") is not None and own.get("country_id") == rival.get("country_id")
+                  and own.get("level") is not None and rival.get("level") is not None)
+    division = ("higher" if rival["level"] < own["level"] else
+                "lower" if rival["level"] > own["level"] else "same") if comparable else None
+    return {"division": division, "reason": None if comparable else "incomparable_or_missing_division",
+            "sourceSnapshotId": prior["id"], "sourceDate": prior["career_date"], "source": "prior_career_snapshot"}
+
+
 def pre_match_competitive_context(conn: Any, career_id: int, snapshot: Any,
                                   match_date: str, managed_team_id: int,
                                   opponent_team_id: int, fixture_raw: str | None = None, *,

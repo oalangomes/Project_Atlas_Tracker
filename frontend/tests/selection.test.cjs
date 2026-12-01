@@ -12,24 +12,64 @@ const sources = files.filter(file => file !== "src/app.ts")
     .map(file => fs.readFileSync(path.join(root, file), "utf8")).join("\n");
 const {outputText} = ts.transpileModule(sources, {compilerOptions: {target: ts.ScriptTarget.ES2022}});
 
-test("comparison shows registered production even when one player has no qualified rate", () => {
+function comparisonFixture() {
+    const coverage = {games:1,minutes:90,fixtures:[4],components:["goals_derived"],source:"matchstats",smallSample:true};
+    const one = {...coverage,total:0,per90:0,denominator:null,reason:null,rateReason:null,rateCoverage:coverage};
+    const empty = {...coverage,games:0,minutes:0,fixtures:[],smallSample:false};
+    const other = {...empty,total:null,per90:null,reason:"missing_components",rateReason:"missing_components",rateCoverage:empty};
+    const player = (id,name,detailGames)=>({player_ea_id:id,display_name:name,registered_position:"ST",overall:70,potential:80,
+        appearances:[{fixture_id:4,date:"2026-04-01",home_team_name:"Club",away_team_name:"Rival"}],filteredAppearances:[],
+        filteredSummary:{games:1,minutes:90,detailGames,detailMinutes:detailGames*90,medianRating:7,ratingStdDev:0},
+        generalSummary:{games:2,minutes:120},unknownCounts:{position:0,utilization:1,opponentDivision:1},
+        profile:{careerDate:"2026-04-13",finance:{},attributes:{},evolution:{observations:1}}});
+    return {careerDate:"2026-04-13",month:"2026-04",fixtureCount:2,sharedFixtures:[4],sharedFilteredFixtures:[],
+        players:[player(12,"A",1),player(14,"B",0)],
+        metrics:[{metric:"goals_derived",group:"attack",kind:"count",values:[one,other],
+            differences:{total:{absolute:null,relative:null},per90:{absolute:null,relative:null}}}]};
+}
+
+test("comparison keeps a recorded zero and a small sample visible when the other player has no data", () => {
     const {run} = app();
-    const result = {
-        careerDate:"2026-04-13", month:"2026-04", fixtureCount:2, sharedFixtures:[4], positions:["ST"], position:"ST",
-        players:[
-            {player_ea_id:12, display_name:"A", registered_position:"ST", appearances:[], observed:[], detailGames:1,
-                production:{goals_derived:{total:0, games:1}}},
-            {player_ea_id:14, display_name:"B", registered_position:"ST", appearances:[], observed:[], detailGames:0},
-        ],
-        metrics:[{metric:"goals_derived", values:[{value:null,games:1,minutes:87},{value:null,games:0,minutes:0}]}],
-    };
-    const markup = run(`comparisonResults(${JSON.stringify(result)}, "EFL League One")`);
+    const markup = run(`comparisonResults(${JSON.stringify(comparisonFixture())}, "EFL League One")`);
     assert.match(markup, /abril de 2026/);
     assert.match(markup, /EFL League One/);
     assert.match(markup, /Jogos com atuação dos dois <b>1<\/b>/);
-    assert.match(markup, /Gols 0 · 1 jogos/);
-    assert.match(markup, /Amostra insuficiente/);
-    assert.doesNotMatch(markup, /Jogador 1 − Jogador 2/);
+    assert.match(markup, /Gols \/90<\/th><td>0,00/);
+    assert.match(markup, /Amostra pequena/);
+    assert.match(markup, /Sem registro/);
+    assert.match(markup, /Resumo geral do período/);
+    assert.match(markup, /Atuações filtradas/);
+    assert.match(markup, /Cobertura completa e fontes/);
+    assert.match(markup, /Sinal positivo não indica superioridade/);
+});
+
+test("comparison total mode keeps percentage point differences and localized labels", () => {
+    const {run} = app();
+    const result = comparisonFixture();
+    result.metrics[0].kind="percent";
+    result.metrics[0].metric="pass_accuracy";
+    result.metrics[0].values[0].total=90;
+    result.metrics[0].values[1].total=80;
+    result.metrics[0].differences.total={absolute:10,relative:12.5};
+    let markup = run(`comparisonResults(${JSON.stringify(result)}, "Liga", "total")`);
+    assert.match(markup,/10,00 p.p./);
+    assert.match(markup,/12,50 %/);
+    assert.doesNotMatch(markup,/Precisão geral de passe \/90/);
+    run('state.status = {settings:{language:"en-GB"}}');
+    markup = run(`comparisonResults(${JSON.stringify(result)}, "League", "total")`);
+    assert.match(markup,/Overall pass accuracy/);
+    assert.match(markup,/Whole-period summary/);
+    run('state.status = {settings:{language:"es-ES"}}');
+    assert.match(run(`comparisonResults(${JSON.stringify(result)}, "Liga", "total")`),/Precisión general de pase/);
+});
+
+test("comparison condenses default coverage and retains detailed per-metric fixture links", () => {
+    const {run} = app();
+    const markup = run(`comparisonResults(${JSON.stringify(comparisonFixture())}, "Liga")`);
+    const attack=markup.split('data-history-detail="comparison-group-attack"')[1].split('</details>')[0];
+    assert.doesNotMatch(attack, /1 jogos · 90 min/);
+    assert.match(markup,/MatchStats · 1 jogos · 90 min/);
+    assert.match(markup,/data-match="4"/);
 });
 
 function app() {
@@ -48,6 +88,74 @@ function app() {
             snapshots: [{id: 113, season_index: 0}, {id: 119, season_index: 0}]});`);
     return {page, requests, run};
 }
+
+function comparisonUI() {
+    const harness=app();
+    harness.run(`
+        state.route="player-comparison";
+        const chosen={first:12,second:14,month:"2026-04",competition:"5",position:"ST",utilization:"starter",opponentDivision:"higher"};
+        state.routeData={draft:{...chosen},applied:{...chosen},mode:"total"};
+        state.history=[{route:state.route,data:state.routeData}];state.historyIndex=0;
+        const fields=Object.fromEntries(Object.entries({...chosen,filter:""}).map(([key,value])=>[key,{value:String(value),innerHTML:""}]));
+        const notice={textContent:"",hidden:true}, swap={disabled:false}, retry={focus(){}}, mode={value:"total",focus(){}};
+        const output={innerHTML:"",isConnected:true,setAttribute(){},focus(){},querySelectorAll(){return []},querySelector(selector){return selector==="[data-comparison-retry]"?retry:selector==="[data-comparison-mode]"?mode:null}};
+        const form={elements:{namedItem:key=>fields[key]},querySelector(selector){return selector===".comparison-message"?notice:swap}};
+        content.querySelector=selector=>selector==="#playerCompareForm"?form:output;
+        bindPlayerAndMatchLinks=()=>{};bindSortableTables=()=>{};
+    `);
+    return harness;
+}
+
+const comparisonOptions={players:[{player_ea_id:12,display_name:"A",registered_position:"ST"},
+    {player_ea_id:14,display_name:"B",registered_position:"ST"}],months:["2026-04"],competitions:[{id:5,name:"Liga"}]};
+
+test("comparison restores the applied filters and total mode, and saves mode changes in history",async()=>{
+    const {run,requests}=comparisonUI();
+    const render=run('renderPlayerComparison(()=>true)');
+    requests[0].resolve(comparisonOptions);
+    await new Promise(resolve=>setImmediate(resolve));
+    const params=new URL('http://local'+requests[1].path).searchParams;
+    assert.equal(params.get('position'),'ST');
+    assert.equal(params.get('utilization'),'starter');
+    assert.equal(params.get('opponentDivision'),'higher');
+    assert.equal(params.get('month'),'2026-04');
+    assert.equal(params.get('competition'),'5');
+    requests[1].resolve(comparisonFixture());
+    await render;
+    assert.match(run('output.innerHTML'),/Gols<\/th>/);
+    assert.doesNotMatch(run('output.innerHTML'),/Gols \/90<\/th>/);
+    run('mode.value="per90";mode.onchange()');
+    assert.equal(run('state.history[0].data.mode'),'per90');
+    assert.equal(run('state.history[0].data.applied.utilization'),'starter');
+    assert.match(run('output.innerHTML'),/Gols \/90<\/th>/);
+});
+
+test("comparison failure retains filters and retry uses the same applied selection",async()=>{
+    const {run,requests}=comparisonUI();
+    const render=run('renderPlayerComparison(()=>true)');
+    requests[0].resolve(comparisonOptions);
+    await new Promise(resolve=>setImmediate(resolve));
+    requests[1].reject(new Error('temporary failure'));
+    await render;
+    assert.match(run('output.innerHTML'),/Tentar novamente/);
+    run('retry.onclick()');
+    assert.equal(requests[2].path,requests[1].path);
+    requests[2].resolve(comparisonFixture());
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match(run('output.innerHTML'),/Resumo geral do período/);
+    assert.equal(run('state.routeData.applied.opponentDivision'),'higher');
+});
+
+test("a comparison response cannot replace a newly opened route",async()=>{
+    const {run,requests}=comparisonUI();
+    const render=run('renderPlayerComparison(()=>state.route==="player-comparison")');
+    requests[0].resolve(comparisonOptions);
+    await new Promise(resolve=>setImmediate(resolve));
+    run('state.route="player";output.innerHTML="Other player"');
+    requests[1].resolve(comparisonFixture());
+    await render;
+    assert.equal(run('output.innerHTML'),'Other player');
+});
 
 test("historical line-ups, missing presets and feed counts retain their own source and date", () => {
     const {run} = app();

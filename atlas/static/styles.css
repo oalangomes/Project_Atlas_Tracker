@@ -893,6 +893,21 @@ body.workspace-sandbox .topbar{box-shadow:inset 0 2px 0 rgba(245,158,11,.72)}
 .player-comparison .table-wrap{overflow-x:auto}
 .player-comparison .comparison-table td,.player-comparison .comparison-table th{white-space:normal;overflow-wrap:anywhere}
 .player-comparison .comparison-appearances{margin-top:14px;align-items:start}
+.comparison-heading,.comparison-profile,.comparison-coverage{margin-bottom:16px}
+.comparison-heading h2,.comparison-summary h2{font-size:18px;margin:0 0 10px}
+.comparison-player-heading{padding:12px;border:1px solid var(--line);border-radius:10px}
+.comparison-player-heading h3,.comparison-player-heading p{margin:0 0 6px}
+.comparison-player-heading p{font-size:12px;color:var(--muted)}
+.player-comparison details>summary{cursor:pointer;font-size:15px;font-weight:600;padding:4px 0}
+.player-comparison details[open]>summary{margin-bottom:12px}
+.player-comparison .comparison-table{table-layout:fixed;min-width:600px}
+.player-comparison .comparison-table th:first-child{width:26%;text-align:left}
+.player-comparison .comparison-table small{display:block;font-weight:normal}
+.comparison-small{display:block;color:var(--muted);font-size:11px;margin-top:4px}
+.comparison-coverage p{margin:6px 0;font-size:12px}
+.player-comparison .comparison-controls{flex-wrap:wrap;background:var(--panel)}
+.player-comparison .comparison-controls p{font-size:12px;flex:1;min-width:180px;color:var(--muted)}
+@media(max-width:700px){.main:has(.player-comparison){grid-template-columns:minmax(0,1fr)}.player-comparison .grid.two-col{grid-template-columns:minmax(0,1fr)}.comparison-filters .page-filter{flex:1 1 140px}.player-comparison .comparison-table{min-width:560px}.comparison-heading .comparison-facts{padding:10px 0}.comparison-summary,.comparison-profile,.comparison-rates,.comparison-coverage{min-width:0}}
 .comparison-appearances summary{cursor:pointer}
 #playerComparisonResults>.table-wrap{margin-bottom:14px}
 .comparison-summary,.comparison-production,.comparison-rates{margin-bottom:14px}

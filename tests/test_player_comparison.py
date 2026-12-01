@@ -16,11 +16,11 @@ class ComparisonCoverageTests(unittest.TestCase):
         ]
         missing = [{"minutes_played": 200}, {"assists": 100}, {"minutes_played": 0, "assists": 100}]
         self.assertEqual(_rates(recorded + missing, "assists"), {"games": 5, "minutes": 450, "value": 0.8})
-        self.assertEqual(_rates(recorded[:-1] + missing, "assists"), {"games": 4, "minutes": 360, "value": None})
+        self.assertEqual(_rates(recorded[:-1] + missing, "assists"), {"games": 4, "minutes": 360, "value": 0.75})
 
-    def test_a_short_minute_sample_does_not_qualify_even_with_five_games(self):
+    def test_a_short_minute_sample_is_visible_even_with_five_games(self):
         rows = [{"minutes_played": 89, "saves": 0}] * 5
-        self.assertEqual(_rates(rows, "saves"), {"games": 5, "minutes": 445, "value": None})
+        self.assertEqual(_rates(rows, "saves"), {"games": 5, "minutes": 445, "value": 0.0})
 
     def test_scope_keeps_competitions_and_individual_evidence_separate(self):
         conn = sqlite3.connect(":memory:")
@@ -31,11 +31,11 @@ class ComparisonCoverageTests(unittest.TestCase):
             CREATE TABLE player_states (snapshot_id,ea_player_id,display_name,overall,potential,primary_position);
             CREATE TABLE fixtures (id,career_id,home_team_ea_id,away_team_ea_id,fixture_key,competition_object_id);
             CREATE TABLE fixture_observations (snapshot_id,fixture_id,date,home_team_name,away_team_name,competition_name,is_completed);
-            CREATE TABLE snapshots (id,career_id,season_index,import_sequence);
+            CREATE TABLE snapshots (id,career_id,season_index,import_sequence,career_date);
             CREATE TABLE player_match_performances (snapshot_id,player_ea_id,fixture_key,minutes_played,rating,
                 actual_position,actual_position_source,raw_json,artificial_key);
             CREATE TABLE match_team_detailed_stats (export_id,team_index,team_ea_id);
-            INSERT INTO snapshots VALUES (13,1,0,13),(14,1,0,14);
+            INSERT INTO snapshots VALUES (13,1,0,13,'2026-04-13'),(14,1,0,14,'2026-04-14');
             INSERT INTO roster_states VALUES (13,1,31,'ST'),(13,1,32,'ST');
             INSERT INTO player_states VALUES (13,31,'A',76,83,'ST'),(13,32,'B',73,80,'ST');
             INSERT INTO fixtures VALUES (21,1,1,2,'league',5),(22,1,1,2,'cup',6),(23,1,1,2,'tomorrow',5);
@@ -65,4 +65,7 @@ class ComparisonCoverageTests(unittest.TestCase):
         self.assertEqual(result["players"][0]["production"]["goals_derived"], {"total": 0, "games": 1})
         self.assertEqual((result["players"][1]["minutes"], result["players"][1]["meanRating"]), (60, 7))
         self.assertEqual(result["players"][1]["production"], {})
-        self.assertIsNone(result["metrics"][0]["values"][0]["value"])
+        self.assertEqual(result["metrics"][0]["values"][0]["value"], 0)
+        self.assertTrue(result["metrics"][0]["values"][0]["smallSample"])
+        self.assertIsNone(result["metrics"][0]["values"][1]["value"])
+        self.assertEqual(result["position"], "")

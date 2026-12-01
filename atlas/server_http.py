@@ -431,7 +431,12 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                     competition = query.get("competition", [""])[0]
                     result = compare_players(conn, snap, int(query.get("first", ["0"])[0]),
                                              int(query.get("second", ["0"])[0]), query.get("month", [""])[0],
-                                             query.get("position", [""])[0], int(competition) if competition else None)
+                                             query.get("position", [""])[0], int(competition) if competition else None,
+                                             query.get("utilization", [""])[0], query.get("opponentDivision", [""])[0])
+                    finances = self.state.player_finance.comparison_many(
+                        conn, snap, [player["player_ea_id"] for player in result["players"]])
+                    for player in result["players"]:
+                        player["profile"]["finance"].update(finances.get(player["player_ea_id"], {}))
                 self._json(result)
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/players/(\d+)", path)
