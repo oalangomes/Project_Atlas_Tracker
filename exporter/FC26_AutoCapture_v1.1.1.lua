@@ -1,8 +1,8 @@
--- FC26 AutoCapture v1.1.8
+-- FC26 AutoCapture v1.1.9
 -- Single-file career monitor with full snapshot + detailed MatchStats exporters embedded.
 -- Run once after loading a career. It creates a startup snapshot and arms
 -- MatchStats. After a completed match it publishes MatchStats and rearms when
--- the Career Hub event arrives. A later screen-loaded event exports the snapshot.
+-- the Career Hub event arrives, publishing the confirmed result for Atlas.
 -- Read-only: game database and memory are only read; no game data is modified.
 
 local MEMORY = require 'imports/core/memory'
@@ -21,7 +21,7 @@ require 'imports/career_mode/enums'
 
 assert(IsInCM(), "FC26 AutoCapture must be executed while a career is loaded")
 
-local VERSION = "1.1.8"
+local VERSION = "1.1.9"
 local EMBEDDED_EXPORTER_VERSION = "1.1.0"
 local EMBEDDED_MATCH_STATS_VERSION = "1.1.2"
 local STATE_KEY = "FC26_EXPORT_AUTO_CAPTURE_STATE"
@@ -31,9 +31,7 @@ local MIN_STABLE_CHECKS = 2
 local RETRY_DELAY_SECONDS = 60
 local ORPHANED_MATCHSTATS_GRACE_SECONDS = 12
 local CREATE_STARTUP_SNAPSHOT = true
-local AUTO_POST_MATCH_SNAPSHOT = true
 local HUB_ENTERED = ENUM_CM_EVENT_MSG_ENTERED_HUB_FIRST_TIME
-local SCREEN_LOADED = ENUM_CM_EVENT_MSG_SCREEN_HAS_DONE_LOADING
 local NEXT_MATCH_EVENTS = {
     [37] = true, -- pre-match menu
     [42] = true, -- played match
@@ -6166,6 +6164,10 @@ local EXPORT_ROOT = COMMUNITY_ROOT .. "\\Snapshots"
 os.execute('if not exist "' .. COMMUNITY_ROOT .. '" mkdir "' .. COMMUNITY_ROOT .. '"')
 os.execute('if not exist "' .. EXPORT_ROOT .. '" mkdir "' .. EXPORT_ROOT .. '"')
 local LOG_PATH = COMMUNITY_ROOT .. "\\auto_capture_monitor.csv"
+local MATCHSTATS_ROOT = COMMUNITY_ROOT .. "\\MatchStats"
+local HUB_RESULTS_ROOT = MATCHSTATS_ROOT .. "\\hub-results"
+os.execute('if not exist "' .. MATCHSTATS_ROOT .. '" mkdir "' .. MATCHSTATS_ROOT .. '"')
+os.execute('if not exist "' .. HUB_RESULTS_ROOT .. '" mkdir "' .. HUB_RESULTS_ROOT .. '"')
 
 local function csv_escape(value)
     local text = tostring(value or "")
@@ -6446,7 +6448,8 @@ state = {
     awaiting_match_stats_rearm = false,
     inactive_capture_first_seen = 0,
     post_match_candidate_finalized = false,
-    post_match_hub_seen = false,
+    last_hub_count = initial_count,
+    last_hub_signature = initial_signature,
     last_snapshot_count = nil,
     last_completed_capture_id = nil
 }
@@ -6497,6 +6500,8 @@ local function arm_match_stats(reason)
     if active then
         if not state.active_capture_id and ms_state and ms_state.pipeline_capture_id then
             state.active_capture_id = tostring(ms_state.pipeline_capture_id)
+            local identity = career_identity()
+            state.active_capture_fingerprint = identity and identity.fingerprint or nil
         end
         return true
     end
@@ -6506,6 +6511,7 @@ local function arm_match_stats(reason)
     _G.FC26_EXPORT_POST_MATCH_CAPTURE_ID = capture_id
     _G.FC26_EXPORT_MATCH_STATS_AUTOMANAGED = true
     local identity_for_matchstats = career_identity()
+    state.active_capture_fingerprint = identity_for_matchstats and identity_for_matchstats.fingerprint or nil
     _G.FC26_EXPORT_CAREER_FINGERPRINT = identity_for_matchstats and identity_for_matchstats.fingerprint or ''
     _G.FC26_EXPORT_MATCH_STATS_LAST_EXPORT_RESULT = nil
     local chunk, load_error = load(MATCH_STATS_EXPORTER_SOURCE,
@@ -6561,7 +6567,7 @@ local function run_export(reason)
     _G.FC26_EXPORT_SUPPRESS_SUCCESS_MESSAGE = true
     _G.FC26_EXPORT_LAST_EXPORT_RESULT = nil
     local paired_capture_id = nil
-    if (reason == "auto_after_hub_screen_loaded" or reason == "hub_rerun_after_completed_match") and
+    if reason == "hub_rerun_after_completed_match" and
        state.last_count - (tonumber(state.last_snapshot_count) or 0) == 1 then
         paired_capture_id = state.last_completed_capture_id
         _G.FC26_EXPORT_POST_MATCH_CAPTURE_ID = paired_capture_id
@@ -6582,7 +6588,6 @@ local function run_export(reason)
     if success then
         state.last_snapshot_count = state.pending_count or state.last_count
         state.last_completed_capture_id = nil
-        state.post_match_hub_seen = false
     end
     append_log({os.date("%Y-%m-%d %H:%M:%S"), success and "snapshot_created" or "snapshot_failed",
         state.managed_team_id, state.managed_team_name, state.pending_count or state.last_count,
@@ -6607,17 +6612,17 @@ local function reset_for_team(team_id, reason)
     state.pending_stable_checks = 0
     state.last_snapshot_count = count
     state.last_completed_capture_id = nil
-    state.post_match_hub_seen = false
+    state.last_hub_count = count
+    state.last_hub_signature = signature
     append_log({os.date("%Y-%m-%d %H:%M:%S"), reason, team_id, state.managed_team_name,
         count, hash32(signature or ""), "baseline_reset"})
     return true
 end
 
 local function defer_post_match_snapshot(count, signature, reason)
-    append_log({os.date("%Y-%m-%d %H:%M:%S"), "post_match_snapshot_deferred",
+    append_log({os.date("%Y-%m-%d %H:%M:%S"), "post_match_detected",
         state.managed_team_id, state.managed_team_name, count, hash32(signature or ""),
-        "reason=" .. tostring(reason or "completed_fixture")
-            .. ";snapshot_pending=true;matchstats_rearm=on_hub"})
+        "reason=" .. tostring(reason or "completed_fixture") .. ";matchstats_rearm=on_hub"})
     state.last_count = count
     state.last_signature = signature
     state.pending_signature = nil
@@ -6636,33 +6641,49 @@ local function defer_post_match_snapshot(count, signature, reason)
     state.post_match_candidate_finalized = true
 end
 
-state.rearm_after_hub = function(count, signature, reason)
-    defer_post_match_snapshot(count, signature, reason)
-    local armed = ensure_match_stats_armed("post_match_hub_rearm")
-    -- The Hub transition only queues work. A separate post-load event may export.
-    state.post_match_hub_seen = true
-    if armed then state.post_match_candidate_finalized = false end
-    return armed
+local function publish_hub_result(count, signature)
+    if count <= state.last_hub_count then return end
+    local previous = {}
+    for record in state.last_hub_signature:gmatch("[^;]+") do previous[record] = true end
+    local added = {}
+    for record in signature:gmatch("[^;]+") do
+        if not previous[record] then added[#added + 1] = record end
+    end
+    local capture_id = state.last_completed_capture_id
+    local fingerprint = state.active_capture_fingerprint
+    if count ~= state.last_hub_count + 1 or #added ~= 1 or not capture_id or not fingerprint then
+        append_log({os.date("%Y-%m-%d %H:%M:%S"), "hub_result_unverified",
+            state.managed_team_id, state.managed_team_name, count, hash32(signature),
+            "capture_id=" .. tostring(capture_id or "") .. ";changed_fixtures=" .. tostring(#added)})
+    else
+        local fields = {}
+        for value in added[1]:gmatch("[^|]+") do fields[#fields + 1] = value end
+        local day, fixture, competition, home, away = fields[1], fields[3], fields[4], fields[5], fields[6]
+        local key = table.concat({competition, day, home, away, fields[11], fixture}, ":")
+        local path = HUB_RESULTS_ROOT .. "\\" .. capture_id .. ".csv"
+        local file, err = io.open(path .. ".partial", "wb")
+        local published = false
+        if file then
+            local result = file:write("capture_id,career_fingerprint,managed_team_id,fixture_key,home_score,away_score,home_penalties,away_penalties\r\n",
+                table.concat({capture_id, fingerprint, state.managed_team_id, key,
+                    fields[7], fields[8], fields[9], fields[10]}, ","), "\r\n")
+            local closed = file:close()
+            if result and closed then published, err = os.rename(path .. ".partial", path) end
+        end
+        append_log({os.date("%Y-%m-%d %H:%M:%S"), published and "hub_result_ready" or "hub_result_write_failed",
+            state.managed_team_id, state.managed_team_name, count, hash32(signature),
+            "capture_id=" .. capture_id .. ";fixture_key=" .. key .. ";error=" .. tostring(err or "")})
+        if not published then return end
+    end
+    state.last_hub_count, state.last_hub_signature = count, signature
 end
 
-local function export_after_hub_screen_loaded()
-    if not AUTO_POST_MATCH_SNAPSHOT or not state.active or not state.post_match_hub_seen or
-       state.exporting or os.time() < state.next_retry_time or not IsInCM() then return false end
-    local match_stats_armed, match_stats = match_stats_active()
-    if match_stats_armed and match_stats.match_started then return false end
-    if get_managed_team_id() ~= state.managed_team_id then return false end
-    local count, signature = completed_state(state.managed_team_id)
-    if not count or not state.last_snapshot_count or count <= state.last_snapshot_count or
-       count < state.last_count then return false end
-
-    state.last_count = count
-    state.last_signature = signature
-    state.pending_signature = nil
-    state.pending_count = nil
-    append_log({os.date("%Y-%m-%d %H:%M:%S"), "post_match_snapshot_attempt",
-        state.managed_team_id, state.managed_team_name, count, hash32(signature or ""),
-        "event=" .. tostring(SCREEN_LOADED) .. ";capture_id=" .. tostring(state.last_completed_capture_id or "")})
-    return run_export("auto_after_hub_screen_loaded")
+state.rearm_after_hub = function(count, signature, reason)
+    defer_post_match_snapshot(count, signature, reason)
+    publish_hub_result(count, signature)
+    local armed = ensure_match_stats_armed("post_match_hub_rearm")
+    if armed then state.post_match_candidate_finalized = false end
+    return armed
 end
 
 state.on_match_stats_hub_finish = function()
@@ -6784,11 +6805,7 @@ end
 function FC26ExportAutoCapture_PostCareerModeEvent(events_manager, event_id, event_pointer)
     if not state.active or state.exporting then return end
     event_id = tonumber(event_id)
-    if NEXT_MATCH_EVENTS[event_id] then
-        state.post_match_hub_seen = false
-        return
-    end
-    if SCREEN_LOADED and event_id == SCREEN_LOADED and export_after_hub_screen_loaded() then return end
+    if NEXT_MATCH_EVENTS[event_id] then return end
     check_for_new_completed_match(event_id)
 end
 
@@ -6812,7 +6829,7 @@ append_log({os.date("%Y-%m-%d %H:%M:%S"), "monitor_started", state.managed_team_
 pcall(function()
     MessageBox(
         "FC26 AutoCapture is active for " .. state.managed_team_name .. ".\n\n"
-        .. "MatchStats is armed. After a match, AutoCapture waits for a screen-loaded event after returning to the Career Hub before exporting the full snapshot. If the game has not emitted that event, rerun this script from the stable Hub to export manually.\n"
+        .. "MatchStats is armed. Returning to the Career Hub publishes the completed result for Atlas. Run a full snapshot separately when you need to refresh the rest of the career.\n"
         .. "No date-based or transfer pulse exports are created. Repeated runs without a newly completed match do not create duplicate snapshots.\n\n"
         .. "Exports:\n" .. COMMUNITY_ROOT .. "\n\n"
         .. "Monitor log:\n" .. LOG_PATH,
