@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .metric_evidence import possession_summary
 from .report_player_statistics import period_player_statistics
 
 
@@ -86,6 +87,7 @@ def build_semester_report(report: dict[str, Any], semester: int) -> dict[str, An
         "snapshotId": report.get("snapshotId"), "snapshotCareerDate": report.get("snapshotCareerDate"),
         "teamEaId": report.get("teamEaId"), "teamName": report.get("teamName"),
         "semester": semester, "periodLabel": period,
+        "possessionShare": possession_summary(match.get("possessionPct") for match in matches),
         "includedMonths": [month.get("month") for month in included], "excludedMonths": excluded,
         "metrics": {
             "fixtures": len(matches), "resultCoverage": len(known_results), "wins": wins, "draws": draws,

@@ -7,16 +7,18 @@ import math
 import sqlite3
 from typing import Any
 
+from .fc26_save_possession import season_save_possession
 from .match_competitive_context import pre_match_competitive_context
 from .match_lineups import match_lineup_phases
 from .match_stats import _team_single_match_metrics
+from .metric_evidence import possession_summary, saved_possession_pct
 from .server_utils import as_int
 
 
 MODEL_ID = "atlas-rotation-continuity-v1"
 COMPLETE_STATUSES = ("complete_participant_export", "participant_export_complete_with_unresolved_nonparticipant")
 METRICS = ("goalsFor", "goalsAgainst", "npkXgFor", "npkXgAgainst", "shotsFor", "shotsAgainst",
-           "npkXgBalance", "shotsBalance")
+           "npkXgBalance", "shotsBalance", "possessionPct")
 
 
 def _number(value: Any) -> float | None:
@@ -103,6 +105,7 @@ def rotation_continuity(conn: sqlite3.Connection, career_id: int, snapshot: sqli
         raise ValueError("Invalid opponent tier filter.")
     fixtures = _completed_fixtures(conn, career_id, season_indices, int(snapshot["import_sequence"]))
     exports = _linked_exports(conn, career_id, season_indices, int(snapshot["import_sequence"]))
+    possession = season_save_possession(conn, snapshot, season_indices)
     rows: list[dict[str, Any]] = []
     prior: dict[str, Any] | None = None
     for fixture in fixtures:
@@ -178,6 +181,7 @@ def rotation_continuity(conn: sqlite3.Connection, career_id: int, snapshot: sqli
                "competition": fixture["competition_name"], "venue": "home" if is_home else "away",
                "home": fixture["home_team_name"], "away": fixture["away_team_name"],
                "opponentEaId": opponent_id, "opponentName": fixture["away_team_name"] if is_home else fixture["home_team_name"],
+               "observationSnapshotId": int(fixture["observation_snapshot_id"]),
                "sourceExportId": int(export["id"]) if export else None,
                "sourceSnapshotId": int(export["snapshot_id"]) if export else None,
                "initialXiKnown": starters is not None, "starterCount": len(starters) if starters is not None else None,
@@ -185,6 +189,7 @@ def rotation_continuity(conn: sqlite3.Connection, career_id: int, snapshot: sqli
                "retainedStarters": retention, "rotationGroup": group, "exclusionReason": reason,
                "opponentContext": opponent_context, "opponentInitialFormation": opponent_formation,
                "metrics": {"goalsFor": as_int(goals_for), "goalsAgainst": as_int(goals_against),
+                           "possessionPct": saved_possession_pct(possession.get(fixture_id), team_id),
                            "npkXgFor": npk_for, "npkXgAgainst": npk_against,
                            "shotsFor": shots_for, "shotsAgainst": shots_against,
                            "npkXgBalance": _difference(npk_for, npk_against),
@@ -218,6 +223,5 @@ def rotation_continuity(conn: sqlite3.Connection, career_id: int, snapshot: sqli
                          "preMatchGapCovered": sum(row["opponentContext"]["overallGap"] is not None for row in filtered)},
             "groups": summaries, "comparisonEligible": comparable,
             "comparisonStatus": "descriptive" if comparable else "insufficient_group_sample",
-            "possessionShare": {"status": "unavailable", "coveredMatches": 0,
-                                "note": "No confirmed team possession percentage in the linked export; no without-possession style label."},
+            "possessionShare": possession_summary(row["metrics"]["possessionPct"] for row in filtered),
             "matches": filtered, "excluded": [row for row in filtered if row["rotationGroup"] is None]}

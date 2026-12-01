@@ -16,7 +16,7 @@ from .fc26_save_comparison import fixture_save_stat_sources, save_shooting_defen
 from .fc26_save_possession import fixture_save_player_passes
 from .goalkeeper_metrics import fixture_goalkeepers
 from .match_stats import aggregate_detailed_stats, detailed_match, reconstruct_match_stats
-from .metric_evidence import snapshot_fixture_evidence
+from .metric_evidence import possession_summary, snapshot_fixture_evidence
 from .positions import trusted_actual_position
 from .report_player_statistics import SAVE_PASS_FIELDS
 from .server_utils import age_on_date, parse_raw
@@ -185,6 +185,9 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
         else:
             match["result"] = "V" if match["goalsFor"] > match["goalsAgainst"] else ("E" if match["goalsFor"] == match["goalsAgainst"] else "D")
         match["evidence"] = evidence.get(match["fixtureId"], {"state": "absent", "reason": "no_eligible_matchstats_export"})
+        match["possessionPct"] = next((indicator["value"] for side in match["evidence"].get("teams", [])
+                                      if side["teamEaId"] == team for indicator in side["indicators"]
+                                      if indicator["key"] == "possession_pct" and indicator["state"] == "available"), None)
         detail = detailed_match(conn, match["fixtureId"], career_id=career_id,
                                season_index=season_index,
                                as_of_import_sequence=snapshot["import_sequence"])
@@ -334,7 +337,10 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
                        game["teamStats"].get(field) is not None and
                        game["opponentStats"].get(field) is not None for game in games)
             for field in ("expected_goals_derived", "npk_expected_goals", "shots", "passes")}
+        possession = possession_summary(game["possessionPct"] for game in games)
+        metric_coverage["possession_pct"] = possession["coveredMatches"]
         months.append({"month": month, "partial": month == snapshot["career_date"][:7],
+                       "possessionShare": possession,
                        "snapshotIdForPlayerState": sid, "matches": games, "players": players,
                        "rosterChanges": roster_changes, "metricCoverage": metric_coverage,
                        "competitions": competitions,
@@ -349,6 +355,7 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
     return {"careerId": career_id, "careerFingerprint": career[0], "seasonIndex": season_index,
             "snapshotId": snapshot_id, "snapshotCareerDate": snapshot["career_date"],
             "teamEaId": team, "teamName": snapshot["managed_team_name"],
+            "possessionShare": possession_summary(game["possessionPct"] for game in fixtures),
             "months": months, "fixtureCount": len(fixtures), "playerCount": len(ids)}
 
 

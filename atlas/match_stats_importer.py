@@ -6,6 +6,7 @@ import io
 import json
 import math
 import os
+import re
 import sqlite3
 import zipfile
 from dataclasses import dataclass
@@ -396,6 +397,64 @@ class MatchStatsImporter:
                 (team_id, export_id, idx),
             )
 
+    def _hub_result_candidate(self, conn, token: str, fingerprint: str):
+        if not re.fullmatch(r"pmc_[0-9]{8}_[0-9]{6}_[0-9a-f]{8}", token) or not fingerprint:
+            return None
+        for ready in self.roots():
+            if ready.name != "ready":
+                continue
+            receipt = ready.parent / "hub-results" / f"{token}.csv"
+            try:
+                with receipt.open("rb") as file:
+                    data = file.read(4097)
+            except OSError:
+                continue
+            if len(data) > 4096:
+                return None
+            try:
+                rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
+            except (UnicodeError, csv.Error):
+                return None
+            if len(rows) != 1:
+                return None
+            result = rows[0]
+            if result.get("capture_id") != token or result.get("career_fingerprint") != fingerprint:
+                return None
+            try:
+                managed, hs, aws, hp, ap = (
+                    int(result[name]) for name in ("managed_team_id", "home_score", "away_score",
+                                                  "home_penalties", "away_penalties")
+                )
+            except (KeyError, TypeError, ValueError):
+                return None
+            if not 0 <= hs <= 100 or not 0 <= aws <= 100 or not -1 <= hp <= 255 or not -1 <= ap <= 255:
+                return None
+            key = result.get("fixture_key") or ""
+            if not re.fullmatch(r"-?\d+:\d{8}:\d+:\d+:-?\d+:-?\d+", key):
+                return None
+            fixture = conn.execute(
+                """SELECT s.id,s.career_id,s.managed_team_ea_id,f.id fixture_id,
+                          f.home_team_ea_id,f.away_team_ea_id,? home_score,? away_score,
+                          fo.is_completed persisted,fo.home_score stored_home,fo.away_score stored_away
+                   FROM careers c JOIN snapshots s ON s.id=(
+                       SELECT id FROM snapshots WHERE career_id=c.id ORDER BY import_sequence DESC,id DESC LIMIT 1
+                   )
+                   JOIN fixtures f ON f.career_id=c.id AND f.fixture_key=?
+                   JOIN fixture_observations fo ON fo.snapshot_id=s.id AND fo.fixture_id=f.id
+                   WHERE (c.fingerprint_candidate=? OR EXISTS (
+                         SELECT 1 FROM snapshot_metadata metadata WHERE metadata.snapshot_id=s.id
+                           AND metadata.key='career_fingerprint_candidate' AND metadata.value=?
+                     )) AND s.managed_team_ea_id=?
+                     AND fo.managed_team_involved=1 AND (f.home_team_ea_id=? OR f.away_team_ea_id=?)""",
+                (hs, aws, key, fingerprint, fingerprint, managed, managed, managed),
+            ).fetchone()
+            if not fixture or (fixture["persisted"] and (hs, aws) != (fixture["stored_home"], fixture["stored_away"])):
+                return None
+            gf, ga = (hs, aws) if fixture["home_team_ea_id"] == managed else (aws, hs)
+            outcome = "W" if gf > ga else "L" if gf < ga else "D"
+            return fixture, (None if hp in (-1, 255) else hp, None if ap in (-1, 255) else ap, outcome)
+        return None
+
     def _link_by_pipeline_capture(self, export_id: int) -> bool:
         """Prefer the unified post-match capture token over heuristic fixture matching.
 
@@ -407,7 +466,7 @@ class MatchStatsImporter:
         """
         with self.database.connect() as conn:
             export = conn.execute(
-                "SELECT pipeline_capture_id,fixture_id FROM match_stat_exports WHERE id=?", (export_id,)
+                "SELECT pipeline_capture_id,fixture_id,raw_summary_json FROM match_stat_exports WHERE id=?", (export_id,)
             ).fetchone()
             if not export or export["fixture_id"] is not None:
                 return bool(export and export["fixture_id"] is not None)
@@ -421,28 +480,39 @@ class MatchStatsImporter:
                    ORDER BY s.import_sequence DESC""",
                 (token,),
             ).fetchall()
-            if len(snapshots) != 1:
-                return False
-            snap = snapshots[0]
-            previous = conn.execute(
-                "SELECT id FROM snapshots WHERE career_id=? AND import_sequence<? ORDER BY import_sequence DESC LIMIT 1",
-                (snap["career_id"], snap["import_sequence"]),
-            ).fetchone()
-            if not previous:
-                return False
-            fixtures = conn.execute(
-                """SELECT f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,fo.home_score,fo.away_score
-                   FROM fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
-                   WHERE fo.snapshot_id=? AND fo.is_completed=1 AND fo.managed_team_involved=1
-                     AND NOT EXISTS(
-                         SELECT 1 FROM fixture_observations old
-                         WHERE old.snapshot_id=? AND old.fixture_id=fo.fixture_id AND old.is_completed=1
-                     )""",
-                (snap["id"], previous["id"]),
-            ).fetchall()
-            if len(fixtures) != 1:
-                return False
-            fixture = fixtures[0]
+            hub_result = None
+            if not snapshots:
+                summary = json.loads(export["raw_summary_json"])
+                candidate = self._hub_result_candidate(
+                    conn, token, str(summary.get("career_fingerprint_candidate") or "").strip(),
+                )
+                if candidate is None:
+                    return False
+                fixture, hub_result = candidate
+                snap = fixture
+            else:
+                if len(snapshots) != 1:
+                    return False
+                snap = snapshots[0]
+                previous = conn.execute(
+                    "SELECT id FROM snapshots WHERE career_id=? AND import_sequence<? ORDER BY import_sequence DESC LIMIT 1",
+                    (snap["career_id"], snap["import_sequence"]),
+                ).fetchone()
+                if not previous:
+                    return False
+                fixtures = conn.execute(
+                    """SELECT f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,fo.home_score,fo.away_score
+                       FROM fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
+                       WHERE fo.snapshot_id=? AND fo.is_completed=1 AND fo.managed_team_involved=1
+                         AND NOT EXISTS(
+                             SELECT 1 FROM fixture_observations old
+                             WHERE old.snapshot_id=? AND old.fixture_id=fo.fixture_id AND old.is_completed=1
+                         )""",
+                    (snap["id"], previous["id"]),
+                ).fetchall()
+                if len(fixtures) != 1:
+                    return False
+                fixture = fixtures[0]
             detailed = conn.execute(
                 "SELECT player_ea_id,team_index FROM match_player_detailed_stats WHERE export_id=?",
                 (export_id,),
@@ -492,13 +562,53 @@ class MatchStatsImporter:
         with self.database.transaction() as conn:
             current = conn.execute("SELECT fixture_id FROM match_stat_exports WHERE id=?", (export_id,)).fetchone()
             if current and current["fixture_id"] is None:
+                if hub_result and not fixture["persisted"]:
+                    conn.execute(
+                        """INSERT INTO hub_match_results
+                           (snapshot_id,fixture_id,capture_id,home_score,away_score,home_penalties,away_penalties,managed_team_result)
+                           VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING""",
+                        (snap["id"], fixture["fixture_id"], token, hs, aws, *hub_result),
+                    )
+                    recorded = conn.execute(
+                        "SELECT capture_id FROM hub_match_results WHERE snapshot_id=? AND fixture_id=?",
+                        (snap["id"], fixture["fixture_id"]),
+                    ).fetchone()
+                    if not recorded or recorded["capture_id"] != token:
+                        return False
                 self._activate_fixture_export(
                     conn, export_id, career_id=int(snap["career_id"]), fixture_id=int(fixture["fixture_id"]),
-                    snapshot_id=int(snap["id"]), confidence=1.0, mapping=mapping, method="pipeline_capture_verified",
+                    snapshot_id=int(snap["id"]), confidence=1.0, mapping=mapping,
+                    method="hub_fixture_verified" if hub_result and not fixture["persisted"] else "pipeline_capture_verified",
                 )
         return True
 
+    def _promote_hub_links(self) -> None:
+        with self.database.connect() as conn:
+            promotions = conn.execute(
+                """SELECT e.id export_id,e.snapshot_id hub_snapshot_id,(
+                       SELECT s.id FROM snapshots s
+                       JOIN fixture_observations fo ON fo.snapshot_id=s.id AND fo.fixture_id=e.fixture_id
+                       WHERE s.career_id=e.career_id AND s.season_index=hub.season_index
+                         AND s.import_sequence>hub.import_sequence AND fo.is_completed=1
+                         AND fo.home_score=r.home_score AND fo.away_score=r.away_score
+                       ORDER BY s.import_sequence,s.id LIMIT 1
+                   ) confirmed_snapshot_id
+                   FROM match_stat_exports e JOIN snapshots hub ON hub.id=e.snapshot_id
+                   JOIN hub_match_results r ON r.snapshot_id=e.snapshot_id AND r.fixture_id=e.fixture_id
+                   WHERE e.linkage_method='hub_fixture_verified' AND e.superseded_by_export_id IS NULL"""
+            ).fetchall()
+        confirmed = [(row["confirmed_snapshot_id"], row["export_id"], row["hub_snapshot_id"])
+                     for row in promotions if row["confirmed_snapshot_id"] is not None]
+        if confirmed:
+            with self.database.transaction() as conn:
+                conn.executemany(
+                    """UPDATE match_stat_exports SET snapshot_id=?,linkage_method='pipeline_capture_verified'
+                       WHERE id=? AND snapshot_id=? AND linkage_method='hub_fixture_verified'""",
+                    confirmed,
+                )
+
     def reconcile_pending(self) -> None:
+        self._promote_hub_links()
         with self.database.connect() as conn:
             ids = [int(row[0]) for row in conn.execute("SELECT id FROM match_stat_exports WHERE fixture_id IS NULL ORDER BY id").fetchall()]
         for export_id in ids:

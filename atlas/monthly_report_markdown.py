@@ -73,6 +73,12 @@ def _individual_stats_lines(stats: dict[str, Any]) -> list[str]:
     return lines or ["Estatísticas detalhadas: n/d.", ""]
 
 
+def _possession(share: dict[str, Any]) -> str:
+    average = share["averagePct"]
+    value = f"{_fmt(average, 2)}%" if average is not None else "n/d"
+    return f"{value} ({share['coveredMatches']}/{share['totalMatches']} partidas com posse do save)"
+
+
 def _performance_context(item: dict[str, Any] | None) -> str:
     if not item:
         return "n/d"
@@ -164,7 +170,7 @@ def _five_findings(month: dict[str, Any], previous: dict[str, Any] | None) -> li
     else:
         findings.append("Primeiro mês registrado: não há comparação mensal anterior na temporada selecionada.")
     findings.append(f"Cobertura detalhada: {month['exports']}/{len(games)} partidas com MatchStats vinculado; "
-                    "métricas avançadas só descrevem esse subconjunto.")
+                    "os indicadores de MatchStats descrevem os jogos em que o campo foi registrado.")
     ranked = sorted((p for p in month["players"] if p["minutes"] is not None),
                     key=lambda p: (p["minutes"], p["name"]), reverse=True)
     if ranked:
@@ -201,14 +207,15 @@ def render_month(report: dict[str, Any], month: dict[str, Any],
              f"{len(games)} partidas; {_fmt(month['goalsFor'])} gols pró, {_fmt(month['goalsAgainst'])} contra; "
              f"{_fmt(month['pointsPct'])}% dos pontos possíveis nos resultados registrados. "
              f"Liga: {_fmt(month['pointsLeague'])} ponto(s).", "",
+             f"**Posse média de {_clean(report['teamName'])}** — {_possession(month['possessionShare'])}.", "",
              "| Competição | J | V | E | D |", "|---|---:|---:|---:|---:|"]
     for comp, record in month["competitions"].items():
         lines.append(f"| {_clean(comp)} | {record['matches']} | {record['wins']} | {record['draws']} | {record['losses']} |")
     lines += ["", "### Cinco conclusões sustentadas por dados", ""]
     lines += [f"{i}. {finding}" for i, finding in enumerate(_five_findings(month, previous), 1)]
     lines += ["", "## Partidas", "",
-              "| Data | Adversário (liga) | Competição | Mando | Placar | xG / xGA* | NPK-xG / NPK-xGA | Finalizações | Passes | Destaques com nota | Export |",
-              "|---|---|---|---|---|---|---|---|---|---|---|"]
+              "| Data | Adversário (liga) | Competição | Mando | Placar | xG / xGA* | NPK-xG / NPK-xGA | Finalizações | Passes | Posse do clube (%) | Destaques com nota | Export |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for game in games:
         stats = game["teamStats"]
         opp = game["opponentStats"]
@@ -218,11 +225,11 @@ def render_month(report: dict[str, Any], month: dict[str, Any],
         lines.append(f"| {game['date']} | {_clean(game['opponent'])} ({_clean(game['opponentLeague'])}) | {_clean(game['competition'])} | {game['venue']} | {score} | "
                      f"{_metric(stats, 'expected_goals_derived')} / {_metric(opp, 'expected_goals_derived')} | "
                      f"{_metric(stats, 'npk_expected_goals')} / {_metric(opp, 'npk_expected_goals')} | "
-                     f"{_metric(stats, 'shots')} | {_metric(stats, 'passes')} | {_clean(standouts)} | {_fmt(game['exportId'])} |")
+                     f"{_metric(stats, 'shots')} | {_metric(stats, 'passes')} | {_fmt(game['possessionPct'])} | {_clean(standouts)} | {_fmt(game['exportId'])} |")
     lines += ["", "* xG total é derivado pelo Atlas de NPK-xG + 0,7 × pênaltis cometidos pelo adversário "
-              "quando o contexto de pênalti está disponível; NPK-xG exclui pênaltis. Posse percentual "
-              "não está disponível neste export validado. Placar e campanha vêm dos fixtures; dados avançados "
-              "vêm apenas dos exports vinculados. A liga do adversário é o cadastro no snapshot selecionado; "
+              "quando o contexto de pênalti está disponível; NPK-xG exclui pênaltis. A posse vem do save "
+              "vinculado à partida. A média considera apenas os jogos com posse registrada para o clube. "
+              "A liga do adversário é o cadastro no snapshot selecionado; "
               "nível superior significa divisão numericamente menor que a do clube no mesmo snapshot. "
               "Resultados de competições distintas exigem leitura contextual.", "",
               "## Evolução individual — todos os atletas vinculados à temporada", "",
@@ -344,16 +351,17 @@ def render_season(report: dict[str, Any], *, navigation: bool = True) -> str:
         lines += ["[Índice](README.md)", ""]
     lines += [
              "## Trajetória mensal", "",
-             "| Mês | J | V-E-D | Liga pts | GF-GA | Aproveitamento | Exports |", "|---|---:|---|---:|---|---:|---:|"]
+             "| Mês | J | V-E-D | Liga pts | GF-GA | Aproveitamento | Exports | Posse média do clube |", "|---|---:|---|---:|---|---:|---:|---|"]
     for m in months:
         rec = [sum(c[key] for c in m["competitions"].values()) for key in ("wins", "draws", "losses")]
         month_label = f"[{m['month']}]({m['month']}.md)" if navigation else m["month"]
         lines.append(f"| {month_label}{' parcial' if m['partial'] else ''} | {len(m['matches'])} | "
                      f"{'-'.join(map(str, rec))} | {_fmt(m['pointsLeague'])} | {_fmt(m['goalsFor'])}-{_fmt(m['goalsAgainst'])} | "
-                     f"{_fmt(m['pointsPct'])}% | {m['exports']}/{len(m['matches'])} |")
+                     f"{_fmt(m['pointsPct'])}% | {m['exports']}/{len(m['matches'])} | {_possession(m['possessionShare'])} |")
     lines += ["", f"**Total:** {report['fixtureCount']} partidas únicas; "
               f"{total('goalsFor')} gols pró, {total('goalsAgainst')} contra; "
               f"{total('pointsLeague')} pontos de liga recalculados dos fixtures.", "",
+              f"**Posse média de {_clean(report['teamName'])}** — {_possession(report['possessionShare'])}.", "",
               "## Síntese da trajetória", ""]
     scored = [m for m in months if m["goalsFor"] is not None and m["goalsAgainst"] is not None]
     attacking = max(scored, key=lambda m: (m["goalsFor"] / len(m["matches"]), m["month"])) if scored else None
@@ -470,7 +478,7 @@ def render_season(report: dict[str, Any], *, navigation: bool = True) -> str:
               "continuam n/d na fonte consultada.", ""]
     lines += ["## Qualidade, interpretação e planejamento", "",
               f"{sum(m['exports'] for m in months)}/{report['fixtureCount']} partidas têm export detalhado "
-              "elegível. Partidas sem export continuam no placar, mas métricas avançadas são n/d. "
+              "elegível. A cobertura de posse é apurada separadamente a partir do save. "
               "Ranking de evolução e consistência deve considerar amostra mensal de notas/minutos; "
               "a tabela individual permite inspecionar a trajetória sem confundir ausência com regressão.", "",
               "Transações e decisões táticas só podem ser declaradas confirmadas com eventos e observações "

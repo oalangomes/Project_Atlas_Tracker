@@ -13,8 +13,8 @@ from .match_stats import reconstruct_match_stats, detailed_match
 from .match_lineups import match_lineup_phases, save_match_formation_estimates
 from .goalkeeper_metrics import fixture_goalkeepers
 from .fc26_save_comparison import fixture_save_stat_sources
-from .pre_match_selection import fixture_calendar_source, selection_evidence, suggest_lineup
 from .fc26_save_participation import fixture_save_participation
+from .pre_match_selection import fixture_calendar_source, selection_evidence, suggest_lineup
 from .fc26_save_possession import fixture_save_player_passes, snapshot_save_passes, snapshot_save_possession
 from .metric_evidence import fixture_evidence, snapshot_fixture_evidence
 from .positions import trusted_actual_position
@@ -141,7 +141,7 @@ class MatchQueryMixin:
             per_comp = conn.execute(
                 """SELECT f.competition_object_id,fo.competition_name,
                           COUNT(*) total,SUM(CASE WHEN fo.is_completed=1 THEN 1 ELSE 0 END) completed
-                   FROM fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
+                   FROM current_fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
                    WHERE fo.snapshot_id=? AND fo.managed_team_involved=1
                    GROUP BY f.competition_object_id,fo.competition_name ORDER BY fo.competition_name""",
                 (snapshot_id,),
@@ -151,7 +151,10 @@ class MatchQueryMixin:
         season_start = self._season_start(snap)
         rows = self._enrich_fixtures(rows, season_start, snapshot_id)
         for item in rows:
-            item["detailedStatsAvailable"] = evidence_by_fixture.get(int(item.get("fixture_id") or 0), {}).get("state") == "complete"
+            item["detailedStatsAvailable"] = (
+                item.get("result_source") == "fc26_hub"
+                or evidence_by_fixture.get(int(item.get("fixture_id") or 0), {}).get("state") == "complete"
+            )
         completed = [row for row in rows if row.get("is_completed")]
         upcoming = [row for row in rows if not row.get("is_completed")]
         competition_items = rows_to_dicts(per_comp)
@@ -170,11 +173,10 @@ class MatchQueryMixin:
     def _match_detail(self, snapshot_id: int, fixture_id: int) -> dict[str, Any]:
         with self.state.database.connect() as conn:
             snap = self._snapshot(conn, snapshot_id)
-            calendar_source = fixture_calendar_source(conn)
             row = conn.execute(
-                f"""SELECT fo.*,f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,
+                """SELECT fo.*,f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,
                           f.competition_object_id,f.static_competition_id,f.stadium_ea_id
-                   FROM {calendar_source} fo JOIN fixtures f ON f.id=fo.fixture_id
+                   FROM current_fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
                    WHERE fo.snapshot_id=? AND f.id=?""",
                 (snapshot_id, fixture_id),
             ).fetchone()
@@ -392,9 +394,9 @@ class MatchQueryMixin:
                 "sourceLabel": "Aus aufeinanderfolgenden Snapshots rekonstruiert" if reconstructed else "Cannot be reconstructed reliably",
             },
             "detailedStats": detailed or {"available": False, "modelId": "atlas-fc26-match-stats-v1"},
-            "saveParticipationTeamId": participation["teamEaId"] if participation else None,
             "savePossession": save_possession,
             "savePasses": save_passes,
+            "saveParticipationTeamId": participation["teamEaId"] if participation else None,
             **save_stat_sources,
             "lineupPhases": lineup_phases,
             "evidence": fixture_evidence(dict(snap), fixture_id, detailed, performance_items,

@@ -210,7 +210,7 @@ class QueryBaseMixin:
         rows = conn.execute(
             f"""SELECT fo.*,f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,
                        f.competition_object_id,f.static_competition_id,f.stadium_ea_id
-                FROM fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
+                FROM current_fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
                 WHERE {' AND '.join(clauses)}
                 ORDER BY fo.date,fo.time,fo.fixture_key""",
             tuple(args),

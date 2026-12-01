@@ -5,13 +5,14 @@ import re
 from typing import Any
 
 from .monthly_report_markdown import render_month, render_season
+from .metric_evidence import possession_summary
 from .report_player_statistics import period_player_statistics, player_statistics
 
 
 _TEAM_METRICS = ("expected_goals_derived", "npk_expected_goals", "shots", "passes")
 _MATCH_FIELDS = ("fixtureId", "date", "opponent", "opponentLeague", "competition",
                  "venue", "result", "goalsFor", "goalsAgainst", "superior", "exportId",
-                 "standouts")
+                 "standouts", "possessionPct")
 _PLAYER_FIELDS = ("playerEaId", "name", "category", "position", "age", "overall",
                   "potential", "role", "minutes", "matchesWithRating", "averageRating",
                   "matchesWithMinutes",
@@ -21,7 +22,7 @@ _PLAYER_FIELDS = ("playerEaId", "name", "category", "position", "age", "overall"
                   "reconstructedMatches", "superiorOpponents")
 _MONTH_FIELDS = ("month", "partial", "snapshotIdForPlayerState", "competitions",
                  "pointsLeague", "goalsFor", "goalsAgainst", "resultCoverage",
-                 "pointsPct", "exports", "metricCoverage", "rosterChanges")
+                 "pointsPct", "exports", "metricCoverage", "rosterChanges", "possessionShare")
 
 
 def validate_report_period(start_month: str, end_month: str) -> None:
@@ -43,6 +44,7 @@ def report_period(report: dict[str, Any], start_month: str, end_month: str, *,
     return {
         **report,
         "months": months,
+        "possessionShare": possession_summary(game.get("possessionPct") for item in months for game in item["matches"]),
         "fixtureCount": sum(len(item["matches"]) for item in months),
         "playerCount": len({player["playerEaId"] for item in months for player in item["players"]}),
         "availableMonths": [item["month"] for item in report["months"]],
@@ -82,7 +84,7 @@ def compact_report(report: dict[str, Any]) -> dict[str, Any]:
     return {key: report[key] for key in ("careerId", "careerFingerprint", "seasonIndex",
                                         "snapshotId", "snapshotCareerDate", "teamEaId",
                                         "teamName", "fixtureCount", "playerCount",
-                                        "availableMonths", "period") if key in report} | {
+                                        "availableMonths", "period", "possessionShare") if key in report} | {
                                             "months": months, "playerStatistics": period_players,
                                         }
 

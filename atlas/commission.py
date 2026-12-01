@@ -25,9 +25,8 @@ from .commission_role_policy import (CROSS_ROLE_METRIC_FIELDS, goalkeeper_match_
                                      goalkeeper_opponent_xg_evidence, player_role,
                                      prompt_evidence, role_relevance_conflict)
 from .positions import trusted_actual_position
-from .metric_evidence import fixture_evidence
-from .match_diary import diary_at_fixture
-from .fc26_save_possession import fixture_save_player_passes
+from .metric_evidence import fixture_evidence, possession_summary, saved_possession_pct
+from .fc26_save_possession import fixture_save_player_passes, snapshot_save_possession
 from .pre_match_selection import APPROACHES, REASONS, fixture_calendar_source, selection_evidence, suggest_lineup, validate_lineup
 from .llm_credentials import load_config
 from .secret_protection import unprotect_secret
@@ -469,27 +468,11 @@ def analyze_team_identity(conn: Any, career_id: int, snapshot_id: int,
             raise ValueError("The selected team checkpoint has no reliable fixture date.")
         checkpoint_date = str(checkpoint["date"])
     available_tables = {str(row[0]) for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-    if not {"match_stat_exports", "match_team_detailed_stats"}.issubset(available_tables):
-        completed = conn.execute(
-            "SELECT COUNT(*) FROM fixture_observations WHERE snapshot_id=? AND managed_team_involved=1 AND is_completed=1",
-            (snapshot_id,),
-        ).fetchone()[0]
-        return {"career_id": int(career_id), "snapshot_id": int(snapshot_id),
-                "season_index": int(snapshot["season_index"]), "team_name": snapshot["managed_team_name"],
-                "completed_matches": int(completed or 0), "detailed_matches": 0,
-                "coverage_pct": 0.0 if completed else None,
-                "metrics": {key: None for key in ("passes_per_match", "pass_accuracy_pct", "dribbles_completed_per_match",
-                    "crosses_attempted_per_match", "through_passes_per_match", "shots_per_match", "npk_xg_per_match",
-                    "tackles_per_match", "interceptions_per_match", "possession_share_pct")},
-                "opponent_profiles": [], "style_sample_sufficient": False,
-                "sample_note": "Amostra detalhada indisponível; estilo e perfis ficam inconclusivos.",
-                "unavailable": ["estatísticas detalhadas da equipe", "posse de bola percentual", "pressão alta",
-                                "altura da linha", "formação inicial, quando não exportada"]}
-    rows = conn.execute(
-        """SELECT fo.fixture_id,fo.date,fo.home_team_name,fo.away_team_name,fo.home_score,fo.away_score,
-                  f.home_team_ea_id,f.away_team_ea_id,e.id export_id,e.team0_ea_id,e.team1_ea_id,
-                  t.team_index,t.team_ea_id,t.stats_json
-             FROM fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
+    have_matchstats = {"match_stat_exports", "match_team_detailed_stats"}.issubset(available_tables)
+    detail_columns = ("f.home_team_ea_id,f.away_team_ea_id,fo.home_score,fo.away_score,t.team_ea_id,t.stats_json"
+                      if have_matchstats else
+                      "NULL home_team_ea_id,NULL away_team_ea_id,NULL home_score,NULL away_score,NULL team_ea_id,NULL stats_json")
+    export_join = """JOIN fixtures f ON f.id=fo.fixture_id
              LEFT JOIN match_stat_exports e ON e.id=(
                   SELECT candidate.id FROM match_stat_exports candidate
                   JOIN snapshots source_snapshot ON source_snapshot.id=candidate.snapshot_id
@@ -504,21 +487,24 @@ def analyze_team_identity(conn: Any, career_id: int, snapshot_id: int,
                         WHERE successor.id=candidate.superseded_by_export_id
                           AND successor_snapshot.import_sequence>?))
                   ORDER BY source_snapshot.import_sequence DESC,candidate.id DESC LIMIT 1)
-             LEFT JOIN match_team_detailed_stats t ON t.export_id=e.id
+             LEFT JOIN match_team_detailed_stats t ON t.export_id=e.id""" if have_matchstats else ""
+    export_params = (snapshot["season_index"], snapshot["import_sequence"], snapshot["import_sequence"]) if have_matchstats else ()
+    rows = conn.execute(
+        f"""SELECT fo.fixture_id,fo.date,{detail_columns}
+             FROM fixture_observations fo
+             {export_join}
              WHERE fo.snapshot_id=? AND fo.managed_team_involved=1 AND fo.is_completed=1
                AND (? IS NULL OR fo.date>=?) AND (? IS NULL OR fo.date<?)
                AND (? IS NULL OR fo.date<? OR fo.fixture_id=?)
-             ORDER BY fo.date,fo.fixture_id,t.team_index""",
-        (int(snapshot["season_index"]), int(snapshot["import_sequence"]),
-         int(snapshot["import_sequence"]), snapshot_id,
-         season_start, season_start, next_season_start, next_season_start,
+             ORDER BY fo.date,fo.fixture_id""",
+        (*export_params, snapshot_id, season_start, season_start, next_season_start, next_season_start,
          checkpoint_date, checkpoint_date, int(through_fixture_id or -1)),
     ).fetchall()
     by_fixture: dict[int, dict[str, Any]] = {}
     for row in rows:
         fixture_id = int(row["fixture_id"])
         item = by_fixture.setdefault(fixture_id, {"fixture_id": fixture_id, "date": row["date"],
-            "home": row["home_team_name"], "away": row["away_team_name"], "home_score": row["home_score"],
+            "home_score": row["home_score"],
             "away_score": row["away_score"], "home_team_ea_id": row["home_team_ea_id"],
             "away_team_ea_id": row["away_team_ea_id"], "teams": {}})
         if row["team_ea_id"] is not None and row["stats_json"]:
@@ -549,6 +535,8 @@ def analyze_team_identity(conn: Any, career_id: int, snapshot_id: int,
         bottom = sum(value for _, value in paired)
         return round(top * 100 / bottom, 1) if bottom else None
 
+    saved = snapshot_save_possession(conn, snapshot)
+    possession = possession_summary(saved_possession_pct(saved.get(fid), team_id) for fid in by_fixture)
     metrics = {
         "passes_per_match": average("passes"),
         "pass_accuracy_pct": ratio("passes_completed", "passes"),
@@ -559,7 +547,7 @@ def analyze_team_identity(conn: Any, career_id: int, snapshot_id: int,
         "npk_xg_per_match": average("npk_expected_goals"),
         "tackles_per_match": average("tackles"),
         "interceptions_per_match": average("interceptions"),
-        "possession_share_pct": None,
+        "possession_share_pct": possession["averagePct"],
     }
     metric_coverage = {
         key: {"covered_matches": sum(
@@ -578,7 +566,8 @@ def analyze_team_identity(conn: Any, career_id: int, snapshot_id: int,
             and _float(row["own"].get("passes")) is not None for row in detailed_rows),
         "completed_matches": len(completed),
     }
-    metric_coverage["possession_share_pct"] = {"covered_matches": 0, "completed_matches": len(completed)}
+    metric_coverage["possession_share_pct"] = {"covered_matches": possession["coveredMatches"],
+                                               "completed_matches": len(completed), "source": possession["source"]}
 
     # Compare lower and upper thirds of the observed opposition shot-volume ranks.
     ranked = sorted((row for row in detailed_rows if row.get("opponent") and row["opponent"].get("shots") is not None),
@@ -615,7 +604,8 @@ def analyze_team_identity(conn: Any, career_id: int, snapshot_id: int,
             "metrics": metrics, "metric_coverage": metric_coverage, "opponent_profiles": cohorts,
             "style_sample_sufficient": len(detailed_rows) >= 5,
             "sample_note": "Amostra utilizável a partir de 5 partidas completas; sem isso, estilo e perfis ficam inconclusivos.",
-            "unavailable": ["posse de bola percentual", "pressão alta", "altura da linha", "formação inicial, quando não exportada"],
+            "unavailable": (["posse de bola percentual"] if not possession["coveredMatches"] else [])
+                           + ["pressão alta", "altura da linha", "formação inicial, quando não exportada"],
             "as_of_fixture_id": int(through_fixture_id) if through_fixture_id is not None else None,
             "as_of_date": checkpoint_date or str(snapshot["career_date"] or ""),
             "same_day_order": "only the selected fixture is included on its date; other same-day fixtures have no inferred order" if checkpoint_date else None}
@@ -884,9 +874,13 @@ def get_commission(conn: Any, career_id: int, snapshot_id: int) -> dict[str, Any
                     "managed_completed_fixture_count": int(snapshot["managed_completed_fixture_count"] or 0)})
     from .media_utils import season_start_from_date
     season_rows = conn.execute(
-        """SELECT season_index,MIN(career_date) first_date,MAX(id) latest_snapshot_id
-             FROM snapshots WHERE career_id=? GROUP BY season_index ORDER BY season_index""",
-        (career_id,),
+        """WITH ranked AS (
+               SELECT id,season_index,career_date,
+                      ROW_NUMBER() OVER (PARTITION BY season_index ORDER BY import_sequence DESC,id DESC) rn
+               FROM snapshots WHERE career_id=? AND import_sequence<=?)
+           SELECT season_index,MIN(career_date) first_date,MAX(CASE WHEN rn=1 THEN id END) latest_snapshot_id
+           FROM ranked GROUP BY season_index ORDER BY season_index""",
+        (career_id, snapshot["import_sequence"]),
     ).fetchall()
     season_options = []
     for row in season_rows:
@@ -1108,19 +1102,6 @@ def _prepare_fixture_briefing(
         match["managed_score"] = row["home_score"] if managed_is_home else row["away_score"]
         match["opponent_score"] = row["away_score"] if managed_is_home else row["home_score"]
     fact("match", "Fixture", match, "Atlas fixture calendar")
-    if completed_match:
-        coach_diary = diary_at_fixture(conn, career_id, int(fixture_id), snapshot)
-        if coach_diary:
-            fact("coach_diary", "Coach observation, manually recorded and versioned", {
-                "revision": coach_diary["revision"], "author": coach_diary["author"],
-                "recorded_at": coach_diary["updated_at"], "observed_at": coach_diary["observed_at"],
-                "retrospective_to_snapshot": coach_diary.get("retrospective"),
-                "note": coach_diary["content"].get("note"),
-                "own_formation": coach_diary["ownFormationContext"],
-                "opponent_formation": coach_diary["formationContext"],
-                "own_lineup": coach_diary["content"].get("ownLineup"),
-                "opponent_lineup": coach_diary["content"].get("opponentLineup"),
-            }, "coach-authored manual observation; not extracted from FC26 or independently verified")
     if row["date"] and opponent_id > 0:
         from .match_competitive_context import pre_match_competitive_context
         competitive = pre_match_competitive_context(
@@ -1189,9 +1170,6 @@ def _prepare_fixture_briefing(
                            "team_side": team_sides.get(int(team.get("teamEaId") or -1)),
                            "stats": _compact_metrics(team.get("stats") or {}, REPORT_TEAM_FIELDS)} for team in teams]
             fact("matchstats", "Linked FC26 match statistics", team_stats, "complete linked MatchStats export")
-            fact("match_evidence", "Match indicator evidence", fixture_evidence(
-                dict(snapshot), int(fixture_id), detailed),
-                "same fixture evidence contract as Match Center and snapshot coverage")
             observed_rows = conn.execute(
                 """SELECT player_ea_id,actual_position,actual_position_source FROM player_match_performances
                      WHERE snapshot_id=? AND fixture_key=?
@@ -1211,9 +1189,10 @@ def _prepare_fixture_briefing(
                  goalkeeper_evidence, "linked FC26 MatchStats and trusted observed position when available")
         else:
             fact("matchstats_missing", "MatchStats coverage", "No complete linked export for this fixture", "Atlas linkage status")
-            fact("match_evidence", "Match indicator evidence", fixture_evidence(
-                dict(snapshot), int(fixture_id)),
-                "same fixture evidence contract as Match Center and snapshot coverage")
+        save = snapshot_save_possession(conn, snapshot, fixture_id).get(fixture_id)
+        fact("match_evidence", "Match indicator evidence", fixture_evidence(
+            dict(snapshot), int(fixture_id), detailed, save_possession=save),
+            "same fixture evidence contract as Match Center and snapshot coverage")
     return _FixtureBriefing(snapshot, row, facts, detailed, observed_positions)
 
 
@@ -1582,7 +1561,8 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
             "metric_coverage": identity.get("metric_coverage", {}),
             "sample_sufficient": identity["style_sample_sufficient"],
             "unavailable": identity["unavailable"],
-        }, "calculated from complete linked MatchStats exports available by this snapshot; checkpoint excludes other same-day fixtures" if fixture_id is not None else "calculated from complete linked MatchStats exports available by this snapshot; unavailable metrics remain null")
+        }, "per-field samples from linked MatchStats and FC26 save possession for the managed side; "
+           "only evidence available at the selection, excluding other same-day fixtures at a match checkpoint")
         fact("opponent_profiles", "Results against measured opponent shot-volume profiles",
              identity["opponent_profiles"], "ranked opponent team-shot counts and recorded match outcomes; association only")
         if fixture_id is None:
@@ -2505,6 +2485,13 @@ def _claim_has_structural_conflict(context: dict[str, Any], mode: str, text: str
     is_disclaimer = any(phrase in folded for phrase in source_boundary_disclaimer)
     for category, phrases in unsupported_metric_claims:
         if any(phrase in folded for phrase in phrases):
+            if category == "possession share":
+                team_profile = facts.get("team_statistical_profile") or {}
+                match_teams = (facts.get("match_evidence") or {}).get("teams") or []
+                if (team_profile.get("metrics") or {}).get("possession_share_pct") is not None or any(
+                        indicator.get("key") == "possession_pct" and indicator.get("state") == "available"
+                        for team in match_teams for indicator in team.get("indicators", [])):
+                    continue
             if category == "injury or availability" and any(term in folded for term in ("monitorar", "monitor", "workload", "carga física", "evitar lesões", "prevent injury", "improve fitness")):
                 return True
             # Pressure-pass metrics support discussion of passes under pressure,
@@ -3857,11 +3844,19 @@ def _provider_failover_note(primary: str, used: str, model: str, language: str =
     return templates.get(language, templates["pt-BR"]).format(p=primary_label, u=used_label, m=model)
 
 
-def _payload_version_ok(payload_json: Any) -> bool:
+def _report_cache_eligible(payload_json: Any, coach_requested: bool) -> bool:
     """Only reuse reports produced by the current report contract."""
     try:
         value = json.loads(payload_json)
     except (TypeError, ValueError):
+        return False
+    if not isinstance(value, dict):
+        return False
+    facts = value.get("fact_catalog") or []
+    if any(isinstance(fact, dict) and fact.get("id") == "coach_diary" for fact in facts):
+        return False
+    if not coach_requested and (value.get("coach_context_received") or any(
+            isinstance(fact, dict) and fact.get("id") == "coach_context" for fact in facts)):
         return False
     try:
         return int(value.get("report_version") or 0) == REPORT_VERSION
@@ -3869,7 +3864,7 @@ def _payload_version_ok(payload_json: Any) -> bool:
         return False
 
 
-def _cached_report_row(conn: Any, career_id: int, mode: str, scope: str,
+def _cached_report_row(conn: Any, career_id: int, snapshot_id: int, mode: str, scope: str,
                        source_hash: str | None = None) -> Any:
     """Newest persisted report for the same evidence, whatever provider made it.
 
@@ -3879,14 +3874,18 @@ def _cached_report_row(conn: Any, career_id: int, mode: str, scope: str,
     """
     sql = """SELECT snapshot_id, scope_key, source_hash, payload_json, generated_at, model
                FROM technical_commission_report_cache
-              WHERE career_id=? AND mode=? AND scope_key=?"""
-    params: list[Any] = [career_id, mode, scope]
+              WHERE career_id=? AND mode=? AND scope_key=?
+                AND snapshot_id IN (
+                    SELECT prior.id FROM snapshots prior JOIN snapshots selected ON selected.id=?
+                    WHERE prior.career_id=selected.career_id AND prior.season_index=selected.season_index
+                      AND prior.import_sequence<=selected.import_sequence)"""
+    params: list[Any] = [career_id, mode, scope, snapshot_id]
     if source_hash is not None:
         sql += " AND source_hash=?"
         params.append(source_hash)
-    sql += " ORDER BY generated_at DESC, snapshot_id DESC, rowid DESC LIMIT 8"
-    for row in conn.execute(sql, tuple(params)).fetchall():
-        if _payload_version_ok(row["payload_json"]):
+    sql += " ORDER BY generated_at DESC, snapshot_id DESC, rowid DESC"
+    for row in conn.execute(sql, tuple(params)):
+        if _report_cache_eligible(row["payload_json"], ":coach:" in scope):
             return row
     return None
 
@@ -3909,39 +3908,13 @@ def get_cached_commission_report(conn: Any, career_id: int, snapshot_id: int, mo
     if not exists:
         return {"state": "missing", "cached": False, "model": selected, "scope_key": scope}
     current_hash = _report_source_hash(context, career_id, mode, scope)
-    coach_row = None
-    for candidate in conn.execute(
-        """SELECT snapshot_id,scope_key,source_hash,payload_json,generated_at,model
-             FROM technical_commission_report_cache
-             WHERE career_id=? AND snapshot_id=? AND mode=? AND scope_key GLOB ?
-             ORDER BY generated_at DESC, rowid DESC LIMIT 8""",
-        (career_id, snapshot_id, mode, f"{scope}:coach:*"),
-    ).fetchall():
-        if _payload_version_ok(candidate["payload_json"]):
-            coach_row = candidate
-            break
-    row = _cached_report_row(conn, career_id, mode, scope, current_hash)
-    if coach_row and (not row or str(coach_row["generated_at"]) >= str(row["generated_at"])):
-        value = json.loads(coach_row["payload_json"])
-        coach_fact = next((item for item in value.get("fact_catalog", []) if item.get("id") == "coach_context"), None)
-        coach_inputs = _normalize_report_clarifications(coach_fact.get("value") if coach_fact else None)
-        coach_context = dict(context)
-        if coach_fact:
-            coach_context["facts"] = [*context.get("facts", []), coach_fact]
-        suffix = hashlib.sha256(json.dumps(coach_inputs, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
-        coach_scope = f"{scope}:coach:{suffix}"
-        coach_hash = _report_source_hash(coach_context, career_id, mode, coach_scope)
-        state = "ready" if str(coach_row["source_hash"]) == coach_hash else "stale"
-        return {"state": state, "cached": True, "model": str(coach_row["model"] or selected),
-                "scope_key": coach_scope,
-                "source_hash": coach_hash, "snapshot_id": int(coach_row["snapshot_id"]),
-                "generated_at": coach_row["generated_at"], "result": value}
+    row = _cached_report_row(conn, career_id, snapshot_id, mode, scope, current_hash)
     if row:
         value = _with_report_player_statistics(conn, context, json.loads(row["payload_json"]))
         return {"state": "ready", "cached": True, "model": str(row["model"] or selected),
                 "scope_key": scope, "source_hash": current_hash,
                 "snapshot_id": int(row["snapshot_id"]), "generated_at": row["generated_at"], "result": value}
-    row = _cached_report_row(conn, career_id, mode, scope)
+    row = _cached_report_row(conn, career_id, snapshot_id, mode, scope)
     auto_key = f"auto:{career_id}:{mode}:{scope}:{current_hash}"
     with _REPORT_JOB_LOCK:
         job_id = _REPORT_JOB_KEYS.get(auto_key)
@@ -4037,7 +4010,7 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
             })
         return result
 
-    cached = _cached_report_row(conn, career_id, mode, scope, source_hash)
+    cached = _cached_report_row(conn, career_id, snapshot_id, mode, scope, source_hash)
     if cached and not force_refresh:
         value = json.loads(cached["payload_json"])
         value["cached"] = True
@@ -4458,7 +4431,7 @@ def queue_auto_commission_reports(database: Any, career_id: int, fixture_id: int
                     prepared_fixture=prepared_fixture if report_fixture is not None else None,
                 )
                 source_hash = _report_source_hash(context, career_id, mode, scope)
-                if _cached_report_row(conn, career_id, mode, scope, source_hash):
+                if _cached_report_row(conn, career_id, snapshot_id, mode, scope, source_hash):
                     continue
                 to_schedule.append((mode, report_fixture, player_id, f"auto:{career_id}:{mode}:{scope}:{source_hash}"))
             except (ValueError, sqlite3.Error):
@@ -4466,7 +4439,7 @@ def queue_auto_commission_reports(database: Any, career_id: int, fixture_id: int
 
     scheduled = []
     for mode, report_fixture, player_id, dedupe in to_schedule:
-        # The worker reads fresh facts after queueing, so imports and diary edits
+        # The worker reads fresh facts after queueing, so later eligible imports
         # committed in the meantime still participate in cache validation.
         def work(mode=mode, report_fixture=report_fixture, player_id=player_id):
             with database.connect() as report_conn:

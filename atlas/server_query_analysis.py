@@ -9,6 +9,8 @@ from .media_utils import competition_crosswalk_name_key, season_start_from_date
 from .positions import broad_position_group
 from .server_utils import age_on_date, as_int, parse_raw, rows_to_dicts
 from .match_stats import detailed_analysis
+from .fc26_save_possession import season_save_possession
+from .metric_evidence import possession_summary, saved_possession_pct
 from .rotation_analysis import rotation_continuity
 from .defense_context import defense_context
 
@@ -35,7 +37,8 @@ class AnalysisQueryMixin:
                     raise ValueError("Selected season is not available at this snapshot.")
                 season_indices = [season]
             result = rotation_continuity(conn, career_id, snapshot, season_indices, filters)
-            options = {int(item["season_index"]): item for item in self._season_options(conn, career_id)
+            options = {int(item["season_index"]): item for item in self._season_options(
+                conn, career_id, as_of_sequence=snapshot["import_sequence"], include_manual=False)
                        if item.get("has_snapshots")}
             result["seasonOptions"] = [options[index] for index in available_seasons if index in options]
             result["selectedSeasonIndex"] = -1 if requested_season == -1 else season_indices[0]
@@ -50,13 +53,14 @@ class AnalysisQueryMixin:
             return f"{start_year}/{str(start_year + 1)[-2:]}"
         return f"Season {season_index + 1}"
 
-    def _season_options(self, conn: Any, career_id: int) -> list[dict[str, Any]]:
+    def _season_options(self, conn: Any, career_id: int, *, as_of_sequence: int | None = None,
+                        include_manual: bool = True) -> list[dict[str, Any]]:
         snapshot_rows = conn.execute(
             """WITH ranked AS (
                    SELECT s.*,ROW_NUMBER() OVER (
                        PARTITION BY s.season_index ORDER BY s.import_sequence DESC
                    ) rn
-                   FROM snapshots s WHERE s.career_id=?
+                   FROM snapshots s WHERE s.career_id=? AND (? IS NULL OR s.import_sequence<=?)
                )
                SELECT season_index,MIN(career_date) first_date,MAX(career_date) last_date,
                       MAX(import_sequence) latest_sequence,COUNT(*) snapshot_count,
@@ -64,13 +68,13 @@ class AnalysisQueryMixin:
                       MAX(CASE WHEN rn=1 THEN managed_team_ea_id END) managed_team_ea_id,
                       MAX(CASE WHEN rn=1 THEN managed_team_name END) managed_team_name
                FROM ranked GROUP BY season_index ORDER BY season_index""",
-            (career_id,),
+            (career_id, as_of_sequence, as_of_sequence),
         ).fetchall()
         manual_rows = conn.execute(
             """SELECT id,season_index,label,start_year,end_year,managed_team_ea_id,managed_team_name
                FROM manual_seasons WHERE career_id=? ORDER BY start_year,season_index""",
             (career_id,),
-        ).fetchall()
+        ).fetchall() if include_manual else []
         merged: dict[int, dict[str, Any]] = {}
         for row in snapshot_rows:
             item = dict(row)
@@ -122,20 +126,19 @@ class AnalysisQueryMixin:
             merged.values(),
             key=lambda item: (as_int(item.get("start_year")) is None, as_int(item.get("start_year")) or 9999, int(item["season_index"])),
         )
-        season_numbers = self._career_season_numbers(conn, career_id)
-        latest_snapshot = conn.execute(
-            "SELECT season_index FROM snapshots WHERE career_id=? ORDER BY import_sequence DESC LIMIT 1",
-            (career_id,),
-        ).fetchone()
-        current_index = int(latest_snapshot["season_index"]) if latest_snapshot else (int(result[-1]["season_index"]) if result else None)
+        season_numbers = self._career_season_numbers(conn, career_id) if include_manual else {}
+        latest = max(snapshot_rows, key=lambda row: row["latest_sequence"], default=None)
+        current_index = latest["season_index"] if latest else (result[-1]["season_index"] if result else None)
         for ordinal, item in enumerate(result, 1):
             start_year = as_int(item.get("start_year"))
             item["career_season_number"] = season_numbers.get(start_year, ordinal) if start_year is not None else ordinal
             item["is_current"] = current_index is not None and int(item["season_index"]) == current_index
         return result
 
-    def _season_context(self, conn: Any, snapshot: Any, requested: int | None) -> tuple[int, list[dict[str, Any]], dict[str, Any]]:
-        options = self._season_options(conn, int(snapshot["career_id"]))
+    def _season_context(self, conn: Any, snapshot: Any, requested: int | None, *,
+                        include_manual: bool = True) -> tuple[int, list[dict[str, Any]], dict[str, Any]]:
+        options = self._season_options(conn, int(snapshot["career_id"]), as_of_sequence=snapshot["import_sequence"],
+                                       include_manual=include_manual)
         selected = int(snapshot["season_index"]) if requested is None else int(requested)
         option = next((item for item in options if int(item["season_index"]) == selected), None)
         if option is None:
@@ -182,11 +185,12 @@ class AnalysisQueryMixin:
     def _snapshot_transfer_events(
         self, conn: Any, career_id: int, season_index: int, *,
         team_id: int | None = None, player_id: int | None = None,
+        as_of_sequence: int | None = None,
     ) -> list[dict[str, Any]]:
         season_snapshots = conn.execute(
             """SELECT * FROM snapshots WHERE career_id=? AND season_index=?
-               ORDER BY import_sequence""",
-            (career_id, season_index),
+                 AND (? IS NULL OR import_sequence<=?) ORDER BY import_sequence""",
+            (career_id, season_index, as_of_sequence, as_of_sequence),
         ).fetchall()
         if not season_snapshots:
             return []
@@ -258,13 +262,14 @@ class AnalysisQueryMixin:
                 })
         return events
 
-    def _presigned_transfer_events(self, conn: Any, career_id: int, season_index: int) -> list[dict[str, Any]]:
+    def _presigned_transfer_events(self, conn: Any, career_id: int, season_index: int,
+                                   as_of_sequence: int | None = None) -> list[dict[str, Any]]:
         rows = conn.execute(
             """SELECT g.raw_json,s.id snapshot_id,s.career_date,s.import_sequence
                FROM generic_snapshot_rows g JOIN snapshots s ON s.id=g.snapshot_id
-               WHERE s.career_id=? AND s.season_index=? AND g.file_name='presigned_transfers.csv'
+               WHERE s.career_id=? AND s.season_index=? AND (? IS NULL OR s.import_sequence<=?) AND g.file_name='presigned_transfers.csv'
                ORDER BY s.import_sequence""",
-            (career_id, season_index),
+            (career_id, season_index, as_of_sequence, as_of_sequence),
         ).fetchall()
         latest: dict[str, dict[str, Any]] = {}
         for row in rows:
@@ -350,9 +355,11 @@ class AnalysisQueryMixin:
     def _season_transfer_events(
         self, conn: Any, career_id: int, season_index: int, *,
         team_id: int | None = None, player_id: int | None = None,
+        as_of_sequence: int | None = None, include_manual: bool = True,
     ) -> list[dict[str, Any]]:
-        derived = self._snapshot_transfer_events(conn, career_id, season_index, team_id=team_id, player_id=player_id)
-        agreements = self._presigned_transfer_events(conn, career_id, season_index)
+        derived = self._snapshot_transfer_events(conn, career_id, season_index, team_id=team_id,
+                                                 player_id=player_id, as_of_sequence=as_of_sequence)
+        agreements = self._presigned_transfer_events(conn, career_id, season_index, as_of_sequence)
         by_pair: dict[tuple[int | None, int | None, int | None], dict[str, Any]] = {
             (as_int(item.get("player_ea_id")), as_int(item.get("from_team_ea_id")), as_int(item.get("to_team_ea_id"))): item
             for item in derived
@@ -370,7 +377,9 @@ class AnalysisQueryMixin:
                 match["source_label"] = "Derived + observed"
             else:
                 unmatched.append(agreement)
-        events = derived + unmatched + self._manual_transaction_events(conn, career_id, season_index, "transfer")
+        events = derived + unmatched
+        if include_manual:
+            events.extend(self._manual_transaction_events(conn, career_id, season_index, "transfer"))
         if team_id is not None:
             events = [item for item in events if team_id in
                       (as_int(item.get("from_team_ea_id")), as_int(item.get("to_team_ea_id")))]
@@ -382,9 +391,13 @@ class AnalysisQueryMixin:
     def _season_loan_events(
         self, conn: Any, career_id: int, season_index: int, *,
         team_id: int | None = None, player_id: int | None = None,
+        as_of_sequence: int | None = None, include_manual: bool = True,
     ) -> list[dict[str, Any]]:
         filters = ["s.career_id=?", "s.season_index=?"]
         args = [career_id, season_index]
+        if as_of_sequence is not None:
+            filters.append("s.import_sequence<=?")
+            args.append(as_of_sequence)
         if team_id is not None:
             filters.append("(l.parent_team_ea_id=? OR l.loan_team_ea_id=?)")
             args.extend((team_id, team_id))
@@ -439,7 +452,8 @@ class AnalysisQueryMixin:
                 if item.get("loan_end_date"):
                     event["loan_end_date"] = item.get("loan_end_date")
         events = list(observed.values())
-        for item in self._manual_transaction_events(conn, career_id, season_index, "loan"):
+        manual_loans = self._manual_transaction_events(conn, career_id, season_index, "loan") if include_manual else []
+        for item in manual_loans:
             events.append({
                 **item,
                 "parent_team_ea_id": item.get("from_team_ea_id"),
@@ -542,17 +556,20 @@ class AnalysisQueryMixin:
         ]
 
     def _league_history(
-        self, conn: Any, career_id: int, team_id: int, current_snapshot_id: int | None = None
+        self, conn: Any, career_id: int, team_id: int, current_snapshot_id: int | None = None, *,
+        include_manual: bool = True,
     ) -> list[dict[str, Any]]:
         """Build one clear league path plus separate season-result fields.
 
         League level answers where the club played. Final/current position answers
         how the season went; the two dimensions are deliberately never combined.
         """
-        season_options = {int(item["season_index"]): item for item in self._season_options(conn, career_id)}
         max_snapshot_sequence = conn.execute(
-            "SELECT MAX(import_sequence) FROM snapshots WHERE career_id=?", (career_id,)
+            "SELECT MAX(import_sequence) FROM snapshots WHERE career_id=? AND (? IS NULL OR id=?)",
+            (career_id, current_snapshot_id, current_snapshot_id),
         ).fetchone()[0]
+        season_options = {int(item["season_index"]): item for item in self._season_options(
+            conn, career_id, as_of_sequence=max_snapshot_sequence, include_manual=include_manual)}
 
         def league_context(league_id: Any, league_name: Any, level: Any = None, country_id: Any = None) -> dict[str, Any]:
             resolved_level = as_int(level)
@@ -595,9 +612,9 @@ class AnalysisQueryMixin:
                    JOIN snapshots s ON s.id=tls.snapshot_id
                    LEFT JOIN team_states ts ON ts.snapshot_id=s.id AND ts.ea_team_id=tls.team_ea_id
                    LEFT JOIN league_states ls ON ls.snapshot_id=s.id AND ls.ea_league_id=tls.league_ea_id
-                   WHERE s.career_id=? AND tls.team_ea_id=?
+                   WHERE s.career_id=? AND tls.team_ea_id=? AND s.import_sequence<=?
                ) SELECT * FROM ranked WHERE rn=1 ORDER BY season_index""",
-            (career_id, team_id),
+            (career_id, team_id, max_snapshot_sequence),
         ).fetchall()
         merged: dict[int, dict[str, Any]] = {}
         for row in rows:
@@ -649,7 +666,7 @@ class AnalysisQueryMixin:
                  AND c.competition_type='league' AND c.final_position IS NOT NULL
                ORDER BY s.start_year,c.sort_order,c.id""",
             (career_id, team_id),
-        ).fetchall()
+        ).fetchall() if include_manual else []
         for row in legacy_manual_rows:
             item = dict(row); index = int(item["season_index"]); context = league_context(item.get("league_ea_id"), item.get("league_name")); option = season_options.get(index, {})
             merged[index] = {
@@ -664,7 +681,7 @@ class AnalysisQueryMixin:
                FROM manual_league_finishes lf JOIN manual_seasons s ON s.id=lf.manual_season_id
                WHERE s.career_id=? AND lf.team_ea_id=? ORDER BY s.start_year""",
             (career_id, team_id),
-        ).fetchall()
+        ).fetchall() if include_manual else []
         for row in manual_rows:
             item = dict(row); index = int(item["season_index"]); context = league_context(item.get("league_ea_id"), item.get("league_name")); option = season_options.get(index, {})
             merged[index] = {
@@ -952,9 +969,10 @@ class AnalysisQueryMixin:
         result: list[dict[str, Any]] = []
         for option in options:
             index = int(option["season_index"])
+            sequence = option["latest_sequence"]
             season_snapshots = conn.execute(
-                "SELECT * FROM snapshots WHERE career_id=? AND season_index=? ORDER BY import_sequence",
-                (career_id, index),
+                "SELECT * FROM snapshots WHERE career_id=? AND season_index=? AND import_sequence<=? ORDER BY import_sequence",
+                (career_id, index, sequence),
             ).fetchall()
             latest = season_snapshots[-1] if season_snapshots else None
             match_rows = conn.execute(
@@ -964,9 +982,9 @@ class AnalysisQueryMixin:
                        FROM fixture_observations fo
                        JOIN snapshots s ON s.id=fo.snapshot_id
                        JOIN fixtures f ON f.id=fo.fixture_id
-                       WHERE s.career_id=? AND s.season_index=?
+                       WHERE s.career_id=? AND s.season_index=? AND s.import_sequence<=?
                    ) SELECT * FROM ranked WHERE rn=1 AND is_completed=1 AND managed_team_involved=1""",
-                (career_id, index),
+                (career_id, index, sequence),
             ).fetchall()
             wins = draws = losses = goals_for = goals_against = 0
             for row in match_rows:
@@ -990,8 +1008,10 @@ class AnalysisQueryMixin:
             elif team_id is None:
                 transfers, loans = [], []
             else:
-                transfers = self._season_transfer_events(conn, career_id, index, team_id=team_id)
-                loans = self._season_loan_events(conn, career_id, index, team_id=team_id)
+                transfers = self._season_transfer_events(conn, career_id, index, team_id=team_id,
+                                                      as_of_sequence=sequence, include_manual=False)
+                loans = self._season_loan_events(conn, career_id, index, team_id=team_id,
+                                                      as_of_sequence=sequence, include_manual=False)
             own_transfers = [event for event in transfers if team_id is not None and team_id in {as_int(event.get("from_team_ea_id")), as_int(event.get("to_team_ea_id"))}]
             own_loans = [event for event in loans if team_id is not None and team_id in {as_int(event.get("parent_team_ea_id")), as_int(event.get("loan_team_ea_id"))}]
             league = history_by_index.get(index, {})
@@ -1086,7 +1106,7 @@ class AnalysisQueryMixin:
             "status_label": "Completed season report" if awards_available else "Ongoing season report",
             "method_note": (
                 "Awards are assigned by rules only after the confirmed final match, using available season statistics. "
-                "Missing competitions or legacy-season data may affect the result."
+                "Coverage depends on the competitions imported by the selected snapshot."
             ),
         }
 
@@ -1303,7 +1323,7 @@ class AnalysisQueryMixin:
 
         unknown_fees = sum(item.get("fee") is None for item in own_transfers)
         notes = [
-            "Records use only imported or manual data available in the selected period.",
+            "Records use imported data and changes observed between snapshots in the selected period.",
             "Incomplete historical seasons may therefore produce provisional records.",
             f"Rate records require at least {rate_minimum} appearances in the selected period.",
         ]
@@ -1350,21 +1370,21 @@ class AnalysisQueryMixin:
             snapshot = self._snapshot(conn, snapshot_id)
             if int(snapshot["career_id"]) != int(career_id):
                 raise ValueError("Snapshot does not belong to the selected career.")
+            sequence = int(snapshot["import_sequence"])
             if requested_season == -1:
-                options = self._season_options(conn, career_id)
+                options = self._season_options(conn, career_id, as_of_sequence=sequence, include_manual=False)
                 selected_indices = [int(item["season_index"]) for item in options]
                 selected_label = "All seasons"
                 selected_option = None
             else:
-                selected_index, options, selected_option = self._season_context(conn, snapshot, requested_season)
+                selected_index, options, selected_option = self._season_context(conn, snapshot, requested_season, include_manual=False)
                 selected_indices = [selected_index]
                 selected_label = str(selected_option.get("label") or self._season_label(selected_index))
             selected_options = [item for item in options if int(item["season_index"]) in selected_indices]
-            manual_season_ids = [int(item["manual_season_id"]) for item in selected_options if item.get("manual_season_id") is not None]
             clause, values = self._indices_clause(selected_indices)
             snapshots = conn.execute(
-                f"SELECT * FROM snapshots WHERE career_id=? AND season_index IN ({clause}) ORDER BY import_sequence",
-                (career_id, *values),
+                f"SELECT * FROM snapshots WHERE career_id=? AND season_index IN ({clause}) AND import_sequence<=? ORDER BY import_sequence",
+                (career_id, *values, sequence),
             ).fetchall() if values else []
             latest = snapshots[-1] if snapshots else snapshot
             managed_team_id = as_int(latest["managed_team_ea_id"])
@@ -1395,7 +1415,7 @@ class AnalysisQueryMixin:
                         ("squad_count", 0), ("average_overall", None), ("average_age", None),
                     )},
                 }
-            league_history = self._league_history(conn, career_id, managed_team_id, int(latest["id"])) if managed_team_id is not None else []
+            league_history = self._league_history(conn, career_id, managed_team_id, snapshot_id, include_manual=False) if managed_team_id is not None else []
             if view == "seasons":
                 return {**scope, "matchIntelligence": match_intelligence,
                         "seasonComparison": self._season_comparison(conn, career_id, options, league_history, {})}
@@ -1408,10 +1428,15 @@ class AnalysisQueryMixin:
                        FROM fixture_observations fo
                        JOIN snapshots s ON s.id=fo.snapshot_id
                        JOIN fixtures f ON f.id=fo.fixture_id
-                       WHERE s.career_id=? AND s.season_index IN ({clause})
+                       WHERE s.career_id=? AND s.season_index IN ({clause}) AND s.import_sequence<=?
                    ) SELECT * FROM ranked WHERE rn=1 AND is_completed=1 AND managed_team_involved=1""",
-                (career_id, *values),
+                (career_id, *values, sequence),
             ).fetchall() if values else []
+            if view in {None, "season-report"}:
+                possession = season_save_possession(conn, snapshot, selected_indices)
+                scope["possessionShare"] = possession_summary(
+                    saved_possession_pct(possession.get(row["fixture_id"]), row["managed_team_ea_id"])
+                    for row in match_rows)
             wins = draws = losses = goals_for = goals_against = 0
             for row in match_rows:
                 result = str(row["managed_team_result"] or "")
@@ -1480,8 +1505,10 @@ class AnalysisQueryMixin:
                 if view is not None and movement_team_id is None:
                     transfers, loans = [], []
                 else:
-                    transfers = self._season_transfer_events(conn, career_id, index, team_id=movement_team_id)
-                    loans = self._season_loan_events(conn, career_id, index, team_id=movement_team_id)
+                    transfers = self._season_transfer_events(conn, career_id, index, team_id=movement_team_id,
+                                                             as_of_sequence=sequence, include_manual=False)
+                    loans = self._season_loan_events(conn, career_id, index, team_id=movement_team_id,
+                                                             as_of_sequence=sequence, include_manual=False)
                 movements_by_season[index] = (transfers, loans)
                 for event in transfers:
                     event["direction"] = (
@@ -1514,27 +1541,18 @@ class AnalysisQueryMixin:
             imported_players = conn.execute(
                 f"""SELECT COUNT(DISTINCT ss.player_ea_id)
                     FROM season_stat_states ss JOIN snapshots s ON s.id=ss.snapshot_id
-                    WHERE s.career_id=? AND s.season_index IN ({clause})
+                    WHERE s.career_id=? AND s.season_index IN ({clause}) AND s.import_sequence<=?
                       AND ss.represented_team_ea_id=s.managed_team_ea_id AND COALESCE(ss.appearances,0)>0""",
-                (career_id, *values),
+                (career_id, *values, sequence),
             ).fetchone()[0] if values else 0
-            manual_clause, manual_values = self._indices_clause(manual_season_ids)
-            manual_players = conn.execute(
-                f"""SELECT COUNT(DISTINCT ps.player_key)
-                    FROM manual_player_stats ps JOIN manual_competitions c ON c.id=ps.manual_competition_id
-                    JOIN manual_seasons ms ON ms.id=c.manual_season_id
-                    WHERE ms.career_id=? AND ms.id IN ({manual_clause}) AND COALESCE(ps.appearances,0)>0""",
-                (career_id, *manual_values),
-            ).fetchone()[0] if manual_values else 0
-
             title_rows = conn.execute(
                 f"""WITH ranked AS (
                        SELECT cps.*,s.season_index,s.import_sequence,
                               ROW_NUMBER() OVER (PARTITION BY s.season_index,cps.competition_object_id,cps.team_ea_id ORDER BY s.import_sequence DESC) rn
                        FROM competition_progress_states cps JOIN snapshots s ON s.id=cps.snapshot_id
-                       WHERE s.career_id=? AND s.season_index IN ({clause}) AND cps.team_ea_id=s.managed_team_ea_id
+                       WHERE s.career_id=? AND s.season_index IN ({clause}) AND s.import_sequence<=? AND cps.team_ea_id=s.managed_team_ea_id
                    ) SELECT COUNT(*) FROM ranked WHERE rn=1 AND has_team_won=1""",
-                (career_id, *values),
+                (career_id, *values, sequence),
             ).fetchone()[0] if values else 0
 
             trend_snapshots = snapshots if view is None else snapshots[-1:]
@@ -1565,21 +1583,6 @@ class AnalysisQueryMixin:
                            GROUP BY player_ea_id ORDER BY goals DESC,assists DESC LIMIT 10""",
                         (latest_season_snapshot["id"], latest_season_snapshot["managed_team_ea_id"]),
                     ).fetchall())
-                selected_manual_id = as_int(selected_options[0].get("manual_season_id")) if selected_options else None
-                manual_competitions = conn.execute(
-                    """SELECT c.competition_object_id,c.competition_name,0 matches,0 completed,c.final_position,c.result_text,'manual' source
-                       FROM manual_competitions c JOIN manual_seasons ms ON ms.id=c.manual_season_id
-                       WHERE ms.career_id=? AND ms.id=? ORDER BY c.sort_order,c.id""",
-                    (career_id, selected_manual_id),
-                ).fetchall() if selected_manual_id is not None else []
-                known_names = {competition_crosswalk_name_key(item.get("competition_name")) for item in competitions}
-                for row in manual_competitions:
-                    item = dict(row)
-                    name_key = competition_crosswalk_name_key(item.get("competition_name"))
-                    if name_key not in known_names:
-                        competitions.append(item)
-                        known_names.add(name_key)
-
             deep_squad = self._deep_squad_analysis(conn, career_id, snapshots, selected_options) if view != "overview" else {}
             all_performance = deep_squad.pop("_allPerformance", [])
             records = self._record_catalog(list(match_rows), all_performance, all_transfers, selected_label) if view != "overview" else {}
@@ -1614,8 +1617,10 @@ class AnalysisQueryMixin:
                     all_performance, competitions, all_transfers, all_loans,
                     report_league, bool(selected_option and selected_option.get("is_current")), completion,
                 )
+                # The legacy editor reads its own overlay, independently of sporting calculations.
+                _, _, editor_option = self._season_context(conn, snapshot, selected_indices[0])
                 manual_report = self._manual_season_report_data(
-                    conn, career_id, selected_option or {}, all_performance, all_transfers
+                    conn, career_id, editor_option, all_performance, all_transfers
                 )
                 if not bool(completion.get("complete")):
                     manual_report["lockedAwardCount"] = len(manual_report.get("awards") or [])
@@ -1637,7 +1642,7 @@ class AnalysisQueryMixin:
                 "best_league_finish": best_highest,
                 "league_context": league_context,
                 "titles": int(title_rows or 0),
-                "players_used": max(int(imported_players or 0), int(manual_players or 0)),
+                "players_used": int(imported_players or 0),
                 "transfers": sum(event.get("direction") != "Global" for event in all_transfers),
                 "loans": sum(event.get("direction") != "Global" for event in all_loans),
                 "squad_count": current_squad.get("squad_count"),

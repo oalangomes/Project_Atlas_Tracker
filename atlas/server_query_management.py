@@ -158,7 +158,8 @@ class ManagementQueryMixin:
         with self.state.database.connect() as conn:
             snap = self._snapshot(conn, snapshot_id)
             selected_index, options, option = self._season_context(conn, snap, season_index)
-            items = self._season_loan_events(conn, int(snap["career_id"]), selected_index)
+            items = self._season_loan_events(conn, int(snap["career_id"]), selected_index,
+                                            as_of_sequence=snap["import_sequence"])
         managed_team_id = as_int(option.get("managed_team_ea_id"))
         for item in items:
             parent_id = as_int(item.get("parent_team_ea_id"))
@@ -194,10 +195,11 @@ class ManagementQueryMixin:
         with self.state.database.connect() as conn:
             selected = self._snapshot(conn, snapshot_id)
             selected_index, options, option = self._season_context(conn, selected, season_index)
-            events = self._season_transfer_events(conn, int(selected["career_id"]), selected_index)
+            events = self._season_transfer_events(conn, int(selected["career_id"]), selected_index,
+                                                  as_of_sequence=selected["import_sequence"])
             snapshot_count = conn.execute(
-                "SELECT COUNT(*) FROM snapshots WHERE career_id=? AND season_index=?",
-                (selected["career_id"], selected_index),
+                "SELECT COUNT(*) FROM snapshots WHERE career_id=? AND season_index=? AND import_sequence<=?",
+                (selected["career_id"], selected_index, selected["import_sequence"]),
             ).fetchone()[0]
         managed_team_id = as_int(option.get("managed_team_ea_id"))
         for item in events:

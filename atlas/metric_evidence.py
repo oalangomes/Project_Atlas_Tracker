@@ -7,10 +7,13 @@ earlier snapshot's view of a fixture.
 from __future__ import annotations
 
 import json
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from .fc26_save_comparison import SHOOTING_DEFENDING_FALLBACK_METRICS
-from .fc26_save_possession import PASS_METRICS, PASS_RATE_METRICS, snapshot_save_passes, snapshot_save_possession
+from .fc26_save_possession import (
+    PASS_METRICS, PASS_RATE_METRICS, SOURCE as POSSESSION_SOURCE,
+    snapshot_save_passes, snapshot_save_possession,
+)
 from .positions import trusted_actual_position
 
 
@@ -31,6 +34,22 @@ METRICS = (
     ("passes", "Passes", "passes", "direct", None, ()),
     ("passes_completed", "Completed passes", "passes", "direct", None, ()),
 )
+
+
+def saved_possession_pct(record: Mapping[str, Any] | None, team_id: int | None) -> int | None:
+    if record and team_id is not None:
+        for side in ("home", "away"):
+            if record[f"{side}TeamEaId"] == team_id:
+                return record[f"{side}Pct"]
+    return None
+
+
+def possession_summary(values: Iterable[int | None]) -> dict[str, Any]:
+    percentages = list(values)
+    known = [value for value in percentages if value is not None]
+    return {"status": "available" if known else "unavailable", "source": POSSESSION_SOURCE,
+            "averagePct": round(sum(known) / len(known), 2) if known else None,
+            "coveredMatches": len(known), "totalMatches": len(percentages)}
 
 
 def export_is_usable(export: Mapping[str, Any] | None) -> bool:
@@ -98,8 +117,9 @@ def fixture_evidence(snapshot: Mapping[str, Any], fixture_id: int,
                 team = {"teamIndex": index, "teamEaId": team_id, "indicators": []}
                 teams.append(team)
             fields = []
-            if save_possession:
-                fields.append(("possession_pct", "Ball possession", "%", save_possession[f"{side}Pct"], save_source))
+            possession = saved_possession_pct(save_possession, team_id)
+            if possession is not None:
+                fields.append(("possession_pct", "Ball possession", "%", possession, save_source))
             passing = (save_passes or {}).get(side, {})
             fields.extend((key, label, "passes", passing[key], passing_source)
                           for key, label in PASS_METRICS if key in passing)

@@ -75,7 +75,7 @@ class DashboardQueryMixin:
                 """SELECT f.competition_object_id,fo.competition_name,
                           SUM(CASE WHEN fo.is_completed=1 THEN 1 ELSE 0 END) played,
                           SUM(CASE WHEN COALESCE(fo.is_completed,0)=0 THEN 1 ELSE 0 END) upcoming
-                   FROM fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
+                   FROM current_fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
                    WHERE fo.snapshot_id=? AND fo.managed_team_involved=1
                    GROUP BY f.competition_object_id,fo.competition_name
                    ORDER BY played DESC,fo.competition_name""",
@@ -178,7 +178,8 @@ class DashboardQueryMixin:
             snap = self._snapshot(conn, snapshot_id)
             save_setup = snapshot_save_career_setup(conn, snapshot_id)
             rows = conn.execute(
-                """SELECT r.jersey_number,r.teamsheet_slot_label,r.form,r.injury,r.raw_json roster_raw_json,
+                """SELECT r.jersey_number,r.teamsheet_slot_raw,r.teamsheet_slot_label,r.form,r.injury,
+                          r.raw_json roster_raw_json,
                           p.ea_player_id,p.display_name,p.team_ea_id,p.team_name,p.overall,p.potential,p.primary_position,
                           p.nationality_id,p.contract_valid_until,p.height,p.weight,p.preferred_foot_id,p.raw_json player_raw_json,
                           COALESCE(stats.appearances,0) appearances,COALESCE(stats.goals,0) goals,

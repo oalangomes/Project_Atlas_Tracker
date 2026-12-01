@@ -363,6 +363,17 @@ def snapshot_save_possession(conn: sqlite3.Connection, snapshot: Mapping[str, An
                                "awayTeamEaId": row["away_team_ea_id"]} for row in rows}
 
 
+def season_save_possession(conn: sqlite3.Connection, snapshot: Mapping[str, Any],
+                           season_indices: list[int]) -> dict[int, dict[str, Any]]:
+    """Read selected seasons with the same import cutoff as the fixture selection."""
+    result = {}
+    for season_index in season_indices:
+        scope = {"career_id": snapshot["career_id"], "season_index": season_index,
+                 "import_sequence": snapshot["import_sequence"]}
+        result.update(snapshot_save_possession(conn, scope))
+    return result
+
+
 def snapshot_save_passes(conn: sqlite3.Connection, snapshot: Mapping[str, Any],
                          fixture_id: int | None = None) -> dict[int, dict[str, Any]]:
     try:

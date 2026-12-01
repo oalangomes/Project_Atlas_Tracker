@@ -260,6 +260,38 @@ CREATE TABLE IF NOT EXISTS fixture_observations (
 );
 CREATE INDEX IF NOT EXISTS idx_fixture_obs_date ON fixture_observations(snapshot_id, date, time);
 
+CREATE TABLE IF NOT EXISTS hub_match_results (
+    snapshot_id INTEGER NOT NULL,
+    fixture_id INTEGER NOT NULL,
+    capture_id TEXT NOT NULL UNIQUE,
+    home_score INTEGER NOT NULL,
+    away_score INTEGER NOT NULL,
+    home_penalties INTEGER,
+    away_penalties INTEGER,
+    managed_team_result TEXT NOT NULL,
+    PRIMARY KEY (snapshot_id, fixture_id),
+    FOREIGN KEY (snapshot_id, fixture_id) REFERENCES fixture_observations(snapshot_id, fixture_id) ON DELETE CASCADE
+);
+
+CREATE VIEW IF NOT EXISTS current_fixture_observations AS
+SELECT fo.snapshot_id, fo.fixture_id, fo.fixture_key, fo.competition_name,
+       fo.home_team_name, fo.away_team_name, fo.date, fo.time,
+       CASE WHEN hub.fixture_id IS NOT NULL THEN 1 ELSE fo.is_completed END is_completed,
+       COALESCE(hub.home_score, fo.home_score) home_score,
+       COALESCE(hub.away_score, fo.away_score) away_score,
+       COALESCE(hub.home_penalties, fo.home_penalties) home_penalties,
+       COALESCE(hub.away_penalties, fo.away_penalties) away_penalties,
+       fo.managed_team_involved, COALESCE(hub.managed_team_result, fo.managed_team_result) managed_team_result,
+       fo.raw_json, CASE WHEN hub.fixture_id IS NOT NULL THEN 'fc26_hub' END result_source
+FROM fixture_observations fo
+LEFT JOIN hub_match_results hub ON hub.snapshot_id=fo.snapshot_id AND hub.fixture_id=fo.fixture_id
+  AND NOT EXISTS (
+    SELECT 1 FROM snapshots source JOIN snapshots newer ON newer.career_id=source.career_id
+    WHERE source.id=fo.snapshot_id
+      AND (newer.import_sequence>source.import_sequence
+           OR (newer.import_sequence=source.import_sequence AND newer.id>source.id))
+  );
+
 CREATE TABLE IF NOT EXISTS fc26_save_possession (
     fixture_id INTEGER PRIMARY KEY REFERENCES fixtures(id) ON DELETE CASCADE,
     snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,

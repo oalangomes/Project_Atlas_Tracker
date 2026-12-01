@@ -190,59 +190,6 @@ class HistoryQueryMixin:
                     "data": data or {},
                 })
 
-            # User-maintained historical seasons are stored separately from immutable snapshots.
-            manual_seasons = conn.execute(
-                "SELECT * FROM manual_seasons WHERE career_id=? ORDER BY season_index,id",
-                (career_id,),
-            ).fetchall()
-            for manual_season in manual_seasons:
-                start_date = f"{manual_season['start_year']}-07-01" if manual_season["start_year"] else None
-                end_date = f"{manual_season['end_year']}-06-30" if manual_season["end_year"] else start_date
-                add(
-                    "season", start_date, f"Historical season: {manual_season['label']}",
-                    manual_season["managed_team_name"] or "Club not specified",
-                    precision="manual", source="manuelle Pflege", importance=2,
-                    club_id=as_int(manual_season["managed_team_ea_id"]),
-                    data={"manual_season_id": manual_season["id"], "season_index": manual_season["season_index"]},
-                )
-                competition_rows = conn.execute(
-                    "SELECT * FROM manual_competitions WHERE manual_season_id=? ORDER BY sort_order,id",
-                    (manual_season["id"],),
-                ).fetchall()
-                for competition in competition_rows:
-                    result_parts = []
-                    if competition["final_position"]:
-                        result_parts.append(f"Platz {competition['final_position']}")
-                    if competition["result_text"]:
-                        result_parts.append(str(competition["result_text"]))
-                    add(
-                        "competition_result", end_date, f"{competition['competition_name']} abgeschlossen",
-                        " · ".join(result_parts) or "Participation recorded manually",
-                        precision="manual", source="manuelle Pflege", importance=2,
-                        competition_id=as_int(competition["competition_object_id"]),
-                        data={"manual_competition_id": competition["id"], "competition_type": competition["competition_type"]},
-                    )
-                transaction_rows = conn.execute(
-                    "SELECT * FROM manual_transactions WHERE manual_season_id=? ORDER BY COALESCE(transaction_date,''),id",
-                    (manual_season["id"],),
-                ).fetchall()
-                for transaction in transaction_rows:
-                    incoming = transaction["direction"] == "incoming"
-                    kind = "Loan" if transaction["transaction_type"] == "loan" else "Transfer"
-                    direction = "Incoming" if incoming else "Outgoing"
-                    other_name = transaction["from_team_name"] if incoming else transaction["to_team_name"]
-                    fee_text = f" · Transfer fee {transaction['fee']} {transaction['currency']}" if transaction["fee"] is not None else ""
-                    add(
-                        "loan" if transaction["transaction_type"] == "loan" else "transfer",
-                        transaction["transaction_date"] or start_date,
-                        f"{kind}-{direction}: {transaction['display_name']}",
-                        f"Partnerverein: {other_name or 'not specified'}{fee_text}",
-                        precision="manual", source="manuelle Pflege", importance=2,
-                        player_id=as_int(transaction["player_ea_id"]),
-                        club_id=as_int(transaction["from_team_ea_id"] if incoming else transaction["to_team_ea_id"]),
-                        data={"manual_transaction_id": transaction["id"], "direction": transaction["direction"]},
-                    )
-
             # Snapshot checkpoints. They provide the reliable boundaries for inferred changes.
             for snap in snapshots:
                 add(
