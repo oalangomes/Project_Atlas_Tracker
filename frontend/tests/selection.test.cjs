@@ -288,6 +288,59 @@ test("the match table preserves distinct sources and missing values", () => {
     assert.match(run('matchComparisonRow("Shots", null, 0)'), /class="left">–<.*<strong>0<\/strong>/s);
 });
 
+test("individual report stats separate sources, retain a real zero and link to the exact fixture appearance", () => {
+    const {run} = app();
+    const stats = {appearances:3,
+        matchStats:{matches:2, values:{shots:0, passes:24, saves:5}, coverage:{shots:1, passes:2, saves:2}},
+        careerFile:{matches:1, values:{ground_passes_completed:7}, coverage:{ground_passes_completed:1}},
+        officialDeltas:{matches:1,values:{goals_derived:2},coverage:{goals_derived:1}},
+        fixtures:[{fixtureId:1723,date:"2026-03-29",opponent:"Bradford",historyMinutes:90,detailedMinutes:91,hasMatchStats:true}]};
+    const card = run(`temporalPlayerStatisticsMarkup(${JSON.stringify(stats)}, 242289)`);
+    assert.match(card, /data-player-metric="shots"[\s\S]*?<strong>0 <small>\(1\/3\)/);
+    assert.match(card, /Arquivo da carreira[\s\S]*?data-player-metric="ground_passes_completed"/);
+    assert.match(card, /Diferença entre snapshots[\s\S]*?data-player-metric="goals_derived"/);
+    assert.match(card, /data-match="1723"[\s\S]*?data-evidence-player="242289"/);
+    assert.match(card, /MatchStats · 91/);
+});
+
+test("Commission links to the listed source at the selected observation and keeps unmatched facts as text", () => {
+    const {run} = app();
+    const markup = run(`commissionEvidenceLinks({fact_catalog: [
+        {id:"match",value:{fixture_id:1723}},
+        {id:"selected_match_player",value:{player_ea_id:242289}},
+        {id:"match_evidence",label:"Cobertura"},
+        {id:"season_totals",label:"Acumulado"}
+    ]}, ["match", "selected_match_player", "match_evidence", "season_totals", "match"], 119)`);
+    assert.equal((markup.match(/data-match="1723"/g) || []).length, 3);
+    assert.match(markup, /data-evidence-section="result"\s+data-observation-snapshot="119"/);
+    assert.match(markup, /data-evidence-section="appearance"\s+data-observation-snapshot="119"\s+data-evidence-player="242289"/);
+    assert.match(markup, /data-evidence-section="coverage"[^>]*>Cobertura<\/button>/);
+    assert.match(markup, /<span>Acumulado<\/span>/);
+    const youth = `commissionEvidenceLinks({fact_catalog:[{id:"youth_profile",value:{player_ea_id:460025}}]}, ["youth_profile"], 121)`;
+    assert.doesNotMatch(run(youth), /data-evidence-youth/);
+    assert.match(run(`state.snapshotId = 121; ${youth}`), /data-evidence-youth="460025"/);
+});
+
+test("Commission evidence opens the matching player's group and focuses only that appearance", () => {
+    const {page, run} = app();
+    const panel = {hidden: true, dataset: {matchPerformancePanel: "secondary"}};
+    const summary = {focus() { this.focused = true; }, scrollIntoView() { this.scrolled = true; }};
+    const other = {open: false};
+    const appearance = {open: false, closest: () => panel, querySelector: () => summary};
+    page.querySelector = selector => {
+        if (selector === '[data-history-detail="appearance-242289"]') return appearance;
+        if (selector === '[data-history-detail="appearance-23"]') return other;
+        if (selector === '[data-match-performance-team="secondary"]') return {click: () => { panel.hidden = false; }};
+        return null;
+    };
+    run('const CSS = {escape: value => value}; focusReportEvidence({evidenceSection:"appearance", evidencePlayerId:242289});');
+    assert.equal(panel.hidden, false);
+    assert.equal(appearance.open, true);
+    assert.equal(other.open, false);
+    assert.equal(summary.focused, true);
+    assert.equal(summary.scrolled, true);
+});
+
 test("a slower snapshot list cannot replace the new career's list or clock", async () => {
     const {requests, run} = app();
     const first = run("loadSnapshots()");

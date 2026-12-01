@@ -11,15 +11,102 @@ import argparse
 import json
 import sqlite3
 from collections import Counter
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from atlas.commission import _report_recommendation_target_conflict
+from atlas.commission import (_briefing_facts, _deterministic_report_summary,
+                              _report_recommendation_target_conflict, _validate_report_item)
 from atlas.commission_prompt_policy import claim_signature, is_generic_claim
 
 
 _SECTIONS = ("observations", "recommendations", "strengths",
              "development_areas", "training_suggestions")
+
+# Persisted v37 evidence, explicitly pinned by report hash. Reprocessing cache
+# entries does not silently replace the sample.
+_PLYMOUTH_SAMPLE = (
+    ("mando_fora", 119, "fixture:1723", "0aadf3804aaa6c7a755938ad7dc68bf7b06049acf18c2e8bc12c6fcd40a1b7b7"),
+    ("mando_casa", 113, "fixture:1707", "157adf7cf4ac139b1bef75ebc767c8d83eeb9eee6b2a51f555b01686ab7cec21"),
+    ("goleiro", 119, "fixture:1723:player:242289", "dcd3fa73e1283e7611f504f7e74e4d804c016a6d5aecb2a5171d5dc7c5c87abb"),
+    ("poucos_minutos", 77, "fixture:1506:player:199960", "21df4520bcb293b5419d4c0e0d7a23f46fb1395d0de0b74926126fa793d17761"),
+    ("base", 121, "youth_development:460025", "0da9b0fa8affc8e38a0cdf8bf34b5f5df545a2f1f1506abf290ec6f7cbcb2e43"),
+)
+
+
+def replay_report(payload: dict[str, Any]) -> dict[str, Any]:
+    """Validate stored claims against their original facts, without consulting a model."""
+    report, facts = payload.get("report") or {}, payload.get("fact_catalog") or []
+    mode = payload.get("mode") or ""
+    match = next((fact["value"] for fact in facts if fact["id"] == "match"), {})
+    context = {"mode": mode, "facts": facts, "managed_team": match.get(match.get("managed_team_side"))}
+    valid_ids = {str(fact["id"]) for fact in facts}
+    kept, replay_rejections, recorded_reasons = Counter(), Counter(), Counter()
+    rows = [("summary", report.get("summary"))]
+    rows.extend((key, item) for key in _SECTIONS for item in report.get(key) or [])
+    for section, item in rows:
+        if not isinstance(item, dict):
+            continue
+        if item.get("model_generated") is False:
+            kept["deterministic"] += 1
+            continue
+        kept["stored_model_items"] += 1
+        reasons: list[str] = []
+        if _validate_report_item(context, mode, deepcopy(item), valid_ids, section, reasons):
+            kept["replayed_pass"] += 1
+            kept["interpretations" if item["kind"] in {"inference", "hypothesis"} else "facts"] += 1
+        else:
+            replay_rejections.update(reasons)
+    for item in (payload.get("validation") or {}).get("rejected_claim_details") or []:
+        recorded_reasons.update(item.get("reasons") or [])
+        if "duplicate_claim" in (item.get("reasons") or []):
+            kept["original_duplicate"] += 1
+            continue
+        # Older entries stored only text and reasons. Never supply invented
+        # evidence references just to make those old claims replayable.
+        if not all(field in item for field in ("kind", "fact_refs")):
+            kept["original_rejected_without_metadata"] += 1
+        else:
+            reasons = []
+            accepted = _validate_report_item(context, mode, deepcopy(item), valid_ids, item.get("section"), reasons)
+            kept["original_rejected_now_pass" if accepted else "original_rejected_still_fail"] += 1
+    return {"counts": dict(kept), "replay_rejections": dict(replay_rejections),
+            "original_rejection_reasons": dict(recorded_reasons)}
+
+
+def audit_plymouth_sample(conn: sqlite3.Connection, career_id: int) -> dict[str, Any]:
+    rows = []
+    for label, snapshot, scope, source_hash in _PLYMOUTH_SAMPLE:
+        stored = conn.execute(
+            """SELECT model,payload_json FROM technical_commission_report_cache
+             WHERE career_id=? AND snapshot_id=? AND scope_key=? AND source_hash=?""",
+            (career_id, snapshot, scope, source_hash),
+        ).fetchone()
+        info = {"case": label, "snapshot_id": snapshot, "scope": scope}
+        if not stored:
+            rows.append({**info, "status": "pinned_report_missing"})
+        else:
+            payload = json.loads(stored["payload_json"])
+            rows.append({**info, "model": stored["model"], **replay_report(payload)})
+    try:
+        context, _, scope = _briefing_facts(conn, career_id, 119, "match", 305786, None, language_override="pt-BR")
+        rows.append({"case": "partida_basica", "snapshot_id": 119, "scope": scope,
+                     "has_matchstats": any(fact["id"] == "matchstats" for fact in context["facts"]),
+                     "deterministic_summary": _deterministic_report_summary(context)})
+    except ValueError as error:
+        rows.append({"case": "partida_basica", "status": str(error)})
+    return {"career_id": career_id, "cases": rows}
+
+
+def _open_read_only(db_path: Path, immutable: bool = False) -> sqlite3.Connection:
+    if not db_path.is_file():
+        raise FileNotFoundError(db_path)
+    wal = db_path.with_name(db_path.name + "-wal")
+    if immutable and wal.exists() and wal.stat().st_size:
+        raise ValueError("Immutable audit requires a checkpointed database without pending WAL writes.")
+    conn = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro" + ("&immutable=1" if immutable else ""), uri=True)
+    conn.row_factory = sqlite3.Row
+    return conn
 
 
 def evaluate_report(payload: dict[str, Any]) -> dict[str, Any]:
@@ -72,13 +159,8 @@ def evaluate_report(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def audit_database(db_path: Path, career_id: int | None = None,
-                   limit: int = 5000) -> dict[str, Any]:
-    if not db_path.is_file():
-        raise FileNotFoundError(db_path)
-    # The URI is opened in SQLite mode=ro. Never mutate a user career.
-    uri = "file:" + db_path.resolve().as_posix() + "?mode=ro"
-    con = sqlite3.connect(uri, uri=True)
-    con.row_factory = sqlite3.Row
+                   limit: int = 5000, *, immutable: bool = False) -> dict[str, Any]:
+    con = _open_read_only(db_path, immutable)
     try:
         table = con.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='technical_commission_report_cache'"
@@ -130,9 +212,16 @@ def main() -> None:
     parser.add_argument("--db", type=Path, required=True, help="SQLite file (opened read-only)")
     parser.add_argument("--career-id", type=int, default=None)
     parser.add_argument("--limit", type=int, default=5000)
+    parser.add_argument("--plymouth-sample", action="store_true", help="Replay the pinned Plymouth v37 sample.")
+    parser.add_argument("--immutable", action="store_true", help="Open a checkpointed database with no WAL writes.")
     args = parser.parse_args()
-    print(json.dumps(audit_database(args.db, args.career_id, max(1, args.limit)),
-                     ensure_ascii=False, indent=2))
+    if args.plymouth_sample:
+        from contextlib import closing
+        with closing(_open_read_only(args.db, args.immutable)) as conn:
+            result = audit_plymouth_sample(conn, args.career_id or 1)
+    else:
+        result = audit_database(args.db, args.career_id, max(1, args.limit), immutable=args.immutable)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

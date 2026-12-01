@@ -788,6 +788,8 @@ async function render(resetScroll = true, restore) {
             displayedHistoryEntry.snapshotId = state.snapshotId;
         if (restore)
             restoreHistoryPosition(restore);
+        else
+            focusReportEvidence(state.routeData);
     }
     catch (error) {
         if (isCurrent())
@@ -1137,7 +1139,7 @@ function technicalCommission(d, reportCache = null) {
     const identity = d.team_identity || {}, tm = identity.metrics || {}, cached = reportCache?.result || {};
     const profileRows = (identity.opponent_profiles || []).map((item) => `<div class="commission-profile-card"><strong>${esc(item.opponent_profile)}</strong><span>${item.reading === "maior_facilidade_observada" ? "Melhor desempenho" : item.reading === "maior_dificuldade_observada" ? "Maior dificuldade" : "Sem comparação"}</span><small>${num(item.matches)} jogos · ${num(item.points_per_match, 2)} pts/jogo · saldo ${num(item.goal_difference_per_match, 2)}/jogo</small></div>`).join("");
     const reportState = reportCache?.state || "missing";
-    const reportSummary = reportState === "ready" ? commissionReportMarkup({ ...cached, cached: true }) : "";
+    const reportSummary = reportState === "ready" ? commissionReportMarkup({ ...cached, cached: true }, Number(d.snapshot_id)) : "";
     const retroactiveBatch = `<section class="card pad commission-retroactive"><div class="card-title-row"><div><h3 class="card-title">${tr("retroTitle")}</h3><p class="chart-note">${tr("retroHelp")}</p></div><button class="button primary" data-retroactive-reports data-season-index="${num(d.selectedSeasonIndex)}">${tr("retroStart")}</button></div><div data-retroactive-progress class="commission-report-output" aria-live="polite"></div></section>`;
     const p2Language = atlasLanguage();
     const p2Words = p2Language === "en-GB" ? {
@@ -1553,6 +1555,7 @@ const temporalLabels = {
     timeline: ["Trajetória do time", "Team timeline", "Trayectoria del equipo"],
     timelineNote: ["Meses com partidas concluídas", "Months with completed matches", "Meses con partidos finalizados"],
     coverage: ["Cobertura por partida", "Match coverage", "Cobertura por partido"],
+    source: ["Fontes", "Sources", "Fuentes"],
     fixtures: ["Partidas do recorte", "Matches in this period", "Partidos del período"],
     date: ["Data", "Date", "Fecha"],
     opponent: ["Adversário", "Opponent", "Rival"],
@@ -1572,6 +1575,16 @@ const temporalLabels = {
     players: ["atletas", "players", "jugadores"],
     squadNote: ["Minutos e notas cobrem as atuações registradas. O GER e o potencial vêm do último snapshot disponível de cada mês.", "Minutes and ratings cover recorded appearances. OVR and potential use the last available snapshot for each month.", "Los minutos y notas cubren actuaciones registradas. La media y el potencial usan el último snapshot disponible de cada mes."],
     playerCoverage: ["Gols e assistências indicam jogos com a métrica disponível sobre exports vinculados.", "Goals and assists show matches with the metric available out of linked exports.", "Goles y asistencias muestran partidos con la métrica disponible sobre exports vinculados."],
+    individualStats: ["Estatísticas individuais", "Individual statistics", "Estadísticas individuales"],
+    metricPeriod: ["Recorte das estatísticas", "Statistics period", "Período de estadísticas"],
+    currentPeriod: ["Recorte completo", "Entire selected period", "Período completo"],
+    playerFixtures: ["Atuações registradas", "Recorded appearances", "Actuaciones registradas"],
+    metricsHelp: ["A fração indica jogos com a métrica sobre as atuações registradas. Taxas são calculadas a partir dos totais do mesmo conjunto de jogos.", "Fractions show matches with the metric out of recorded appearances. Rates use totals from the same set of matches.", "La fracción indica partidos con la métrica sobre las actuaciones registradas. Las tasas se calculan con los totales del mismo conjunto de partidos."],
+    missingIndividual: ["Nenhuma estatística individual detalhada registrada neste recorte.", "No detailed individual statistics recorded in this period.", "Sin estadísticas individuales detalladas registradas en este período."],
+    saveFile: ["Arquivo da carreira", "Career file", "Archivo de carrera"],
+    snapshotDelta: ["Diferença entre snapshots", "Snapshot difference", "Diferencia entre snapshots"],
+    goalkeeperContext: ["Contexto do goleiro", "Goalkeeper context", "Contexto del portero"],
+    goalkeeperHelp: ["Chutes do rival só entram nos jogos com atribuição verificada. O xG contra descreve as chances do adversário.", "Opponent shots only count in matches with verified attribution. Opponent xG describes the opposition's chances.", "Solo se cuentan los tiros del rival en partidos con atribución verificada. El xG rival describe sus ocasiones."],
     minutes: ["Minutos (jogos)", "Minutes (matches)", "Minutos (partidos)"],
     rating: ["Nota média (jogos)", "Avg. rating (matches)", "Nota media (partidos)"],
     overall: ["GER", "OVR", "Media"],
@@ -1630,7 +1643,7 @@ async function renderTemporalSeasonReport(isCurrent) {
     const context = temporalContext?.key === key ? temporalContext : null;
     const cutMonth = snapshot.career_date.slice(0, 7);
     const selection = context?.selection ?? temporalSemester(cutMonth);
-    temporalContext = { key, selection, search: context?.search ?? "" };
+    temporalContext = { key, selection, search: context?.search ?? "", metricMonths: context?.metricMonths };
     const params = new URLSearchParams({
         season_index: String(snapshot.season_index), snapshot_id: String(snapshot.id),
     });
@@ -1691,6 +1704,7 @@ async function renderTemporalSeasonReport(isCurrent) {
     const actions = `<button class="button primary" data-temporal-export>${temporalText("download")}</button>`;
     shell(`${report.teamName} · ${dateText(report.snapshotCareerDate)}${cutNotice}`, body, actions, controls);
     bindTemporalReport(selection, available, cutMonth, setSelection, url);
+    bindTemporalPlayerStatistics(report);
 }
 function temporalControls(selection, months, cutMonth) {
     const semesters = [...new Map([...months, cutMonth].map(month => {
@@ -1858,7 +1872,7 @@ function temporalBody(report) {
             <summary class="card-header"><h2>${temporalText("fixtures")}</h2><span>${num(games.length)}</span></summary>
             ${temporalFixtures(games)}
         </details>
-        ${temporalSquad(months)}
+        ${temporalSquad(report)}
     </div>`;
 }
 function temporalFixtures(games) {
@@ -1887,9 +1901,9 @@ function temporalCategory(category) {
     return labels[category]?.[atlasLanguage() === "en-GB" ? 1 : atlasLanguage() === "es-ES" ? 2 : 0]
         || category || temporalText("noData");
 }
-function temporalSquad(months) {
+function temporalSquad(report) {
     const series = new Map();
-    for (const month of months) {
+    for (const month of report.months) {
         for (const player of month.players) {
             const history = series.get(player.playerEaId) ?? [];
             history.push({ month: month.month, player });
@@ -1903,11 +1917,13 @@ function temporalSquad(months) {
         const rated = history.filter(row => row.player.averageRating != null);
         const ratedMatches = rated.reduce((total, row) => total + row.player.matchesWithRating, 0);
         const rating = ratedMatches ? rated.reduce((total, row) => total + (row.player.averageRating ?? 0) * row.player.matchesWithRating, 0) / ratedMatches : null;
-        return { history, last, minutes, rating, ratedMatches };
+        const stats = report.playerStatistics?.[last.playerEaId];
+        return { history, last, minutes: stats?.minutes ?? minutes, rating: stats?.averageRating ?? rating,
+            ratedMatches: stats?.matchesWithRating ?? ratedMatches };
     }).sort((a, b) => (b.minutes ?? -1) - (a.minutes ?? -1) || a.last.name.localeCompare(b.last.name, atlasLanguage()));
     const metrics = (player, key) => {
-        const value = player.detailedStats[key];
-        return value == null ? temporalText("noData") : `${num(value)} <small>(${num(player.detailedCoverage[key])}/${num(player.detailedMatches)})</small>`;
+        const value = player.detailedStats?.[key];
+        return value == null ? temporalText("noData") : `${num(value)} <small>(${num(player.detailedCoverage?.[key])}/${num(player.detailedMatches)})</small>`;
     };
     const players = roster.map(({ history, last, minutes, rating, ratedMatches }) => {
         const rows = history.map(({ month, player }) => `<tr>
@@ -1918,7 +1934,7 @@ function temporalSquad(months) {
             <td class="num">${temporalNumber(player.averageRating, 2)} <small>(${num(player.matchesWithRating)})</small></td>
             <td class="num">${metrics(player, "npk_goals")}</td><td class="num">${metrics(player, "assists")}</td>
         </tr>`);
-        return `<details class="story-player" data-history-detail="player-${last.playerEaId}" data-temporal-player="${esc(`${last.name} ${last.playerEaId} ${temporalCategory(last.category)} ${last.position || ""}`)}">
+        return `<details class="story-player" data-history-detail="player-${last.playerEaId}" data-temporal-player-id="${last.playerEaId}" data-temporal-player="${esc(`${last.name} ${last.playerEaId} ${temporalCategory(last.category)} ${last.position || ""}`)}">
             <summary><span><strong>${esc(last.name)}</strong><small>${esc(temporalCategory(last.category))} · ${esc(last.position || temporalText("noData"))}</small></span>
                 <span>${temporalNumber(minutes)} min · ${temporalNumber(rating, 2)} (${num(ratedMatches)})</span></summary>
             <div class="story-player-body"><div>${playerLink(last.playerEaId, last.name)}</div>
@@ -1928,6 +1944,7 @@ function temporalSquad(months) {
             { label: temporalText("minutes"), cls: "num" }, { label: temporalText("rating"), cls: "num" },
             { label: temporalText("playerGoals"), cls: "num" }, { label: temporalText("assists"), cls: "num" },
         ].map(header => ({ ...header, sortable: false })), rows)}
+                <div data-temporal-player-stats></div>
             </div>
         </details>`;
     }).join("");
@@ -1937,6 +1954,149 @@ function temporalSquad(months) {
         <div class="story-report-controls"><input type="search" data-temporal-search placeholder="${temporalText("search")}" aria-label="${temporalText("search")}"></div>
         <div class="story-player-list">${players || `<p class="muted">${temporalText("noPlayers")}</p>`}</div>
     </section>`;
+}
+const reportMetricNamesPt = {
+    goals_derived: "Gols", npk_goals: "Gols sem pênalti", assists: "Assistências", shots: "Finalizações",
+    shots_on_target: "No alvo", shots_off_target_derived: "Fora do alvo", shots_blocked: "Chutes bloqueados",
+    shot_on_target_pct: "Precisão das finalizações", key_passes: "Passes-chave", fk_goals: "Gols de falta",
+    pk_goals: "Gols de pênalti", offsides: "Impedimentos", corners_won: "Escanteios ganhos",
+    passes: "Passes", passes_completed: "Passes certos", pass_accuracy_pct_derived: "Precisão de passe",
+    passes_under_pressure: "Passes sob pressão", passes_completed_under_pressure: "Passes certos sob pressão",
+    pressure_pass_accuracy_pct: "Precisão sob pressão", crosses_attempted: "Cruzamentos",
+    crosses_delivered: "Cruzamentos certos", cross_success_pct_derived: "Precisão de cruzamento",
+    dribbles: "Dribles", dribbles_completed: "Dribles certos", dribble_success_pct_derived: "Sucesso em dribles",
+    skillmove_beats: "Dribles com habilidade", nutmegs: "Canetas", possession_won: "Posse recuperada",
+    possession_lost: "Posse perdida", possession_balance: "Saldo de posse", beaten_by_opponent: "Driblado pelo adversário",
+    beat_with_pass: "Superado por passe", tackles: "Desarmes", stand_tackles: "Botes em pé",
+    stand_tackles_won: "Botes em pé certos", stand_tackle_success_pct_derived: "Sucesso em botes em pé",
+    slide_tackles: "Carrinhos", slide_tackles_won: "Carrinhos certos", slide_tackle_success_pct_derived: "Sucesso em carrinhos",
+    interceptions: "Interceptações", blocks: "Bloqueios defensivos", clearances: "Afastamentos",
+    offense_duels_attempted: "Duelos ofensivos", offense_duels_won: "Duelos ofensivos ganhos",
+    offense_duel_success_pct_derived: "Sucesso em duelos ofensivos", defense_duels_attempted: "Duelos defensivos",
+    defense_duels_won: "Duelos defensivos ganhos", defense_duel_success_pct_derived: "Sucesso em duelos defensivos",
+    aerial_duels_attempted: "Duelos aéreos", aerial_duels_won: "Duelos aéreos ganhos",
+    aerial_duel_success_pct_derived: "Sucesso em duelos aéreos", combined_duel_success_pct: "Sucesso em duelos",
+    fouls_committed: "Faltas cometidas", fouls_won: "Faltas sofridas", yellow_card_events: "Amarelos",
+    red_dismissals: "Expulsões", penalties_committed: "Pênaltis cometidos", penalties_won: "Pênaltis sofridos",
+    saves: "Defesas", shots_against: "Chutes enfrentados", saving_shots_on_target: "Chutes no alvo enfrentados",
+    save_success_pct_derived: "Percentual de defesas", penalty_saves: "Defesas de pênalti",
+    shootout_saves: "Defesas em disputa de pênaltis", punches: "Socos na bola", dives_at_feet: "Saídas aos pés",
+    saving_crosses: "Cruzamentos interceptados", goals_conceded: "Gols sofridos", xg_per_shot: "NPK-xG por chute",
+    xg_plus_xa_per90: "NPK-xG + xA por 90 min",
+};
+function reportStatGroups(values, total) {
+    const pt = atlasLanguage() === "pt-BR";
+    const es = atlasLanguage() === "es-ES";
+    const sectionNames = pt ? ["Ataque e criação", "Drible e posse", "Defesa", "Duelos", "Disciplina", "Goleiro"]
+        : es ? ["Ataque y creación", "Regates y posesión", "Defensa", "Duelos", "Disciplina", "Portería"] : [];
+    const passing = matchPassingLabels();
+    const groupExtras = [
+        ["npk_goals", "shot_on_target_pct", "xg_per_shot", "xg_plus_xa_per90"], ["possession_balance"],
+        [], ["combined_duel_success_pct"], [], [],
+    ];
+    const groups = detailedStatGroups.map((group, index) => ({ label: sectionNames[index] || group.label,
+        keys: [...group.keys, ...groupExtras[index]] }));
+    groups.splice(1, 0, { label: passing.group,
+        keys: [...detailedPassingKeys, "pressure_pass_accuracy_pct", ...extraPlayerPassingKeys] });
+    const displayed = new Set(groups.flatMap(group => group.keys));
+    groups.push({ label: pt ? "Outros indicadores" : es ? "Otros indicadores" : "Other metrics",
+        keys: Object.keys(values.values).filter(key => key !== "minutes_played" && !displayed.has(key)) });
+    const labels = { ...detailedStatLabels, ...passing.metrics, ...(pt ? reportMetricNamesPt : {}) };
+    return groups.map(group => {
+        const rows = group.keys.filter(key => values.values[key] != null).map(key => {
+            const value = key === "xg_per_shot" ? num(values.values[key], 3) : detailedStatText(key, values.values[key]);
+            return `<div data-player-metric="${esc(key)}"><span>${esc(labels[key] || key.replaceAll("_", " "))}</span>
+                <strong>${value}${total === undefined ? "" : ` <small>(${num(values.coverage[key])}/${num(total)})</small>`}</strong></div>`;
+        });
+        return rows.length ? `<section class="detailed-stat-group"><h4>${esc(group.label)}</h4>${rows.join("")}</section>` : "";
+    }).join("");
+}
+function reportGoalkeeperMarkup(stats, total) {
+    if (!stats)
+        return "";
+    const language = atlasLanguage();
+    const words = language === "pt-BR" ? ["Defesas / chutes do rival no alvo", "Defesas por 90", "Gols sofridos por 90"]
+        : language === "es-ES" ? ["Paradas / tiros a puerta del rival", "Paradas por 90", "Goles encajados por 90"]
+            : ["Saves / opponent shots on target", "Saves per 90", "Goals conceded per 90"];
+    const metrics = [
+        { value: stats.saveRatePct, count: stats.sample.saveRate, name: words[0], suffix: " %" },
+        { value: stats.savesPer90, count: stats.sample.savesPer90, name: words[1], suffix: "" },
+        { value: stats.goalsConcededPer90, count: stats.sample.goalsConceded, name: words[2], suffix: "" },
+        { value: stats.goalsPrevented, count: stats.sample.goalsPrevented, name: "xGA − GA", suffix: "" },
+        { value: stats.goalsPreventedPer90, count: stats.sample.goalsPrevented, name: "xGA − GA / 90", suffix: "" },
+    ];
+    const rows = metrics.filter(metric => metric.value != null).map(metric => `<div><span>${esc(metric.name)}</span>
+        <strong>${num(metric.value, 2)}${metric.suffix}${total === undefined ? "" : ` <small>(${num(metric.count)}/${num(total)})</small>`}</strong></div>`);
+    return rows.length ? `<div class="detailed-stat-groups"><section class="detailed-stat-group"><h4>${temporalText("goalkeeperContext")}</h4>
+        <p class="muted">${temporalText("goalkeeperHelp")}</p>${rows.join("")}</section></div>` : "";
+}
+function temporalPlayerStatisticsMarkup(stats, playerId) {
+    const source = (values, name) => {
+        if (!values)
+            return "";
+        const groups = reportStatGroups(values, stats.appearances);
+        return groups ? `<div><h4>${esc(name)} <small>(${num(values.matches)}/${num(stats.appearances)})</small></h4>
+            <div class="detailed-stat-groups">${groups}</div></div>` : "";
+    };
+    const blocks = source(stats.matchStats, "MatchStats") + reportGoalkeeperMarkup(stats.goalkeeperContext, stats.appearances)
+        + source(stats.careerFile, temporalText("saveFile")) + source(stats.officialDeltas, temporalText("snapshotDelta"));
+    const fixtures = stats.fixtures.map(game => `<tr><td>${dateText(game.date)}</td>
+        <td><button type="button" class="entity-link" data-match="${game.fixtureId}" data-evidence-section="appearance"
+        ${game.observationSnapshotId ? `data-observation-snapshot="${Number(game.observationSnapshotId)}"` : ""}
+        data-evidence-player="${playerId}">${esc(game.opponent || temporalText("noData"))}</button>
+        ${game.competition ? `<small class="table-subline">${esc(game.competition)}</small>` : ""}</td>
+        <td>${esc(game.position || temporalText("noData"))}</td>
+        <td class="num">${appearanceValue(game.historyMinutes ?? null, game.detailedMinutes ?? game.minutes, 0)}</td>
+        <td class="num">${appearanceValue(game.historyRating ?? null, game.detailedRating ?? game.rating, 1)}</td>
+        <td>${[game.hasMatchStats && "MatchStats", game.hasCareerFile && temporalText("saveFile"),
+        game.hasOfficialDelta && temporalText("snapshotDelta")].filter(Boolean).join(" · ") || temporalText("noData")}</td></tr>`);
+    return `<p class="chart-note">${temporalText("metricsHelp")}</p>${blocks || `<p class="muted">${temporalText("missingIndividual")}</p>`}
+        ${fixtures.length ? `<h4>${temporalText("playerFixtures")}</h4>${table([
+        { label: temporalText("date") }, { label: temporalText("opponent") }, { label: tr("matchPosition") }, { label: temporalText("minutes"), cls: "num" },
+        { label: temporalText("rating"), cls: "num" }, { label: temporalText("source") },
+    ].map(column => ({ ...column, sortable: false })), fixtures)}` : ""}`;
+}
+function bindTemporalPlayerStatistics(report) {
+    for (const card of $$("[data-temporal-player-id]", content)) {
+        const id = Number(card.dataset.temporalPlayerId);
+        const total = report.playerStatistics?.[id];
+        const host = card.querySelector("[data-temporal-player-stats]");
+        if (!host || !total)
+            continue;
+        const populate = () => {
+            if (host.firstElementChild)
+                return;
+            const available = new Map([["", total]]);
+            for (const month of report.months) {
+                const metrics = month.players.find(player => player.playerEaId === id)?.statistics;
+                if (metrics)
+                    available.set(month.month, metrics);
+            }
+            const saved = temporalContext?.metricMonths?.[id] ?? "";
+            const selected = available.has(saved) ? saved : "";
+            host.innerHTML = `<div class="card-title-row"><h3>${temporalText("individualStats")}</h3>
+                ${available.size > 2 ? `<label class="page-filter"><span>${temporalText("metricPeriod")}</span><select>
+                ${[...available.keys()].map(key => temporalOption(key, key ? temporalMonthLabel(key) : temporalText("currentPeriod"), selected)).join("")}
+                </select></label>` : ""}</div><div data-player-metrics-content></div>`;
+            const target = host.querySelector("[data-player-metrics-content]");
+            const show = (key) => {
+                target.innerHTML = temporalPlayerStatisticsMarkup(available.get(key) || total, id);
+                bindPlayerAndMatchLinks(target);
+            };
+            show(selected);
+            const picker = host.querySelector("select");
+            if (picker)
+                picker.onchange = () => {
+                    if (temporalContext)
+                        temporalContext = { ...temporalContext, metricMonths: { ...temporalContext.metricMonths, [id]: picker.value } };
+                    show(picker.value);
+                };
+        };
+        card.ontoggle = () => { if (card.open)
+            populate(); };
+        if (state.history[state.historyIndex]?.details?.includes(card.dataset.historyDetail || ""))
+            populate();
+    }
 }
 async function renderMatchCenter(isCurrent) {
     const d = await api(`/api/snapshots/${state.snapshotId}/matches`);
@@ -2415,7 +2575,7 @@ async function renderMatch(isCurrent) {
     }
     const detailed = d.detailedStats || {}, hasDetailed = !!detailed.available;
     const stadiumSection = matchStadiumMarkup(d);
-    const hero = `<section class="card fixture-hero"><div class="fixture-meta"><span class="inline-identity">${identityLogo(d.competitionIdentity, m.competition_name, "inline-logo")}${competitionLink(m.competition_object_id, m.competition_name)}</span> · ${m.is_completed ? "COMPLETED" : matchHistoryLabels().scheduled}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(d.homeIdentity, m.home_team_name, "fixture-club-logo")}<h2>${clubLink(m.home_team_ea_id, m.home_team_name)}</h2></div><div class="fixture-score">${m.is_completed ? `${num(m.home_score)} : ${num(m.away_score)}` : "VS"}<small>${m.home_penalties != null || m.away_penalties != null ? `Penalty shoot-out ${num(m.home_penalties)}:${num(m.away_penalties)}` : esc(m.managed_team_result || "")}</small></div><div class="fixture-club">${identityLogo(d.awayIdentity, m.away_team_name, "fixture-club-logo")}<h2>${clubLink(m.away_team_ea_id, m.away_team_name)}</h2></div></div></section>`;
+    const hero = `<section class="card fixture-hero" id="p0-match-result"><div class="fixture-meta"><span class="inline-identity">${identityLogo(d.competitionIdentity, m.competition_name, "inline-logo")}${competitionLink(m.competition_object_id, m.competition_name)}</span> · ${m.is_completed ? "COMPLETED" : matchHistoryLabels().scheduled}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(d.homeIdentity, m.home_team_name, "fixture-club-logo")}<h2>${clubLink(m.home_team_ea_id, m.home_team_name)}</h2></div><div class="fixture-score">${m.is_completed ? `${num(m.home_score)} : ${num(m.away_score)}` : "VS"}<small>${m.home_penalties != null || m.away_penalties != null ? `Penalty shoot-out ${num(m.home_penalties)}:${num(m.away_penalties)}` : esc(m.managed_team_result || "")}</small></div><div class="fixture-club">${identityLogo(d.awayIdentity, m.away_team_name, "fixture-club-logo")}<h2>${clubLink(m.away_team_ea_id, m.away_team_name)}</h2></div></div></section>`;
     const teamById = new Map((detailed.teams || []).map((t) => [Number(t.teamEaId), t]));
     const savedTeamStats = d.saveShootingDefendingFallback;
     const homeStats = teamById.get(Number(m.home_team_ea_id))?.stats || savedTeamStats?.home || {};
@@ -2480,7 +2640,7 @@ async function renderMatch(isCurrent) {
         const savedSourceBadges = [s.source ? statusBadge("Snapshot-Delta", "blue") : "",
             p.saveShootingDefending ? statusBadge(savedStatsLabels.file, "blue") : ""].filter(Boolean).join(" ");
         const sourceBadge = detailedRow ? statusBadge("FC26 Detail", "good") : savedSourceBadges || statusBadge(p.join_status || "Direct");
-        return `<tr>
+        return `<tr data-match-performance-player="${rawId(p.player_ea_id)}">
         <td><div class="player-line">${playerPortrait(p.media, p.display_name, "table-portrait")}<div class="player-line-copy">${playerLink(p.player_ea_id, p.display_name)}${detailedPlayerDrawer(p, m.is_completed && participants.has(Number(p.player_ea_id)) ? sportReportControl("match_player", Number(snapshotId), Number(m.fixture_id), Number(p.player_ea_id)) : "", goalkeeperContextFor(p), eventNames)}</div></div></td>
         <td class="center" data-sort="${positionOrder(observedPosition ?? p.primary_position, p.primary_position_id)}">${observedPosition ? `${positionBadge(observedPosition)}<small class="match-position-source">FC26 record</small>` : `${positionBadge(p.primary_position)}<small class="match-position-source">Registered · match N/D</small>`}</td>
         <td class="num" data-sort="${rawNumber(p.minutes_played ?? s.minutes_played)}">${appearanceValue(p.minutes_played, s.minutes_played, 0)}</td>
@@ -2549,7 +2709,7 @@ async function renderMatch(isCurrent) {
     const p0HistoricalTable = hasDetailed && p0History && Number(p0History.lookback_matches || 0) > 0
         ? `<div class="match-p0-table-scroll"><table class="match-p0-context-table"><thead><tr><th scope="col">${esc(p0T.indicator)}</th><th scope="col">${esc(p0T.match)}</th><th scope="col">${esc(p0T.last5)} (${num((p0History.recent_five || []).length)})</th><th scope="col">${esc(p0T.season)} (${num(p0History.lookback_matches)})</th></tr></thead><tbody>${p0HistoricalIndicators.map(item => `<tr><th scope="row">${esc(item.label)}</th><td>${num(p0ManagedStats[item.key], item.digits)}</td><td>${num(p0LastFiveAverages[item.key], item.digits)}</td><td>${num(p0SeasonAverages[item.key], item.digits)}</td></tr>`).join("")}</tbody></table></div>`
         : `<p class="match-p0-empty muted">${esc(p0T.noHistory)}</p>`;
-    const p0ContextPanel = `<section class="card match-p0-context"><header class="card-header"><div><h2>${esc(p0T.context)}</h2><p>${esc(p0T.contextNote)}</p></div></header>${p0HistoricalTable}</section>`;
+    const p0ContextPanel = `<section class="card match-p0-context" id="p0-match-context"><header class="card-header"><div><h2>${esc(p0T.context)}</h2><p>${esc(p0T.contextNote)}</p></div></header>${p0HistoricalTable}</section>`;
     const p0HighestRating = ownPlayers.filter((p) => (p.rating ?? p.detailedStats?.game_rating) != null).sort((a, b) => Number(b.rating ?? b.detailedStats?.game_rating) - Number(a.rating ?? a.detailedStats?.game_rating))[0];
     const p0HighestXg = ownPlayers.filter((p) => Number(p.detailedStats?.npk_expected_goals || 0) > 0).sort((a, b) => Number(b.detailedStats.npk_expected_goals) - Number(a.detailedStats.npk_expected_goals))[0];
     const p0HighestWon = ownPlayers.filter((p) => p.detailedStats?.possession_won != null).sort((a, b) => Number(b.detailedStats.possession_won) - Number(a.detailedStats.possession_won))[0];
@@ -2567,7 +2727,7 @@ async function renderMatch(isCurrent) {
       ${p0Navigation}${p0QuickStats}
       <section id="p0-match-players" class="card match-performance-section"><header class="card-header"><div><h2>Player performances</h2><p>${hasDetailed ? "Direct FC26 match data for exported participants" : "Detailed MatchStats unavailable; ratings and conservative snapshot reconstruction are shown when recorded"}</p></div></header>${participationCoverageMarkup(d.saveParticipationTeamId, m)}${d.performances.length ? performanceBody : `<div class="card-body muted">No player performances were exported for this match.</div>`}</section>
       <div class="match-p0-main"><div class="match-p0-primary" id="p0-match-comparison">${comparison || `<section class="card pad">${esc(p0T.noStats)}</section>`}${p0ContextPanel}</div><aside class="match-p0-secondary">${p0HighlightsPanel}</aside></div>
-      ${events}${matchReportSection}${stadiumSection}<details class="match-p0-fold match-p0-provenance"><summary>${esc(p0T.coverage)}</summary><section class="card pad match-coverage-section"><h3 class="card-title">Data coverage</h3><div class="grid metrics compact">${metric("Match ratings", d.capabilities?.matchRatings ? "Available" : "Partial", "ratings and minutes")}${metric("Detailed FC26 data", hasDetailed ? "Available" : "Not available", hasDetailed ? `${num(detailed.players?.length || 0)} participants` : "snapshot data fallback", hasDetailed ? "green" : "amber")}${metric("Events", hasDetailed ? num(detailed.events?.length || 0) : "–", hasDetailed ? "not chronological · no confirmed minutes" : "no detailed source")}${metric("Link confidence", hasDetailed ? `${num(detailed.linkageConfidence * 100, 0)} %` : "–", "import linkage metadata")}${metric("xG model", hasDetailed ? (homeStats.expected_goals_derived != null || awayStats.expected_goals_derived != null ? "Team-xG + NPK-xG" : "NPK-xG") : "–", hasDetailed ? (homeStats.expected_goals_derived != null || awayStats.expected_goals_derived != null ? "Team-xG = NPK-xG + 0.7 × penalty attempts" : "direct FC26 NPK value") : "")}</div><p class="data-note">${esc(detailed.xgNote || "")} ${esc(detailed.eventTimingNote || "")}</p>${matchSourceAudit(d.savePassingComparison, m, d.performances, "passing")}${matchSourceAudit(d.saveShootingDefendingComparison, m, d.performances, "shootingDefending")}${matchEvidenceMarkup(d.evidence)}</section></details>
+      ${events}${matchReportSection}${stadiumSection}<details class="match-p0-fold match-p0-provenance" id="p0-match-coverage" data-history-detail="match-coverage"><summary>${esc(p0T.coverage)}</summary><section class="card pad match-coverage-section"><h3 class="card-title">Data coverage</h3><div class="grid metrics compact">${metric("Match ratings", d.capabilities?.matchRatings ? "Available" : "Partial", "ratings and minutes")}${metric("Detailed FC26 data", hasDetailed ? "Available" : "Not available", hasDetailed ? `${num(detailed.players?.length || 0)} participants` : "snapshot data fallback", hasDetailed ? "green" : "amber")}${metric("Events", hasDetailed ? num(detailed.events?.length || 0) : "–", hasDetailed ? "not chronological · no confirmed minutes" : "no detailed source")}${metric("Link confidence", hasDetailed ? `${num(detailed.linkageConfidence * 100, 0)} %` : "–", "import linkage metadata")}${metric("xG model", hasDetailed ? (homeStats.expected_goals_derived != null || awayStats.expected_goals_derived != null ? "Team-xG + NPK-xG" : "NPK-xG") : "–", hasDetailed ? (homeStats.expected_goals_derived != null || awayStats.expected_goals_derived != null ? "Team-xG = NPK-xG + 0.7 × penalty attempts" : "direct FC26 NPK value") : "")}</div><p class="data-note">${esc(detailed.xgNote || "")} ${esc(detailed.eventTimingNote || "")}</p>${matchSourceAudit(d.savePassingComparison, m, d.performances, "passing")}${matchSourceAudit(d.saveShootingDefendingComparison, m, d.performances, "shootingDefending")}${matchEvidenceMarkup(d.evidence)}</section></details>
     </div>`;
     $$("[data-match-performance-team]", content).forEach((button) => button.onclick = () => {
         const key = button.dataset.matchPerformanceTeam;
@@ -4332,25 +4492,124 @@ function applyClubAliasLocally(teamId, displayName) {
     state.careers.forEach((career) => { patch(career, "initial_team_ea_id", "initial_team_name"); patch(career.latestSnapshot, "managed_team_ea_id", "managed_team_name"); });
     state.snapshots.forEach((snapshot) => patch(snapshot, "managed_team_ea_id", "managed_team_name"));
 }
-function commissionReportMarkup(result) {
-    const report = result.report || {}, catalog = new Map((result.fact_catalog || []).map((item) => [item.id, item.label]));
+function commissionEvidenceLinks(result, ids, snapshotId) {
+    const catalog = new Map((result.fact_catalog || []).map((fact) => [fact.id, fact]));
+    const match = catalog.get("match")?.value;
+    const appearance = catalog.get("selected_match_player")?.value;
+    const academy = catalog.get("youth_profile")?.value;
+    return [...new Set(ids || [])].map(id => {
+        const fact = catalog.get(id);
+        const label = esc(fact?.label || id);
+        const section = id === "match" ? "result"
+            : id === "matchstats" ? "comparison"
+                : id === "match_comparisons" ? "context"
+                    : id === "match_evidence" ? "coverage"
+                        : id === "selected_match_player" && rawId(appearance?.player_ea_id) ? "appearance" : "";
+        if (section && rawId(match?.fixture_id)) {
+            const snapshot = rawId(snapshotId);
+            return `<button type="button" class="entity-link" data-match="${Number(match.fixture_id)}"
+                data-evidence-section="${section}" ${snapshot ? `data-observation-snapshot="${snapshot}"` : ""}
+                ${section === "appearance" ? `data-evidence-player="${rawId(appearance.player_ea_id)}"` : ""}>${label}</button>`;
+        }
+        const youthId = rawId(academy?.player_ea_id);
+        if (youthId && ["youth_profile", "youth_trajectory"].includes(id)
+            && (!snapshotId || snapshotId === state.snapshotId)) {
+            return `<button type="button" class="entity-link" data-evidence-youth="${youthId}">${label}</button>`;
+        }
+        return `<span>${label}</span>`;
+    }).join(" · ");
+}
+function focusReportEvidence(data) {
+    const focusTarget = (target) => {
+        if (!target)
+            return;
+        target.tabIndex = -1;
+        target.focus({ preventScroll: true });
+        target.scrollIntoView({ block: "nearest" });
+    };
+    if (data.evidenceSection === "appearance" && rawId(data.evidencePlayerId)) {
+        const detail = $(`[data-history-detail="appearance-${Number(data.evidencePlayerId)}"]`, content);
+        const row = $(`[data-match-performance-player="${Number(data.evidencePlayerId)}"]`, content);
+        const panel = (detail || row)?.closest("[data-match-performance-panel]");
+        if (panel?.hidden && panel.dataset.matchPerformancePanel) {
+            $(`[data-match-performance-team="${CSS.escape(panel.dataset.matchPerformancePanel)}"]`, content)?.click();
+        }
+        if (detail)
+            detail.open = true;
+        focusTarget(detail?.querySelector("summary") || row || $("#p0-match-players", content));
+    }
+    else if (data.evidenceSection === "coverage") {
+        const detail = $("#p0-match-coverage", content);
+        if (detail)
+            detail.open = true;
+        focusTarget(detail?.querySelector("summary") || null);
+    }
+    else if (["result", "comparison", "context"].includes(data.evidenceSection)) {
+        focusTarget($(`#p0-match-${data.evidenceSection}`, content));
+    }
+    else if (rawId(data.evidenceYouthId)) {
+        const detail = $(`[data-history-detail="youth-development-${Number(data.evidenceYouthId)}"]`, content);
+        if (detail)
+            detail.open = true;
+        focusTarget(detail?.querySelector("summary") || null);
+    }
+}
+function commissionPlayerStatisticsBody(player) {
+    const source = (stats, title) => {
+        const groups = reportStatGroups(stats);
+        return groups ? `<h4>${esc(title)}</h4><div class="detailed-stat-groups">${groups}</div>` : "";
+    };
+    return `<p class="data-note">${num(player.minutes)} min · ${tr("matchRating")} ${num(player.rating, 2)}
+        ${player.position ? ` · ${esc(player.position)}` : ""}</p>
+        ${source(player.matchStats, "MatchStats")}${reportGoalkeeperMarkup(player.goalkeeperContext)}${source(player.careerFile, temporalText("saveFile"))}`;
+}
+function commissionPlayerStatisticsMarkup(players = []) {
+    if (!players.length)
+        return "";
+    const playerName = (item) => item.name || `EA ${item.playerEaId}`;
+    return `<details class="report-provenance"><summary>${temporalText("individualStats")}</summary>
+        ${players.length > 1 ? `<label class="page-filter"><span>${temporalText("search")}</span><select data-commission-stat-player>
+            ${players.map(item => `<option value="${item.playerEaId}">${esc([playerName(item), item.team].filter(Boolean).join(" · "))}</option>`).join("")}
+        </select></label>` : `<h4>${esc(playerName(players[0]))}</h4>`}
+        <div data-commission-stat-content>${commissionPlayerStatisticsBody(players[0])}</div></details>`;
+}
+function commissionReportMarkup(result, snapshotId) {
+    const report = result.report || {};
     if (result.mode === "next_match" && report.formation?.players) {
         const context = result.fact_catalog?.find((item) => item.id === "selection_context")?.value;
         const provider = result.model ? `<p class="muted">${esc(result.model)}</p>` : "";
         return suggestedLineupMarkup(report.formation, context, true) + provider;
     }
-    const refs = (ids) => esc((ids || []).map((id) => catalog.get(id) || id).join(" · "));
+    const refs = (ids) => commissionEvidenceLinks(result, ids, snapshotId);
+    const pt = atlasLanguage() === "pt-BR", es = atlasLanguage() === "es-ES";
+    const sourcesLabel = pt ? "Fontes" : es ? "Fuentes" : "Sources";
+    const reportTiming = result.fallback ? "" : result.cached
+        ? (pt ? " · relatório salvo" : es ? " · informe guardado" : " · cached report")
+        : (pt ? " · gerado agora" : es ? " · recién generado" : " · generated now");
     const kindLabel = (kind) => kind === "fact" ? tr("claimFact") : kind === "hypothesis" ? tr("claimHypothesis") : tr("claimInference");
-    const items = (values) => values?.length ? `<ul>${values.map((item) => `<li><span class="commission-claim-kind ${esc(item.kind || "inference")}">${esc(kindLabel(item.kind))}</span> ${esc(item.text)}${item.kind === "hypothesis" && item.limitations ? `<small class="commission-claim-limit">${tr("claimLimit")}: ${esc(item.limitations)}</small>` : ""}<small class="table-subline">Evidence: ${refs(item.fact_refs)}</small></li>`).join("")}</ul>` : "";
+    const items = (values) => values?.length ? `<ul>${values.map((item) => `<li><span class="commission-claim-kind ${esc(item.kind || "inference")}">${esc(kindLabel(item.kind))}</span> ${esc(item.text)}${item.kind === "hypothesis" && item.limitations ? `<small class="commission-claim-limit">${tr("claimLimit")}: ${esc(item.limitations)}</small>` : ""}<small class="table-subline">${sourcesLabel}: ${refs(item.fact_refs)}</small></li>`).join("")}</ul>` : "";
     const list = (values, label) => values?.length ? `<h4>${label}</h4>${items(values)}` : "";
     const note = report.commission_note?.text ? `<p class="commission-note"><strong>${tr("commissionNote")}:</strong> ${esc(report.commission_note.text)}<small>${refs(report.commission_note.fact_refs)}</small></p>` : "";
     const summaryKind = report.summary?.kind || "inference";
-    const provenance = `<details class="report-provenance"><summary>Evidence coverage and validation</summary><small>${num(result.coverage?.previous_linked_matches)} prior linked matches · ${num(result.validation?.accepted_claims)} claims kept · ${num(result.validation?.rejected_claims)} filtered · ${esc(result.validation?.interpretation_quality || tr("interpretationNotScored"))}</small></details>`;
+    const coverage = result.coverage;
+    const evidenceTitle = pt ? "Cobertura e validação" : es ? "Cobertura y validación" : "Evidence coverage and validation";
+    const coverageText = coverage?.detailed_match_statistics === "linked"
+        ? `MatchStats · ${num(coverage.players_with_detailed_rows)} ${pt ? "jogadores" : es ? "jugadores" : "players"}`
+        : result.mode === "youth_development"
+            ? (pt ? "Sem estatísticas e minutos de partidas da Base" : es ? "Sin estadísticas ni minutos de partidos de cantera" : "Academy match statistics and minutes unavailable")
+            : ["match", "match_player"].includes(result.mode) && coverage?.detailed_match_statistics === "unavailable"
+                ? (pt ? "Sem MatchStats vinculado" : es ? "Sin MatchStats vinculado" : "No linked MatchStats") : "";
+    const validationText = result.validation ? `${num(result.validation.accepted_claims)} ${pt ? "aceitas" : es ? "aceptadas" : "accepted"} ·
+        ${num(result.validation.rejected_claims)} ${pt ? "filtradas" : es ? "filtradas" : "filtered"}` : "";
+    const provenanceDetails = [coverageText, validationText].filter(Boolean);
+    const provenance = provenanceDetails.length ? `<details class="report-provenance"><summary>${evidenceTitle}</summary>
+        <small>${provenanceDetails.map(esc).join(" · ")}</small></details>` : "";
     const summarySource = report.summary?.model_generated === false || result.fallback
         ? tr("dataSummary") : String(result.model || tr("commissionReading"));
     const review = result.review_required ? `<p class="data-note">${esc(tr("filteredClaims"))}</p>` : "";
     const providerNote = result.provider_note ? `<p class="data-note">${esc(result.provider_note)}</p>` : "";
-    return `<div class="commission-report-head"><strong>${esc(report.summary?.text || "Report generated.")}</strong><small><span class="commission-claim-kind ${esc(summaryKind)}">${esc(kindLabel(summaryKind))}</span> · ${esc(summarySource)}${report.summary?.model_generated === false && result.model ? ` · ${esc(result.model)}` : ""}${result.cached ? " · cached report" : " · generated now"}<br>Atlas facts: ${refs(report.summary?.fact_refs)}</small></div>${providerNote}${report.summary?.limitations ? `<p class="commission-claim-limit">${tr("claimLimit")}: ${esc(report.summary.limitations)}</p>` : ""}${note}${report.formation ? `<section class="commission-formation"><span>Suggested formation · based on Atlas squad data</span><strong>${esc(report.formation.shape)}</strong><p>${esc(report.formation.reason)}</p><small>Evidence: ${refs(report.formation.fact_refs)}</small></section>` : ""}${list(report.strengths, "Strengths")}${list(report.development_areas, "Development areas")}${list(report.training_suggestions, "Training suggestions")}${list(report.observations, "Observed performance")}${list(report.recommendations, "Staff recommendations")}${review}${provenance}`;
+    const playerStats = commissionPlayerStatisticsMarkup(result.player_statistics);
+    return `<div class="commission-report-head"><strong>${esc(report.summary?.text || "Report generated.")}</strong><small><span class="commission-claim-kind ${esc(summaryKind)}">${esc(kindLabel(summaryKind))}</span> · ${esc(summarySource)}${report.summary?.model_generated === false && result.model ? ` · ${esc(result.model)}` : ""}${reportTiming}<br>${sourcesLabel}: ${refs(report.summary?.fact_refs)}</small></div>${providerNote}${playerStats}${report.summary?.limitations ? `<p class="commission-claim-limit">${tr("claimLimit")}: ${esc(report.summary.limitations)}</p>` : ""}${note}${report.formation ? `<section class="commission-formation"><span>Suggested formation · based on Atlas squad data</span><strong>${esc(report.formation.shape)}</strong><p>${esc(report.formation.reason)}</p><small>${sourcesLabel}: ${refs(report.formation.fact_refs)}</small></section>` : ""}${list(report.strengths, "Strengths")}${list(report.development_areas, "Development areas")}${list(report.training_suggestions, "Training suggestions")}${list(report.observations, "Observed performance")}${list(report.recommendations, "Staff recommendations")}${review}${provenance}`;
 }
 async function openRequestedReport(careerId, scope, checkSaved, visible) {
     const base = `/api/careers/${careerId}/commission`;
@@ -4397,7 +4656,25 @@ function bindPlayerAndMatchLinks(root) {
             data.observationSnapshotId = Number(button.dataset.observationSnapshot);
             data.cutoffSnapshotId = state.snapshotId;
         }
+        if (button.dataset.evidenceSection) {
+            data.evidenceSection = button.dataset.evidenceSection;
+            data.evidencePlayerId = Number(button.dataset.evidencePlayer);
+            const shown = state.routeData.cutoffSnapshotId === state.snapshotId
+                ? state.routeData.observationSnapshotId : state.snapshotId;
+            if (state.route === "match" && Number(state.routeData.id) === data.id
+                && Number(shown) === Number(data.observationSnapshotId || state.snapshotId)) {
+                focusReportEvidence(data);
+                return;
+            }
+        }
         navigate("match", data, true, button);
+    });
+    $$("[data-evidence-youth]", root).forEach(button => button.onclick = () => {
+        const data = { evidenceYouthId: Number(button.dataset.evidenceYouth) };
+        if (state.route === "youth")
+            focusReportEvidence(data);
+        else
+            navigate("youth", data);
     });
 }
 function bindContent() {
@@ -4634,20 +4911,23 @@ function bindContent() {
             if (!result || !button.isConnected)
                 return;
             if (output) {
-                if (!result.available) {
-                    output.innerHTML = `<p>${esc(result.message || 'AI report unavailable.')}</p>`;
-                }
-                else {
-                    output.innerHTML = commissionReportMarkup(result);
-                    if (mode === "next_match") {
-                        $$("[data-player]", output).forEach(link => {
-                            link.onclick = () => navigate("player", { id: Number(link.dataset.player), tab: "overview" }, true, link);
-                        });
-                        bindSortableTables(output);
-                    }
-                    if (button.hasAttribute("data-sport-reading"))
-                        button.dataset.forceRefresh = "1";
-                }
+                const reading = result.available ? result : result.deterministic;
+                output.innerHTML = reading ? commissionReportMarkup(reading, payload.snapshot_id)
+                    : `<p>${esc(result.message || tr("readingFailed"))}</p>`;
+                bindPlayerAndMatchLinks(output);
+                const playerPicker = $("[data-commission-stat-player]", output);
+                const statsBody = $("[data-commission-stat-content]", output);
+                if (playerPicker && statsBody)
+                    playerPicker.onchange = () => {
+                        const player = (reading?.player_statistics)
+                            .find(item => item.playerEaId === Number(playerPicker.value));
+                        if (player)
+                            statsBody.innerHTML = commissionPlayerStatisticsBody(player);
+                    };
+                if (mode === "next_match")
+                    bindSortableTables(output);
+                if (result.available && button.hasAttribute("data-sport-reading"))
+                    button.dataset.forceRefresh = "1";
             }
         }
         catch (error) {

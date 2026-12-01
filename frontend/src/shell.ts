@@ -332,6 +332,7 @@ async function render(resetScroll = true, restore?: AtlasHistoryEntry) {
         displayedHistoryEntry = state.history[state.historyIndex];
         if (displayedHistoryEntry) displayedHistoryEntry.snapshotId = state.snapshotId;
         if (restore) restoreHistoryPosition(restore);
+        else focusReportEvidence(state.routeData);
     } catch (error) {
         if (isCurrent()) content.innerHTML = errorState("Page could not be loaded", error.message);
     }

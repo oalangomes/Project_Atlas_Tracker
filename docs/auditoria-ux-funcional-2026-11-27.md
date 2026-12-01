@@ -207,3 +207,24 @@ O cabeçalho concentra a cobertura padrão de cada jogador; o painel completo ma
 A ficha individual oferece a leitura assistida na aba **Análise**. A Comissão coletiva fica em **Desempenho**, com os relatórios sob demanda. O expansível da **Base** mostra até duas observações datadas de GER/POT e liga a primeira atuação profissional registrada quando os minutos e o vínculo de partida estão disponíveis. A leitura assistida pode ser pedida abaixo dessa trajetória.
 
 No corte de 13/04 do Plymouth, Lorent Tolaj e Bim Pepple tiveram amostra na mesma posição de centroavante ao comparar a temporada. Ao selecionar abril, as atuações continuaram abertas para consulta e as taxas ficaram sem valor, com um jogo elegível de cada lado. O Chrome confirmou os atalhos, a navegação estreita, a volta ao ponto da atuação e a preservação do mês. [Regras da comparação](../atlas/player_comparison.py) · [Regressões de cobertura](../tests/test_player_comparison.py)
+
+### Entrega 5 · Medir a utilidade da leitura assistida · 30/11/2026
+
+Na carreira do Plymouth, a amostra reúne cinco relatórios salvos da versão 37 e um jogo com placar e sem MatchStats. Cada relatório foi revalidado com as mesmas fontes que recebeu na geração. A revisão de utilidade conferiu se a frase põe uma métrica em perspectiva, se essa comparação já aparece na ficha e se a amostra sustenta a conclusão.
+
+| Caso | Corte | Frases de IA aceitas na revalidação | O que a leitura acrescenta |
+| --- | ---: | ---: | --- |
+| Bradford 0 × 1 Plymouth, fora | 119 | 4/4 | Destaca 3 finalizações no alvo ante 7,4 nas cinco anteriores. É uma boa chamada para a tabela já disponível. O volume de desarmes, por si só, tem alcance descritivo. |
+| Plymouth 1 × 0 Stevenage, em casa | 113 | 2/2 | Coloca o xG de 0,932 em perspectiva diante de 4,537 nas cinco anteriores. A posição do rival já é fornecida pelo contexto de competição. |
+| Conor Hazard contra o Bradford | 119 | 3/3 | Reúne 1 chute do rival no alvo, 1 defesa e 0 gols sofridos. A comparação de passe usa quatro tentativas, e o relatório repete esse dado em outra frase. |
+| Jamie Paterson contra o Reading, 24 min | 77 | 2/3 | O passe sob pressão tem duas tentativas. Atribuir ações ao terço final excede o que o jogo exportou e passou a ser filtrado. |
+| Ibraim Bucuane, Base | 121 | 2/2 | O relatório repete os limites de cobertura e sugere um teste genérico. Posição cadastrada, GER e POT já estão no resumo automático. |
+| Plymouth 4 × 0 Huddersfield, Vertu Trophy | 119 | Resumo automático | O placar resolve a leitura básica. O jogo carece de MatchStats elegível para comparar desempenho. |
+
+Das 14 frases de IA preservadas no cache, 13 passaram pelas checagens atuais. O relatório de origem rotulou 11 delas como fatos e duas como interpretações. Esse resultado mede a validação das fontes da amostra. A revisão qualitativa encontrou valor principalmente em destacar desvios já calculados pelo Atlas e reunir as métricas do goleiro e do adversário. Cobertura de poucos minutos ou da Base pede uma leitura mais curta. Outras 14 frases já tinham sido filtradas na geração original. O cache antigo guardou seus textos e motivos, sem as referências originais necessárias para revalidá-las. Novas rejeições guardam esse vínculo quando a referência vem na resposta.
+
+No cartão da Comissão, fontes com seção correspondente abrem o placar, os indicadores, a comparação histórica, a cobertura, a atuação do atleta ou a trajetória na Base. A identificação da fonte e o corte acompanham a consulta. **Cobertura e validação** reúne as limitações e os números disponíveis. Se o provedor estiver indisponível, o pedido mostra o resumo calculado pelo Atlas quando há dados para ele.
+
+No Chrome, abrir Bradford e expandir Hazard fez zero consultas à Comissão. Depois de pedir a leitura salva, as referências abriram a atuação do próprio Hazard e a comparação da partida no corte 119. Com o provedor simulado como indisponível, pedir a leitura de Huddersfield mostrou o 4 × 0 pelo resumo automático e o link voltou ao placar no mesmo corte. A verificação usou um servidor de teste local e abriu o banco em modo de leitura.
+
+Para reproduzir a amostra, execute `python -m scripts.audit_commission_reports --db <banco-do-workspace> --career-id 1 --plymouth-sample` na raiz. O comando usa a base em leitura. Se o cache substituir um relatório, identifica o registro faltante pelo hash. A medição usa a carreira e o cache disponíveis, sem nova geração. [Auditoria reproduzível](../scripts/audit_commission_reports.py) · [Regras da Comissão](comissao-tecnica-atlas.md)

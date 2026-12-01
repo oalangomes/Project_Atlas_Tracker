@@ -190,6 +190,8 @@ _SUM_FIELDS = {
     "aerial_duels_won", "passes_under_pressure", "passes_completed_under_pressure", "offsides_caused",
     "corners_won", "assists_from_shots", "assists_from_dummy", "save_punch_to_clearance", "saving_crosses",
     "tracker_completed_through_passes_including_lobbed", "tracker_non_set_piece_shots",
+    "through_passes_completed", "lobbed_through_passes_completed", "ground_passes_completed",
+    "lobbed_passes_completed", "set_piece_passes_completed",
     "npk_expected_goals", "expected_assists", "expected_goals_derived", "penalty_attempts_derived",
     "goals_derived", "shots_off_target_derived",
     "passes_incomplete_derived", "dribbles_failed_derived",

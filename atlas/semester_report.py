@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from .report_player_statistics import period_player_statistics
+
 
 def _calendar_half(month: str) -> int:
     try:
@@ -63,6 +65,7 @@ def build_semester_report(report: dict[str, Any], semester: int) -> dict[str, An
                 row["ratingAvailable"] = True
             row["detailedMatches"] += int(player.get("detailedMatches") or 0)
     players = []
+    player_stats = period_player_statistics(included)
     for row in player_rows.values():
         players.append({
             "playerEaId": row["playerEaId"], "name": row["name"], "position": row["position"],
@@ -71,6 +74,7 @@ def build_semester_report(report: dict[str, Any], semester: int) -> dict[str, An
             "averageRating": round(row["ratingTotal"] / row["matchesWithRating"], 2)
             if row["ratingAvailable"] and row["matchesWithRating"] else None,
             "detailedMatches": row["detailedMatches"], "months": row["months"],
+            "statistics": player_stats.get(row["playerEaId"]),
         })
     players.sort(key=lambda row: (row["averageRating"] is not None, row["averageRating"] or 0,
                                   row["minutes"] or 0), reverse=True)

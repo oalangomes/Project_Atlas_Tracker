@@ -1,7 +1,10 @@
 """Deterministic Markdown presentation for monthly_reports structured data."""
 from __future__ import annotations
 
+from html import escape
 from typing import Any
+
+from .report_player_statistics import period_player_statistics, player_statistics
 
 
 def _fmt(value: Any, digits: int = 1) -> str:
@@ -22,6 +25,52 @@ def _delta(value: Any, suffix: str = "") -> str:
 
 def _metric(stats: dict[str, Any] | None, field: str) -> str:
     return _fmt(stats.get(field)) if stats else "n/d"
+
+
+_INDIVIDUAL_LABELS = {
+    "goals_derived": "Gols", "npk_goals": "Gols sem pênalti", "assists": "Assistências",
+    "npk_expected_goals": "NPK-xG", "expected_assists": "xA", "shots": "Finalizações",
+    "shots_on_target": "Finalizações no alvo", "passes": "Passes", "passes_completed": "Passes certos",
+    "pass_accuracy_pct_derived": "Precisão de passe", "pressure_pass_accuracy_pct": "Precisão sob pressão",
+    "key_passes": "Passes-chave", "crosses_attempted": "Cruzamentos", "crosses_delivered": "Cruzamentos certos",
+    "dribbles": "Dribles", "dribbles_completed": "Dribles certos", "tackles": "Desarmes", "interceptions": "Interceptações",
+    "blocks": "Bloqueios defensivos", "clearances": "Afastamentos", "aerial_duels_won": "Duelos aéreos ganhos",
+    "possession_won": "Posse recuperada", "possession_lost": "Posse perdida", "saves": "Defesas",
+    "goals_conceded": "Gols sofridos", "yellow_card_events": "Amarelos", "red_dismissals": "Expulsões",
+    "through_passes_completed": "Enfiadas rasteiras certas", "lobbed_through_passes_completed": "Enfiadas pelo alto certas",
+    "ground_passes_completed": "Passes rasteiros certos", "lobbed_passes_completed": "Passes pelo alto certos",
+    "set_piece_passes_completed": "Passes de bola parada certos", "minutes_played": "Minutos MatchStats",
+}
+
+
+def _individual_stats_lines(stats: dict[str, Any]) -> list[str]:
+    lines = []
+    total = stats["appearances"]
+    for key, label in (("matchStats", "MatchStats"), ("careerFile", "Arquivo da carreira"),
+                       ("officialDeltas", "Diferença entre snapshots")):
+        source = stats[key]
+        if not source["values"]:
+            continue
+        rows = [f"**{label}** ({source['matches']}/{total} atuações)", "",
+                "| Indicador | Valor | Jogos cobertos |", "| --- | ---: | ---: |"]
+        for metric, value in source["values"].items():
+            name = _INDIVIDUAL_LABELS.get(metric, metric.replace("_", " "))
+            suffix = "%" if "pct" in metric else ""
+            rows.append(f"| {name} | {_fmt(value, 3)}{suffix} | {source['coverage'][metric]}/{total} |")
+        lines.extend((*rows, ""))
+    keeper = stats["goalkeeperContext"]
+    if keeper:
+        metrics = (("saveRatePct", "saveRate", "Defesas / chutes do rival no alvo", "%"),
+                   ("savesPer90", "savesPer90", "Defesas por 90", ""),
+                   ("goalsConcededPer90", "goalsConceded", "Gols sofridos por 90", ""),
+                   ("goalsPrevented", "goalsPrevented", "xGA − GA", ""),
+                   ("goalsPreventedPer90", "goalsPrevented", "xGA − GA por 90", ""))
+        rows = [f"| {label} | {_fmt(keeper[field], 3)}{suffix} | {keeper['sample'][sample]}/{total} |"
+                for field, sample, label, suffix in metrics if keeper[field] is not None]
+        if rows:
+            lines.extend(("**Contexto do goleiro**", "", "| Indicador | Valor | Jogos cobertos |",
+                          "| --- | ---: | ---: |", *rows, ""))
+    return lines or ["Estatísticas detalhadas: n/d.", ""]
 
 
 def _performance_context(item: dict[str, Any] | None) -> str:
@@ -192,7 +241,7 @@ def render_month(report: dict[str, Any], month: dict[str, Any],
                      f"{_fmt(p['potential'])} | {_fmt(p['minutes'])} | "
                      f"{_fmt(p['averageRating'])} ({p['matchesWithRating']}) | {p['detailedMatches']} | {assessment} |")
     lines += ["", "### Análises dos atletas com atuação observada", ""]
-    for p in (p for p in ordered_players if p["minutes"] is not None or p["matchesWithRating"]):
+    for p in (p for p in ordered_players if p["minutes"] is not None or p["matchesWithRating"] or p.get("appearances")):
         comp = p["comparison"] or {}
         lines += [f"### {_clean(p['name'])} (EA {p['playerEaId']})", "",
                   f"**Vínculo:** {p['category']} · **idade:** {_fmt(p['age'])} · "
@@ -210,12 +259,11 @@ def render_month(report: dict[str, Any], month: dict[str, Any],
                   f"Gols/assistências por delta oficial de partida: "
                   f"{_fmt(p['reconstructed']['goals']) + '/' + _fmt(p['reconstructed']['assists']) if p['reconstructed'] else 'n/d'} "
                   f"em {p['reconstructedMatches']} jogo(s) reconstruível(is).", ""]
-        if p["detailedMatches"]:
-            metrics = ", ".join(f"{key} {_fmt(value)} ({p['detailedCoverage'].get(key, 0)}/{p['detailedMatches']})"
-                                for key, value in p["detailedStats"].items() if value is not None)
-            rates = ", ".join("{} {}".format(key, _fmt(value)) for key, value in p["per90"].items())
-            lines += [f"**Indicadores rastreados:** {metrics or 'n/d'}. "
-                      f"Por 90 min do export: {rates or 'n/d'}.", ""]
+        lines.extend(_individual_stats_lines(player_statistics(p.get("appearances") or [])))
+        if p["per90"]:
+            rates = ", ".join(f"{_INDIVIDUAL_LABELS.get(key, key.replace('_', ' '))} {_fmt(value, 2)}"
+                              for key, value in p["per90"].items())
+            lines += [f"Por 90 min do export: {rates}.", ""]
     lines += ["## Setores e desenvolvimento", ""]
     sectors = (("Goleiros", lambda p: p["position"] == "GK"),
                ("Laterais", lambda p: p["position"] in {"LB", "RB", "LWB", "RWB"}),
@@ -333,6 +381,15 @@ def render_season(report: dict[str, Any], *, navigation: bool = True) -> str:
         cells = [f"{_fmt(p['minutes'])} / {_fmt(p['averageRating'])} ({p['matchesWithRating']}) / {_fmt(p['overall'])}" if p else "n/d"
                  for p in series]
         lines.append(f"| {_clean(last['name'])} (EA {pid}) | {last['category']} | " + " | ".join(cells) + " |")
+    stats = period_player_statistics(months)
+    latest_players = {p["playerEaId"]: p for month in months for p in month["players"]}
+    lines += ["", "### Estatísticas individuais do período", "",
+              "Cada valor mostra quantas partidas têm o indicador sobre as atuações registradas do atleta. "
+              "Percentuais usam totais da mesma fonte e amostra.", ""]
+    for pid in ids:
+        player = latest_players[pid]
+        lines += [f"<details><summary>{escape(str(player['name']))} (EA {pid})</summary>", "",
+                  *_individual_stats_lines(stats[pid]), "</details>", ""]
     lines += ["", "### Evolução, consistência e importância", ""]
     trajectories = []
     for pid in ids:

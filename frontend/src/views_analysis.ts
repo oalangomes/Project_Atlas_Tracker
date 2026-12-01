@@ -132,7 +132,7 @@ function technicalCommission(d: any, reportCache: any = null): string {
     const identity=d.team_identity||{}, tm=identity.metrics||{}, cached=reportCache?.result||{};
     const profileRows=(identity.opponent_profiles||[]).map((item:any)=>`<div class="commission-profile-card"><strong>${esc(item.opponent_profile)}</strong><span>${item.reading==="maior_facilidade_observada"?"Melhor desempenho":item.reading==="maior_dificuldade_observada"?"Maior dificuldade":"Sem comparação"}</span><small>${num(item.matches)} jogos · ${num(item.points_per_match,2)} pts/jogo · saldo ${num(item.goal_difference_per_match,2)}/jogo</small></div>`).join("");
     const reportState=reportCache?.state||"missing";
-    const reportSummary = reportState === "ready" ? commissionReportMarkup({...cached, cached: true}) : "";
+    const reportSummary = reportState === "ready" ? commissionReportMarkup({...cached, cached: true}, Number(d.snapshot_id)) : "";
     const retroactiveBatch=`<section class="card pad commission-retroactive"><div class="card-title-row"><div><h3 class="card-title">${tr("retroTitle")}</h3><p class="chart-note">${tr("retroHelp")}</p></div><button class="button primary" data-retroactive-reports data-season-index="${num(d.selectedSeasonIndex)}">${tr("retroStart")}</button></div><div data-retroactive-progress class="commission-report-output" aria-live="polite"></div></section>`;
 
     // P2 uses the same canonical Atlas contract as the existing commission tables.

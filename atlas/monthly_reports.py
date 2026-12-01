@@ -12,10 +12,14 @@ from typing import Any
 
 from .commission import assess_sample
 from .competition_scope import competition_category
+from .fc26_save_comparison import fixture_save_stat_sources, save_shooting_defending_fallback_enabled
+from .fc26_save_possession import fixture_save_player_passes
+from .goalkeeper_metrics import fixture_goalkeepers
 from .match_stats import aggregate_detailed_stats, detailed_match, reconstruct_match_stats
 from .metric_evidence import snapshot_fixture_evidence
 from .positions import trusted_actual_position
-from .server_utils import age_on_date
+from .report_player_statistics import SAVE_PASS_FIELDS
+from .server_utils import age_on_date, parse_raw
 
 
 ROLE_FIELDS = {
@@ -71,6 +75,7 @@ def _monthly_player(player: dict[str, Any], matches: list[dict[str, Any]],
               "matchesWithMinutes": len(minutes_rows), "minutes": minutes if minutes_rows else None,
               "averageRating": round(sum(ratings) / len(ratings), 2) if ratings else None,
               "detailedMatches": len(detailed), "detailedStats": role_stats,
+              "appearances": matches,
               "detailedCoverage": summary["metricCoverage"], "per90": per90,
               "sample": sample["label"], "sampleCode": sample["code"],
               "best": {k: best.get(k) for k in ("fixtureId", "date", "opponent", "competition",
@@ -161,6 +166,8 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
     # The selected snapshot is the authoritative fixture set. One row per fixture.
     by_month: dict[str, list[dict[str, Any]]] = defaultdict(list)
     player_matches: dict[str, dict[int, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
+    include_save_shooting = save_shooting_defending_fallback_enabled()
+    snapshot_data = dict(snapshot)
     for match in fixtures:
         month = match["date"][:7]
         home = match["homeTeamId"] == team
@@ -193,37 +200,71 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
             (career_id, season_index, snapshot["import_sequence"], match["fixtureKey"])).fetchall()
         performance = {}
         for row in performance_rows:
-            performance.setdefault(int(row["player_ea_id"]), dict(row))
+            item = dict(row)
+            observed_club = _num(parse_raw(item.get("raw_json")).get("managed_team_id"))
+            if observed_club in (None, team):
+                performance.setdefault(int(row["player_ea_id"]), item)
         detail_players = {}
+        rival_players = set()
         if detail:
             side = next((row["teamIndex"] for row in detail["teams"] if row["teamEaId"] == team), None)
-            detail_players = {row["playerEaId"]: row["stats"] for row in detail["players"] if row["teamIndex"] == side}
+            detail_players = {row["playerEaId"]: row for row in detail["players"] if row["teamIndex"] == side}
+            rival_players = {row["playerEaId"] for row in detail["players"] if row["teamIndex"] != side}
+        performance = {pid: row for pid, row in performance.items() if pid not in rival_players}
+        observed_positions = {pid: {"position": position, "source": row.get("actual_position_source")}
+                              for pid, row in performance.items() if (position := trusted_actual_position(
+                                  row.get("actual_position"), row.get("actual_position_source")))}
+        keeper_sides = {}
+        if detail_players:
+            gk = fixture_goalkeepers(detail["teams"], detail["players"], observed_positions=observed_positions)
+            keeper_sides = {keeper["playerEaId"]: side for side in gk.get("sides", []) if side.get("teamEaId") == team
+                            for keeper in side.get("keepers", [])}
+        saved_passes = fixture_save_player_passes(conn, snapshot_data, match["fixtureId"])
+        saved_actions = {}
+        if not detail and include_save_shooting:
+            sources = fixture_save_stat_sources(conn, snapshot_data, match["fixtureId"], None)
+            saved_actions = sources.get("saveShootingDefendingFallback", {}).get("players", {})
         ids.update(detail_players)
         ids.update(performance)
         for pid in set(detail_players) | set(performance):
             first_seen[pid] = min(first_seen.get(pid, match["date"]), match["date"])
         standouts = []
-        for pid in ids & (set(detail_players) | set(performance)):
+        for pid in set(detail_players) | set(performance):
             perf = performance.get(pid, {})
-            stats = detail_players.get(pid)
+            detail_player = detail_players.get(pid, {})
+            stats = detail_player.get("stats")
             rec = reconstructed.get(match["fixtureKey"], {}).get(pid)
-            minutes = perf.get("minutes_played")
-            rating = perf.get("rating")
+            history_minutes = _num(perf.get("minutes_played"))
+            history_rating = _num(perf.get("rating"))
+            minutes, rating = history_minutes, history_rating
             if stats:
-                minutes = stats.get("minutes_played", minutes)
-                rating = stats.get("game_rating", rating)
-            if _num(rating) is not None:
-                detail_name = next((row["displayName"] for row in detail["players"]
-                                    if row["playerEaId"] == pid and row.get("displayName")), None) if detail else None
-                standouts.append({"playerEaId": pid, "name": perf.get("display_name") or detail_name or f"ID {pid}",
+                if stats.get("minutes_played") is not None:
+                    minutes = stats["minutes_played"]
+                if stats.get("game_rating") is not None:
+                    rating = stats["game_rating"]
+            minutes, rating = _num(minutes), _num(rating)
+            # MatchStats proves the side inside the match. For history-only rows,
+            # apply the same verified participation rule as the match drawer.
+            save_stats = {}
+            if detail_player or (perf.get("join_status") == "joined_by_date" and (minutes or 0) > 0):
+                saved = saved_passes.get(pid) or {}
+                if saved.get("teamEaId") == team:
+                    save_stats.update({key: saved[key] for key in SAVE_PASS_FIELDS if saved.get(key) is not None})
+                actions = saved_actions.get(str(pid)) or {}
+                if actions.get("teamEaId") == team:
+                    save_stats.update(actions["stats"])
+            if rating is not None:
+                standouts.append({"playerEaId": pid, "name": perf.get("display_name") or detail_player.get("displayName") or f"ID {pid}",
                                   "rating": rating, "minutes": minutes})
             player_matches[month][pid].append({
                 "fixtureId": match["fixtureId"], "date": match["date"],
                 "opponent": match["opponent"], "competition": match["competition"],
                 "goalsFor": match["goalsFor"], "goalsAgainst": match["goalsAgainst"],
-                "minutes": minutes, "rating": rating, "detail": stats,
-                "position": trusted_actual_position(perf.get("actual_position"),
-                                                     perf.get("actual_position_source")),
+                "minutes": minutes, "rating": rating, "detail": stats, "saveStats": save_stats,
+                "historyMinutes": history_minutes, "historyRating": history_rating,
+                "observationSnapshotId": perf.get("snapshot_id") if not stats and not save_stats else None,
+                "position": observed_positions.get(pid, {}).get("position"),
+                "goalkeeperContext": keeper_sides.get(pid),
                 "reconstructed": rec, "superior": match["superior"],
             })
         match["standouts"] = sorted(standouts, key=lambda row: (_num(row["rating"]) or 0,

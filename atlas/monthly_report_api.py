@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from .monthly_report_markdown import render_month, render_season
+from .report_player_statistics import period_player_statistics, player_statistics
 
 
 _TEAM_METRICS = ("expected_goals_derived", "npk_expected_goals", "shots", "passes")
@@ -65,14 +66,25 @@ def compact_report(report: dict[str, Any]) -> dict[str, Any]:
             item["evidenceState"] = (match.get("evidence") or {}).get("state")
             item["evidenceReason"] = (match.get("evidence") or {}).get("reason")
             matches.append(item)
-        months.append({**{key: month.get(key) for key in _MONTH_FIELDS},
-                       "matches": matches,
-                       "players": [{key: player.get(key) for key in _PLAYER_FIELDS}
-                                   for player in month["players"]]})
+        players = []
+        for player in month["players"]:
+            item = {key: player.get(key) for key in _PLAYER_FIELDS}
+            item["statistics"] = player_statistics(player.get("appearances") or [])
+            item["superiorOpponents"] = [
+                {key: row.get(key) for key in ("fixtureId", "date", "opponent", "competition", "goalsFor",
+                                              "goalsAgainst", "minutes", "rating", "position")}
+                for row in player.get("superiorOpponents") or []
+            ]
+            players.append(item)
+        months.append({**{key: month.get(key) for key in _MONTH_FIELDS}, "matches": matches, "players": players})
+    period_players = ({item["playerEaId"]: item["statistics"] for item in months[0]["players"]} if len(months) == 1
+                      else period_player_statistics(report["months"]))
     return {key: report[key] for key in ("careerId", "careerFingerprint", "seasonIndex",
                                         "snapshotId", "snapshotCareerDate", "teamEaId",
                                         "teamName", "fixtureCount", "playerCount",
-                                        "availableMonths", "period") if key in report} | {"months": months}
+                                        "availableMonths", "period") if key in report} | {
+                                            "months": months, "playerStatistics": period_players,
+                                        }
 
 
 def markdown_download(report: dict[str, Any], month: str | None = None) -> dict[str, str]:

@@ -27,9 +27,11 @@ from .commission_role_policy import (CROSS_ROLE_METRIC_FIELDS, goalkeeper_match_
 from .positions import trusted_actual_position
 from .metric_evidence import fixture_evidence
 from .match_diary import diary_at_fixture
+from .fc26_save_possession import fixture_save_player_passes
 from .pre_match_selection import APPROACHES, REASONS, fixture_calendar_source, selection_evidence, suggest_lineup, validate_lineup
 from .llm_credentials import load_config
 from .secret_protection import unprotect_secret
+from .report_player_statistics import SAVE_PASS_FIELDS, player_statistics
 
 MIN_USABLE_MINUTES = 300
 MIN_USABLE_GAMES = 3
@@ -37,9 +39,9 @@ RELIABLE_MINUTES = 450
 RELIABLE_GAMES = 5
 METRIC_VERSION = 5
 REPORT_VERSION = 37
-MATCH_PLAYER_REPORT_CONTRACT = 8
+MATCH_PLAYER_REPORT_CONTRACT = 9
 MATCH_CONTEXT_REPORT_CONTRACT = 1
-MATCH_REPORT_CONTRACT = 2
+MATCH_REPORT_CONTRACT = 3
 _MATCH_PLAYER_ADVICE_LANGUAGE = re.compile(
     r"\b(?:focar|foque|foco em|deve|devem|deveria|deveriam|precisa|precisam|"
     r"treinar|treine|priorizar|priorize|melhorar|melhore|evitar|aumentar|reduzir|"
@@ -1232,6 +1234,7 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
         raise ValueError("Snapshot does not belong to the selected career.")
     team_id = int(snapshot["managed_team_ea_id"] or -1)
     facts: list[dict[str, Any]] = []
+    report_player_rows: list[dict[str, Any]] = []
 
     def fact(key: str, label: str, value: Any, source: str) -> None:
         if value is not None:
@@ -1249,6 +1252,7 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
             detailed = briefing.detailed
             if detailed:
                 teams = detailed.get("teams") or []
+                teams_by_index = {team["teamIndex"]: team.get("teamEaId") for team in teams}
                 home_team_id = int(row["home_team_ea_id"] or -1)
                 away_team_id = int(row["away_team_ea_id"] or -1)
                 team_names = {home_team_id: row["home_team_name"], away_team_id: row["away_team_name"]}
@@ -1263,6 +1267,16 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
                     if mode == "match_player" and player_team_id == team_id:
                         metric_fields = tuple(dict.fromkeys((*REPORT_PLAYER_FIELDS, *CROSS_ROLE_METRIC_FIELDS)))
                     observed = observed_positions.get(player_id)
+                    if mode == "match" or player_id == player_ea_id:
+                        observed_team_id = teams_by_index.get(item.get("teamIndex"))
+                        report_player_rows.append({
+                            "playerEaId": player_id, "name": item.get("displayName"),
+                            "teamEaId": observed_team_id, "team": team_names.get(observed_team_id),
+                            "position": observed[0] if observed else None,
+                            "fixtureId": int(fixture_id), "date": row["date"],
+                            "minutes": stats.get("minutes_played"), "rating": stats.get("game_rating"),
+                            "detail": stats,
+                        })
                     player_facts.append({"player_ea_id": player_id, "name": item.get("displayName"),
                                          "team_ea_id": item.get("teamEaId"),
                                          "team_name": team_names.get(player_team_id),
@@ -1704,6 +1718,8 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
     if role is not None:
         context["role_analysis"] = role
     context["analysis_focus"] = report_focus(context)
+    if report_player_rows:
+        context["_report_player_rows"] = report_player_rows
     return context, [str(item["id"]) for item in facts], scope
 
 
@@ -2621,6 +2637,13 @@ def _report_item_metric_conflict(context: dict[str, Any], item: dict[str, Any]) 
             return False
         return any(abs(actual - expected_value) <= 0.051 for actual in numbers)
 
+    def xg_matches(stats: dict[str, Any]) -> bool:
+        if re.search(r"\b(?:npk.?xg|non.penalty xg|xg sem p[êe]naltis)\b", text):
+            return number_matches(text, stats.get("npk_expected_goals"))
+        if "xg total" in text or "total xg" in text:
+            return number_matches(text, stats.get("expected_goals_derived"))
+        return any(number_matches(text, stats.get(key)) for key in ("npk_expected_goals", "expected_goals_derived"))
+
     pass_accuracy_terms = ("precisão de passes", "precisão dos passes", "precisão de passe sob pressão", "precisão dos passes sob pressão", "pass accuracy", "pass completion", "acerto nos passes", "precisión de pase")
     pressure_accuracy_terms = ("precisão de passe sob pressão", "precisão dos passes sob pressão", "pass accuracy under pressure", "pressure pass accuracy")
     shots_target_terms = ("chutes no alvo", "chutes a gol", "finalizações no alvo", "finalizações certas", "shots on target", "shots on goal", "tiros a puerta")
@@ -2637,8 +2660,20 @@ def _report_item_metric_conflict(context: dict[str, Any], item: dict[str, Any]) 
     has_completed_passes = any(term in text for term in ("completou", "completó", "completed ", "passes completados", "passes concluídos", "passes completed", "completed passes", "passes certos", "passos concluídos"))
     has_pass_count = any(term in text for term in pass_count_terms) and not has_pass_accuracy and not has_pressure_completion and not has_pressure_attempts
     has_xg = any(term in text for term in ("xg", "expected goals", "gols esperados", "goles esperados"))
+    keeper_context = (goalkeeper_opponent_xg_evidence(context, text)
+                      if {"matchstats", "selected_match_player"} <= refs else None)
+    goal_text = text
+    if keeper_context:
+        conceded = r"(?:gols? sofridos?|goals? conceded|goles? encajados?)"
+        patterns = (rf"\b{conceded}\s*[:=]\s*(\d+)\b", rf"(?<!\w)(\d+)\s+{conceded}\b")
+        expected = _float(keeper_context["goalkeeper_recorded_outcomes"].get("goals_conceded"))
+        for pattern in patterns:
+            for value in re.findall(pattern, text):
+                if expected is None or int(value) != expected:
+                    return True
+            goal_text = re.sub(pattern, "", goal_text)
     # Explicit score claims are checked against the subject's own fixture value.
-    has_goals = bool(re.search(r"\b(?:goals?|gols?|goles?)\b", text)) and not score_claim_bindings(context, item)[0]
+    has_goals = bool(re.search(r"\b(?:goals?|gols?|goles?)\b", goal_text)) and not score_claim_bindings(context, item)[0]
     has_assists = any(term in text for term in ("assist", "assistência", "asistencia"))
     has_dribbles = any(term in text for term in ("dribble", "drible"))
     has_duels = any(term in text for term in ("duel", "duelo"))
@@ -2666,8 +2701,9 @@ def _report_item_metric_conflict(context: dict[str, Any], item: dict[str, Any]) 
                 return True
             if has_pressure_attempts and not has_pressure_completion and not number_matches(text, stats.get("passes_under_pressure")):
                 return True
-            if has_xg and not number_matches(text, stats.get("npk_expected_goals", stats.get("expected_goals_derived"))):
-                return True
+            if has_xg:
+                if not (keeper_context and number_matches(text, keeper_context.get("opponent_xg"))) and not xg_matches(stats):
+                    return True
             if has_goals and not number_matches(text, stats.get("goals_derived", stats.get("npk_goals"))):
                 return True
             if has_assists and not number_matches(text, stats.get("assists")):
@@ -2694,7 +2730,7 @@ def _report_item_metric_conflict(context: dict[str, Any], item: dict[str, Any]) 
             return True
         if has_pressure_attempts and not has_pressure_completion and not number_matches(text, stats.get("passes_under_pressure")):
             return True
-        if has_xg and not number_matches(text, stats.get("npk_expected_goals", stats.get("expected_goals_derived"))):
+        if has_xg and not xg_matches(stats):
             return True
         if has_goals and not number_matches(text, stats.get("goals_derived", stats.get("npk_goals"))):
             return True
@@ -2838,7 +2874,7 @@ def _validate_report_item(context: dict[str, Any], mode: str, item: dict[str, An
     if not isinstance(item.get("text"), str) or not item["text"].strip():
         return reject("empty_text")
     refs = item.get("fact_refs")
-    if not isinstance(refs, list) or not refs or not set(refs).issubset(valid_ids):
+    if not isinstance(refs, list) or not refs or not all(isinstance(ref, str) and ref in valid_ids for ref in refs):
         return reject("missing_or_invalid_fact_refs")
     if mode in {"match", "match_player", "next_match"} and _unverified_competitive_claim(context, item):
         return reject("unverified_competitive_context")
@@ -2892,6 +2928,10 @@ def _validate_report_item(context: dict[str, Any], mode: str, item: dict[str, An
     causal_or_tactical_language = ("consequência natural", "natural consequence", "natural result of", "devido ao ritmo", "due to the tempo", "higher tempo", "ritmo mais alto", "pressão ofensiva", "intense attacking pressure", "presión ofensiva", "intensidade na circulação", "maintain intensity in circulation", "intensidad de circulación", "vulnerável a ataques diretos", "vulnerable to direct attacks", "vulnerable to direct attack")
     if mode in {"match", "match_player"} and kind in {"fact", "inference"} and any(term in folded for term in causal_or_tactical_language):
         return reject("unsupported_causal_inference")
+    if mode in {"match", "match_player"} and re.search(r"\b(?:ter[cç]o final|final third|[úu]ltimo tercio)\b", folded):
+        # Shot and pass counts have no pitch coordinates. A reference to the
+        # team's totals does not establish where these actions happened.
+        return reject("unsupported_pitch_zone")
     if is_generic_claim(item["text"], section):
         return reject("generic_claim")
     if mode in PLAYER_REPORT_MODES | {"match_player"} and role_relevance_conflict(context, item["text"]):
@@ -2974,7 +3014,18 @@ def _report_wrong_team_metric_conflict(context: dict[str, Any], item: dict[str, 
     team_rows = team_rows if isinstance(team_rows, list) else []
     for name in (str(match.get("home") or "").strip(), str(match.get("away") or "").strip()):
         aliases = {name.casefold(), name.casefold().split()[0] if name else ""}
-        if not name or not any(alias and re.search(r"(?<!\w)" + re.escape(alias) + r"(?!\w)", text) for alias in aliases):
+        aliases.discard("")
+        if not aliases:
+            continue
+        team_names = "|".join(re.escape(alias) for alias in sorted(aliases, key=len, reverse=True))
+        mentions = list(re.finditer(r"(?<!\w)(?:" + team_names + r")(?!\w)", text))
+        # A club mentioned as the opponent in a result is not the subject of
+        # the performance statement that follows.
+        if not any(not re.search(
+            r"\b(?:contra|against|frente a|venceu|enfrentou|derrotou|beat|defeated|venci[oó]|derrot[oó])"
+            r"\s+(?:(?:o|a|al|el|la|the)\s+)?$",
+            text[max(0, mention.start() - 28):mention.start()],
+        ) for mention in mentions):
             continue
         row = next((item for item in team_rows if str(item.get("team_name") or "").casefold().strip() == name.casefold()), None)
         if row is None:
@@ -3058,8 +3109,10 @@ def _report_selected_player_metric_conflict(context: dict[str, Any], item: dict[
     if not (refs & {"selected_match_player", "pre_match_player_context", "match_players"}):
         return True
     stats = selected.get("stats") or {}
+    opponent = goalkeeper_opponent_xg_evidence(context, text) if "matchstats" in refs else None
     shot_noun = r"(?:chutes?|finaliza(?:ção|ções|cao|coes)|shots?|remates?|tiros?)"
     target_qualifier = r"(?:no alvo|a gol|on target|on goal|a puerta)"
+    opponent_qualifier = r"(?:d[oa]s?|of the|del)\s+(?:advers[aá]rio|oponente|opponent|rival)"
     shot_patterns = (
         rf"(?<!\w)(?P<count>\d+)\s+{shot_noun}\b",
         rf"\b{shot_noun}(?:\s+(?P<target>{target_qualifier}))?\s*(?::|=|foram|were|de|of)?\s*(?P<count>\d+)\b",
@@ -3073,8 +3126,14 @@ def _report_selected_player_metric_conflict(context: dict[str, Any], item: dict[
                             or re.match(r"\s+(?:do|da|pelo|pela|of the|for the)\s+(?:time|equipe|team|equipo)\b", after))
             if team_subject or re.match(r"\s+(?:sofridos?|recebidos?|faced|against)\b", after):
                 continue
-            on_target = bool(claim.groupdict().get("target") or re.match(rf"\s+{target_qualifier}\b", after))
-            expected = _float(stats.get("shots_on_target" if on_target else "shots"))
+            on_target = bool(claim.groupdict().get("target") or re.match(
+                rf"\s+(?:{opponent_qualifier}\s+)?{target_qualifier}\b", after))
+            equal_opponent_attempt = bool(opponent and on_target and (
+                re.search(r"\b(?:frente a|diante de|against|ante)\s*$", before)
+                or re.match(rf"\s*(?:{target_qualifier}\s+)?{opponent_qualifier}\b", after)
+            ))
+            expected = (_float(opponent.get("opponent_shots_on_target")) if equal_opponent_attempt and opponent
+                        else _float(stats.get("shots_on_target" if on_target else "shots")))
             if expected is None or int(claim.group("count")) != expected:
                 return True
     for claim in re.finditer(r"(?<!\w)(\d+)\s+passes?\s+(?:perdidos?|errados?|incompletos?|"
@@ -3116,6 +3175,8 @@ def _report_selected_player_metric_conflict(context: dict[str, Any], item: dict[
                 allowed.append(attempts - completed)
     if any(term in text for term in ("shot", "chute", "finaliza", "tiro")):
         add("shots", "shots_on_target", "shots_against", "saving_shots_on_target", "npk_finishing_delta")
+        if opponent and (shots_on_target := _float(opponent.get("opponent_shots_on_target"))) is not None:
+            allowed.append(shots_on_target)
     if any(term in text for term in ("save", "defesa", "defendeu")):
         add("saves", "saving_shots_on_target")
     if any(term in text for term in ("duel", "duelo")):
@@ -3876,7 +3937,7 @@ def get_cached_commission_report(conn: Any, career_id: int, snapshot_id: int, mo
                 "source_hash": coach_hash, "snapshot_id": int(coach_row["snapshot_id"]),
                 "generated_at": coach_row["generated_at"], "result": value}
     if row:
-        value = json.loads(row["payload_json"])
+        value = _with_report_player_statistics(conn, context, json.loads(row["payload_json"]))
         return {"state": "ready", "cached": True, "model": str(row["model"] or selected),
                 "scope_key": scope, "source_hash": current_hash,
                 "snapshot_id": int(row["snapshot_id"]), "generated_at": row["generated_at"], "result": value}
@@ -3892,6 +3953,7 @@ def get_cached_commission_report(conn: Any, career_id: int, snapshot_id: int, mo
         return {"state": "missing", "cached": False, "model": selected, "scope_key": scope, "source_hash": current_hash}
     value = json.loads(row["payload_json"])
     if str(row["source_hash"]) == current_hash:
+        value = _with_report_player_statistics(conn, context, value)
         return {"state": "ready", "cached": True, "model": str(row["model"] or selected),
                 "scope_key": scope, "source_hash": current_hash,
                 "snapshot_id": int(row["snapshot_id"]), "generated_at": row["generated_at"], "result": value}
@@ -3909,6 +3971,42 @@ def _apply_match_player_fact_contract(response_schema: dict[str, Any], claim_sch
         response_schema["properties"][key]["maxItems"] = 0
 
 
+def _rejected_report_item(section: str, item: Any, reasons: list[str]) -> dict[str, Any]:
+    row = item if isinstance(item, dict) else {}
+    references = row.get("fact_refs")
+    return {"section": section, "text": str(row.get("text") or "")[:700],
+            "kind": row.get("kind") if isinstance(row.get("kind"), str) else None,
+            "limitations": str(row.get("limitations") or "")[:500],
+            "fact_refs": references[:20] if isinstance(references, list) else None,
+            "reasons": reasons or ["invalid_claim"]}
+
+
+def _with_report_player_statistics(conn: Any, context: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+    rows = context.get("_report_player_rows")
+    if not rows:
+        return result
+    facts = _report_fact_map(context)
+    match = facts["match"]
+    keepers = {keeper["playerEaId"]: side
+               for side in (facts.get("goalkeeper_evidence") or {}).get("sides", [])
+               for keeper in side.get("keepers", [])}
+    snapshot = conn.execute("SELECT import_sequence FROM snapshots WHERE id=?", (context["snapshot_id"],)).fetchone()
+    saved = fixture_save_player_passes(conn, {**context, "import_sequence": snapshot[0]}, int(match["fixture_id"]))
+    players = []
+    for row in rows:
+        passing = saved.get(row["playerEaId"], {})
+        extras = {}
+        if row["teamEaId"] is not None and passing.get("teamEaId") == row["teamEaId"]:
+            extras = {key: passing[key] for key in SAVE_PASS_FIELDS if passing.get(key) is not None}
+        stats = player_statistics([{**row, "saveStats": extras, "goalkeeperContext": keepers.get(row["playerEaId"])}])
+        players.append({"playerEaId": row["playerEaId"], "name": row["name"], "teamEaId": row["teamEaId"],
+                        "team": row["team"],
+                        "minutes": stats["minutes"], "rating": stats["averageRating"], "position": row["position"],
+                        "matchStats": stats["matchStats"], "careerFile": stats["careerFile"],
+                        "goalkeeperContext": stats["goalkeeperContext"]})
+    return {**result, "player_statistics": players}
+
+
 def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
                           fixture_id: int | None = None, player_ea_id: int | None = None,
                           model: str | None = None, force_refresh: bool = False,
@@ -3924,6 +4022,21 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
     provider, selected, api_key = resolve_report_model(conn, model)
     _ensure_report_cache(conn)
     source_hash = _report_source_hash(context, career_id, mode, scope)
+
+    def unavailable(message: str) -> dict[str, Any]:
+        summary = (_deterministic_match_player_summary(context) if mode == "match_player"
+                   else _deterministic_report_summary(context))
+        result = {"available": False, "fallback": True, "cached": False, "message": message,
+                  "context": {key: value for key, value in context.items() if key != "_report_player_rows"}}
+        if summary:
+            result["deterministic"] = _with_report_player_statistics(conn, context, {
+                "available": True, "fallback": True, "mode": mode, "scope_key": scope,
+                "report": {"summary": {**summary, "kind": "fact", "model_generated": False}},
+                "fact_catalog": context["facts"], "coverage": _report_coverage(context),
+                "provider_note": message,
+            })
+        return result
+
     cached = _cached_report_row(conn, career_id, mode, scope, source_hash)
     if cached and not force_refresh:
         value = json.loads(cached["payload_json"])
@@ -3938,22 +4051,18 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
              source_hash=excluded.source_hash,payload_json=excluded.payload_json""",
             (career_id, snapshot_id, mode, scope, cached_model, source_hash,
              json.dumps(value, ensure_ascii=False, sort_keys=True)))
-        return value
+        return _with_report_player_statistics(conn, context, value)
     if mode == "next_match" and not context.get("allowed_formations"):
         return {"available": False, "fallback": True, "cached": False,
                 "message": "O elenco deste corte não preenche onze vagas em uma formação suportada."}
     if provider == "ollama":
         tags = ollama_models(timeout=2.0)
         if not tags.get("available") or selected not in tags.get("models", []):
-            return {"available": False, "fallback": True, "cached": False,
-                    "message": "Ollama indisponível ou modelo não instalado. Os dados do Atlas continuam disponíveis.", "context": context}
+            return unavailable("Ollama indisponível ou modelo não instalado.")
     elif not api_key:
         if not read_llm_config(conn)["cloud_consent"]:
-            return {"available": False, "fallback": True, "cached": False,
-                    "message": "Envio para provedores cloud desativado. Ative o consentimento em Configurações > AI Analysis Engine.",
-                    "context": context}
-        return {"available": False, "fallback": True, "cached": False,
-                "message": f"Nenhuma API key configurada para {provider}. Salve a chave em Configurações > AI Analysis Engine.", "context": context}
+            return unavailable("Envio para provedores cloud desativado em Configurações.")
+        return unavailable(f"Nenhuma chave configurada para {provider}.")
     language = str(context.get("language") or "pt-BR")
     language_name = {"pt-BR": "Brazilian Portuguese", "en-GB": "British English", "es-ES": "Spanish"}.get(language, "Brazilian Portuguese")
     tasks = {
@@ -4129,8 +4238,7 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
         elif not summary_valid:
             if isinstance(summary, dict) and not summary_reasons:
                 summary_reasons.append("generic_claim")
-            rejected_details.append({"section": "summary", "text": str(summary.get("text") or "")[:700]
-                                     if isinstance(summary, dict) else "", "reasons": summary_reasons or ["invalid_claim"]})
+            rejected_details.append(_rejected_report_item("summary", summary, summary_reasons))
         if summary_valid:
             report["summary"] = {"text": summary["text"][:900], "kind": summary["kind"],
                                   "limitations": str(summary.get("limitations") or "")[:500],
@@ -4155,17 +4263,14 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                 if not isinstance(item, dict) or not _validate_report_item(context, mode, item, valid_ids,
                                                                             section=key, rejection_reasons=reasons):
                     rejected_claims += 1
-                    rejected_details.append({"section": key,
-                                             "text": str(item.get("text") or "")[:700] if isinstance(item, dict) else "",
-                                             "reasons": reasons or ["invalid_claim"]})
+                    rejected_details.append(_rejected_report_item(key, item, reasons))
                     continue
                 # The same claim in the summary/observations/recommendations is not
                 # three distinct insights. Keep its first fully validated occurrence.
                 signature = claim_signature(item["text"])
                 if not signature or signature in seen_claims:
                     rejected_claims += 1
-                    rejected_details.append({"section": key, "text": item["text"][:700],
-                                             "reasons": ["duplicate_claim"]})
+                    rejected_details.append(_rejected_report_item(key, item, ["duplicate_claim"]))
                     continue
                 seen_claims.add(signature)
                 if mode in {"match", "match_player"}:
@@ -4255,14 +4360,13 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
             source_hash=excluded.source_hash,payload_json=excluded.payload_json,generated_at=CURRENT_TIMESTAMP""",
             (career_id, snapshot_id, mode, scope, selected, source_hash,
              json.dumps(result, ensure_ascii=False, sort_keys=True)))
-        return result
+        return _with_report_player_statistics(conn, context, result)
     except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError, TimeoutError) as exc:
         detail = ("falha do provedor ou prazo esgotado" if provider in CLOUD_DEFAULT_MODELS
                   else str(exc).replace("\n", " ")[:160])
         provider_label = {"gemini": "Gemini", "groq": "Groq"}.get(provider, "Ollama")
-        return {"available": False, "fallback": True, "cached": False, "model": selected,
-                "source_hash": source_hash, "report_version": REPORT_VERSION,
-                "message": f"Análise {provider_label} não concluída; métricas do Atlas preservadas ({exc.__class__.__name__}: {detail})."}
+        return {**unavailable(f"Análise {provider_label} não concluída ({exc.__class__.__name__}: {detail})."),
+                "model": selected, "source_hash": source_hash, "report_version": REPORT_VERSION}
 
 
 def start_commission_report_job(career_id: int, work: Any, dedupe_key: str | None = None) -> dict[str, str]:

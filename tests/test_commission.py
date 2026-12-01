@@ -425,7 +425,7 @@ class CommissionMetricTests(unittest.TestCase):
         player = {**match, "mode": "match_player"}
         before_match = _report_source_hash(match, 1, "match", "fixture:20")
         before_player = _report_source_hash(player, 1, "match_player", "fixture:20:player:1")
-        with patch("atlas.commission.MATCH_REPORT_CONTRACT", 3):
+        with patch("atlas.commission.MATCH_REPORT_CONTRACT", 99):
             self.assertNotEqual(before_match, _report_source_hash(match, 1, "match", "fixture:20"))
             self.assertEqual(before_player, _report_source_hash(
                 player, 1, "match_player", "fixture:20:player:1"))
@@ -444,7 +444,7 @@ class CommissionMetricTests(unittest.TestCase):
             {"id": "match_players", "value": [
                 {"name": "Conor Hazard", "team_ea_id": 1929, "observed_position": "GK"}]},
             {"id": "match_comparisons", "value": [
-                {"metric_key": "goals_for", "current_match": 4, "season_average": 3.105,
+                {"metric_key": "goals_for", "entity": "Plymouth Argyle", "current_match": 4, "season_average": 3.105,
                  "difference_vs_season": 0.895},
                 {"metric_key": "passes", "current_match": 124, "last_five_average": 147.2,
                  "difference_vs_last_five": -23.2},
@@ -473,10 +473,27 @@ class CommissionMetricTests(unittest.TestCase):
                            "kind": "fact", "limitations": "", "fact_refs": ["match_comparisons"]}
         self.assertTrue(_validate_report_item(context, "match", valid_reduction, valid_ids,
                                               section="observations"))
+        named_opponent = {**valid_reduction, "text": "Contra Liverpool, o Plymouth Argyle registrou 124 passes ante sua média de 147,2 nas últimas cinco partidas."}
+        self.assertTrue(_validate_report_item(context, "match", named_opponent, valid_ids,
+                                              section="observations"))
+        wrong_team = {**named_opponent, "text": "O Liverpool registrou 124 passes ante sua média de 147,2 nas últimas cinco partidas."}
+        reasons = []
+        self.assertFalse(_validate_report_item(context, "match", wrong_team, valid_ids,
+                                               section="observations", rejection_reasons=reasons))
+        self.assertIn("wrong_team_metric_source", reasons)
         valid_opponent_xg = {"text": "O xG adversário foi de 0,481 por chute.",
                              "kind": "fact", "limitations": "", "fact_refs": ["matchstats"]}
         self.assertTrue(_validate_report_item(context, "match", valid_opponent_xg, valid_ids,
                                               section="observations"))
+
+    def test_match_player_report_rejects_location_without_spatial_evidence(self):
+        context = {"facts": [{"id": "selected_match_player", "value": {"minutes": 24}}]}
+        claim = {"text": "O jogador mostrou objetividade no terço final em 24 minutos.",
+                 "kind": "inference", "fact_refs": ["selected_match_player"]}
+        reasons = []
+        self.assertFalse(_validate_report_item(context, "match_player", claim, {"selected_match_player"},
+                                               section="observations", rejection_reasons=reasons))
+        self.assertIn("unsupported_pitch_zone", reasons)
 
     def test_match_recommendations_cannot_assign_work_to_an_opponent_player(self):
         context = {"mode": "match", "facts": [

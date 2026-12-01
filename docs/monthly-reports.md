@@ -26,16 +26,25 @@ O seletor de snapshot do painel é local. Para outra temporada, o Atlas
 seleciona seu snapshot mais recente como ponto de partida.
 
 A trajetória mostra os meses com partidas concluídas. Clique em um mês para
-abrir o recorte mensal. Expanda um atleta para ver vínculo, posição, GER,
-potencial, minutos, notas e cobertura de gols sem pênalti e assistências por mês.
-A nota do período pondera as médias mensais por jogos avaliados. Minutos somam
-as atuações rastreadas. Meses sem partidas concluídas ficam fora da trajetória.
+abrir o recorte mensal. Expanda um atleta em **Evolução do elenco** para ver a
+trajetória e as **Estatísticas individuais**. O seletor do atleta alterna o total
+do recorte e os meses disponíveis. Cada atuação abre a linha do atleta na ficha
+da partida. Voltar recupera o recorte, a busca e o atleta aberto.
+
+As estatísticas incluem ataque e criação, passe e cruzamento, drible e posse,
+defesa, duelos, disciplina e goleiro. Cada valor indica jogos cobertos sobre
+atuações registradas do atleta. MatchStats, campos do arquivo da carreira e gols
+e assistências atribuídos por diferença entre snapshots têm blocos próprios.
+Zero registrado aparece como zero. A falta de cobertura fica indicada na ficha.
+A nota do período usa as atuações avaliadas e os minutos somam as atuações
+rastreadas. Quando divergem, os valores de histórico e MatchStats aparecem na
+mesma linha da partida com a origem. Meses sem jogos concluídos ficam fora da trajetória.
 O período é sinalizado como parcial quando alcança o mês do snapshot de corte
 ou avança além dele.
 
 **Baixar Markdown** usa a carreira, a temporada, o snapshot e o recorte exibidos.
-O mês usa o relatório individual já existente. Semestre, intervalo personalizado
-e temporada usam a síntese com trajetória, evolução individual e cobertura.
+O relatório mensal descreve as atuações individuais. Semestre, intervalo personalizado
+e temporada também incluem o consolidado estatístico por atleta e fonte.
 As comparações cadastrais do período começam no primeiro mês incluído. O
 relatório individual de um mês mantém a comparação com o mês anterior disponível.
 
@@ -45,6 +54,10 @@ devolve JSON compacto com os meses da temporada. Use `month=AAAA-MM` ou o par
 com recorte, `availableMonths` lista os meses disponíveis no snapshot e
 `period` informa os limites e se o período é parcial. Um intervalo vazio
 tem zero partidas e uma mensagem correspondente no Markdown.
+O objeto `playerStatistics` tem os totais do recorte por ID de atleta. Cada
+entrada mensal em `players` tem `statistics` com a mesma estrutura para o mês.
+O endpoint de semestre civil disponibiliza `players[].statistics`. Cada fonte
+informa `values`, `coverage` por indicador e quantidade de atuações com registro.
 `format=markdown` devolve `fileName` e `content` para download. A consulta
 usa uma transação de leitura em `mode=ro` e valida o vínculo entre
 carreira, temporada e snapshot.
@@ -85,7 +98,10 @@ determinístico, sem timestamp de geração.
   export, a nota e minutagem dele têm precedência no mesmo jogo. O jogador e o
   fixture são deduplicados pela observação mais recente até o snapshot selecionado.
 - `match_stats.aggregate_detailed_stats` soma contagens e calcula cobertura por
-  campo. Indicadores por 90 usam apenas minutos dos exports com esse indicador.
+  campo. O Atlas recompõe as taxas do período a partir das contagens dos fixtures
+  e apresenta a taxa quando os componentes cobrem os mesmos exports da fonte.
+  O contexto de goleiro usa os critérios de atribuição da ficha de partida e indica
+  quantas partidas sustentam cada cálculo. Indicadores por 90 usam minutos da fonte.
   Médias de nota indicam o número de jogos avaliados. Amostra curta usa o limiar
   existente de `commission.assess_sample`.
 - `match_stats.reconstruct_match_stats` atribui deltas oficiais por partida apenas
@@ -110,6 +126,14 @@ completos vinculados e 61 atletas vinculados à carreira, academia ou empréstim
 período. [Índice dos relatórios gerados](reports/plymouth-season-1-snapshot-94/README.md).
 Os 81 pontos de liga no consolidado são recalculados dos fixtures, pois o campo
 de classificação armazenado não foi tomado como autoridade para esse total.
+
+Na validação das estatísticas individuais, o corte 119 do Plymouth listou 61
+atletas em março de 2026. Conor Hazard teve nove defesas em cinco atuações com
+MatchStats no mês. A ficha do Bradford e o relatório da Comissão mostraram uma
+defesa, zero gols sofridos e quatro passes certos em quatro tentativas. No
+Chrome, o link abriu a atuação de Hazard e **Voltar** recuperou março, o atleta
+aberto e o foco no link. A verificação usou a base em leitura e um relatório
+salvo.
 
 ## Limitações
 

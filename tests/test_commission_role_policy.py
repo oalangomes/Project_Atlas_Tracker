@@ -365,6 +365,18 @@ class KeeperRoleContextTests(unittest.TestCase):
             ctx, "O adversário teve xG de 2,4; o goleiro enfrentou 5 chutes no alvo."))
         self.assertTrue(role_relevance_conflict(ctx, "O goleiro teve xG de 2,4 nesta partida."))
 
+    def test_keeper_claim_keeps_opponent_xg_and_shots_separate_from_keeper_outcomes(self):
+        ctx = keeper_context_with_opponent_xg()
+        refs = set(fact_map(ctx))
+        text = ("Exeter City: xG total do adversário de 2,4; 5 chutes do adversário no alvo; "
+                "defesas do goleiro: 4; gols sofridos: 1.")
+        for sentence, expected in ((text, True), (text.replace("5 chutes", "7 chutes"), False),
+                                   (text.replace("sofridos: 1", "sofridos: 2"), False)):
+            claim = {"text": sentence, "kind": "fact", "fact_refs": ["matchstats", "selected_match_player"]}
+            reasons = []
+            self.assertEqual(_validate_report_item(ctx, "match_player", claim, refs, "observations", reasons),
+                             expected, reasons)
+
     def test_unverified_position_is_not_guessed(self):
         ctx = keeper_context("player")
         fact_map(ctx)["player_summary"]["position"] = None
@@ -421,7 +433,7 @@ class KeeperRoleContextTests(unittest.TestCase):
         player_ctx = keeper_context("player")
         match_hash = _report_source_hash(match_ctx, 1, "match_player", "fixture:10:player:10")
         player_hash = _report_source_hash(player_ctx, 1, "player", "player:10")
-        with patch("atlas.commission.MATCH_PLAYER_REPORT_CONTRACT", 9):
+        with patch("atlas.commission.MATCH_PLAYER_REPORT_CONTRACT", 99):
             self.assertNotEqual(match_hash, _report_source_hash(
                 match_ctx, 1, "match_player", "fixture:10:player:10"))
             self.assertEqual(player_hash, _report_source_hash(player_ctx, 1, "player", "player:10"))

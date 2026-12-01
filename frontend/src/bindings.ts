@@ -4,25 +4,132 @@ function applyClubAliasLocally(teamId:number, displayName:string):void {
     state.snapshots.forEach((snapshot:any)=>patch(snapshot,"managed_team_ea_id","managed_team_name"));
 }
 
-function commissionReportMarkup(result:any):string {
-    const report=result.report||{},catalog=new Map((result.fact_catalog||[]).map((item:any)=>[item.id,item.label]));
+function commissionEvidenceLinks(result: JsonRecord, ids: string[], snapshotId?: number): string {
+    const catalog = new Map<string, JsonRecord>((result.fact_catalog || []).map((fact: JsonRecord) => [fact.id, fact]));
+    const match = catalog.get("match")?.value;
+    const appearance = catalog.get("selected_match_player")?.value;
+    const academy = catalog.get("youth_profile")?.value;
+    return [...new Set(ids || [])].map(id => {
+        const fact = catalog.get(id);
+        const label = esc(fact?.label || id);
+        const section = id === "match" ? "result"
+            : id === "matchstats" ? "comparison"
+            : id === "match_comparisons" ? "context"
+            : id === "match_evidence" ? "coverage"
+            : id === "selected_match_player" && rawId(appearance?.player_ea_id) ? "appearance" : "";
+        if (section && rawId(match?.fixture_id)) {
+            const snapshot = rawId(snapshotId);
+            return `<button type="button" class="entity-link" data-match="${Number(match.fixture_id)}"
+                data-evidence-section="${section}" ${snapshot ? `data-observation-snapshot="${snapshot}"` : ""}
+                ${section === "appearance" ? `data-evidence-player="${rawId(appearance.player_ea_id)}"` : ""}>${label}</button>`;
+        }
+        const youthId = rawId(academy?.player_ea_id);
+        if (youthId && ["youth_profile", "youth_trajectory"].includes(id)
+                && (!snapshotId || snapshotId === state.snapshotId)) {
+            return `<button type="button" class="entity-link" data-evidence-youth="${youthId}">${label}</button>`;
+        }
+        return `<span>${label}</span>`;
+    }).join(" · ");
+}
+
+function focusReportEvidence(data: JsonRecord): void {
+    const focusTarget = (target: HTMLElement | null) => {
+        if (!target) return;
+        target.tabIndex = -1;
+        target.focus({preventScroll: true});
+        target.scrollIntoView({block: "nearest"});
+    };
+    if (data.evidenceSection === "appearance" && rawId(data.evidencePlayerId)) {
+        const detail = $<HTMLDetailsElement>(`[data-history-detail="appearance-${Number(data.evidencePlayerId)}"]`, content);
+        const row = $<HTMLElement>(`[data-match-performance-player="${Number(data.evidencePlayerId)}"]`, content);
+        const panel = (detail || row)?.closest<HTMLElement>("[data-match-performance-panel]");
+        if (panel?.hidden && panel.dataset.matchPerformancePanel) {
+            $<HTMLButtonElement>(`[data-match-performance-team="${CSS.escape(panel.dataset.matchPerformancePanel)}"]`, content)?.click();
+        }
+        if (detail) detail.open = true;
+        focusTarget(detail?.querySelector<HTMLElement>("summary") || row || $<HTMLElement>("#p0-match-players", content));
+    } else if (data.evidenceSection === "coverage") {
+        const detail = $<HTMLDetailsElement>("#p0-match-coverage", content);
+        if (detail) detail.open = true;
+        focusTarget(detail?.querySelector<HTMLElement>("summary") || null);
+    } else if (["result", "comparison", "context"].includes(data.evidenceSection)) {
+        focusTarget($<HTMLElement>(`#p0-match-${data.evidenceSection}`, content));
+    } else if (rawId(data.evidenceYouthId)) {
+        const detail = $<HTMLDetailsElement>(`[data-history-detail="youth-development-${Number(data.evidenceYouthId)}"]`, content);
+        if (detail) detail.open = true;
+        focusTarget(detail?.querySelector<HTMLElement>("summary") || null);
+    }
+}
+
+interface CommissionMatchPlayerStatistics {
+    playerEaId: number;
+    name: string | null;
+    team: string | null;
+    minutes: number | null;
+    rating: number | null;
+    position: string | null;
+    matchStats: ReportStatSource;
+    careerFile: ReportStatSource;
+    goalkeeperContext?: ReportGoalkeeping | null;
+}
+
+function commissionPlayerStatisticsBody(player: CommissionMatchPlayerStatistics): string {
+    const source = (stats: ReportStatSource, title: string) => {
+        const groups = reportStatGroups(stats);
+        return groups ? `<h4>${esc(title)}</h4><div class="detailed-stat-groups">${groups}</div>` : "";
+    };
+    return `<p class="data-note">${num(player.minutes)} min · ${tr("matchRating")} ${num(player.rating, 2)}
+        ${player.position ? ` · ${esc(player.position)}` : ""}</p>
+        ${source(player.matchStats, "MatchStats")}${reportGoalkeeperMarkup(player.goalkeeperContext)}${source(player.careerFile, temporalText("saveFile"))}`;
+}
+
+function commissionPlayerStatisticsMarkup(players: CommissionMatchPlayerStatistics[] = []): string {
+    if (!players.length) return "";
+    const playerName = (item: CommissionMatchPlayerStatistics) => item.name || `EA ${item.playerEaId}`;
+    return `<details class="report-provenance"><summary>${temporalText("individualStats")}</summary>
+        ${players.length > 1 ? `<label class="page-filter"><span>${temporalText("search")}</span><select data-commission-stat-player>
+            ${players.map(item => `<option value="${item.playerEaId}">${esc([playerName(item), item.team].filter(Boolean).join(" · "))}</option>`).join("")}
+        </select></label>` : `<h4>${esc(playerName(players[0]))}</h4>`}
+        <div data-commission-stat-content>${commissionPlayerStatisticsBody(players[0])}</div></details>`;
+}
+
+function commissionReportMarkup(result:any, snapshotId?: number):string {
+    const report=result.report||{};
     if (result.mode === "next_match" && report.formation?.players) {
         const context = result.fact_catalog?.find((item: any) => item.id === "selection_context")?.value;
         const provider = result.model ? `<p class="muted">${esc(result.model)}</p>` : "";
         return suggestedLineupMarkup(report.formation, context, true) + provider;
     }
-    const refs=(ids:string[])=>esc((ids||[]).map((id:string)=>catalog.get(id)||id).join(" · "));
+    const refs=(ids:string[])=>commissionEvidenceLinks(result, ids, snapshotId);
+    const pt = atlasLanguage() === "pt-BR", es = atlasLanguage() === "es-ES";
+    const sourcesLabel = pt ? "Fontes" : es ? "Fuentes" : "Sources";
+    const reportTiming = result.fallback ? "" : result.cached
+        ? (pt ? " · relatório salvo" : es ? " · informe guardado" : " · cached report")
+        : (pt ? " · gerado agora" : es ? " · recién generado" : " · generated now");
     const kindLabel=(kind:string)=>kind==="fact"?tr("claimFact"):kind==="hypothesis"?tr("claimHypothesis"):tr("claimInference");
-    const items=(values:any[])=>values?.length?`<ul>${values.map((item:any)=>`<li><span class="commission-claim-kind ${esc(item.kind||"inference")}">${esc(kindLabel(item.kind))}</span> ${esc(item.text)}${item.kind==="hypothesis"&&item.limitations?`<small class="commission-claim-limit">${tr("claimLimit")}: ${esc(item.limitations)}</small>`:""}<small class="table-subline">Evidence: ${refs(item.fact_refs)}</small></li>`).join("")}</ul>`:"";
+    const items=(values:any[])=>values?.length?`<ul>${values.map((item:any)=>`<li><span class="commission-claim-kind ${esc(item.kind||"inference")}">${esc(kindLabel(item.kind))}</span> ${esc(item.text)}${item.kind==="hypothesis"&&item.limitations?`<small class="commission-claim-limit">${tr("claimLimit")}: ${esc(item.limitations)}</small>`:""}<small class="table-subline">${sourcesLabel}: ${refs(item.fact_refs)}</small></li>`).join("")}</ul>`:"";
     const list=(values:any[],label:string)=>values?.length?`<h4>${label}</h4>${items(values)}`:"";
     const note=report.commission_note?.text?`<p class="commission-note"><strong>${tr("commissionNote")}:</strong> ${esc(report.commission_note.text)}<small>${refs(report.commission_note.fact_refs)}</small></p>`:"";
     const summaryKind=report.summary?.kind||"inference";
-    const provenance=`<details class="report-provenance"><summary>Evidence coverage and validation</summary><small>${num(result.coverage?.previous_linked_matches)} prior linked matches · ${num(result.validation?.accepted_claims)} claims kept · ${num(result.validation?.rejected_claims)} filtered · ${esc(result.validation?.interpretation_quality||tr("interpretationNotScored"))}</small></details>`;
+    const coverage = result.coverage;
+    const evidenceTitle = pt ? "Cobertura e validação" : es ? "Cobertura y validación" : "Evidence coverage and validation";
+    const coverageText = coverage?.detailed_match_statistics === "linked"
+        ? `MatchStats · ${num(coverage.players_with_detailed_rows)} ${pt ? "jogadores" : es ? "jugadores" : "players"}`
+        : result.mode === "youth_development"
+            ? (pt ? "Sem estatísticas e minutos de partidas da Base" : es ? "Sin estadísticas ni minutos de partidos de cantera" : "Academy match statistics and minutes unavailable")
+            : ["match", "match_player"].includes(result.mode) && coverage?.detailed_match_statistics === "unavailable"
+                ? (pt ? "Sem MatchStats vinculado" : es ? "Sin MatchStats vinculado" : "No linked MatchStats") : "";
+    const validationText = result.validation ? `${num(result.validation.accepted_claims)} ${pt ? "aceitas" : es ? "aceptadas" : "accepted"} ·
+        ${num(result.validation.rejected_claims)} ${pt ? "filtradas" : es ? "filtradas" : "filtered"}` : "";
+    const provenanceDetails = [coverageText, validationText].filter(Boolean);
+    const provenance = provenanceDetails.length ? `<details class="report-provenance"><summary>${evidenceTitle}</summary>
+        <small>${provenanceDetails.map(esc).join(" · ")}</small></details>` : "";
     const summarySource = report.summary?.model_generated === false || result.fallback
         ? tr("dataSummary") : String(result.model || tr("commissionReading"));
     const review = result.review_required ? `<p class="data-note">${esc(tr("filteredClaims"))}</p>` : "";
     const providerNote=result.provider_note?`<p class="data-note">${esc(result.provider_note)}</p>`:"";
-    return `<div class="commission-report-head"><strong>${esc(report.summary?.text||"Report generated.")}</strong><small><span class="commission-claim-kind ${esc(summaryKind)}">${esc(kindLabel(summaryKind))}</span> · ${esc(summarySource)}${report.summary?.model_generated === false && result.model ? ` · ${esc(result.model)}` : ""}${result.cached?" · cached report":" · generated now"}<br>Atlas facts: ${refs(report.summary?.fact_refs)}</small></div>${providerNote}${report.summary?.limitations?`<p class="commission-claim-limit">${tr("claimLimit")}: ${esc(report.summary.limitations)}</p>`:""}${note}${report.formation?`<section class="commission-formation"><span>Suggested formation · based on Atlas squad data</span><strong>${esc(report.formation.shape)}</strong><p>${esc(report.formation.reason)}</p><small>Evidence: ${refs(report.formation.fact_refs)}</small></section>`:""}${list(report.strengths,"Strengths")}${list(report.development_areas,"Development areas")}${list(report.training_suggestions,"Training suggestions")}${list(report.observations,"Observed performance")}${list(report.recommendations,"Staff recommendations")}${review}${provenance}`;
+    const playerStats = commissionPlayerStatisticsMarkup(result.player_statistics);
+    return `<div class="commission-report-head"><strong>${esc(report.summary?.text||"Report generated.")}</strong><small><span class="commission-claim-kind ${esc(summaryKind)}">${esc(kindLabel(summaryKind))}</span> · ${esc(summarySource)}${report.summary?.model_generated === false && result.model ? ` · ${esc(result.model)}` : ""}${reportTiming}<br>${sourcesLabel}: ${refs(report.summary?.fact_refs)}</small></div>${providerNote}${playerStats}${report.summary?.limitations?`<p class="commission-claim-limit">${tr("claimLimit")}: ${esc(report.summary.limitations)}</p>`:""}${note}${report.formation?`<section class="commission-formation"><span>Suggested formation · based on Atlas squad data</span><strong>${esc(report.formation.shape)}</strong><p>${esc(report.formation.reason)}</p><small>${sourcesLabel}: ${refs(report.formation.fact_refs)}</small></section>`:""}${list(report.strengths,"Strengths")}${list(report.development_areas,"Development areas")}${list(report.training_suggestions,"Training suggestions")}${list(report.observations,"Observed performance")}${list(report.recommendations,"Staff recommendations")}${review}${provenance}`;
 }
 
 async function openRequestedReport(careerId: number, scope: JsonRecord, checkSaved: boolean, visible: () => boolean): Promise<JsonRecord | null> {
@@ -63,7 +170,23 @@ function bindPlayerAndMatchLinks(root: ParentNode) {
             data.observationSnapshotId = Number(button.dataset.observationSnapshot);
             data.cutoffSnapshotId = state.snapshotId;
         }
+        if (button.dataset.evidenceSection) {
+            data.evidenceSection = button.dataset.evidenceSection;
+            data.evidencePlayerId = Number(button.dataset.evidencePlayer);
+            const shown = state.routeData.cutoffSnapshotId === state.snapshotId
+                ? state.routeData.observationSnapshotId : state.snapshotId;
+            if (state.route === "match" && Number(state.routeData.id) === data.id
+                    && Number(shown) === Number(data.observationSnapshotId || state.snapshotId)) {
+                focusReportEvidence(data);
+                return;
+            }
+        }
         navigate("match", data, true, button);
+    });
+    $$<HTMLButtonElement>("[data-evidence-youth]", root).forEach(button => button.onclick = () => {
+        const data = {evidenceYouthId: Number(button.dataset.evidenceYouth)};
+        if (state.route === "youth") focusReportEvidence(data);
+        else navigate("youth", data);
     });
 }
 
@@ -226,17 +349,19 @@ function bindContent() {
         const result=await openRequestedReport(Number(reportCareerId), payload, button.hasAttribute("data-sport-reading"), () => button.isConnected);
         if (!result || !button.isConnected) return;
         if(output){
-          if(!result.available){output.innerHTML=`<p>${esc(result.message||'AI report unavailable.')}</p>`;}
-          else {
-            output.innerHTML=commissionReportMarkup(result);
-            if (mode === "next_match") {
-              $$<HTMLButtonElement>("[data-player]", output).forEach(link => {
-                link.onclick = () => navigate("player", {id: Number(link.dataset.player), tab: "overview"}, true, link);
-              });
-              bindSortableTables(output);
-            }
-            if (button.hasAttribute("data-sport-reading")) button.dataset.forceRefresh = "1";
-          }
+          const reading = result.available ? result : result.deterministic;
+          output.innerHTML = reading ? commissionReportMarkup(reading, payload.snapshot_id)
+              : `<p>${esc(result.message || tr("readingFailed"))}</p>`;
+          bindPlayerAndMatchLinks(output);
+          const playerPicker = $<HTMLSelectElement>("[data-commission-stat-player]", output);
+          const statsBody = $<HTMLElement>("[data-commission-stat-content]", output);
+          if (playerPicker && statsBody) playerPicker.onchange = () => {
+            const player = (reading?.player_statistics as CommissionMatchPlayerStatistics[])
+                .find(item => item.playerEaId === Number(playerPicker.value));
+            if (player) statsBody.innerHTML = commissionPlayerStatisticsBody(player);
+          };
+          if (mode === "next_match") bindSortableTables(output);
+          if (result.available && button.hasAttribute("data-sport-reading")) button.dataset.forceRefresh = "1";
         }
       }catch(error:any){if(output)output.textContent=`${tr("readingFailed")} ${String(error?.message||error)}`;}
       finally{
