@@ -1,137 +1,126 @@
-# Auditoria de UX e análise funcional do Atlas
+# Auditoria de UX e análise esportiva do Atlas
 
-**26/11/2026 · Project Atlas Tracker v1.2.7**
+**26/11/2026 · Atlas v1.2.7 · revisão `78307ed`**
 
-O Atlas já responde às principais perguntas do modo carreira. O trabalho de maior valor é organizar as respostas em torno do que o treinador vai fazer agora: preparar a próxima partida, rever a última, escolher entre jogadores e acompanhar a evolução do clube. A proposta reúne as 21 entradas atuais em seis áreas, mantém o detalhe acessível e aproveita os cálculos que já existem.
+O Atlas já tem dados suficientes para acompanhar uma carreira no FC26 e tomar as decisões mais comuns entre partidas. A melhor evolução é oferecer caminhos curtos para **ver o próximo jogo, entender o último resultado, comparar jogadores e acompanhar a temporada**. O projeto esportivo proposto é de consulta, com dados lidos do FC26 e cálculos do Atlas. Diário, formulários, coleta visual e preenchimento manual de lacunas ficam fora da experiência proposta.
 
-## Escopo e evidência
+## Base verificada
 
-A auditoria cobre a árvore de trabalho Atlas sobre `9c2d510`, incluindo as alterações locais já presentes. O JavaScript servido pelo aplicativo corresponde byte a byte ao arquivo do workspace. Foram navegados no navegador a visão geral, a Central de partidas, a prévia de Stevenage, Resultados, a ficha de Reading e o relatório da temporada. As demais telas foram inventariadas pelo código. A cobertura esportiva foi consultada nas APIs locais, na carreira Plymouth Argyle, temporada 1, snapshot **111**, com data de jogo **15/03/2026**. O fichário e as políticas do Sheffield Hub foram consultados na cópia local em `A:/Projetos/ea-fc-sheffield-hub`, com HEAD `325481c5`. [Menu](../atlas/static/index.html#L20) · [Rotas](../frontend/src/shell.ts#L149) · [APIs](../atlas/server_http.py#L277)
+Consultei o frontend e os contratos da revisão indicada, o SQLite do workspace ARGILA em modo somente leitura e a fonte local já usada pelo leitor de posse do Atlas. O corte é **Plymouth Argyle, carreira 1, temporada 2025/26, snapshot 113, data no jogo 20/03/2026**. As quantidades abaixo descrevem esse corte. O serviço local estava indisponível durante esta revisão. O inventário de telas vem do código e os números vêm das consultas e serviços executados diretamente no banco. A suíte do repositório passou com **225 testes**. [Menu atual](../atlas/static/index.html#L20) · [Rotas de leitura](../atlas/server_http.py#L288) · [Contrato de evidência](../atlas/metric_evidence.py)
 
-| O que foi conferido | Evidência no corte |
+| Área | Evidência observada |
 | --- | --- |
-| Calendário e resultados | 54 jogos concluídos e 13 agendados em cinco competições. |
-| Cobertura de partida | 49 jogos com MatchStats detalhado e cinco sem export elegível nesse corte. Os nove indicadores coletivos de `metric_evidence` estavam disponíveis para o Plymouth nos 49 jogos detalhados, incluindo os dois tipos de xG. |
-| Jogo com detalhe | Reading 0 × 2 Plymouth, fixture `1689`, em 14/03/2026. A API trouxe 27 participantes com detalhe, 3 × 13 finalizações e estimativa de formação inicial para ambos. A UI exibiu placar, estatísticas, jogadores, diário, eventos sem minuto e análise da comissão já disponível. |
-| Jogo com cobertura básica | Plymouth × Eyüpspor, fixture `10988`, em 18/07/2025. A API trouxe uma linha de desempenho e nenhum participante com MatchStats. A ficha pode manter o placar e os registros básicos disponíveis. |
-| Rotação | 49 jogos com XI identificável pelo contrato da rotação, 44 comparáveis ao jogo imediatamente anterior e 10 fora da comparação. Força rival pré-jogo disponível nos 54. A estimativa de formação é um dado distinto do conjunto de 11 jogadores. |
-| Relatórios por período | A API mensal retornou nove meses com jogos e 61 atletas no universo do consolidado. Março de 2026 respondeu em JSON e Markdown. O semestre jan–jun retornou 19 jogos, 17 com export, e marcou março como mês parcial. |
-| Academia | 16 fichas de jovens e nenhum plano registrado na resposta da API para esse snapshot. A presença do cadastro dá suporte à evolução de GER e potencial quando há observações em mais de um corte. |
+| Calendário e placar | **55 jogos concluídos**, em cinco competições, e **12 agendados**. Último resultado no corte foi Plymouth **1 × 0** Stevenage, em 17/03. Próximo compromisso era Huddersfield, em 21/03. |
+| MatchStats | **50 de 55** partidas com detalhe elegível. Os nove indicadores coletivos do MatchStats no contrato, entre eles NPK-xG, xG derivado, xA e finalizações, estavam disponíveis para o Plymouth nesses 50 jogos. Cinco ficaram sem export detalhado elegível. |
+| Ficha detalhada | Plymouth × Stevenage, fixture `1707`, export `53`. O serviço retornou 30 linhas de participantes, finalizações **4 × 0**, NPK-xG **0,93 × 0,00**, e formações iniciais estimadas com níveis diferentes de precisão. |
+| Ficha básica | Plymouth × Huddersfield de 11/02, fixture `305786`. O snapshot tem placar e 16 registros com nota e minutos. O serviço não encontrou MatchStats elegível. Esse é um caso de tela útil com dados básicos. |
+| Rotação | **50 jogos** com XI identificável pela regra da rotação. **45 comparáveis** ao jogo imediatamente anterior da mesma temporada, em grupos de 15 com 8–11 titulares mantidos e 30 com 0–7. Dez excluídos. O contexto de força pré-jogo estava disponível nos 55. |
+| Elenco e base | **30** vínculos do elenco profissional no snapshot, **16** cadastros da base e **34** registros de contrato associados ao clube. Contratos e vínculos têm universos próprios. |
+| Relatórios | Consolidado com **55 jogos, nove meses e 61 atletas no universo do período**. Março tinha três jogos, todos detalhados, e estava em andamento. O semestre jan–jun tinha 20 resultados e 18 exports elegíveis. O Markdown de março foi gerado em memória pelo serviço existente. |
+| Posse pelo save | **Validada e liberada no Atlas**, conforme confirmação do usuário. Na leitura direta da auditoria, o leitor vinculou ao fixture de Plymouth × Stevenage o registro de **46% × 54%**. Esse exemplo confirma a evidência daquele jogo. A cobertura de toda a temporada precisa ser medida por partida. |
 
-O snapshot estava marcado como degradado com aviso sobre valores de lucratividade de equipes. A cobertura de partidas e métricas acima foi conferida por fonte e por fixture. Os números descrevem este corte da carreira. Foram executados 24 testes focados em relatório mensal, semestre, rotação, formação e evidência, com resultado OK. Escrita de registros manuais, geração de IA e captura dentro do FC26 ficaram fora da verificação. [Contrato de evidência](../atlas/metric_evidence.py#L17) · [Relatórios mensais](monthly-reports.md) · [Rotação](../atlas/rotation_analysis.py#L95)
+O aviso de importação degradada no snapshot é de valores de lucratividade de equipes. A disponibilidade esportiva foi avaliada por fixture e campo. A leitura da posse refere-se ao último jogo que cada save ainda retém. Uma temporada anterior só ganha esse campo onde houver um registro elegível preservado. [Leitor de posse](../atlas/fc26_save_possession.py) · [Watcher](../atlas/watcher.py#L46) · [Leitura de partidas](../atlas/match_stats.py#L522)
 
-## Mapa das telas e funcionalidades atuais
+## Inventário das telas atuais
 
-| Grupo | Tela ou entrada | Informação e caminho atual | Acesso proposto |
+| Grupo atual | Tela | O que entrega hoje | Destino proposto |
 | --- | --- | --- | --- |
-| Carreira | Visão geral | Painel do clube, partidas recentes e futuras, competições, destaques e snapshots. Abre fichas de clube, jogador, competição e jogo. | **Início**, com próxima e última partida em destaque. |
-| Carreira | Linha do tempo | Eventos de carreira e movimentações em ordem cronológica. | **Carreira › Histórico**. |
-| Carreira | Dados históricos | Temporadas manuais, competições, colocações, estatísticas por competição, transferências, empréstimos e revisões. | **Carreira › Histórico › Dados manuais**. |
-| Partidas | Central de partidas | Próximo jogo, sequência recente, próximos compromissos e situação em competições. | **Partidas › Central**. |
-| Partidas | Calendário | Jogos futuros, filtros de lista e acesso à ficha. | **Partidas › Calendário**. |
-| Partidas | Resultados | Jogos concluídos, competição, placar, disponibilidade de detalhe e acesso à ficha. | **Partidas › Resultados**. |
-| Partidas | Competições | Competições acompanhadas e ligas/mundo, com acesso a tabelas, fases, calendário e líderes quando disponíveis. | **Partidas › Competições**. |
-| Elenco | Elenco | Lista e perfil cadastral dos jogadores, métricas de temporada, opções de recorte e acesso à ficha. | **Elenco › Profissional**. |
-| Elenco | Contratos | Contratos importados, estrutura salarial por posição, destaques e lista completa. | **Elenco › Gestão › Contratos**. |
-| Elenco | Transferências | Histórico por temporada, movimentos observados e registros manuais. | **Elenco › Gestão › Transferências**. |
-| Elenco | Empréstimos | Entradas e saídas por empréstimo, com histórico e registro manual. | **Elenco › Gestão › Empréstimos**. |
-| Elenco | Base FC26 | Academia, GER/potencial, trajetória e planos individuais disponíveis. | **Elenco › Base**. |
-| Análises | Comissão técnica | Diagnóstico do time, forma recente, comparações de posição e função, referências e interpretação assistida. Também existe como aba em Análises. | **Análises › Comissão**, com atalhos nas fichas. |
-| Análises | Análises | Visão geral, dados de partidas, rotação, comissão, leitura do elenco e comparação entre temporadas. | **Análises**, com desempenho, rotação e profundidade. Comparação vai para **Carreira**. |
-| Análises | Recordes | Marcas de jogadores, partidas, sequências e transferências por período. | **Carreira › Recordes**. |
-| Análises | Relatório da temporada | Resumo, semestre, competições, elenco, transferências, prêmios e qualidade. Impressão/PDF, CSV de resumo e cartões PNG. | **Carreira › Relatórios**, com mês, semestre e temporada. |
-| Análises | Comparar snapshots | Jogadores que entraram ou saíram do recorte, evolução, contratos, resultados novos e variação estatística. | **Carreira › Histórico › Comparar cortes**. |
-| Análises | Snapshots | Histórico de importações, arquivos, capacidades, avisos e evidência por partida e indicador. | **Dados › Snapshots e cobertura**. |
-| Sistema | Importações | AutoCapture, pulsos de carreira/transferência, MatchStats e logs. Inclui operação de reset. | **Dados › Importações**, com reset em área administrativa de acesso explícito. |
-| Sistema | Biblioteca de mídia | Fontes e associação de imagens a entidades. | **Dados › Mídia**. |
-| Sistema | Configurações | Pasta de exportação, referências, workspaces, opções de mídia e de IA. | **Dados › Configurações**. |
+| Carreira | Visão geral | Clube, sequência recente, próximos jogos, competições, destaques e snapshots. | **Início**. Foco no próximo jogo e no último resultado. |
+| Carreira | Linha do tempo | Eventos reconstruídos da carreira, com fontes importadas, derivadas e legadas. | **Temporada › Histórico**, com apenas eventos de fonte elegível. |
+| Carreira | Dados históricos | Interface de edição de temporadas, competições, estatísticas e movimentações antigas. | Fora da navegação esportiva proposta. |
+| Partidas | Central de partidas | Próximo compromisso, resultados recentes, próximos jogos e estado das competições. | **Partidas**, com atalhos no Início. |
+| Partidas | Calendário | Próximos jogos, filtros e fichas. | **Partidas › Calendário**. |
+| Partidas | Resultados | Jogos concluídos, placar, competição e selo de detalhe. | **Partidas › Resultados**. |
+| Partidas | Competições | Competições detalhadas do jogo e ligas simuladas pelo Atlas. | **Temporada › Competições**. Competição e mundo simulado com origem identificada. |
+| Elenco | Elenco | Lista, posição, GER/potencial, produção, indicadores do Atlas e ficha. Já tem prévia de leitura rápida. | **Elenco › Profissional**. |
+| Elenco | Contratos | Valores importados, estrutura salarial e lista de contratos. | **Elenco › Gestão › Contratos**. |
+| Elenco | Transferências | Histórico derivado e registros legados por temporada. | **Elenco › Gestão › Movimentações**. Eventos observados e mudanças de vínculo. |
+| Elenco | Empréstimos | Entradas, saídas, prazos disponíveis e histórico. | **Elenco › Gestão › Empréstimos**. |
+| Elenco | Base FC26 | Cadastro de academia, desenvolvimento e áreas de plano/relatório. | **Elenco › Base**. Cadastro e trajetória observada. |
+| Análises | Comissão técnica | Perfis, forma, comparação por posição, evidências e interpretação de IA. Já está também dentro de Análises. | Estatísticas em **Desempenho** e **Elenco**. Texto gerado na ficha ou no relatório correspondente. |
+| Análises | Análises | Visão geral, dados de partidas, rotação, comissão, elenco e comparação entre temporadas. | **Desempenho**, com equipe, jogadores e rotação. Comparação histórica em Temporada. |
+| Análises | Recordes | Marcas de partidas, jogadores, sequências e movimentações. | **Temporada › Recordes** para dados com origem elegível. |
+| Análises | Relatório da temporada | Resumo, semestre, competições, elenco, transferências, prêmios e qualidade. Oferece impressão/PDF e resumo em CSV/PNG. | **Temporada › Relatórios**. Mês, semestre e temporada com recorte explícito. |
+| Análises | Comparar snapshots | Variação de elenco, desenvolvimento, contratos, placares e estatísticas. | **Temporada › Histórico › Comparar datas**. |
+| Análises | Snapshots | Histórico de importação, arquivos, capacidades e estado da evidência. | **Dados › Cobertura e snapshots**. |
+| Sistema | Importações | Estados de captura, MatchStats, pulsos, revisão de vínculo e log. | **Dados › Importações**. O resumo esportivo é acessível a partir da partida. |
+| Sistema | Biblioteca de mídia | Associação visual de clube, competição, jogador e estádio. | **Dados › Mídia**. Fora do fluxo de coleta esportiva. |
+| Sistema | Configurações | Workspaces, diretórios, dados de referência, status e provedores. | **Dados › Configurações**. |
 
-Atalhos de busca e cabeçalho completam a navegação. **Ficha de partida** reúne placar, contexto, equipe e rival, jogadores, MatchStats, eventos, diário e comissão. **Ficha de jogador** reúne visão geral, produção da temporada, partidas, desenvolvimento, atributos, análise e comissão. **Ficha de clube** tem elenco, jogos, competições, liga/evolução e mídia/nome. **Ficha de competição** tem tabela ou fase, jogos e líderes conforme disponibilidade. Essas quatro fichas continuam abrindo a partir das entidades onde aparecem. [Visão geral e elenco](../frontend/src/views_overview.ts) · [Partidas e competições](../frontend/src/views_matches.ts) · [Pessoas e clubes](../frontend/src/views_people.ts) · [Histórico e importações](../frontend/src/views_history.ts) · [Análises e relatórios](../frontend/src/views_analysis.ts) · [Histórico manual](../frontend/src/views_manual.ts) · [Mídia e configuração](../frontend/src/views_media.ts)
+Há cinco fichas acessíveis a partir de listas e atalhos. **Partida** reúne placar, dados coletivos, participantes, eventos, evidência e comissão. **Jogador** reúne atributos, temporada, partidas, desenvolvimento e análises. **Clube** reúne elenco, calendário, competições e trajetória. **Competição** traz classificação ou fase, jogos e líderes quando disponíveis. **Liga simulada** apresenta cálculos próprios do Atlas. Cada ficha deve reter o recorte da lista de origem. [Visão geral e elenco](../frontend/src/views_overview.ts) · [Partidas e competições](../frontend/src/views_matches.ts) · [Jogador, clube e gestão](../frontend/src/views_people.ts) · [Análise e relatórios](../frontend/src/views_analysis.ts) · [Histórico e importações](../frontend/src/views_history.ts) · [Mídia e configuração](../frontend/src/views_media.ts)
 
-## Problemas prioritários
+## O que os dados permitem mostrar
 
-| Achado | Efeito no uso | Mudança proposta |
+| Fonte do Atlas | Informações úteis | Limite funcional |
 | --- | --- | --- |
-| A aba **Evolução mensal** descrita na documentação está ausente do menu atual. A API do mês e a saída Markdown funcionaram na auditoria. | O treinador encontra semestre e temporada, mas perde o caminho para revisar o mês e baixar aquele recorte. | Restaurar a visualização mensal a partir do serviço já disponível. Manter seleção e exportação de mês, semestre e temporada com o corte visível. [Tela atual](../frontend/src/views_analysis.ts#L298) · [Documentação mensal](monthly-reports.md) |
-| Após abrir o relatório da temporada e navegar por Partidas até uma ficha, o conteúdo do relatório apareceu com o breadcrumb **Partida**. | Uma resposta atrasada pode sobrescrever a tela pedida e apresentar um contexto contraditório. | Vincular a resposta à navegação e ao corte que a iniciaram. Usar como referência a proteção já aplicada a Análises e à ficha de partida. [Relatório](../frontend/src/views_analysis.ts#L399) · [Proteção em Análises](../frontend/src/views_analysis.ts#L414) |
-| A ficha concluída espera a consulta de relatório em cache antes de montar sua visão principal. O cache recalcula o contexto para validar a origem. Em uma abertura observada a ficha ainda carregava depois de 14 segundos. | O placar e os dados objetivos ficam atrás da espera pela comissão. O perfil do atleta também abre por padrão na Comissão e pode solicitar um trabalho em segundo plano. | Mostrar primeiro resultado, números e ficha do atleta. Buscar cache e estado da comissão de forma independente. Leitura da ficha e geração de texto viram ações distintas. [Ficha de partida](../frontend/src/views_matches.ts#L143) · [Ficha do jogador](../frontend/src/views_people.ts#L198) · [Consulta de cache](../atlas/commission.py#L3821) |
-| A consulta da Comissão na UI envia temporada, com omissão do snapshot. O servidor escolhe a importação mais recente da temporada nesse caso. | O cabeçalho pode mostrar um corte histórico enquanto a comissão usa outro. É uma divergência de contrato identificada no código. | Levar o snapshot efetivo em todas as consultas e exibir a data usada caso o usuário escolha outro período. [Consumo](../frontend/src/views_analysis.ts#L437) · [Regra de seleção na API](../atlas/server_http.py#L363) |
-| Visão geral, Central, Calendário e Resultados sobrepõem parte da mesma jornada. Comissão tem duas entradas. Navegação e cabeçalhos misturam português e inglês. | O caminho para a próxima ação depende de decorar rótulos e distinguir listas semelhantes. | Eleger uma entrada principal por tarefa, conservar filtros e voltar ao ponto de origem. Aplicar o idioma ativo ao menu, à ficha, aos estados vazios e a termos de tabela. [Menu](../atlas/static/index.html#L20) · [Comissão em Análises](../frontend/src/views_analysis.ts#L94) |
-| O selo de detalhe aparece em Resultados, a cobertura por indicador em Snapshots e o diagnóstico de captura em Importações. | O usuário precisa trocar de tela para entender se o jogo tem só registro básico ou se uma captura ainda pode chegar. | Mostrar um estado curto junto ao placar e dar acesso dirigido à origem ou ao diagnóstico existente. Manter estado da importação separado da cobertura esportiva por campo. [Cobertura e logs](../frontend/src/views_history.ts#L24) · [Estados do contrato](../atlas/metric_evidence.py#L40) |
+| `snapshots`, `fixtures` e `fixture_observations` | Data de jogo, adversário, mando, competição, placar, resultados e próximos compromissos. | O calendário é o disponível até o corte. Um pulso pode avançar a data do jogo sem atualizar todos os dados. |
+| `roster_states`, `player_states`, contratos e empréstimos | Vínculo, posição cadastrada, GER/potencial, atributos, salário/prazo observado e empréstimo quando disponível. | Diferença entre snapshots indica mudança observada. Motivo, valor e data exata de negociação exigem registro que os sustente. A tabela `transfer_market_events` tinha zero linhas nessa carreira. |
+| `season_stat_states` | Na temporada e competição, jogos, gols, assistências, cartões, defesas e outros totais oficiais disponíveis. | Acumulado da temporada não é distribuição por jogo, semana ou mês. Um delta só é apresentado como reconstruído se o serviço puder atribuí-lo a um único fixture novo entre cortes consecutivos. |
+| `player_match_performances` | Notas, minutos e posição registrada quando há origem confiável. | Posição cadastrada serve para agrupar elenco. Posição observada serve para descrever registros de partidas. Ambas têm limites para inferir titularidade e função tática. |
+| MatchStats coletivo e individual | Finalizações, NPK-xG, xA, passes, desarmes, interceptações, duelos, recuperações e métricas de goleiros conforme cobertura. | Exibir **N/D** em falta de observação e **0** para zero registrado. xG total da equipe é uma derivação quando há contexto de pênaltis. Taxa por 90 precisa de minutos da mesma amostra do indicador. |
+| XI e contexto competitivo derivados | Continuidade do XI; formação inicial estimada quando elegível; contexto de força e liga antes da partida. | As comparações descrevem os resultados de cada grupo no jogo inteiro. Formação final, efeito de substituições, tempo de dupla em campo e causalidade exigem dados adicionais. |
+| Posse no save FC26 | Percentual mandante/visitante por partida com vínculo validado. | Cobertura independente de MatchStats. Recuperações e perdas são contagens, e posse percentual não mede pressão, momentum ou controle territorial. |
+| `youth_player_states` | Cadastro de jovens, GER, potencial, posição e mudanças observadas ao longo dos snapshots. | Jogos, minutos e desempenho competitivo 5x5 da base ficam fora da proposta. |
+| Modelos do Atlas | Força estimada, nível de rival, valor de mercado, dinâmica e simulação mundial conforme a tela. | Identificar origem visualmente. Separar estimativas, inclusive forma/moral do modelo, das medidas observadas. |
 
-## Experiência proposta
+A navegação e as exportações devem distinguir **importado do FC26**, **calculado a partir dos registros** e **estimado pelo Atlas**. Campos como minuto de eventos, mapa de ações e instruções táticas ficam indisponíveis com as fontes verificadas. A cobertura por campo pode diferir do estado geral do pacote. [Mapa do banco](database_map.md) · [Reconstrução de partidas](../atlas/match_stats.py#L77) · [Posições](../atlas/positions.py) · [Formação estimada](../atlas/match_lineups.py#L51) · [Contexto competitivo](../atlas/match_competitive_context.py#L49)
 
-O cabeçalho mantém **carreira · temporada · dados até [data]**. Quando o pulso da carreira avança sem snapshot completo novo, mostra também a **data atual no jogo**. O corte histórico recebe indicação visível e ação **Voltar ao último registro**. Ao navegar de um mês para um jogo ou do elenco para um atleta, o corte acompanha a ficha. Ao voltar, filtros, posição da lista e foco voltam com ela.
+## Reformulação da experiência
 
-```mermaid
-flowchart LR
-    A[Início] --> B[Próxima partida]
-    A --> C[Último resultado]
-    B --> D[Clube rival e opções do elenco]
-    C --> E[Estatísticas e jogadores da partida]
-    E --> F[Ficha do jogador]
-    E --> G[Diário opcional]
-    H[Carreira e relatórios] --> I[Mês, semestre ou temporada]
-    I --> E
-    J[Dados e importações] -. Cobertura consultável .-> E
-```
+A navegação principal passa a ter cinco destinos esportivos e **Dados** como acesso secundário. O cabeçalho mostra **carreira, temporada e dados até a data do snapshot**. O pulso, quando mais recente, aparece como **data atual no jogo**. O corte padrão acompanha a carreira. Um corte histórico fica fixo até o usuário voltar para **Últimos dados**. Abrir um jogo ou atleta a partir de um filtro preserva o mesmo corte. Voltar recupera lista, filtro e foco.
 
-| Jornada | Primeira leitura | Detalhe quando o treinador quiser |
+| Área | Primeiro nível | Detalhe |
 | --- | --- | --- |
-| **Voltei ao save** | No Início, próximo compromisso e último resultado, com data, adversário e placar quando jogado. Abaixo, sequência recente e posição de liga se disponível. | Abrir a partida, o calendário completo ou a competição. O estado da captura aparece aqui quando a fonte o associa a uma partida ou à carreira. |
-| **Vou jogar a próxima** | Prévia com competição, data, mando, rival e contexto disponível no corte. Ação **Ver opções do elenco**. | Perfil rival, classificação e forma quando há evidência anterior ao jogo. Comparação por posição, minutos e forma do próprio elenco. Diário disponível para quem quiser registrar um plano. |
-| **Acabei de jogar** | Ficha pós-jogo com placar, estado do detalhe e até três referências que ajudem a ler o jogo, como finalizações, NPK-xG e participantes quando disponíveis. | Comparativo coletivo, tabela filtrável dos dois times, eventos exportados, diário e comissão. A cobertura abre dentro da ficha. Os jogos em captura ou sem vínculo têm caminhos distintos para diagnóstico, desde que exista evidência associável. |
-| **Estou em dúvida entre dois jogadores** | Elenco por posição, com minutos, jogos avaliados, forma, GER e posição cadastrada. A ficha abre pelo resumo esportivo. | Reusar a comparação existente da comissão para os pares no mesmo recorte. Exibir posição observada com origem quando houver, taxa por 90 com seus minutos e link para partidas. Exibir todos os atletas aplicáveis após os destaques. |
-| **Vou virar o mês ou a temporada** | Relatório no período escolhido, com campanha, gols, pontos de liga, cobertura e atletas com evidência. | Abrir os jogos e atletas do período, alternar competição quando suportado e exportar o recorte efetivamente selecionado. Março incompleto no corte recebe etiqueta **Em andamento**. |
-| **Vou acompanhar a base ou a janela** | Na Base, GER, potencial, evolução documentada e plano opcional. Em Gestão, prazos explícitos de contrato, empréstimos e movimentos. | Ficha do jovem e trajetória de transição observada. Nos movimentos, mostrar data, origem e estado **observado**, **manual** ou **estimado** conforme a fonte. |
+| **Início** | Próximo jogo, último resultado e sequência recente. | Atalhos para a ficha correspondente e classificação quando disponível. Na primeira abertura, status simples da integração e orientação de configuração. |
+| **Partidas** | Calendário e Resultados na mesma área. Filtros por competição, data e mando. | **Pré-jogo** com rival, mando, data e contexto anterior elegível. **Pós-jogo** com placar, cobertura, estatísticas coletivas, jogadores de cada lado e eventos exportados. |
+| **Elenco** | Profissional, Base e Gestão. Seleção por posição e ordenação por minutos, nota, GER ou potencial. | A ficha abre em **Resumo**, com abas de jogos, temporada e evolução. Comparação de dois jogadores no mesmo recorte, com minutos, aparições e origem. Jogos e atletas abrem por link direto. |
+| **Desempenho** | Equipe, Jogadores e Rotação. Filtros de período e competição nos recortes suportados. | Equipe lê produção e concessão de chances. Jogadores oferece comparáveis por posição e amostra. Rotação mostra grupos, placares, saldo de chances e os jogos incluídos/excluídos. |
+| **Temporada** | Visão de campanha, Competições, Relatórios e Histórico. | Seleção de mês, semestre ou temporada. Recordes e comparação de datas ficam a um nível de profundidade. Listas completas acessíveis depois de qualquer resumo. |
+| **Dados** | Situação atual da captura, arquivos e evidência por jogo. | Identidade da carreira, importações e motivo de exclusão. Um link na partida abre o diagnóstico técnico correspondente. |
 
-Na ficha de Reading, por exemplo, o primeiro bloco pode ser **Reading 0 × 2 Plymouth · League One · 14/03/2026 · Detalhe disponível**. A linha abaixo mostra **Finalizações 3 × 13** e **NPK-xG 0,86 × 4,98**, na ordem mandante–visitante. O conteúdo restante fica em **Estatísticas · Jogadores · Diário · Comissão**. Uma ficha de jogo futuro abre com **Pré-jogo**, próxima data e contexto disponível. Para uma ficha básica, **Detalhe indisponível neste corte** acompanha o placar e as notas/minutos realmente presentes.
+### Jornadas de uso
 
-## Relatórios e limites dos dados
+1. **Abrir a carreira.** O Atlas acompanha a pasta de exportação quando o Live Editor e AutoCapture estão configurados. O treinador abre o Início e vê de que data são os dados. A confirmação inicial da carreira e a configuração operacional continuam explícitas. A jornada diária segue de forma automática depois da configuração.
+2. **Preparar a próxima partida.** Início → próximo jogo → ficha pré-jogo. Para Huddersfield de 21/03, mostrar data, competição, mando e contexto do rival disponível até o corte. Um resultado anterior contra o mesmo rival abre como jogo separado.
+3. **Rever a partida.** Ao voltar do FC26, o placar fica disponível assim que o snapshot elegível chegar. MatchStats e posse complementam a ficha à medida que cada origem vincula a partida. Em Plymouth 1 × 0 Stevenage, o primeiro bloco pode mostrar finalizações **4 × 0**, NPK-xG **0,93 × 0,00** e posse **46% × 54%**, cada métrica com sua origem.
+4. **Comparar opções do elenco.** Elenco → dois jogadores → minutos, notas e produção em um recorte comum. Diferenciar **jogos avaliados** de **jogos com detalhes**. A decisão sobre escalação continua dentro do FC26. A ficha esportiva funciona sem solicitar perfil tático, hierarquia ou dados adicionais.
+5. **Rever um período.** Temporada → Relatórios → mês, semestre ou temporada → abrir jogo ou atleta. Março no snapshot 113 mostra **três jogos, três com detalhe e período em andamento**. A exportação usa o mesmo corte e navegação de volta mantém o mês escolhido.
 
-| Relatório | Fonte e evolução proposta | Condição de leitura |
-| --- | --- | --- |
-| **Pós-jogo** | Fixtures para resultado, MatchStats elegível para coletivo e individual, observações de partidas para notas/minutos quando aplicáveis. Reordenar a ficha existente e reutilizar seus links. | Contagem de eventos exportados. Minutos de eventos, ordem cronológica confirmada e formações finais ficam indisponíveis sem fonte válida. |
-| **Últimos jogos** | Atalho de forma no Início e em Análises, com janela fixa claramente rotulada e lista de jogos. É a adaptação do relatório recorrente do Hub para o ritmo do save. | Para o clube, considerar a sequência de jogos da carreira. Para atleta, considerar aparições válidas conforme a regra do relatório. Indicar quantos jogos e minutos sustentam cada recorte avançado. |
-| **Rotação e profundidade** | Reusar continuidade do XI e filtros de competição, mando, força e formação estimada. Ligar à profundidade por posição e à ficha de cada atleta. | Manter a regra de três jogos por grupo para comparar. Retenção do XI descreve a troca entre partidas. O resultado é descritivo e agregado ao jogo inteiro. |
-| **Mensal, semestral e temporada** | Reusar serviço mensal, agregação semestral e relatório de carreira. Expor jogos, resultados, evolução do elenco, qualidade e saídas existentes. | Mês usa data do fixture. Totais oficiais de temporada permanecem com fonte própria e pontos se restringem à liga. CSV/PNG de resumo devem ser rotulados como tal até haver exportação do recorte correspondente. |
-| **Atleta e goleiros** | Combinar perfil cadastral, histórico de GER/POT, registros por jogo e métricas detalhadas com a cobertura de cada origem. Reusar o serviço de goleiros. | Nota informa aparições avaliadas. Taxa por 90 usa os minutos cobertos pelo indicador. Quando a atribuição entre goleiros é incerta, manter a exposição no coletivo e os registros individuais disponíveis. |
-| **Base e gestão** | Usar cadastro e evolução de academia, planos do treinador, contratos e movimentações observadas ou registradas. | A primeira observação no profissional prova vínculo naquele corte. Atuação 5x5, carga da base e motivo da mudança dependem de evidência própria. |
-| **Comissão** | Consumir os mesmos números e recortes que a tela objetiva. Mostrar conclusões, jogos de apoio e estado do relatório. | Hipóteses recebem rótulo e limites. O usuário consegue rever dados mesmo sem relatório gerado, com cache antigo ou com provedor indisponível. |
+### Estados de dados que a interface precisa tratar
 
-### Do Sheffield Hub para o Atlas
-
-| Referência no Hub | Decisão para o Atlas |
+| Estado | Comportamento |
 | --- | --- |
-| `docs/central-paineis.md`, `docs/jogadores/` e `docs/cobertura-paineis.md` | Aproveitar atalhos orientados a perguntas, destaques ligados à ficha e universo completo acessível. Atlas já tem listas e fichas que suportam esse desenho. |
-| `docs/relatorios-semanais.md` e `docs/gestao-minutos.md` | Adaptar a leitura de jogos recentes e utilização de atletas à sequência do save. Usar minutos conhecidos com cobertura. Relatório por calendário real e alertas de carga física ficam fora do primeiro ciclo. |
-| `docs/comissao-tecnica.md` e `docs/nota-por-posicao-funcao.md` | Mostrar opções por posição, amostra e comparáveis. A separação entre posição de cadastro, desempenho registrado e decisão do treinador é reaproveitável. O XI recomendado e a hierarquia formal do Sheffield dependem de regras e contexto daquele save. |
-| `docs/completude-estrutural-e-evidencia.md` | Adotar a distinção entre haver um pacote e haver evidência de um indicador. Usar os estados do Atlas e seu vocabulário de captura. |
-| `docs/contrato-json-partidas-profissional.md` e `docs/pressao-momentum-qualitativa.md` | O Hub registra prints e leitura visual por faixas, inclusive da tela de Ameaça. Atlas tem diário para observação manual. Posse percentual, momentum numérico, pressão por faixa e instruções táticas automáticas pedem fonte específica. Passes certos e recuperações de posse continuam com seus próprios rótulos. |
-| `docs/defesa-setores-combinacoes.md` e `docs/contexto-defensivo-escalacao.md` | Exibir ações defensivas observadas, contexto de equipe e estimativas explicitamente rotuladas. Minutos de dupla em campo, efeito de substituição e causalidade exigem cronologia e atribuição que a fonte atual descrita não sustenta. |
-| `docs/base-radar.md` e `docs/metodologia-base.md` | Reusar a ideia de acompanhar jovens e registrar próximos passos. GER, potencial e trajetória cadastral têm suporte. Índice de torneio 5x5 e rotação por minutos de base ficam condicionados a fonte demonstrada. |
+| **Agendado** | Prévia do compromisso. Somente contexto disponível antes do jogo. |
+| **Concluído com dados básicos** | Placar e notas/minutos disponíveis. Métricas detalhadas em N/D. Distinguir ausência de campo de uma captura ainda em processo. |
+| **Detalhes de partida disponíveis** | Mostrar dados por campo, evidência do vínculo e origem da posse quando presente. Formação aparece como estimada. |
+| **Captura em andamento, parcial ou sem vínculo** | Indicar a situação se identificada pelo pipeline. Pacote sem fixture confiável fica em Importações. Nenhuma estatística entra nas agregações até o vínculo elegível. |
+| **Amostra curta** | Mostrar os registros e o denominador. Em Rotação, comparações exigem três jogos por grupo segundo o contrato atual. |
+| **Mudança de carreira ou corte** | Atualizar o contexto visual e descartar respostas da seleção anterior. A mensagem de erro fica no bloco que falhou. |
 
-A matriz técnica existente mantém a relação de métricas e restrições por item. Três exemplos afetam diretamente o rótulo na interface. **NPK-xG** é o campo extraído sem pênaltis, **xG total da equipe** é a derivação do Atlas quando há contexto de pênaltis, e **formação inicial estimada** depende de slots, posições e vínculo elegíveis. Mudanças de elenco entre snapshots representam mudança observada de vínculo até que um evento de mercado dê suporte ao tipo de transação. [Matriz Hub → Atlas](plano-evolucao-2026-11-10/matriz-reaproveitamento-hub-atlas.md) · [Formação](../atlas/match_lineups.py#L51) · [Métricas](../atlas/match_stats.py) · [Goleiros](../atlas/goalkeeper_metrics.py)
+[Configuração e captura existentes](../README.md#quick-setup) · [Consulta de partida](../frontend/src/views_matches.ts#L143) · [Rotação](../atlas/rotation_analysis.py#L95)
 
-### Estados que a interface deve distinguir
+## Relatórios e propostas de evolução
 
-| Estado | Comportamento esperado |
-| --- | --- |
-| **Pré-jogo** | Mostra compromisso e contexto prévio. A ficha usa os dados da carreira até o corte. |
-| **Só dados básicos** | Mostra placar e registros básicos disponíveis. O detalhe avançado aparece como **Indisponível neste corte**. |
-| **Captura parcial ou vínculo pendente** | Explica o motivo quando a origem é identificável. Uma captura sem fixture confiável permanece na fila de importações. |
-| **Detalhe disponível** | Mostra a fonte por bloco ou campo. Métrica ausente tem valor **N/D**. Zero confirmado aparece como **0**. |
-| **Amostra curta** | Mantém as partidas e os valores observados visíveis. Comparações, rankings e conclusões aplicam o limiar do relatório. |
-| **Conflito ou dado manual** | Identifica a origem e permite consultar o registro. Revisões do diário e dados manuais preservam autoria e escopo. |
-| **Carregando ou erro** | Mantém abas e filtros visíveis, mostra o progresso junto ao bloco e oferece nova tentativa localizada. Resposta antiga é descartada após mudança de tela ou corte. |
-
-## Ordem de entrega e critérios de aceite
-
-| Prioridade | Entrega | Critérios verificáveis |
+| Relatório atual ou capacidade | Melhoria proposta | Requisito de dados |
 | --- | --- | --- |
-| **1** | Restaurar relatório mensal e proteger escopo e navegação. Reusar a consulta e o Markdown atuais. | Março de 2026 abre no corte 111, mostra estado parcial e exporta o mesmo período. Uma troca rápida de Relatório para Partida conserva o conteúdo e o breadcrumb da Partida. Se o usuário selecionar um snapshot anterior da mesma temporada, a Comissão usa a data efetiva indicada. |
-| **2** | Reorganizar Início, Partidas e Elenco e abrir as fichas com dados objetivos. Consolidar menus e tradução. | Há ação direta para o próximo jogo e para o último resultado. Reading mostra o placar e as finalizações enquanto a comissão carrega. Um fixture sem detalhe mantém seu placar, os dados básicos existentes e o motivo de cobertura. Ao voltar da ficha, filtros e foco são recuperados. Controles funcionam por teclado e o status tem texto legível. |
-| **3** | Dar saída esportiva aos dados já capturados. Juntar forma, pares por posição, rotação e relatórios à navegação reorganizada. | A lista completa é acessível a partir dos destaques. Comparação de dois atletas exibe período, minutos, jogos e fonte. Rotação mostra grupos e exclusões. Filtros que deixam a amostra abaixo do mínimo exibem o motivo. Dados básicos e avançados permanecem identificáveis no relatório e na exportação. |
-| **Quando houver evidência nova** | Considerar observação estruturada a partir de um print específico, eventos detalhados ou dados jogados da base. | Cada campo começa com origem e cobertura demonstradas para uma partida ou jovem. Uma observação confirmada pelo treinador aparece com origem manual. Prints ilegíveis ou sem vínculo deixam o campo indisponível. |
+| **Ficha de partida** com números e interpretação | Cabeçalho legível de imediato e detalhe por demanda. A leitura da Comissão corre separada da ficha esportiva. | Partida e corte válidos. Cada campo usa a sua própria origem. Relatos da Comissão com contexto digitado ficam fora do produto proposto. |
+| **Forma recente** e tendências em Análises | A sequência no Início leva a uma lista de últimos jogos e aos números disponíveis. Na ficha do atleta, mostrar últimas aparições válidas com links. | Data do fixture, placar, e amostra de minutos/notas ou MatchStats quando disponível. |
+| **Defesa e goleiros** na análise de desempenho e na ficha | Colocar finalizações e NPK-xG sofridos na visão da equipe. Na ficha do goleiro, destacar defesas registradas e abrir os jogos que compõem a amostra. | Atribuir finalizações sofridas e gols ao goleiro apenas quando a atribuição individual é sustentada pelo serviço. Em caso de troca ambígua, apresentar o contexto no nível da equipe. |
+| **Rotação e profundidade** | Manter o comparativo entre partidas e mostrar exclusões. Ligar posição e utilização do elenco sem deduzir hierarquia. | XI elegível para a comparação. Posição cadastrada e observada continuam com rótulos próprios. |
+| **Períodos** no relatório de temporada | Recolocar o **mês** na interface usando a API e o Markdown existentes. Manter semestre civil e temporada, com exportações identificadas pelo recorte que produzem. | Data esportiva, corte, partidas concluídas e MatchStats elegível. Um mês parcial não vira fechamento de temporada. |
+| **Histórico e recordes** | Concentrar na temporada os fatos, marcos e registros suportados. | Consultas atuais integram registros manuais em alguns caminhos. A origem precisa ser filtrada antes de agregar, deduplicar ou ranquear. |
+| **Comissão e relatórios gerados** | A informação objetiva fica inteira sem IA. Quando houver interpretação automática, ligar cada observação aos jogos e métricas de origem. | Limitar o contexto a fontes importadas e saídas determinísticas admitidas. Resumos antigos que incluem contexto manual exigem um novo recorte de evidência antes de reutilizar cache. |
 
-O primeiro ciclo cabe no frontend e nas consultas existentes. A reformulação proposta é de navegação e leitura esportiva, com o diário e a comissão acionados conforme o interesse do treinador. A sequência de engenharia e os contratos de evidência permanecem detalhados no plano de evolução. [Plano de evolução](plano-evolucao-2026-11-10/README.md) · [Diário](../atlas/match_diary.py) · [Semestre](../atlas/semester_report.py)
+A posse do save faz parte da ficha quando o vínculo está disponível no corte. Na revisão auditada, a rotação e a Comissão ainda não consumiam essa origem. Ao integrar a métrica a um relatório por período, mostrar quantos jogos têm posse e quantos compõem o recorte. Exibir o percentual por partida e usar somente jogos elegíveis em qualquer média. [API mensal](../atlas/server_http.py#L308) · [Relatórios mensais](monthly-reports.md) · [Semestre](../atlas/semester_report.py) · [Contexto atual da Comissão](../atlas/commission.py#L1107) · [Consultas agregadas](../atlas/server_query_analysis.py)
+
+Para uma leitura rápida, basta destacar o que ajuda a entender o período. Na partida, **quanto criamos e quanto cedemos?** Use finalizações e NPK-xG a favor e contra. Na temporada, **quem está jogando mais e produzindo?** Use minutos observados, aparições avaliadas e produção da mesma janela. Compare com os jogos anteriores elegíveis e mostre o denominador. Na base, **quem evoluiu no cadastro?** Compare dois snapshots do mesmo atleta e indique as datas. [Contexto de defesa](../atlas/defense_context.py) · [Métricas de goleiros](../atlas/goalkeeper_metrics.py)
+
+## Entregas em ordem de valor
+
+| Ordem | Entrega | Aceite observável |
+| --- | --- | --- |
+| **1** | **Corrigir o acesso e o recorte dos relatórios.** Integrar a aba mensal, vincular respostas ao contexto da navegação e alinhar o snapshot da Comissão com a seleção. | Selecionar março de 2026 no snapshot 113 mostra três jogos e estado em andamento. Markdown usa o mesmo período. Trocar de tela com o relatório pendente mantém conteúdo e breadcrumb da tela nova. Selecionar corte histórico na mesma temporada usa e mostra esse corte. |
+| **2** | **Refazer Início e Partidas.** Unir calendário e resultados, dar primazia ao pré e pós-jogo e aproveitar os estados do pipeline. | Abertura direta do próximo jogo e do último resultado. A ficha de Stevenage mostra placar, estatísticas e a posse do save mesmo com falha ou atraso da Comissão. O jogo de 11/02 mantém notas e minutos com MatchStats em N/D. Cada origem pode atualizar a ficha de forma independente. Nenhuma tela pede ao treinador que complete dados. |
+| **3** | **Reorganizar Elenco, Desempenho e Temporada.** Reusar prévia de elenco, comparação, agregadores e serviços existentes. Adotar fonte automática de ponta a ponta nos caminhos que hoje aceitam legado. | Duas fichas podem ser comparadas no mesmo recorte. As 16 fichas da base do corte aparecem com os campos realmente presentes. Nos testes, adicionar registros legados de histórico, prêmio, transação ou contexto não muda os dados nem as conclusões dos relatórios automáticos. |
+
+As prioridades 1 e 2 endereçam problemas visíveis no código atual. O relatório de temporada ainda não oferece mês nem valida se a navegação mudou antes de aplicar a resposta. A consulta da Comissão envia temporada sem snapshot. A ficha concluída espera a resposta do cache antes do primeiro render e o perfil do jogador abre por padrão na Comissão. As otimizações já existentes nas consultas e na prévia do elenco dão base para essa reorganização. Esta revisão entrega análise e critérios de aceite. A validação visual desta revisão e a captura ao vivo ficam pendentes. [Relatório e Comissão](../frontend/src/views_analysis.ts#L399) · [Perfil de jogador](../frontend/src/views_people.ts#L198) · [Otimizações existentes](atlas-read-performance.md)

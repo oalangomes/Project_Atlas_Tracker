@@ -10,11 +10,13 @@ Implementação de AT-012/013/015 e H20/H21. A consulta é calculada na leitura,
 - Gols, NPK-xG e chutes são valores da partida inteira. Não medem rendimento durante a presença de cada substituto. O saldo só existe quando os dois lados da métrica estão disponíveis; ausência não vira zero.
 - Médias mostram cobertura por indicador. A diferença entre grupos só aparece quando cada grupo e cada indicador têm pelo menos três jogos. A comparação é descritiva, sem conclusão causal ou ajuste estatístico por adversário.
 - A força rival é a diferença entre médias de GER dos elencos disponíveis em um snapshot da mesma temporada **anterior à data do jogo**: mais forte `>2`, similar `−2 a 2`, mais fraco `<−2`; caso contrário, desconhecido. A tabela e o nível da liga usam o mesmo serviço pré-jogo. A formação rival inicial só aparece quando a estimativa do P07 tem fonte atribuível.
-- Posse percentual não foi confirmada nos exports ligados. NPK-xG e chutes próprios e rivais são mostrados como medidas separadas; nenhum rótulo de estilo “sem posse” é derivado deles.
+- A posse do clube vem do save FC26 vinculado ao fixture até a sequência de importação selecionada. O ID da equipe define o percentual de mandante ou visitante. O cartão considera todos os jogos do filtro, inclusive os excluídos da comparação de XI. Cada grupo informa sua própria média e cobertura.
 
 ## Onde consultar
 
 `Analysis → Rotation` oferece temporada, competição, mando, força rival e formação rival inicial estimada. A tabela de jogos abre cada fixture e mostra XI mantido, grupo ou exclusão, dificuldade e indicadores disponíveis. A profundidade funcional permanece em `Squad analysis`, no contrato único de posições.
+
+Cada linha identifica o snapshot da observação da partida em `observationSnapshotId`. Se um jogo de uma temporada anterior só estiver disponível em uma observação mais antiga, o link abre essa ficha e mostra sua data de origem. O cabeçalho conserva a carreira e o corte da consulta. O campo `sourceSnapshotId` continua identificando a origem do export de MatchStats.
 
 O relatório de identidade da Comissão Técnica recebe o **resumo determinístico** de rotação, com critérios, amostra, cobertura e referências de fixture. A instrução da IA permite apenas interpretação calibrada e citação desse fato. A entrega não dispara geração de análises esportivas nem apaga reports existentes. Como o conjunto de fatos mudou, leituras de identidade já salvas podem aparecer como **desatualizadas**; continuam preservadas e uma nova geração, solicitada pelo usuário ou por uma futura importação, passa a usar o recorte atualizado. Reports de partida e de jogador não recebem esse novo fato.
 
@@ -26,4 +28,4 @@ Testes de corte temporal, filtro, XI ausente e métrica ausente em `tests/test_r
 
 ## Limites e próximos contratos
 
-AT-014 (profundidade por função) continua no contrato de elenco. O P09 entrega os planos manuais da base e a trajetória cadastral, sem transformar GER/POT ou dados inexistentes de partidas juvenis em promoção automática. AT-025 (defesa contextual por setor) depende dos seus gates próprios no P12. Cronologia de substituições e posse real dependem de evidência adicional antes de qualquer análise on/off ou rótulo de posse. Uma amostra mínima de três jogos por grupo evita a diferença mais frágil, mas não controla competição, mando, adversário, lesões ou forma dos atletas; use os filtros e a distribuição de força para inspecionar esses fatores.
+AT-014 (profundidade por função) continua no contrato de elenco. O P09 entrega os planos manuais da base e a trajetória cadastral, sem transformar GER/POT ou dados inexistentes de partidas juvenis em promoção automática. AT-025 (defesa contextual por setor) depende dos seus gates próprios no P12. A posse gravada é da partida inteira. Uma análise por intervalo em campo exigiria leituras de posse e substituições com marcação de tempo. Uma amostra mínima de três jogos por grupo evita a diferença mais frágil, mas não controla competição, mando, adversário, lesões ou forma dos atletas; use os filtros e a distribuição de força para inspecionar esses fatores.

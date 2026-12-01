@@ -32,6 +32,16 @@ Installation-scoped key/value settings used by the server.
 ## Reference Data
 - `reference_teams`, `reference_competitions`, ... managed by `ReferenceImporter`.
 
+## Saved line-up (`roster_states`)
+
+The Squad page shows the FC26 line-up recorded in the selected snapshot for the
+managed club. Both the full squad endpoint and its `?view=roster` preview expose
+the imported `teamsheet_slot_raw` from `teamplayerlinks.position`. Slots 0–27
+identify on-field positions, 28 is the bench and 29 is the reserve list. Missing
+or unknown slots are excluded. Incomplete or duplicate XI slots are flagged as
+partial. The display reflects the saved configuration at the snapshot date.
+Match records provide actual participation separately.
+
 ## Media Library
 - `media_assets`: indexed media files and processing state.
 - `media_sources`: folders tracked by the media watcher.

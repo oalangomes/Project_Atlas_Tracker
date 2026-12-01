@@ -22,8 +22,9 @@ O painel abre no semestre do snapshot de corte. O seletor **Recorte** permite
 trocar entre semestre civil com ano explícito, mês, toda a temporada e
 período personalizado com mês inicial e final inclusivos. Um intervalo pode
 atravessar dezembro e janeiro dentro da mesma temporada do jogo.
-O seletor de snapshot do painel é local. Para outra temporada, o Atlas
-seleciona seu snapshot mais recente como ponto de partida.
+O seletor de snapshot do painel atualiza também o cabeçalho. Ao escolher outra
+temporada em Relatórios, o Atlas seleciona o snapshot mais recente dela. Partida,
+Comissão e Rotação abrem com a mesma carreira e o mesmo corte.
 
 A trajetória mostra os meses com partidas concluídas. Clique em um mês para
 abrir o recorte mensal. Expanda um atleta em **Evolução do elenco** para ver a
@@ -89,11 +90,12 @@ determinístico, sem timestamp de geração.
   `competition_scope.competition_category` classifica a liga para o cálculo de pontos.
 - `match_stats.detailed_match` escolhe o export completo, vinculado e elegível até
   a sequência de importação do snapshot. `metric_evidence.snapshot_fixture_evidence`
-  preserva o estado e a origem da cobertura. Métricas avançadas e seus denominadores
-  só vêm dos exports elegíveis; NPK-xG não inclui pênaltis. O xG total exibido é a
+  preserva o estado e a origem da cobertura. Os indicadores de MatchStats usam os exports elegíveis; NPK-xG não inclui pênaltis. O xG total exibido é a
   derivação existente do Atlas: NPK-xG + 0,7 por pênalti cometido pelo adversário,
-  quando há contexto para ambos os lados. Posse percentual não existe no export
-  validado e fica `n/d`.
+  quando há contexto para ambos os lados. A posse percentual vem do registro de save do FC26 vinculado à partida
+  até o corte. O ID do clube determina o lado, inclusive fora de casa. A média
+  considera uma observação por jogo coberto e acompanha a fração de jogos com
+  leitura sobre partidas concluídas do recorte. Sem leitura, o valor fica `n/d`.
 - `player_match_performances` fornece notas e minutos quando não há export; havendo
   export, a nota e minutagem dele têm precedência no mesmo jogo. O jogador e o
   fixture são deduplicados pela observação mais recente até o snapshot selecionado.

@@ -29,9 +29,9 @@ O frontend compartilha a promessa de um GET idêntico em curso para Análise, Ro
 
 As fichas e a importação normal usam a geração sob demanda desde a entrega [Abrir pelo futebol](auditoria-ux-funcional-2026-11-27.md). A medição abaixo descreve o processamento em lote.
 
-`queue_auto_commission_reports` abre uma transação de leitura para checar a partida e os atletas. A carreira, a partida e o snapshot selecionado delimitam o contexto, incluindo a sequência de importação que define os exports elegíveis. Calendário, diário, contexto do adversário, histórico coletivo e MatchStats da partida são carregados uma vez. Cada relatório conserva seus fatos individuais, a comparação por atleta e o hash de evidências.
+`queue_auto_commission_reports` abre uma transação de leitura para checar a partida e os atletas. A carreira, a partida e o snapshot selecionado delimitam o contexto, incluindo a sequência de importação que define os exports elegíveis. Calendário, contexto do adversário, histórico coletivo e MatchStats da partida são carregados uma vez. Cada relatório conserva seus fatos individuais, a comparação por atleta e o hash de evidências.
 
-O contexto compartilhado dura apenas durante a checagem do lote. A transação termina antes de os jobs entrarem na fila. Cada worker abre sua própria conexão e revalida os fatos e o cache persistente usando os dados disponíveis naquele momento. Isso inclui edições do diário ou importações confirmadas enquanto o job aguarda.
+O contexto compartilhado dura apenas durante a checagem do lote. A transação termina antes de os jobs entrarem na fila. Cada worker abre sua própria conexão e revalida as fontes esportivas e o cache persistente, incluindo importações confirmadas enquanto o job aguarda.
 
 No SQLite ativo em modo somente leitura, a checagem da partida 1707 no snapshot 113 processou 17 relatórios, todos já no cache persistente. Em três execuções por revisão, a mediana passou de **0,586 s para 0,168 s**. O contador do SQLite passou de **2.062 para 159 instruções**, incluindo os comandos da transação. Os 17 hashes de evidências foram idênticos. A medição fixou o idioma, substituiu o agendador por um registrador local e excluiu o relatório de identidade da temporada. Ela cobre a decisão de agendamento e não mede a geração de texto.
 
