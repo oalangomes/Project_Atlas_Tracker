@@ -131,3 +131,77 @@ class MatchStatsPipelineLinkageTests(unittest.TestCase):
                 (first.export_id, 2, 2, "pipeline_capture_verified", None),
                 (second.export_id, 3, 3, "pipeline_capture_verified", None),
             ])
+
+    def test_hub_receipt_updates_latest_match_before_a_full_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            ready = root / "MatchStats" / "ready"
+            ready.mkdir(parents=True)
+            receipts = ready.parent / "hub-results"
+            receipts.mkdir()
+            db = Database(root / "atlas.sqlite3")
+            importer = MatchStatsImporter(db)
+            keys = {fixture: f"5:202603{13+fixture}:1793:1929:0:{fixture}" for fixture in (1, 2, 3)}
+            with db.transaction() as conn:
+                conn.execute(
+                    "INSERT INTO careers VALUES (1, 'career', 'test-career', 'Career', NULL, 1929, NULL, '', '')"
+                )
+                conn.executemany(
+                    """INSERT INTO fixtures (id, career_id, fixture_key, home_team_ea_id, away_team_ea_id)
+                       VALUES (?, 1, ?, 1793, 1929)""",
+                    keys.items(),
+                )
+            _add_snapshot(db, 1)
+
+            with patch.object(importer, "roots", return_value=[ready]):
+                for fixture in (2, 3):
+                    token = f"pmc_20261127_11430{fixture}_{fixture:08x}"
+                    package = _write_ready(ready, f"match-{fixture}", token)
+                    (package / "20_match_export_summary.csv").write_text(
+                        f"status,pipeline_capture_id,career_fingerprint_candidate\n"
+                        f"complete_participant_export,{token},test-career\n", encoding="utf-8",
+                    )
+                    imported, = importer.scan_once()
+                    self.assertIsNone(imported.fixture_id)
+                    header = ("capture_id,career_fingerprint,managed_team_id,fixture_key,"
+                              "home_score,away_score,home_penalties,away_penalties\n")
+                    receipt = receipts / f"{token}.csv"
+                    receipt.write_text(
+                        header + f"{token},other-career,1929,{keys[fixture]},0,2,255,255\n", encoding="utf-8",
+                    )
+                    importer.scan_once()
+                    self.assertEqual(importer.last_linked_matches, [])
+                    receipt.write_text(
+                        header + f"{token},test-career,1929,{keys[fixture]},0,2,255,255\n", encoding="utf-8",
+                    )
+                    importer.scan_once()
+                    self.assertEqual(
+                        importer.last_linked_matches, [{"career_id": 1, "fixture_id": fixture, "snapshot_id": 1}],
+                    )
+                    with db.connect() as conn:
+                        latest = conn.execute(
+                            """SELECT is_completed,home_score,away_score,result_source
+                               FROM current_fixture_observations WHERE snapshot_id=1 AND fixture_id=?""",
+                            (fixture,),
+                        ).fetchone()
+                        original = conn.execute(
+                            "SELECT is_completed FROM fixture_observations WHERE snapshot_id=1 AND fixture_id=?",
+                            (fixture,),
+                        ).fetchone()
+                    self.assertEqual(tuple(latest), (1, 0, 2, "fc26_hub"))
+                    self.assertEqual(original["is_completed"], 0)
+
+                _add_snapshot(db, 3)
+                importer.scan_once()
+                with db.connect() as conn:
+                    history = conn.execute(
+                        "SELECT is_completed,result_source FROM current_fixture_observations "
+                        "WHERE snapshot_id=1 AND fixture_id=2"
+                    ).fetchone()
+                    sources = conn.execute(
+                        "SELECT snapshot_id,linkage_method FROM match_stat_exports ORDER BY id"
+                    ).fetchall()
+                self.assertEqual(tuple(history), (0, None))
+                self.assertEqual([tuple(row) for row in sources], [
+                    (3, "pipeline_capture_verified"), (3, "pipeline_capture_verified"),
+                ])

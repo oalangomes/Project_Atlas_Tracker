@@ -121,7 +121,7 @@ class MatchDiaryTests(unittest.TestCase):
         with self.database.connect() as conn:
             self.assertIsNone(diary_at_fixture(conn, 1, 1))
 
-    def test_diary_revision_changes_only_affected_report_evidence(self):
+    def test_diary_revision_preserves_automatic_evidence_and_hash(self):
         with self.database.connect() as conn:
             before, _, scope = _briefing_facts(conn, 1, 1, "match", 1, None)
             before_hash = _report_source_hash(before, 1, "match", scope)
@@ -130,12 +130,11 @@ class MatchDiaryTests(unittest.TestCase):
         with self.database.connect() as conn:
             after, _, scope = _briefing_facts(conn, 1, 1, "match", 1, None)
             after_hash = _report_source_hash(after, 1, "match", scope)
-            coach = next(fact for fact in after["facts"] if fact["id"] == "coach_diary")
-            self.assertIn("manual", coach["source"])
-            self.assertTrue(coach["value"]["retrospective_to_snapshot"])
-            self.assertNotEqual(before_hash, after_hash)
+            self.assertNotIn("coach_diary", {fact["id"] for fact in after["facts"]})
+            self.assertEqual(before_hash, after_hash)
+            self.assertEqual(diary_at_fixture(conn, 1, 1)["content"]["note"], "Observed late press")
 
-    def test_auto_queue_reuses_fixture_evidence_and_workers_see_new_diary_revision(self):
+    def test_auto_queue_and_workers_ignore_new_diary_revision(self):
         with self.database.transaction() as conn:
             conn.executemany(
                 """INSERT INTO player_match_performances(snapshot_id,artificial_key,fixture_key,player_ea_id,
@@ -179,7 +178,7 @@ class MatchDiaryTests(unittest.TestCase):
 
         self.assertTrue(worker_result["fallback"])
         facts = {fact["id"]: fact["value"] for fact in worker_result["context"]["facts"]}
-        self.assertEqual(facts["coach_diary"]["note"], "New evidence after preflight started")
+        self.assertNotIn("coach_diary", facts)
         self.assertEqual(facts["selected_match_player"]["player_ea_id"], 12)
 
     def test_http_save_and_read_use_career_fixture_route(self):

@@ -621,6 +621,7 @@ class KeeperRoleContextTests(unittest.TestCase):
                   "training_suggestions": [], "information_requests": [], "formation": None}
         response = io.BytesIO(json.dumps({"message": {"content": json.dumps(output)}}).encode())
         with sqlite3.connect(":memory:") as conn, \
+             patch("atlas.commission._cached_report_row", return_value=None), \
              patch("atlas.commission._briefing_facts", return_value=(
                  context, [item["id"] for item in context["facts"]], "fixture:1:player:30")), \
              patch("atlas.commission.ollama_models", return_value={"available": True, "models": ["local"]}), \
@@ -698,6 +699,7 @@ class KeeperRoleContextTests(unittest.TestCase):
                   "training_suggestions": [], "information_requests": [], "formation": None}
         response = io.BytesIO(json.dumps({"message": {"content": json.dumps(output)}}).encode())
         with sqlite3.connect(":memory:") as conn, \
+             patch("atlas.commission._cached_report_row", return_value=None), \
              patch("atlas.commission._briefing_facts", return_value=(
                  context, [item["id"] for item in context["facts"]], "fixture:133020:player:30")), \
              patch("atlas.commission.ollama_models", return_value={"available": True, "models": ["local"]}), \
@@ -728,6 +730,7 @@ class KeeperRoleContextTests(unittest.TestCase):
                   "training_suggestions": [], "information_requests": [], "formation": None}
         response = io.BytesIO(json.dumps({"message": {"content": json.dumps(output)}}).encode())
         with sqlite3.connect(":memory:") as conn, \
+             patch("atlas.commission._cached_report_row", return_value=None), \
              patch("atlas.commission._briefing_facts", return_value=(
                  context, [item["id"] for item in context["facts"]], "fixture:1:player:10")), \
              patch("atlas.commission.ollama_models", return_value={"available": True, "models": ["local"]}), \

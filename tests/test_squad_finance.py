@@ -55,9 +55,14 @@ class SquadFinanceTests(unittest.TestCase):
                 )
                 conn.executemany(
                     """INSERT INTO roster_states(snapshot_id,player_entity_id,team_entity_id,player_ea_id,
-                           team_ea_id,jersey_number,raw_json) VALUES(?,?,?,?,?,?,'{}')""",
-                    [(snapshot_id, 11, 100, 11, 100, 9), (snapshot_id, 22, 100, 22, 100, 7),
-                     (snapshot_id, 33, 200, 33, 200, 5)],
+                           team_ea_id,jersey_number,teamsheet_slot_raw,teamsheet_slot_label,raw_json)
+                       VALUES(?,?,?,?,?,?,?,?,'{}')""",
+                    [(snapshot_id, 11, 100, 11, 100, 9, 29, "RES"),
+                     (snapshot_id, 22, 100, 22, 100, 7, None, None),
+                     (snapshot_id, 33, 200, 33, 200, 5, 25, "ST")] if snapshot_id == 1 else
+                    [(snapshot_id, 11, 100, 11, 100, 9, 0, "GK"),
+                     (snapshot_id, 22, 100, 22, 100, 7, 28, "SUB"),
+                     (snapshot_id, 33, 200, 33, 200, 5, 25, "ST")],
                 )
                 conn.executemany(
                     "INSERT INTO contract_states(snapshot_id,player_ea_id,team_ea_id,wage,raw_json) VALUES(?,?,?,?,'{}')",
@@ -153,6 +158,19 @@ class SquadFinanceTests(unittest.TestCase):
         for player in payload["players"]:
             self.assertNotIn("market_value", player)
             self.assertNotIn("dynamic_overall", player)
+
+    def test_squad_exposes_saved_slots_for_the_selected_snapshot_and_club(self):
+        query = self.query()
+        for include_finance in (True, False):
+            with self.subTest(include_finance=include_finance):
+                latest = query._squad(2, include_finance=include_finance)
+                self.assertEqual(
+                    {p["ea_player_id"]: p["teamsheet_slot_raw"] for p in latest["players"]}, {11: 0, 22: 28},
+                )
+        historical = query._squad(1, include_finance=False)
+        self.assertEqual(
+            {p["ea_player_id"]: p["teamsheet_slot_raw"] for p in historical["players"]}, {11: 29, 22: None},
+        )
 
     def test_club_batches_squad_finances_and_preserves_the_own_and_rival_rosters(self):
         query = self.query()

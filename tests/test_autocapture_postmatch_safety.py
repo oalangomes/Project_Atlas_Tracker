@@ -17,7 +17,7 @@ class AutoCapturePostMatchSafetyTests(unittest.TestCase):
 
     def test_postmatch_rearms_at_hub_without_sync_snapshot(self):
         source = self.autocapture
-        self.assertIn("local VERSION = \"1.1.8\"", source)
+        self.assertIn("local VERSION = \"1.1.9\"", source)
         self.assertNotIn("post_match_export_suppressed", source)
         self.assertIn("auto_capture_state.post_match_candidate_finalized = true", source)
         self.assertIn("reason == 'entered_career_hub_after_match'", source)
@@ -47,11 +47,14 @@ class AutoCapturePostMatchSafetyTests(unittest.TestCase):
         end = source.index("function FC26ExportAutoCapture_PostCareerModeEvent", start)
         callback = source[start:end]
         self.assertNotIn('run_export(', callback)
-        self.assertIn('local SCREEN_LOADED = ENUM_CM_EVENT_MSG_SCREEN_HAS_DONE_LOADING', source)
-        self.assertIn('event_id == SCREEN_LOADED and export_after_hub_screen_loaded()', source)
-        self.assertIn('return run_export("auto_after_hub_screen_loaded")', source)
-        self.assertIn('count <= state.last_snapshot_count', source)
-        self.assertIn('state.post_match_hub_seen = false', source)
+        result_start = source.index("local function publish_hub_result")
+        hub_end = source.index("state.on_match_stats_hub_finish", result_start)
+        hub = source[result_start:hub_end]
+        self.assertNotIn('run_export(', hub)
+        self.assertIn('publish_hub_result(count, signature)', hub)
+        self.assertIn('count ~= state.last_hub_count + 1 or #added ~= 1', hub)
+        self.assertIn('os.rename(path .. ".partial", path)', hub)
+        self.assertIn('state.last_completed_capture_id', hub)
         self.assertIn('state.rearm_after_hub(count, signature, "completed_count_increased")', callback)
         self.assertIn('defer_post_match_snapshot(count, signature, "completed_count_increased")', callback)
 

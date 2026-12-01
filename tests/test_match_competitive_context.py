@@ -188,6 +188,7 @@ class MatchCompetitiveContextTests(unittest.TestCase):
                         "information_requests": [], "formation": None}
         response = io.BytesIO(json.dumps({"message": {"content": json.dumps(model_report)}}).encode())
         with sqlite3.connect(":memory:") as cache, \
+             patch("atlas.commission._cached_report_row", return_value=None), \
              patch("atlas.commission._briefing_facts", return_value=(
                  context, [fact["id"] for fact in context["facts"]], "fixture:20")), \
              patch("atlas.commission.ollama_models", return_value={"available": True, "models": ["local"]}), \

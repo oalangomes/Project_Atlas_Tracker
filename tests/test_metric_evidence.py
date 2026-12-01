@@ -215,5 +215,20 @@ class CommissionCoverageTests(unittest.TestCase):
             self.assertEqual(profile["metrics"]["pass_accuracy_pct"], 80)
             self.assertEqual(profile["metric_coverage"]["pass_accuracy_pct"],
                              {"covered_matches": 1, "completed_matches": 2})
+            conn.executescript("""
+                DROP TABLE match_team_detailed_stats;
+                CREATE TABLE fc26_save_possession(fixture_id INTEGER,snapshot_id INTEGER,
+                    mxif_sha256 TEXT,home_pct INTEGER,away_pct INTEGER);
+                UPDATE fixtures SET home_team_ea_id=300,away_team_ea_id=100 WHERE id=11;
+                INSERT INTO fc26_save_possession VALUES(11,1,'save',59,41);
+            """)
+            save_only = analyze_team_identity(conn, 1, 1)
+            self.assertEqual(save_only["detailed_matches"], 0)
+            self.assertEqual(save_only["metrics"]["possession_share_pct"], 41)
+            self.assertEqual(save_only["metric_coverage"]["possession_share_pct"],
+                             {"covered_matches": 1, "completed_matches": 2, "source": "fc26_save_mxif"})
+            before = analyze_team_identity(conn, 1, 1, through_fixture_id=10)
+            self.assertIsNone(before["metrics"]["possession_share_pct"])
+            self.assertEqual(before["metric_coverage"]["possession_share_pct"]["completed_matches"], 1)
         finally:
             conn.close()

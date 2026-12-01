@@ -403,6 +403,7 @@ class CommissionMetricTests(unittest.TestCase):
                   "information_requests": [], "formation": None}
         response = io.BytesIO(json.dumps({"message": {"content": json.dumps(output)}}).encode())
         with sqlite3.connect(":memory:") as cache, \
+             patch("atlas.commission._cached_report_row", return_value=None), \
              patch("atlas.commission._briefing_facts", return_value=(
                  context, [fact["id"] for fact in context["facts"]], "fixture:20")), \
              patch("atlas.commission.ollama_models", return_value={"available": True, "models": ["local"]}), \
@@ -781,7 +782,7 @@ class CommissionMetricTests(unittest.TestCase):
         self.assertTrue(followup["coach_context_received"])
         saved_followup = get_cached_commission_report(conn, 1, 48, "match", fixture_id=1408, model="local")
         self.assertEqual(saved_followup["state"], "ready")
-        self.assertTrue(saved_followup["result"]["coach_context_received"])
+        self.assertFalse(saved_followup["result"]["coach_context_received"])
         conn.execute("INSERT INTO snapshots VALUES(49,1,1929,1,'2025-10-26','Plymouth Argyle',49)")
         conn.execute("INSERT INTO fixture_observations VALUES(49,1408,'fixture-1408',1,1,'2025-10-25','League One','Everton','Plymouth Argyle',0,4,'W')")
         saved = get_cached_commission_report(conn, 1, 49, "match", fixture_id=1408, model="local")
@@ -790,6 +791,15 @@ class CommissionMetricTests(unittest.TestCase):
         with patch("atlas.commission.ollama_models", side_effect=AssertionError("cache read must not call Ollama")):
             reused = get_commission_report(conn, 1, 49, "match", fixture_id=1408, model="local")
         self.assertTrue(reused["cached"])
+        # A newer copy and a coach-authored entry survive, but neither belongs in the earlier automatic view.
+        conn.execute("DELETE FROM technical_commission_report_cache WHERE snapshot_id=48 AND scope_key NOT LIKE '%:coach:%'")
+        earlier = get_cached_commission_report(conn, 1, 48, "match", fixture_id=1408, model="local")
+        self.assertEqual(earlier["state"], "missing")
+        self.assertTrue(conn.execute("SELECT 1 FROM technical_commission_report_cache WHERE scope_key LIKE '%:coach:%'").fetchone())
+        conn.execute("UPDATE technical_commission_report_cache SET payload_json=json_set(payload_json, '$.fact_catalog', "
+                     "json_array(json_object('id','coach_diary','value','archived'))) WHERE snapshot_id=49")
+        archived = get_cached_commission_report(conn, 1, 49, "match", fixture_id=1408, model="local")
+        self.assertEqual(archived["state"], "missing")
         self.assertEqual(call.call_count, 1)
         with self.assertRaises(ValueError):
             get_commission_report(conn, 2, 48, "match", fixture_id=1408, model="local")

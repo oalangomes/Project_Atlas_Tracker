@@ -40,12 +40,17 @@ class SemesterReportTests(unittest.TestCase):
         self.assertEqual(result["players"][0]["averageRating"], 7.5)
 
     def test_missing_rating_is_not_zero_and_partial_month_is_disclosed(self):
+        self.report["months"][0]["matches"][0]["possessionPct"] = 60
+        self.report["months"][2]["matches"][0]["possessionPct"] = 40
         result = build_semester_report(self.report, 1)
 
         self.assertEqual(result["includedMonths"], ["2026-01", "2026-02"])
         self.assertEqual(result["coverage"]["partialMonths"], ["2026-01"])
         self.assertEqual(result["players"][0]["averageRating"], 6.0)
         self.assertEqual(result["players"][0]["matchesWithRating"], 1)
+        self.assertEqual(result["possessionShare"]["averagePct"], 40)
+        self.assertEqual(result["possessionShare"]["coveredMatches"], 1)
+        self.assertEqual(result["possessionShare"]["totalMatches"], 2)
 
     def test_rejects_invalid_semester(self):
         with self.assertRaisesRegex(ValueError, "Semester"):

@@ -68,6 +68,8 @@ class RotationContinuityTests(unittest.TestCase):
             result = rotation_continuity(self.conn, 1, snapshot, [1])
         self.assertEqual(calls, [(2, "2025-08-02"), (3, "2025-08-09")])
         self.assertEqual(result["coverage"]["completedMatches"], 2)
+        self.assertEqual([(row["fixtureId"], row["observationSnapshotId"]) for row in result["matches"]],
+                         [(20, 2), (30, 3)])
         self.assertEqual(result["coverage"]["groupedMatches"], 1)
         self.assertEqual(result["matches"][0]["exclusionReason"], "previous_xi_unavailable")
         self.assertEqual(result["matches"][1]["retainedStarters"], 8)
@@ -89,6 +91,31 @@ class RotationContinuityTests(unittest.TestCase):
         self.assertEqual(result["matches"][0]["retainedStarters"], 8)
         self.assertEqual(result["coverage"]["selectedMatches"], 1)
         self.assertEqual(result["coverage"]["knownInitialXi"], 1)
+
+    def test_possession_uses_team_id_filtered_fixtures_and_capture_cutoff(self) -> None:
+        self.conn.executescript("""
+            CREATE TABLE fc26_save_possession(fixture_id INTEGER PRIMARY KEY,snapshot_id INTEGER,
+                mxif_sha256 TEXT,home_pct INTEGER,away_pct INTEGER);
+            INSERT INTO fc26_save_possession VALUES(20,2,'home',0,100),(30,4,'away',40,60);
+            DELETE FROM match_stat_exports WHERE fixture_id=20;
+        """)
+        with patch("atlas.rotation_analysis.pre_match_competitive_context", return_value={}), \
+             patch("atlas.rotation_analysis.match_lineup_phases", return_value=None):
+            def result(snapshot_id, filters=None):
+                snapshot = self.conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
+                return rotation_continuity(self.conn, 1, snapshot, [1], filters)
+
+            early = result(3)
+            late = result(4)
+            away = result(4, {"venue": "away"})
+        self.assertEqual(early["possessionShare"], {"status": "available", "source": "fc26_save_mxif",
+                         "averagePct": 0, "coveredMatches": 1, "totalMatches": 2})
+        self.assertEqual([m["metrics"]["possessionPct"] for m in late["matches"]], [0, 60, None])
+        self.assertEqual(late["possessionShare"]["averagePct"], 30)
+        self.assertEqual(late["possessionShare"]["coveredMatches"], 2)
+        self.assertEqual(late["possessionShare"]["totalMatches"], 3)
+        self.assertEqual(away["possessionShare"]["averagePct"], 60)
+        self.assertEqual(away["possessionShare"]["totalMatches"], 1)
 
     def test_missing_previous_xi_does_not_compare_across_gap(self) -> None:
         self.conn.execute("DELETE FROM match_stat_exports WHERE id=1")
