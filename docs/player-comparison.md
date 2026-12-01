@@ -1,5 +1,9 @@
 # Comparação de jogadores
 
+A [auditoria de coerência de 01/12/2026](auditoria-comparacao-relatorios-2026-12-01.md)
+complementa a validação desta funcionalidade com todos os profissionais do corte,
+dez famílias de posições e reconciliação com os relatórios por período e da Comissão.
+
 Em **Elenco → Comparar jogadores**, dois atletas do elenco profissional são
 comparados na mesma carreira, temporada e corte. Os dados vêm das fontes
 automáticas do Atlas. A comparação não atribui um vencedor nem produz diagnóstico

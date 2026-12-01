@@ -6,6 +6,10 @@ from typing import Any
 
 from .report_player_statistics import period_player_statistics, player_statistics
 
+_APPEARANCE_SOURCE_NOTE = (
+    "**Minutos e notas:** priorizam MatchStats; quando ausentes, usam o histórico da carreira. "
+    "A comparação de jogadores prioriza o histórico, por isso os resumos podem diferir."
+)
 
 def _fmt(value: Any, digits: int = 1) -> str:
     if value is None:
@@ -201,6 +205,7 @@ def render_month(report: dict[str, Any], month: dict[str, Any],
              f"**temporada:** {report['seasonIndex']} · **snapshot:** {report['snapshotId']} "
              f"({report['snapshotCareerDate']}) · **período:** {month['month']} "
              f"{'(parcial)' if month['partial'] else '(completo até o snapshot)'}.", ""]
+    lines += [_APPEARANCE_SOURCE_NOTE, ""]
     if navigation:
         lines += ["[Índice](README.md) · [Consolidado](temporada.md)", ""]
     lines += ["## Resumo executivo", "",
@@ -343,6 +348,7 @@ def render_season(report: dict[str, Any], *, navigation: bool = True) -> str:
              f"**Carreira:** `{report['careerFingerprint']}` (ID {report['careerId']}) · "
              f"**temporada:** {report['seasonIndex']} · **snapshot:** {report['snapshotId']} "
              f"({report['snapshotCareerDate']}).", ""]
+    lines += [_APPEARANCE_SOURCE_NOTE, ""]
     if period and period["partial"]:
         lines += ["Período parcial no corte selecionado.", ""]
     if not months:

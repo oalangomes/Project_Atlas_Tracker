@@ -9,6 +9,14 @@ from atlas.monthly_reports import _monthly_player, build_month_report, build_sea
 
 
 class MonthlyReportTests(unittest.TestCase):
+    def test_monthly_per90_rounds_once_from_source_totals(self):
+        player = {"playerEaId": 7, "name": "Player", "position": "ST"}
+        matches = [{"fixtureId": 1, "minutes": 94, "rating": 7, "position": "ST",
+                    "detail": {"npk_expected_goals": 2.449428, "minutes_played": 94}}]
+        result = _monthly_player(player, matches, None)
+        self.assertEqual(result["detailedStats"]["npk_expected_goals"], 2.449)
+        self.assertEqual(result["per90"]["npk_expected_goals"], 2.35)
+
     def test_role_metric_rate_uses_only_export_minutes_and_null_coverage(self):
         player = {"playerEaId": 10, "name": "Forward", "position": "ST", "overall": 70,
                   "potential": 75, "age": 22, "category": "profissional"}

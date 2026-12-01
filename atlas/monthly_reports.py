@@ -52,6 +52,9 @@ def _monthly_player(player: dict[str, Any], matches: list[dict[str, Any]],
                     previous: dict[str, Any] | None) -> dict[str, Any]:
     detailed = [row["detail"] for row in matches if row.get("detail")]
     summary = aggregate_detailed_stats(detailed)
+    # Keep public totals at report precision, but round rates only after using
+    # the source sum, as player comparisons do on the same sample.
+    precise_summary = aggregate_detailed_stats(detailed, precise=True)
     rated = [row for row in matches if _num(row.get("rating")) is not None]
     minutes_rows = [row for row in matches if _num(row.get("minutes")) is not None]
     minutes = sum(int(row["minutes"]) for row in minutes_rows)
@@ -65,8 +68,8 @@ def _monthly_player(player: dict[str, Any], matches: list[dict[str, Any]],
                                   "expected_assists", "shots", "key_passes", "tackles", "interceptions",
                                   "possession_won", "passes")))
     role_stats = {field: summary.get(field) for field in fields}
-    detailed_minutes = summary.get("minutes_played")
-    per90 = {field: round(float(value) * 90 / detailed_minutes, 2)
+    detailed_minutes = precise_summary.get("minutes_played")
+    per90 = {field: round(float(precise_summary[field]) * 90 / detailed_minutes, 2)
              for field, value in role_stats.items()
              if value is not None and detailed_minutes and
              summary["metricCoverage"].get(field) == len(detailed) and

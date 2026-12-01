@@ -55,6 +55,15 @@ As fichas de partida e jogador abrem pelos dados do jogo. O botão de análise e
 
 A validação informa a cobertura e as frases filtradas. A utilidade esportiva do texto é avaliada separadamente. O cache usa a versão geral do relatório (v37), versões de contrato por modo, carreira, snapshot, modelo, escopo de continuação e hash das fontes.
 
+Antes de reutilizar um relatório da versão atual, o Atlas revalida suas afirmações
+do modelo contra o catálogo de fatos original e as regras atuais. Isso também
+impede a reutilização de textos que ficaram incompatíveis após uma correção das
+regras sem mudança de versão. Resumos calculados pelo Atlas não passam pelo
+validador de frases do modelo. A consulta não altera nem apaga o cache e não chama
+o provedor. Um relatório incompatível é ignorado; a geração continua dependente
+de ação explícita. A [auditoria de 01/12/2026](auditoria-comparacao-relatorios-2026-12-01.md)
+documenta três casos reais e as regressões em `tests/test_commission_cache_coherence.py`.
+
 O Ollama é opcional. Sem serviço local, as estatísticas, gráficos e comparações do Atlas continuam disponíveis. Relatórios existentes podem ser lidos do cache; uma chamada falha não grava uma análise nova. O piloto Windows com `qwen3.5:9b` foi executado em uma cópia do workspace Plymouth, nos checkpoints inicial (22/07/2025), intermediário (20/09/2025) e recente (25/10/2025): 12 chamadas reais v30 e três revalidações individuais v31 responderam sem cache e sem falha de conexão. O piloto encontrou uma falha de proveniência no modo individual (o modelo citava `matchstats`, mas os valores pertenciam à linha do jogador), corrigida no v31. Mesmo após a correção, as três revalidações individuais mantiveram `review_required` e rejeitaram de quatro a sete afirmações por relatório. Algumas recomendações continuaram genéricas ou não suficientemente ligadas a uma comparação histórica. Portanto, o piloto confirma conectividade, persistência na cópia e a correção da referência individual; **não demonstra qualidade esportiva suficiente para liberar o replay cronológico completo**. O replay completo permanece pendente até nova avaliação aprovar os relatórios coletivos e individuais sem falsos positivos relevantes.
 
 ## Avaliação reproduzível e alcance da evidência

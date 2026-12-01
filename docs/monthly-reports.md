@@ -99,11 +99,16 @@ determinístico, sem timestamp de geração.
 - `player_match_performances` fornece notas e minutos quando não há export; havendo
   export, a nota e minutagem dele têm precedência no mesmo jogo. O jogador e o
   fixture são deduplicados pela observação mais recente até o snapshot selecionado.
+  A comparação de jogadores prioriza o histórico da carreira, com MatchStats como
+  alternativa. Por isso seus resumos de notas e minutos podem diferir deste relatório;
+  a tela e o Markdown identificam essa precedência.
 - `match_stats.aggregate_detailed_stats` soma contagens e calcula cobertura por
   campo. O Atlas recompõe as taxas do período a partir das contagens dos fixtures
   e apresenta a taxa quando os componentes cobrem os mesmos exports da fonte.
   O contexto de goleiro usa os critérios de atribuição da ficha de partida e indica
   quantas partidas sustentam cada cálculo. Indicadores por 90 usam minutos da fonte.
+  O cálculo por 90 usa os totais originais, antes do arredondamento de apresentação;
+  o total público mantém a precisão existente do agregador.
   Médias de nota indicam o número de jogos avaliados. Amostra curta usa o limiar
   existente de `commission.assess_sample`.
 - `match_stats.reconstruct_match_stats` atribui deltas oficiais por partida apenas
@@ -162,3 +167,7 @@ py -3 -m unittest tests.test_monthly_reports tests.test_monthly_report_api -v
 
 Os testes exercitam recorte por snapshot, deduplicação de fixture, soma de liga,
 comparação de GER e taxa por 90 calculada somente com minutos dos exports.
+
+A [auditoria de comparação e relatórios de 01/12/2026](auditoria-comparacao-relatorios-2026-12-01.md)
+registra a conferência por posição com o banco real, as diferenças de fontes e
+a regressão de arredondamento encontrada e corrigida.

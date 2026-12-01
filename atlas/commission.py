@@ -3859,9 +3859,31 @@ def _report_cache_eligible(payload_json: Any, coach_requested: bool) -> bool:
             isinstance(fact, dict) and fact.get("id") == "coach_context" for fact in facts)):
         return False
     try:
-        return int(value.get("report_version") or 0) == REPORT_VERSION
+        if int(value.get("report_version") or 0) != REPORT_VERSION:
+            return False
     except (TypeError, ValueError):
         return False
+    # Stored claims can outlive a validation-policy fix within the same report
+    # version. Recheck their original evidence before reuse; never rewrite the
+    # cached payload or ask a model merely to read a report.
+    if not isinstance(facts, list) or not all(isinstance(fact, dict) and "id" in fact for fact in facts):
+        return False
+    report = value.get("report") or {}
+    if not isinstance(report, dict):
+        return False
+    match = next((fact.get("value") for fact in facts if fact["id"] == "match"), {}) or {}
+    context = {"mode": value.get("mode", ""), "facts": facts,
+               "managed_team": match.get(match.get("managed_team_side")) if isinstance(match, dict) else None}
+    valid_ids = {str(fact["id"]) for fact in facts}
+    claims = [("summary", report.get("summary"))]
+    for section in ("observations", "recommendations", "strengths", "development_areas", "training_suggestions"):
+        claims.extend((section, item) for item in report.get(section) or [])
+    for section, item in claims:
+        if not isinstance(item, dict) or item.get("model_generated") is False:
+            continue
+        if not _validate_report_item(context, str(value.get("mode") or ""), item, valid_ids, section):
+            return False
+    return True
 
 
 def _cached_report_row(conn: Any, career_id: int, snapshot_id: int, mode: str, scope: str,
