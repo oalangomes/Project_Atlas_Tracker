@@ -4,7 +4,7 @@ Revisão de **01/12/2026**, sobre `master` em `39cff82`. Esta é a referência d
 
 **Atualização de 02/12:** FUT-05 entregue no recorte ARGILA/Plymouth, corte 127: atributos, evolução mensal, contrato, ida/volta ao perfil e download Markdown conferidos na aplicação iniciada, incluindo janela estreita. [Contrato, evidências e limites](player-attribute-reports.md).
 
-**Próximo avanço de 02/12:** OPS-01 implementado e validado localmente, reaproveitando os dois workflows e a ferramenta de build. Resta homologação remota identificada por execução/SHA; [escopo e evidências](continuous-integration.md).
+**Avanço de 02/12:** OPS-01 entregue no recorte, reaproveitando os dois workflows e a ferramenta de build. Commit `0db46f4`, execuções GitHub frontend #27 e backend #31 concluídas com sucesso nos três jobs; [escopo e evidências](continuous-integration.md).
 
 O objetivo é acompanhar a carreira com dados automáticos, explicar partidas e evolução e apoiar decisões no FC26. Preservar o produto existente, os dados históricos e o funcionamento sem IA. Não entram como dependências diário, formulário do treinador, prints, OCR ou preenchimento manual. A configuração operacional da captura e ações explícitas de consulta continuam possíveis.
 
@@ -22,7 +22,7 @@ O objetivo é acompanhar a carreira com dados automáticos, explicar partidas e 
 
 Cada item abaixo representa a **diferença restante**, não toda a funcionalidade. O responsável indicado é o componente que deve conduzir o trabalho, sem atribuição presumida a uma pessoa. Não há prazo ou estimativa de horas: dependem da medição e do tamanho efetivo do corte.
 
-**Fila consolidada: 34 itens em nove frentes** — 12 planejados, 15 de homologação e sete de pesquisa condicionada. São dois P0, 18 P1, 11 P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
+**Fila consolidada: 33 itens em nove frentes** — 12 planejados, 14 de homologação e sete de pesquisa condicionada. São dois P0, 17 P1, 11 P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
 
 ## Base da revisão e limites
 
@@ -36,6 +36,7 @@ O snapshot **126** é o corte da auditoria de comparação de 01/12; **113/119**
 
 | Capacidade existente | Evidência e alcance | O que continua na fila |
 | --- | --- | --- |
+| OPS-01 · Regressão contínua do Atlas | [CI e homologação de 02/12](continuous-integration.md), commit `0db46f4`: [frontend #27](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46952892439) e [backend #31](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46952892485) com sucesso. 28 testes frontend/Node 22, 299 Python Windows, 293 + seis skips esperados Linux; build estrito e paridade do bundle aprovados. | Novos cenários funcionais seguem seus itens próprios. Gatilhos PR/manual configurados; esta homologação executou push. Proteção de branch não foi alterada. |
 | FUT-05 · Relatório de atributos e contrato atual | [Contrato e homologação de 02/12](player-attribute-reports.md): quatro grupos conferidos nos snapshots, interface real no corte 127, Oseni na temporada/janeiro, contrato, retorno do perfil e Markdown baixado; correções responsivas conferidas em janela de 393 px | UX-01 amplia teclado/idiomas e DAD-04 amplia outras carreiras e transições; não reabrir a construção do relatório. |
 | Corte compartilhado, posse orientada ao clube, descarte de respostas tardias e exclusão do contexto manual no fluxo automático | [UX, homologações de 28–29/11](auditoria-ux-funcional-2026-11-27.md); regressões atuais de seleção, relatórios e análise | DAD-01/05 e UX-01/02 ampliam cobertura; SEG-01 mantém o gate específico de segurança. |
 | Partida e jogador abrem pelos dados; leitura assistida sob demanda; grupo de equipe desconhecida | Entrega 2 da mesma auditoria; `frontend/tests/selection.test.cjs` | UX-02 e IA-02; não reintroduzir geração ao navegar. |
@@ -128,7 +129,6 @@ As cinco entregas da auditoria de UX de 27/11 têm registros posteriores de entr
 
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |
-| OPS-01 · P1 · Homologar | Confirmar a execução remota dos dois workflows ampliados. **Qualidade/CI**; AT-004. | Implementação local de 02/12 sobre `aea2e30`; publicação autorizada e runners disponíveis. | [CI e evidências](continuous-integration.md): gatilhos sem filtros de paths, suíte Python completa em matriz Ubuntu/Windows, seleção frontend, TypeScript e paridade do bundle. Local: 299 testes Windows, 293 + seis skips Linux, 28 frontend, actionlint e falhas controladas aprovados. Falta URL da execução GitHub, SHA efetivamente testado e conclusão dos três jobs; não repetir construção nem declarar CI remota verde por teste local. |
 | OPS-02 · P1 · Homologar | Verificar restauração e isolamento operacional com importação concorrente e reset. **Workspaces/SQLite/operação**. | Backup consistente e writer guard existentes; ambiente descartável. | Workspace correto, cópia com WAL consistente, restore, reset e falha de importação em cópia. Preservar origem/arquivos e confirmar integridade. Não usar banco ativo como bancada nem tratar reset como limpeza de performance. |
 | OPS-03 · P1 · Planejado | Alinhar versão distribuída, nome de arquivo, instalação e documentação do AutoCapture. **Distribuição/docs/exportador**. | EXT-01 para alegação operacional; atualização documental pode avançar antes. | O arquivo ainda se chama `FC26_AutoCapture_v1.1.1.lua`, mas seu cabeçalho e `VERSION` declaram 1.1.9; o MatchStats embutido declara 1.1.2. Conferir a cópia instalada e atualizar orientação/vínculos sem renomear o contrato por suposição. Esclarecer snapshot completo versus recibo pós-jogo; pacote/script existente não é instalação validada. |
 
@@ -137,12 +137,12 @@ As cinco entregas da auditoria de UX de 27/11 têm registros posteriores de entr
 | Onda | Foco e itens | Saída / limite |
 | --- | --- | --- |
 | 0 · Confiança operacional | SEG-01 e EXT-01 como homologações específicas; OPS-03 alinha operação. | Evidência do cenário real ou gate nomeado como pendente. Não bloquear análise determinística já disponível por falta do jogo/provedor. |
-| 1 · Fechar o uso diário | OPS-01 (gate remoto); DAD-01 → DAD-05; PERF-01; DAD-03; diagnóstico EXT-02. | Catálogo/cobertura verificáveis, CI rastreável, linha de base e família posicional clara. Cada corte pode ser entregue independentemente quando não alterar contrato alheio. |
+| 1 · Fechar o uso diário | DAD-01 → DAD-05; PERF-01; DAD-03; diagnóstico EXT-02. OPS-01 entregue no recorte. | Catálogo/cobertura verificáveis, CI rastreável, linha de base e família posicional clara. Cada corte pode ser entregue independentemente quando não alterar contrato alheio. |
 | 2 · Homologações dirigidas e latência | UX-01/02, FUT-01/02, IA-01/02, EXT-03, PERF-02/03 e OPS-02. | Jornadas e amostras além dos recortes antigos; otimizações apenas onde a medição justificar. Casos com pênalti alimentam DAD-02. |
 | 3 · Expansão com evidência | DAD-04, FUT-03/04, EXT-04, UX-03, ARM-03; avaliar ARM-01 e PERF-04. | Gestão/história mais amplas e decisão medida sobre codec/cache. IA-03 e SEG-02 continuam sujeitos aos gates próprios. |
 | 4 · Pesquisa opcional | EXT-05/06/07 e ARM-02. | Primeiro um relatório de viabilidade/paridade; não há promessa de substituir Lua, capturar base ou comprimir produção. |
 
-**Próximo corte recomendado:** confirmar o gate remoto de OPS-01 quando a alteração for publicada; a próxima construção é DAD-01, antes de DAD-05, para inventariar as lacunas reais de cobertura. PERF-01 ordena o trabalho de latência. DAD-03 é uma melhoria delimitada já sustentada pela auditoria. As homologações P0 correm conforme disponibilidade do ambiente e não autorizam reconfiguração de chaves, novo jogo ou transmissão externa nesta revisão.
+**Próximo corte recomendado:** DAD-01, antes de DAD-05, para inventariar as lacunas reais de cobertura. OPS-01 já tem homologação remota no recorte documentado. PERF-01 ordena o trabalho de latência. DAD-03 é uma melhoria delimitada já sustentada pela auditoria. As homologações P0 correm conforme disponibilidade do ambiente e não autorizam reconfiguração de chaves, novo jogo ou transmissão externa nesta revisão.
 
 Não existe dependência geral de Diário/P07 nem de benchmark AT-020. ARM-01 não é pré-requisito para otimizar consultas. EXT-05 não é pré-requisito para aproveitar posse, passes ou participação já comprovados.
 
@@ -155,7 +155,7 @@ Não existe dependência geral de Diário/P07 nem de benchmark AT-020. ARM-01 n�
 | AT-001 · P01 | Implementação preservada; SEG-01 fecha instalação e legado, SEG-02 fecha operação cloud. |
 | AT-002 · P02 | Correção temporal existente; regressões atuais aprovadas. Casos adicionais ficam em DAD-04/05 e FUT-02, sem reabrir correção já entregue. |
 | AT-003 · P12 | EXT-01. Recibos e testes de vínculo não encerram homologação nativa repetida. |
-| AT-004 · P01/transversal | OPS-01, SEG-02 e contratos afetados; não há gate geral de CI integral já fechado. |
+| AT-004 · P01/transversal | OPS-01 entregue no recorte: regressão completa e build com evidência remota. SEG-02 mantém contratos reais de provedor, consentimento e limites; CI não homologa jogo ou serviço externo. |
 | AT-005/006/007 · P03 | Contrato inicial entregue; DAD-01/02/04/05 e EXT-02/03 fecham extensões específicas. |
 | AT-008/011 · P07 | Diário e contexto manual integrados ao fluxo automático estão **superados pelo escopo automático**. Preservar legado, sem nova entrega manual. UX-03/IA-01 verificam fronteiras. |
 | AT-009 · P07 | Escalação/participação automáticas seguem em EXT-03 e FUT-01/02. A proposta de observação manual não é dependência. |

@@ -66,7 +66,9 @@ A CI deve validar o conjunto afetado pelo PR. Workflows específicos do frontend
 
 **Implementação de OPS-01 em 02/12:** os dois workflows foram ampliados para a
 suíte Python completa, frontend, TypeScript e paridade do bundle. Comandos,
-evidência local e gate remoto separado estão no [guia de CI](../continuous-integration.md).
+evidências locais e homologação remota no commit `0db46f4` estão no
+[guia de CI](../continuous-integration.md). Os dois workflows concluíram com
+sucesso nos três jobs; isso não substitui os gates de jogo e provedor real.
 
 ## Contrato transversal de evidência
 

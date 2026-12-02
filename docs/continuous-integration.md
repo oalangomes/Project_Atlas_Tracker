@@ -82,15 +82,31 @@ Em comandos Node dentro do sandbox Windows deste chat, foi necessário
 `NODE_OPTIONS=--preserve-symlinks --preserve-symlinks-main` devido à restrição de
 `realpath` do diretório do usuário. Essa opção não foi adicionada aos workflows.
 
-## Gate remoto restante
+## Homologação remota — 02/12/2026
 
-**Não executado no GitHub nesta rodada.** A alteração está local, sem commit ou
-push. A evidência acima não comprova runners hospedados nem Node 22. OPS-01
-permanece em **Homologar**, com o delta limitado a publicar por ação autorizada
-e registrar URL da execução, SHA testado e conclusão dos três jobs esperados
-(um frontend e dois backend). Em PR, registrar também o SHA de merge testado
-quando diferir da cabeça da branch. Não marcar esse gate por uma execução antiga
-dos workflows parciais.
+OPS-01 **entregue no recorte**. A implementação foi publicada em `master` no
+commit [0db46f4102d56696501c01d2c97ab75db10b8bf0](https://github.com/oalangomes/Project_Atlas_Tracker/commit/0db46f4102d56696501c01d2c97ab75db10b8bf0).
+Ambos os workflows foram disparados por **push** desse SHA, concluíram com
+`success`, e os logs dos três jobs foram conferidos. Não houve falha de CI nem
+necessidade de correção ou reexecução.
+
+| Execução / job | Ambiente observado | Resultado remoto |
+| --- | --- | --- |
+| [Frontend #27](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46952892439) · [contract-ui-build](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46952892439/job/143718925643) | Ubuntu, Node **22.23.5**, npm **10.9.9**, TypeScript do lockfile | **28 testes aprovados**, zero falhas; instalação limpa, compilação estrita, paridade do bundle, sintaxe e whitespace aprovados. |
+| [Backend #31](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46952892485) · [commission-policy (windows-latest)](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46952892485/job/143718925739) | Windows Server 2025, Python **3.12.10** | **299 testes aprovados**, sem skips, em **24,728 s**; compilação e whitespace aprovados. |
+| Mesma execução · [commission-policy (ubuntu-latest)](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46952892485/job/143718926743) | Ubuntu, Python **3.12.16** | **299 descobertos: 293 aprovados e seis skips esperados de DPAPI/credenciais Windows**, em **3,141 s**; compilação e whitespace aprovados. |
+
+O acompanhamento também confirmou `success` para os dois workflows pelo
+`runnerctl ci watch oalangomes/Project_Atlas_Tracker --sha
+0db46f4102d56696501c01d2c97ab75db10b8bf0 --json`. O fallback ao RunnerOps foi
+usado durante uma falha transitória de conexão da integração GitHub; a integração
+voltou a responder e forneceu os logs e conclusões finais.
+
+Esta rodada comprova o gatilho de push e os ambientes hospedados acima. Não houve
+PR nem execução manual; em um PR futuro, registrar também o SHA de merge testado
+quando diferir da cabeça da branch. Proteção obrigatória de branch continua fora
+do escopo; não confundir uma configuração de gatilho com evidência de execução
+desse evento específico.
 
 Os testes usam fixtures e serviços simulados quando aplicável. CI verde não
 comprova captura no FC26, instalação real, qualidade esportiva de IA ou contrato
