@@ -225,7 +225,7 @@ mantido aberto com o watcher ativo; a aba Chrome de teste foi encerrada.
 
 ## DAD-06 — validação de 02/12/2026
 
-Base `27c13e7`, alterações locais sem commit/push. **315 testes Python** passaram
+Verificação local sobre `27c13e7`, antes da publicação. **315 testes Python** passaram
 no Windows (11,997 s); no Linux, **309 passaram e seis tiveram skips esperados**
 de proteção Windows (4,664 s). Os **30 testes frontend** passaram, incluindo
 separação das fontes nas três línguas, proveniência ausente/incompatível, zero
@@ -252,3 +252,28 @@ porque não conseguiu determinar a URL atual da janela Windows com confiança
 suficiente para aplicar a política. Não foi concluída nova inspeção visual na
 janela real; os testes frontend usam ambiente simulado. Esse é o delta de
 homologação de DAD-06, distinto dos percursos históricos descritos acima.
+
+### Publicação seletiva e CI — 02/12/2026
+
+A correção foi publicada em `master` no commit
+[a96447b0c97fd25b583bb8de793862c15118fc74](https://github.com/oalangomes/Project_Atlas_Tracker/commit/a96447b0c97fd25b583bb8de793862c15118fc74).
+A versão publicada foi montada sobre `27c13e7` e validada isoladamente, incluindo
+os trechos próprios dos arquivos compartilhados e o bundle gerado a partir
+dessas fontes. As alterações paralelas de PlayStyles ficaram locais: não foram
+incluídas nem revertidas. A publicação não modificou os arquivos de trabalho.
+
+Na cópia isolada, passaram 315 testes Windows, 309 + seis skips Linux, 30 testes
+frontend, instalação pelo lockfile, TypeScript, sintaxe, paridade do bundle e
+matriz gerada. Os dois workflows disparados por **push do SHA acima** também
+concluíram com sucesso, sem falhas nem reexecuções:
+
+| Execução / job | Ambiente | Resultado remoto |
+| --- | --- | --- |
+| [Frontend #31](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46987002836) · [contract-ui-build](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46987002836/job/143843360782) | Node **22.23.5** | **30 aprovados**; TypeScript estrito, paridade do bundle, sintaxe e whitespace aprovados. |
+| [Backend #35](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46987002869) · [Windows](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46987002869/job/143843359894) | Python **3.12.10** | **315 aprovados**, sem skips, em **18,948 s**; compilação e whitespace aprovados. |
+| Mesma execução · [Ubuntu](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46987002869/job/143843360376) | Python **3.12.16** | **309 aprovados e seis skips esperados de proteção Windows**, em **4,015 s**; compilação e whitespace aprovados. |
+
+A CI confirma a versão publicada, incluindo os testes de proveniência nas
+três línguas e o catálogo v2. DAD-06 permanece **Homologar** somente para a
+inspeção visual real, cujo bloqueio está descrito acima; CI verde não encerra
+esse gate nem publica as alterações de outras frentes.

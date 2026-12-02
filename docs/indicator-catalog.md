@@ -150,5 +150,6 @@ catálogo, com rota HTTP efêmera, vínculos de consumidores, cenários sem dado
 consistência da matriz gerada. Esta evidência remota complementa a local e não
 substitui a conferência da carreira real de DAD-05 nem resolve as lacunas
 CAT-02/03, que continuam nos itens próprios do backlog. A correção posterior de
-CAT-01 em DAD-06 tem evidência local e de API real no contrato da Comparação;
-não foi publicada nem executada remotamente nesta rodada.
+CAT-01 em DAD-06 foi publicada em `a96447b`, com os três jobs da CI aprovados.
+[Publicação e evidências da Comparação](player-comparison.md). Permanece apenas
+a inspeção visual real, separada da validação automatizada e de API.
