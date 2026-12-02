@@ -932,3 +932,44 @@ body.workspace-sandbox .topbar{box-shadow:inset 0 2px 0 rgba(245,158,11,.72)}
   .mobile-nav-backdrop:not([hidden]){display:block;position:fixed;inset:0;z-index:109;background:#0009;border:0}
   .comparison-filters>.page-filter{flex:1 1 155px}
 }
+
+.attribute-report{min-width:0}
+.main:has(.attribute-report){grid-template-columns:minmax(0,1fr)}
+.attribute-report .page-head{flex-wrap:wrap;align-items:flex-start}
+.attribute-report .page-head-copy{min-width:0}
+.attribute-report .page-filter select{min-width:0;width:100%;max-width:100%}
+.attribute-report .story-report-controls label{display:grid;gap:6px;max-width:100%}
+.attribute-report .story-report-controls input{width:300px;max-width:100%}
+.attribute-report-player>summary{flex-wrap:wrap}
+.attribute-report-player>summary>span:last-child{white-space:normal;max-width:100%}
+.attribute-report-player>summary span.attribute-change{display:inline;min-width:0;text-align:inherit}
+.attribute-report-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px;min-width:0}
+.attribute-report-group{min-width:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.attribute-report-group h4{padding:10px 12px;margin:0;background:rgba(20,50,65,.35)}
+.attribute-report-group table{min-width:0;width:100%;font-size:12px}
+.attribute-report-group th,.attribute-report-group td{padding:8px;white-space:normal}
+.attribute-report-group th:first-child,.attribute-report-group td:first-child{width:48%}
+.attribute-change{font-variant-numeric:tabular-nums}
+.attribute-change.up{color:var(--green,#20df83)}
+.attribute-change.down{color:var(--red,#fb7185)}
+.attribute-report-contract{border-top:1px solid var(--line);padding-top:12px}
+.attribute-contract-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;margin:12px 0}
+.attribute-contract-grid div{min-width:0}
+.attribute-contract-grid dt{font-size:11px;color:var(--muted)}
+.attribute-contract-grid dd{margin:4px 0 0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.attribute-report-month{border:1px solid var(--line);border-radius:8px;margin-top:8px;min-width:0}
+.attribute-report-month>summary{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;cursor:pointer;padding:10px}
+.attribute-month-body{padding:0 10px 10px;min-width:0}
+.attribute-month-body:empty{padding:0}
+@media(max-width:720px){
+  .attribute-report .season-report-tabs{position:static}
+  .attribute-report-player>summary>span:last-child{text-align:left;flex:1 1 100%}
+  .attribute-report .page-filter{min-width:0;flex:1 1 140px}
+  .main:has(.attribute-report){--topbar:110px}
+  .main:has(.attribute-report) .topbar{flex-wrap:wrap;align-content:center;gap:6px;padding:8px 12px}
+  .main:has(.attribute-report) .topbar-left,.main:has(.attribute-report) .topbar-actions{flex:1 1 100%;min-width:0;margin:0;gap:6px}
+  .main:has(.attribute-report) .shell-select-wrap{min-width:0}
+  .main:has(.attribute-report) .shell-select{min-width:0;max-width:100%;width:100%}
+  .main:has(.attribute-report) .career-picker,.main:has(.attribute-report) .snapshot-picker{flex:1;min-width:0;max-width:none}
+  .main:has(.attribute-report) .page-status{display:none}
+}

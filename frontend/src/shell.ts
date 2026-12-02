@@ -169,6 +169,7 @@ function rememberHistoryEntry(trigger?: HTMLElement) {
     if (entry.route === "season-report") {
         entry.reportTab = state.seasonReportTab;
         entry.reportContext = temporalContext;
+        entry.attributeReportContext = attributeReportContext;
     }
     if (entry.route === "results" || entry.route === "schedule") entry.matchCompetition = state.matchCompetition;
     if (entry.route === "match") {
@@ -251,6 +252,7 @@ function goHistory(delta: number) {
     if (e.reportTab) {
         state.seasonReportTab = e.reportTab;
         temporalContext = e.reportContext ?? null;
+        attributeReportContext = e.attributeReportContext ?? null;
     }
     if (e.matchCompetition !== undefined) state.matchCompetition = e.matchCompetition;
     state.route = e.route;

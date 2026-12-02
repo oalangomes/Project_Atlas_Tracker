@@ -1,5 +1,7 @@
 # Plano de execução da integração analítica Hub → Atlas
 
+> **Sequência histórica P01–P12:** o estado, as dependências e a execução vigente estão no [backlog consolidado de 01/12](../backlog-consolidado.md). P07 manual foi superado pelo escopo automático; P10 permanece cancelado. As etapas de extração abaixo devem aproveitar as implementações já existentes, sem tratá-las novamente como construção integral pendente.
+
 Revisão de **17/11/2026**, com correção de escopo do P09 em **22/11/2026**. Este documento especifica trabalhos futuros; seus critérios não constituem homologação. [Matriz de origem e decisão](matriz-reaproveitamento-hub-atlas.md) · [Backlog](backlog-metricas-hub.md) · [Governança](governanca-e-validacao.md).
 
 ## Fases e dependências

@@ -301,7 +301,7 @@ function seasonReportPicker(options: any[], selected: number): string {
 
 function seasonReportTabs(active: string): string {
     const tabs = [
-        ["temporal", temporalText("tab")], ["overview", temporalText("overview")],
+        ["temporal", temporalText("tab")], ["attributes", attributeReportTitle()], ["overview", temporalText("overview")],
         ["competitions", temporalText("competitions")], ["squad", temporalText("squadTab")],
         ["transfers", temporalText("transfers")], ["awards", temporalText("awards")],
         ["quality", temporalText("quality")],
@@ -420,6 +420,10 @@ async function renderSeasonReport(isCurrent: () => boolean): Promise<void> {
     const careerId = state.careerId, snapshotId = state.snapshotId;
     const selected = Number(currentSnapshot()?.season_index ?? 0);
     const active = state.seasonReportTab || "temporal";
+    if (active === "attributes") {
+        await renderAttributeReport(isCurrent);
+        return;
+    }
     if (active === "temporal") {
         await renderTemporalSeasonReport(isCurrent);
         return;

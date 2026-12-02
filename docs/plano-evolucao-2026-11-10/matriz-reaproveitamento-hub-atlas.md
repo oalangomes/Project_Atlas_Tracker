@@ -1,5 +1,7 @@
 # Matriz de reaproveitamento Sheffield Hub → Atlas
 
+> **Matriz histórica de origem e alternativas.** As classificações de implementação de novembro não representam o checkout atual. H01–H35 estão integralmente remapeados no [backlog consolidado de 01/12](../backlog-consolidado.md), que substitui a ordem e as propostas manuais superadas, preservando fórmulas, fontes e limites deste registro.
+
 Revisão em **17/11/2026**, com correção de H23–H25 em **22/11/2026**. Hub consultado na `master` em `6f235e70746fe014b3a8aa92f1cbba2e7ca7d2d2`; Atlas consultado em `2737b53a8bcfaebd0be813f92250b14ddc3a3969`. Esta é uma **comparação de código e contratos**, não uma migração nem homologação dos números do Plymouth. [Índice](README.md) · [Backlog](backlog-metricas-hub.md) · [Execução](plano-execucao-integracao-hub.md).
 
 ## Procedência e regra de equivalência

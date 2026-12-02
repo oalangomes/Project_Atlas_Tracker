@@ -107,6 +107,14 @@ class SquadFinanceTests(unittest.TestCase):
             self.assertEqual(result[22]["wageSource"],"atlas_player_finance_v4")
             self.assertEqual(self.finance.comparison_many(conn,snapshot,[999]),{})
 
+    def test_read_only_comparison_batch_matches_individual_values(self):
+        with self.database.connect() as conn:
+            snapshot = conn.execute("SELECT * FROM snapshots WHERE id=2").fetchone()
+            expected = {pid: self.finance.comparison_many(conn, snapshot, [pid])[pid] for pid in (11, 22)}
+            with patch.object(self.dynamics, "ensure_snapshot", side_effect=AssertionError("must not generate states")):
+                actual = self.finance.comparison_many(conn, snapshot, [11, 22, 11, 999])
+            self.assertEqual(actual, expected)
+
     def test_batch_reuses_snapshot_and_club_inputs_without_merging_player_evidence(self):
         with patch.object(self.dynamics, "ensure_snapshot", wraps=self.dynamics.ensure_snapshot) as ensure, \
              patch("atlas.player_finance.effective_career_date", wraps=effective_career_date) as clock, \

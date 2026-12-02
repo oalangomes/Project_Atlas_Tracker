@@ -612,6 +612,7 @@ function rememberHistoryEntry(trigger) {
     if (entry.route === "season-report") {
         entry.reportTab = state.seasonReportTab;
         entry.reportContext = temporalContext;
+        entry.attributeReportContext = attributeReportContext;
     }
     if (entry.route === "results" || entry.route === "schedule")
         entry.matchCompetition = state.matchCompetition;
@@ -697,6 +698,7 @@ function goHistory(delta) {
     if (e.reportTab) {
         state.seasonReportTab = e.reportTab;
         temporalContext = e.reportContext ?? null;
+        attributeReportContext = e.attributeReportContext ?? null;
     }
     if (e.matchCompetition !== undefined)
         state.matchCompetition = e.matchCompetition;
@@ -1295,7 +1297,7 @@ function seasonReportPicker(options, selected) {
 }
 function seasonReportTabs(active) {
     const tabs = [
-        ["temporal", temporalText("tab")], ["overview", temporalText("overview")],
+        ["temporal", temporalText("tab")], ["attributes", attributeReportTitle()], ["overview", temporalText("overview")],
         ["competitions", temporalText("competitions")], ["squad", temporalText("squadTab")],
         ["transfers", temporalText("transfers")], ["awards", temporalText("awards")],
         ["quality", temporalText("quality")],
@@ -1436,6 +1438,10 @@ async function renderSeasonReport(isCurrent) {
     const careerId = state.careerId, snapshotId = state.snapshotId;
     const selected = Number(currentSnapshot()?.season_index ?? 0);
     const active = state.seasonReportTab || "temporal";
+    if (active === "attributes") {
+        await renderAttributeReport(isCurrent);
+        return;
+    }
     if (active === "temporal") {
         await renderTemporalSeasonReport(isCurrent);
         return;
@@ -2121,6 +2127,192 @@ function bindTemporalPlayerStatistics(report) {
         if (state.history[state.historyIndex]?.details?.includes(card.dataset.historyDetail || ""))
             populate();
     }
+}
+let attributeReportContext = null;
+function attributeReportTitle() {
+    return ["Evolução de atributos", "Attribute development", "Evolución de atributos"][atlasLanguage() === "en-GB" ? 1 : atlasLanguage() === "es-ES" ? 2 : 0];
+}
+function attributeLabel(report, key) {
+    return report.labels[key]?.[atlasLanguage() === "en-GB" ? 1 : atlasLanguage() === "es-ES" ? 2 : 0] ?? key;
+}
+function attributeValue(value) { return value == null ? "—" : num(value); }
+function attributeMoney(value) { return value == null ? "—" : money(value); }
+function attributeChange(value) {
+    return value == null ? "—" : `<span class="attribute-change ${value > 0 ? "up" : value < 0 ? "down" : ""}">${value > 0 ? "+" : ""}${num(value)}</span>`;
+}
+function attributePoint(point) {
+    return point ? `${dateText(point.date)} · #${point.snapshotId}` : "—";
+}
+function attributeSummaryChange(c, key) {
+    const value = c.values[key];
+    return `${attributeValue(value.current)} <small>(${attributeChange(value.delta)})</small>`;
+}
+function attributeComparisonMarkup(report, c, monthly = false) {
+    const t = (key) => esc(attributeLabel(report, key));
+    const columns = [{ label: t("attribute") }, { label: t("initial"), cls: "num" },
+        { label: t(monthly ? "final" : "current"), cls: "num" }, { label: "Δ", cls: "num" }].map(h => ({ ...h, sortable: false }));
+    const group = (title, keys) => `<section class="attribute-report-group"><h4>${title === "overallPotential" ? `${t("overall")} / ${t("potential")}` : t(title)}</h4>${table(columns, keys.map(key => {
+        const v = c.values[key];
+        return `<tr><td>${t(key)}</td><td class="num">${attributeValue(v.initial)}</td><td class="num">${attributeValue(v.current)}</td><td class="num">${attributeChange(v.delta)}</td></tr>`;
+    }))}</section>`;
+    return `<p class="muted">${t("initial")}: ${attributePoint(c.initial)} · ${t(monthly ? "final" : "current")}: ${attributePoint(c.current)}</p>
+        <div class="attribute-report-groups">${group(monthly ? "overallPotential" : "seasonDelta", ["overall", "potential"])}${Object.entries(report.groups).map(([name, fields]) => group(name, fields)).join("")}</div>`;
+}
+function attributeContractMarkup(report, player) {
+    const t = (key) => esc(attributeLabel(report, key)), c = player.contract, r = c.remaining;
+    const remaining = r?.expired ? t("expired") : r?.precision === "year" ? `${t("approx")} ${num(r.years)} ${t("years")}`
+        : r ? `${num(r.days)} ${t("days")}` : "—";
+    const fields = [
+        ["club", esc(c.teamName || c.teamEaId || "—")], ["wage", attributeMoney(c.weeklyWage)],
+        ["annualWage", attributeMoney(c.annualWage)], ["signed", c.signedDate ? dateText(c.signedDate) : "—"],
+        ["duration", c.durationMonths == null ? "—" : `${num(c.durationMonths)} ${t("months")}`],
+        ["expiry", esc(c.expires || "—")], ["remaining", remaining],
+        ["role", c.role == null ? "—" : t(`role${c.role}`)], ["signingBonus", attributeMoney(c.signingBonus)],
+        ["market", player.market ? attributeMoney(player.market.value) : "—"],
+    ];
+    return `<section class="attribute-report-contract"><h3>${t("contract")}</h3>
+        ${c.state !== "recorded" ? `<p class="muted">${t(c.state === "absent" ? "noContract" : "partialContract")}</p>` : ""}
+        <dl class="attribute-contract-grid">${fields.map(([key, value]) => `<div><dt>${t(key)}</dt><dd>${value}</dd></div>`).join("")}</dl>
+        <p class="muted">${t("cutoff")}: ${dateText(c.date)} · #${c.snapshotId}. ${t("roleNote")}</p>
+        ${r?.precision === "year" ? `<p class="muted">${t("yearOnly")}</p>` : ""}
+        <p class="muted">${player.market ? `${esc(player.market.modelId)} · ${dateText(player.market.date)} · #${player.market.snapshotId}` : t("marketMissing")}</p>
+        ${c.loans.map(loan => `<p>${t("loan")}: ${esc(loan.parentTeamName || loan.parentTeamId)} → ${esc(loan.loanTeamName || loan.loanTeamId)} · ${loan.endDate ? dateText(loan.endDate) : "—"}<br>
+            ${t("optionToBuy")}: ${t(loan.optionToBuy == null ? "missing" : loan.optionToBuy ? "yes" : "no")}</p>`).join("")}
+        </section>`;
+}
+function attributePlayerMarkup(report, player) {
+    const t = (key) => esc(attributeLabel(report, key)), c = player.comparison;
+    const changes = c.comparableAttributes ? `↑ ${c.increased} · ↓ ${c.decreased}` : t("incomparable");
+    return `<details class="story-player attribute-report-player" data-history-detail="attribute-player-${player.playerEaId}" data-attribute-player="${esc(`${player.name} ${player.playerEaId}`)}">
+        <summary><span><strong>${esc(player.name)}</strong><small>${esc(player.position || "—")} · ${t(player.status)} · ${t("age")}: ${attributeValue(player.age)}</small></span>
+            <span>${t("overall")} <b>${attributeSummaryChange(c, "overall")}</b> · ${t("potential")} <b>${attributeSummaryChange(c, "potential")}</b><small class="table-subline">${changes}</small>
+                <small class="table-subline">${t("wage")}: ${attributeMoney(player.contract.weeklyWage)} · ${t("expiry")}: ${esc(player.contract.expires || "—")}</small></span></summary>
+        <div class="story-player-body"><div>${playerLink(player.playerEaId, player.name)}</div>
+            ${player.partialSeason ? `<p class="muted">${t("partial")}: ${attributePoint(c.initial)}</p>` : ""}
+            ${player.includesBeforeClub ? `<p class="muted">${t("beforeClub")}</p>` : ""}
+            ${!player.currentRecorded ? `<p class="muted">${t("noCurrent")}. ${t("lastObserved")}: ${attributePoint(player.lastObserved)}</p>` : ""}
+            <p>${c.comparableAttributes ? `${num(c.increased)} ${t("increased")} · ${num(c.decreased)} ${t("decreased")}` : t("incomparable")}</p>
+            ${attributeComparisonMarkup(report, c)}${attributeContractMarkup(report, player)}
+            <section><h3>${t("monthDetail")}</h3><p class="muted">${report.period.startMonth} → ${report.period.endMonth}</p>
+                ${player.months.map(m => `<details class="attribute-report-month" data-history-detail="attribute-month-${player.playerEaId}-${m.month}" data-attribute-month="${player.playerEaId}:${m.month}">
+                    <summary>${esc(temporalMonthLabel(m.month))} <span>${m.state === "absent" ? t("missing") : `${t("overall")}: ${attributeSummaryChange(m.comparison, "overall")} · ↑ ${m.comparison.increased} ↓ ${m.comparison.decreased}`}</span></summary>
+                    <div class="attribute-month-body"></div></details>`).join("")}
+            </section></div></details>`;
+}
+async function renderAttributeReport(isCurrent) {
+    const snapshot = currentSnapshot();
+    if (!snapshot)
+        return;
+    const key = `${state.careerId}:${snapshot.id}`;
+    const context = attributeReportContext?.key === key ? attributeReportContext
+        : { key, selection: { mode: "season" }, scope: "professional", search: "" };
+    attributeReportContext = context;
+    const selection = context.selection, cutMonth = snapshot.career_date.slice(0, 7);
+    const params = new URLSearchParams({ season_index: String(snapshot.season_index), snapshot_id: String(snapshot.id), scope: context.scope });
+    if (selection.mode === "month")
+        params.set("month", selection.month);
+    if (selection.mode === "semester" || selection.mode === "range") {
+        params.set("start_month", selection.startMonth);
+        params.set("end_month", selection.endMonth);
+    }
+    const url = `/api/careers/${state.careerId}/sporting-reports/attributes?${params}`;
+    const shell = (body, controls = "", actions = "") => {
+        const seasons = [...new Map(state.snapshots.map(s => [Number(s.season_index), s.season_label || String(s.season_index)])).entries()];
+        content.innerHTML = `<div class="content-inner wide season-report-page temporal-report attribute-report">
+            ${pageHead(attributeReportTitle(), `${esc(snapshot.managed_team_name || "")} · ${dateText(snapshot.career_date)} · #${snapshot.id}`, actions)}
+            ${seasonReportTabs("attributes")}<form class="page-filter-bar temporal-period" data-temporal-period>
+                <label class="page-filter"><span>${temporalText("season")}</span><select data-season-report-season>${seasons.map(([id, name]) => temporalOption(id, name, snapshot.season_index)).join("")}</select></label>
+                <label class="page-filter"><span>${temporalText("snapshot")}</span><select data-temporal-snapshot>${state.snapshots.filter(s => Number(s.season_index) === Number(snapshot.season_index)).map(s => temporalOption(s.id, `${dateText(s.career_date)} · #${s.id}`, snapshot.id)).join("")}</select></label>
+                ${controls}</form>${body}</div>`;
+        bindContent();
+        const picker = content.querySelector("[data-temporal-snapshot]");
+        if (picker)
+            picker.onchange = () => selectSnapshot(Number(picker.value));
+    };
+    shell(`<p role="status">${temporalText("loading")}</p>`);
+    let report;
+    try {
+        report = await api(url);
+    }
+    catch (error) {
+        if (!isCurrent())
+            return;
+        shell(emptyState(temporalText("error"), String(error.message), `<button class="button" data-attribute-retry>${temporalText("retry")}</button>`));
+        const retry = content.querySelector("[data-attribute-retry]");
+        if (retry)
+            retry.onclick = () => { void render(); };
+        return;
+    }
+    if (!isCurrent())
+        return;
+    const t = (word) => esc(attributeLabel(report, word));
+    const controls = `<label class="page-filter"><span>${t("scope")}</span><select data-attribute-scope>${["professional", "youth", "loans", "season"].map(s => temporalOption(s, attributeLabel(report, s), context.scope)).join("")}</select></label>${temporalControls(selection, report.availableMonths, cutMonth)}`;
+    shell(`<p class="data-note">${t("note")}</p><section class="card pad"><div class="story-report-controls"><label>${t("search")}<input type="search" data-attribute-search value="${esc(context.search)}" aria-label="${t("search")}"></label><span data-attribute-count aria-live="polite">${num(report.playerCount)} ${t("scope")}</span></div>
+        <p class="muted">${t("period")}: ${report.period.startMonth} → ${report.period.endMonth} · ${t("source")}</p>
+        <div class="story-player-list">${report.players.map(p => attributePlayerMarkup(report, p)).join("") || `<p>${t("empty")}</p>`}</div></section>`, controls, `<button class="button primary" data-temporal-export>${temporalText("download")}</button>`);
+    bindTemporalReport(selection, report.availableMonths, cutMonth, next => {
+        attributeReportContext = { ...context, selection: next, search: attributeReportContext?.search ?? "" };
+        void render();
+    }, url);
+    const scope = content.querySelector("[data-attribute-scope]");
+    if (scope)
+        scope.onchange = () => { attributeReportContext = { ...context, scope: scope.value, search: attributeReportContext?.search ?? "" }; void render(); };
+    const search = content.querySelector("[data-attribute-search]");
+    const filter = () => {
+        if (!search)
+            return;
+        const normalize = (s) => s.toLocaleLowerCase(atlasLanguage()).normalize("NFD").replace(/\p{M}/gu, "");
+        const cards = $$("[data-attribute-player]", content);
+        let count = 0;
+        cards.forEach(card => { card.hidden = !normalize(card.dataset.attributePlayer || "").includes(normalize(search.value.trim())); if (!card.hidden)
+            count++; });
+        const total = content.querySelector("[data-attribute-count]");
+        if (total)
+            total.textContent = count ? `${num(count)} / ${num(report.playerCount)} ${attributeLabel(report, "scope")}` : attributeLabel(report, "empty");
+        if (attributeReportContext)
+            attributeReportContext = { ...attributeReportContext, search: search.value };
+    };
+    if (search) {
+        search.oninput = filter;
+        filter();
+    }
+    $$("[data-attribute-month]", content).forEach(detail => {
+        detail.ontoggle = () => {
+            if (!detail.open)
+                return;
+            const target = detail.querySelector(".attribute-month-body");
+            if (!target || target.dataset.loaded)
+                return;
+            const [id, month] = detail.dataset.attributeMonth.split(":");
+            const row = report.players.find(p => p.playerEaId === Number(id))?.months.find(m => m.month === month);
+            if (!row)
+                return;
+            target.innerHTML = row.state === "absent" ? `<p class="muted">${t("missing")}</p>`
+                : `${row.partial ? `<p class="muted">${t("partialMonth")}</p>` : ""}${attributeComparisonMarkup(report, row.comparison, true)}`;
+            target.dataset.loaded = "true";
+        };
+    });
+    const download = content.querySelector("[data-temporal-export]");
+    if (download)
+        download.onclick = async () => {
+            download.disabled = true;
+            const exportParams = new URLSearchParams(params);
+            exportParams.set("format", "markdown");
+            exportParams.set("language", atlasLanguage());
+            exportParams.set("q", attributeReportContext?.search ?? "");
+            try {
+                const data = await api(`/api/careers/${state.careerId}/sporting-reports/attributes?${exportParams}`);
+                if (download.isConnected && isCurrent())
+                    downloadText(data.fileName, data.content, "text/markdown;charset=utf-8");
+            }
+            catch (error) {
+                if (download.isConnected)
+                    toast(`${temporalText("downloadError")}. ${error.message}`);
+            }
+            finally {
+                download.disabled = false;
+            }
+        };
 }
 async function renderMatchCenter(isCurrent) {
     const d = await api(`/api/snapshots/${state.snapshotId}/matches`);

@@ -1,5 +1,7 @@
 # P07 — Contexto tático manual
 
+> **Contrato legado, fora da jornada esportiva atual.** Diário e perguntas foram retirados das fichas; o contexto automático e seu cache excluem essas origens. Preservar as APIs/tabelas legadas não autoriza reintroduzir entrada manual. A formação inicial estimada continua tendo contrato próprio. O remapeamento de AT-008–011 está no [backlog consolidado de 01/12](../backlog-consolidado.md), em EXT-03/06, FUT-01/02, UX-03 e IA-01. As descrições de interface abaixo registram cortes anteriores.
+
 Implementação de AT-008–011 e H18/H35 sobre Match Report e Comissão. O Diário do Treinador é uma fonte manual separada das tabelas importadas do FC26.
 
 ## Registro e revisão

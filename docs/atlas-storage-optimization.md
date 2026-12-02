@@ -1,5 +1,7 @@
 # Auditoria de armazenamento do Atlas
 
+O protótipo e os resultados abaixo permanecem evidências de 16/11. A decisão sobre codec, deduplicação e crescimento segue ARM-01–ARM-03 do [backlog consolidado](backlog-consolidado.md). Nenhuma migração de produção é declarada entregue.
+
 Data da medição: 2026-11-16. Escopo: código desta árvore e banco da carreira em
 `%LOCALAPPDATA%/ProjectAtlasTracker/workspaces/ws_f5151a33099c/atlas_tracker.sqlite3`.
 Não foi encontrado `AGENTS.md` nesta árvore. O SQLite original foi aberto apenas

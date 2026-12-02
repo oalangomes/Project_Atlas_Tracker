@@ -1,5 +1,7 @@
 # Performance das consultas do Atlas
 
+Os resultados abaixo preservam os recortes medidos. A fila vigente de novas medições e otimizações está em PERF-01–PERF-04 do [backlog consolidado](backlog-consolidado.md); tempos históricos não são uma nova linha de base.
+
 Medição de 26/11/2026 no workspace ativo, carreira 1, snapshot 111, banco SQLite de 19,5 GB. As medições diretas usaram `mode=ro`. Os tempos abaixo são locais e dependem do cache de páginas do Windows e da carga concorrente.
 
 | Caminho medido | Antes | Depois | Verificação |

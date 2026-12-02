@@ -1,5 +1,7 @@
 # Entrega 5 — Qualidade da Comissão Técnica e relatórios
 
+> **Estado remapeado em 01/12:** relatórios temporais, referências e revalidação de cache já têm implementação e evidência. AT-020 continua fora do ciclo; deltas de AT-021–024 seguem IA-01–IA-03, SEG-02, DAD-03/04/05 e FUT-02/04 no [backlog consolidado](../backlog-consolidado.md). As versões e os gates históricos abaixo não devem substituir o contrato atual.
+
 [Índice](README.md) · [Governança](governanca-e-validacao.md) · Anterior: [Entrega 4](entrega-4-desenvolvimento-sucessao.md).
 
 **Prioridade:** P1 para AT-024; P2 para AT-021–023. **Estado:** primeiro corte P11 implementado; AT-020 adiado. **Dependências:** segurança e contratos de evidência. PR original 10 é histórico; valem [P04/P11](plano-execucao-integracao-hub.md#prs-pequenos-propostos).

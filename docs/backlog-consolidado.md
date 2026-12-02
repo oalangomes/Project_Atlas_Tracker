@@ -1,0 +1,227 @@
+# Backlog consolidado do Atlas
+
+Revisão de **01/12/2026**, sobre `master` em `39cff82`. Esta é a referência de **prioridade, estado e sequência** das frentes do Atlas. Os documentos especializados continuam definindo contratos e registrando evidências; os planos de novembro preservam os IDs de origem. Havendo divergência de escopo ou ordem, usar este backlog e o contrato implementado mais recente.
+
+**Atualização de 02/12:** FUT-05 entregue no recorte ARGILA/Plymouth, corte 127: atributos, evolução mensal, contrato, ida/volta ao perfil e download Markdown conferidos na aplicação iniciada, incluindo janela estreita. [Contrato, evidências e limites](player-attribute-reports.md).
+
+O objetivo é acompanhar a carreira com dados automáticos, explicar partidas e evolução e apoiar decisões no FC26. Preservar o produto existente, os dados históricos e o funcionamento sem IA. Não entram como dependências diário, formulário do treinador, prints, OCR ou preenchimento manual. A configuração operacional da captura e ações explícitas de consulta continuam possíveis.
+
+## Como interpretar os estados
+
+| Estado | Significado e regra de saída |
+| --- | --- |
+| Entregue no recorte | Implementação com evidência registrada no cenário indicado. Fica no inventário de entregas; novas lacunas recebem itens próprios. Não significa homologação universal. |
+| Homologar | Há implementação; falta evidência operacional ou abrangência explicitada no aceite. Não recriar o recurso. |
+| Planejado | Trabalho ainda necessário, com resultado e aceite definidos abaixo. Não representa defeito reproduzido automaticamente. |
+| Pesquisa condicionada | Falta fonte, paridade ou viabilidade comprovada. Primeiro produzir evidência; só depois decidir implementação. |
+| Fora do ciclo / cancelado | Sem execução na fila atual. Reentrada exige nova justificativa ou mudança de escopo. |
+
+**P0** protege integridade, segredos e a alegação de captura confiável; **P1** fecha o uso cotidiano e a verificação; **P2** amplia valor ou eficiência após os contratos; **P3** é pesquisa opcional. Prioridade não significa vulnerabilidade ou falha atual comprovada. Os códigos `P01–P12` antigos são pacotes de planejamento, não prioridades nem números de PR real.
+
+Cada item abaixo representa a **diferença restante**, não toda a funcionalidade. O responsável indicado é o componente que deve conduzir o trabalho, sem atribuição presumida a uma pessoa. Não há prazo ou estimativa de horas: dependem da medição e do tamanho efetivo do corte.
+
+**Fila consolidada: 34 itens em nove frentes** — 13 planejados, 14 de homologação e sete de pesquisa condicionada. São dois P0, 18 P1, 11 P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
+
+## Base da revisão e limites
+
+Foram cruzados as duas auditorias de UX, a auditoria de comparação/relatórios de 01/12, os seis documentos de entrega, P03–P11, a matriz H01–H35, BL-01–BL-13, governança, performance, armazenamento, Comissão, relatórios, comparação, mapa do banco, operação dos exportadores e os dois workflows existentes. Código e testes atuais foram consultados para distinguir propostas de implementações.
+
+Nesta revisão foram executados **287 testes Python** e **23 testes de seleção/navegação do frontend**, todos aprovados. São regressões automatizadas; os testes do frontend usam ambiente simulado. Não houve nova inspeção visual, leitura do banco ativo, partida no FC26, chamada de provedor, benchmark ou homologação de instalação. Os números de carreira e os tempos citados nas fontes continuam resultados históricos, com data e recorte próprios.
+
+O snapshot **126** é o corte da auditoria de comparação de 01/12; **113/119** são cortes das auditorias e homologações anteriores. Eles não foram reconsultados nesta revisão. Não transformar diferenças entre cortes em perda de dados, nem totais históricos em cobertura atual.
+
+## Entregas que saem da fila de construção
+
+| Capacidade existente | Evidência e alcance | O que continua na fila |
+| --- | --- | --- |
+| FUT-05 · Relatório de atributos e contrato atual | [Contrato e homologação de 02/12](player-attribute-reports.md): quatro grupos conferidos nos snapshots, interface real no corte 127, Oseni na temporada/janeiro, contrato, retorno do perfil e Markdown baixado; correções responsivas conferidas em janela de 393 px | UX-01 amplia teclado/idiomas e DAD-04 amplia outras carreiras e transições; não reabrir a construção do relatório. |
+| Corte compartilhado, posse orientada ao clube, descarte de respostas tardias e exclusão do contexto manual no fluxo automático | [UX, homologações de 28–29/11](auditoria-ux-funcional-2026-11-27.md); regressões atuais de seleção, relatórios e análise | DAD-01/05 e UX-01/02 ampliam cobertura; SEG-01 mantém o gate específico de segurança. |
+| Partida e jogador abrem pelos dados; leitura assistida sob demanda; grupo de equipe desconhecida | Entrega 2 da mesma auditoria; `frontend/tests/selection.test.cjs` | UX-02 e IA-02; não reintroduzir geração ao navegar. |
+| Período → jogo → atuação → perfil com retorno; pré-jogo com confrontos e XI salvo | Entrega 3 da mesma auditoria; testes de pré-jogo e navegação | FUT-01 amplia a homologação da sugestão de XI, que é uma capacidade adicional. |
+| Menu agrupado, comparação individual e trajetória da base no expansível | Entrega 4; [comparação](player-comparison.md); [P09](plano-evolucao-2026-11-10/p09-base-transicao.md) | UX-01, DAD-03 e FUT-03. Preservar menu e expansível existentes. |
+| Referências acionáveis, distinção de resumo determinístico e interpretação, amostra de utilidade da IA | Entrega 5 da auditoria de UX | IA-02/03: a amostra não libera replay completo nem comprova qualidade de todos os modos. |
+| Coerência da comparação e relatórios; arredondamento por 90; revalidação do cache | [Auditoria de 01/12](auditoria-comparacao-relatorios-2026-12-01.md): 756 cenários documentados; testes atuais de comparação, relatórios e cache | DAD-02/03 e IA-01/02, sem repetir a bateria completa por rotina. |
+| Cobertura por fixture/campo, goleiros, defesa contextual e rotação descritiva | [P03](plano-evolucao-2026-11-10/p03-contrato-evidencias.md), `goalkeeper_metrics.py`, `defense_context.py`, `rotation_analysis.py` e testes atuais | DAD-01/05 e FUT-02. Co-presença permanece distinta de minutos juntos reais. |
+| Relatórios de mês, semestre, intervalo e temporada com Markdown | [Relatórios](monthly-reports.md) e [P11](plano-evolucao-2026-11-10/p11-comissao-semestre.md); regressões atuais | DAD-03/04/05 e FUT-03/04. Não construir outro agregador. |
+| Leitor de save, posse, passes, participação, predefinições e feed | [Contrato de extração](plano-evolucao-2026-11-10/p03-contrato-evidencias.md), módulos `fc26_save_*` e testes atuais | EXT-03/04/05/06: existência do leitor não prova paridade total ou cobertura dos dois lados. |
+| Projeções de Análise, consultas em lote de Elenco/Clube, prévia do elenco e relógio resumido | [Performance, medição de 26/11](atlas-read-performance.md) | PERF-01/02/03/04. Resultados aquecidos não encerram a primeira abertura. |
+| Proteção de credenciais, consentimentos e corte temporal das posições | [Entrega 0](plano-evolucao-2026-11-10/entrega-0-estabilizacao-seguranca-contratos.md); testes atuais de credenciais, proteção e temporalidade | SEG-01/02 e OPS-01; homologação integral antiga continua específica. |
+
+As cinco entregas da auditoria de UX de 27/11 têm registros posteriores de entrega. Isso encerra a proposta original **nos recortes registrados**, sem apagar achados históricos ou dispensar as ampliações abaixo.
+
+## Fila por frente
+
+### Dados, evidência e semântica
+
+| ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
+| --- | --- | --- | --- |
+| DAD-01 · P1 · Planejado | Completar o inventário do catálogo por indicador e consumidor. **Dados/API**; AT-005/007, BL-01. | Reutilizar `metric_evidence`, goleiros, defesa e relatórios. | Matriz campo → fonte → fórmula → unidade → universo → corte → API/tela; apontar lacunas concretas de estimativas/modelos sem exigir catálogo de dados manuais. |
+| DAD-02 · P1 · Pesquisa condicionada | Reconciliar xG direto do save, NPK-xG e xG derivado em casos com pênalti e gol contra. **Extração/métricas**; AT-006, BL-02. | Saves/exports da mesma partida com identidade comprovada. | Casos com e sem pênalti e ambos os mandos; registrar valores e definição. Manter séries e rótulos distintos até equivalência. Não afirmar nova fórmula com base em um jogo sem pênalti. |
+| DAD-03 · P1 · Planejado | Rever o agrupamento resumido que coloca CAM/LAM/RAM em ATT nos relatórios. **Relatórios/UX**; AT-016/022. | Posição original e observada já preservadas. | Definir famílias de exibição compatíveis entre comparação e relatório; manter posição original, desconhecidos e histórico. Casos CAM e ST não podem sugerir função idêntica apenas pelo grupo. Regressão em JSON e Markdown. |
+| DAD-04 · P2 · Homologar | Ampliar reconciliação de IDs, aliases, competição, movimentos e evolução entre temporadas. **Histórico/gestão**; AT-006/017/022, BL-13. | Corte temporal e origem automática existentes. | Mudança de nome, promoção, empréstimo, retorno e transição de temporada sem duplicata ou informação futura. Variação cadastral não vira negociação confirmada. |
+| DAD-05 · P1 · Planejado | Consolidar uma conferência reproduzível de cobertura por carreira/corte e entre consumidores. **Dados/relatórios**; BL-01/04/06/07/10. | DAD-01; aproveitar auditorias e contratos existentes. | Comparar universo de fixtures com campos efetivamente elegíveis em Partida, Comissão, Rotação e Relatórios. Mostrar completos/parciais/sem vínculo/ausentes, zeros reais e denominadores por métrica. Acumulado de temporada não preenche partida ausente. |
+
+### Extração, captura e ingestão
+
+| ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
+| --- | --- | --- | --- |
+| EXT-01 · P0 · Homologar | Fechar AT-003/P12 no fluxo completo do AutoCapture. **Exportador/importador/watcher/UI**. | FC26 e Live Editor compatíveis, uma cópia segura do save e versão efetivamente carregada. | Registrar ciclos reais: armar antes do jogo → export final → recibo do hub → importação → vínculo → atualização visual → rearmar próximo jogo. Incluir empate/derrota, gols contra, identidade repetida e captura iniciada tarde. Sem crash observado nos ciclos descritos; testes textuais Lua não substituem isso. |
+| EXT-02 · P1 · Planejado | Tornar recuperação parcial e pacotes sem vínculo diagnosticáveis, preservando o subconjunto confirmado. **Ingestão/qualidade**; AT-005. | Reaproveitar `match_stats_importer`, estados e telas de importação. | Inventariar caminhos atuais antes de alterar; pacote sem detalhe não some como se não houvesse placar/notas. Ambiguidade, parcialidade e supersessão ficam explícitas; revarredura idempotente e vínculo futuro não contaminam consulta histórica. Não promover parcial a MatchStats completo. |
+| EXT-03 · P1 · Homologar | Medir paridade por campo entre save e MatchStats, incluindo passes e participação. **Leitor `fc26_save_*`**; BL-03/04/05/10. | Pares da mesma carreira/partida; DAD-02 apenas para equivalência de xG. | Layouts declarados, mandante/visitante, participantes únicos, deltas de um jogo, reset e salto de contadores, troca simultânea e fonte de um só lado. Relatório campo/valor/cobertura/divergência. Auditar flags de comparação/fallback existentes antes de qualquer ativação; nenhuma ativação nesta revisão. |
+| EXT-04 · P2 · Planejado | Completar o mapa dos dados persistidos de gestão. **Extração/gestão**. | Reutilizar escalação, predefinições e feed já importados. | Inventariar lesões, histórico do técnico, pré-contratos e academia por campo/ID/unidade. Publicar só famílias comprovadas, com estado por bloco. Preset é plano gravado; código de feed não é texto de notícia. |
+| EXT-05 · P2 · Pesquisa condicionada | Avaliar snapshot do save como alternativa ao snapshot Lua. **Extração/contrato de snapshot**. | Inventário de campos obrigatórios, EXT-03/04 conforme a família. | Executar ingestões em base isolada e comparar identidade, calendário global, elenco, contratos, empréstimos, base e temporada por competição em carreiras/temporadas distintas. Só propor liberação após paridade; manter MatchStats complementar. |
+| EXT-06 · P3 · Pesquisa condicionada | Investigar cronologia de eventos, posição por trecho, sobreposição real, xA e demais campos avançados ausentes. **Extração**; BL-05/08/09. | Fonte binária ou payload comprovado e captura estável. | Spike limitado com bytes/payload, identidade, unidade e casos reproduzíveis. Não deduzir minuto, titularidade ou coordenada por contagem. Sem fonte, registrar indisponível e encerrar o spike; não bloquear rotação atual. |
+| EXT-07 · P3 · Pesquisa condicionada | Avaliar se há fonte real para torneios da base. **Extração/base**; H23, BL-11. | Nova evidência além do `YouthTournamentProbe`. | A sonda atual registra eventos, não gols, notas ou minutos. Só reabrir produto 5x5/11x11 após provar campo e vínculo; até lá preservar a exclusão de score/prontidão. |
+
+### Performance de leitura e processamento
+
+| ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
+| --- | --- | --- | --- |
+| PERF-01 · P1 · Planejado | Atualizar a linha de base das jornadas atuais. **API/frontend**. | Identificar checkout, workspace e corte da medição; base isolada se houver geração de estados. | Medir primeiro dado esportivo e conclusão em abertura fria e aquecida de Início, Elenco, Clube, Pré-jogo, Partida, Comparação, Relatórios e Rotação. Registrar SQL, payload, mídia e renderização separadamente quando úteis; repetir e comparar resultados, sem inventar percentis de logs que só retêm requisições lentas. Definir metas após a base. |
+| PERF-02 · P1 · Planejado | Medir e reduzir a espera com vários snapshots de dinâmica/simulação pendentes. **Dinâmica/simulação/UI**. | PERF-01; preservar dependência do snapshot anterior e sementes. | Cenários de um e vários cortes pendentes em cópia isolada; a prévia mantém consulta/filtro e recuperação de erro. Medir tempo até lista e completo; qualquer mudança conserva os resultados históricos. Não confundir 14,097 s do ensaio antigo com tempo atual. |
+| PERF-03 · P1 · Planejado | Reavaliar Histórico legado, Transferências e Empréstimos após as otimizações existentes. **Consultas de histórico/gestão**. | PERF-01; guardas de navegação já existem. | Reproduzir no corte controlado, localizar SQL/CPU/I/O dominante e comparar JSON antes/depois. A observação antiga de 115,7 s não é regressão atual comprovada. Evitar refazer o lote de movimentos já implementado. |
+| PERF-04 · P2 · Pesquisa condicionada | Definir invalidação antes de ampliar cache entre requisições ou reaproveitar derivados. **Dados/simulação/cache**. | PERF-01 demonstrar benefício; ARM-02 para deduplicação. | Chave inclui entradas, configuração, versão e dependência temporal. Cobrir importação fora de ordem, correção de MatchStats e mudança de visibilidade. Auditar o risco documentado de simulação recalculada com dinâmica antiga; não presumir impacto funcional sem reproduzir. |
+
+### Armazenamento e crescimento
+
+| ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
+| --- | --- | --- | --- |
+| ARM-01 · P2 · Pesquisa condicionada | Avaliar codec versionado dos JSONs dinâmicos em fluxo real. **Persistência/dinâmica**. | Protótipo existente; PERF-01/02; cópia consistente. | Validar leitura antiga/nova, BLOB inválido, round-trip, backup/restore, tamanho e tempo ponta a ponta. O ganho de 63,83% pertence ao protótipo de 64.082 linhas, não ao banco inteiro. Migração de produção exige decisão de compatibilidade e reversão. |
+| ARM-02 · P3 · Pesquisa condicionada | Avaliar deduplicação temporal de fatos e resultados mundiais. **Persistência/consultas**. | ARM-01 comparado como alternativa menor; PERF-04. | Mapear consumidores SQL e reconstruir qualquer snapshot exatamente. Comparar espaço, escrita e leitura com baseline. Não reutilizar dinâmica só porque `player_states` coincide; sem vantagem demonstrada, não mudar esquema. |
+| ARM-03 · P2 · Planejado | Tornar crescimento e custo de manutenção mensuráveis por carreira. **Operação/persistência**. | Reusar inventário da auditoria de armazenamento. | Registrar tamanho, snapshots, maiores tabelas quando `dbstat` estiver disponível, tempo/espaço de backup e capacidade livre. Separar folga em página de freelist; nenhuma limpeza, retenção destrutiva ou `VACUUM` automático. |
+
+### UX, navegação e legibilidade
+
+| ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
+| --- | --- | --- | --- |
+| UX-01 · P1 · Homologar | Ampliar teclado, foco, largura estreita e idiomas além dos percursos já registrados. **Frontend**. | Menu e histórico de navegação atuais. | Matriz das rotas existentes, incluindo tabelas, filtros e erros em 390 px; abrir/voltar conserva seleção, foco e rolagem. Conferir PT/EN/ES e overflow nos blocos críticos. Corrigir apenas falhas reproduzidas. |
+| UX-02 · P1 · Homologar | Uniformizar estados e rótulos de fonte/provedor nas superfícies restantes. **Frontend/dados/IA**. | DAD-01/05; conservar leitura sob demanda. | Diferenciar resultado recebido, detalhe vinculado, parcial, sem registro, calculando, indisponível e cache incompatível. Conferir provedor efetivamente usado, datas da carreira/captura e equivalência entre cartão salvo e atualizado. Provedor offline mantém os fatos e zero geração ao navegar. |
+| UX-03 · P2 · Planejado | Reconciliar área administrativa legada e seus pontos de entrada. **Frontend/gestão**. | Preservar acervo e contratos manuais antigos; origem automática já filtrada. | Inventariar rotas/atalhos remanescentes, deixar manutenção em Dados e comprovar exclusão manual dos totais esportivos. Não apagar tabelas nem introduzir formulário no percurso esportivo. |
+
+### Análise esportiva, elenco e competições
+
+| ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
+| --- | --- | --- | --- |
+| FUT-01 · P1 · Homologar | Homologar o pré-jogo e a sugestão de XI atual. **Pré-jogo/análise**; AT-009/012/014. | `pre_match_selection.py`, corte, calendário e elenco conhecidos. | Liga/copa, G6, calendário apertado, elenco insuficiente, posição incompatível, pouca amostra e dado ausente. Validar forma/carga contra suas fontes e onze IDs únicos. Exibir sugestão determinística e revisão opcional separadas; ausência de minutagem não dá vantagem. Não alegar condição física sem fonte. |
+| FUT-02 · P1 · Homologar | Ampliar o aceite conjunto de goleiros, setores, pares e rotação. **Métricas esportivas**; AT-012–015/024/025, BL-06/07/08. | Contratos existentes; DAD-05. | Mesmo período em API/tela/relatório; um e dois GL, denominadores divergentes, posição incerta, setor abaixo de 270 min, grupos abaixo de três jogos e pares substituídos. Comparação de jogo inteiro é descritiva; co-presença não é tempo conjunto nem efeito causal. |
+| FUT-03 · P2 · Homologar | Ampliar trajetória de atributos, promoção e primeira atuação profissional. **Elenco/base/histórico**; AT-017/018. | DAD-04 e expansível da base existente. | Duas observações datadas quando existirem, primeira observação sem delta, atleta promovido fora do universo da academia e primeira atuação com vínculo/minutos comprovados. Nunca atribuir minutos profissionais à base. |
+| FUT-04 · P2 · Homologar | Conferir classificação, fases, recordes e fechamento de temporada em formatos distintos. **Competições/relatórios**; AT-022. | DAD-04/05; regras e calendário atuais. | Liga, copa e híbrida; tabela parcial e desempates, rodada oficial versus ordem no calendário, pontos só da liga e origem simulada identificada. Abrir os jogos que sustentam a marca. Falta de cobertura mantém posição/fase desconhecida. |
+
+### IA e Comissão Técnica
+
+| ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
+| --- | --- | --- | --- |
+| IA-01 · P1 · Homologar | Ampliar regressões da elegibilidade do cache quando mudam regras de evidência. **Comissão**; AT-021/023. | Revalidação implementada em `39cff82`; `test_commission_cache_coherence.py`. | Mais modos/idiomas, fatos antigos incompletos, conflito de equipe/atleta e retorno sem dados. Cache inválido fica ignorado, sem exclusão ou regeneração automática; válido continua reutilizável. Os três casos da auditoria de 01/12 já foram corrigidos. |
+| IA-02 · P1 · Planejado | Ampliar avaliação independente de utilidade e sustentação. **Comissão/produto**; AT-021. | Reutilizar `audit_commission_reports.py` e amostras salvas; UX-02. | Amostra fixa por modo com goleiro, reserva, base, pouco detalhe, mandos invertidos e períodos; separar rejeição objetiva, afirmação genérica e valor adicional. Registrar hashes, referências e limites. Aprovação estrutural não é qualidade esportiva. Nenhuma chamada externa necessária à revisão do cache. |
+| IA-03 · P2 · Homologar | Fechar o gate de liberação do replay histórico completo. **Comissão/operação**; AT-021/022/023. | IA-02, SEG-02 quando cloud, OPS-02. | Evidência coletiva e individual aceita no modelo/versão escolhidos; cópia isolada, backup, pausa/retomada, reutilização e progresso. Existência do CLI ou `state=complete` não comprova qualidade. Não iniciar lote nesta reorganização. |
+
+### Segurança, provedores e privacidade
+
+| ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
+| --- | --- | --- | --- |
+| SEG-01 · P0 · Homologar | Fechar o aceite operacional de credenciais no Windows. **Configuração/segurança**; AT-001/P01. | Proteção por usuário e API sanitizada existentes. | Instalação com chave nova/legada, falha de proteção e troca de usuário; GET, UI e logs sem segredo. Inventariar exposição legada em backups/páginas antigas sem imprimir valores ou apagar acervo. Testes passam, mas não substituem instalação real. |
+| SEG-02 · P2 · Homologar | Fechar contratos reais de provedor, failover, limites e consentimentos. **Comissão/configuração**; AT-004/023. | Provedor configurado e consentimento aplicável; SEG-01. | Rodada externa pequena e identificada, revogação, timeout/429, reserva autorizada, provedor efetivo e custo observado. Não pressupor gratuidade por nome de modelo/free tier; limites e cobrança devem ser verificados no momento. Sem acesso, manter teste real pendente e modo offline funcional. |
+
+### Operação, testes e distribuição
+
+| ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
+| --- | --- | --- | --- |
+| OPS-01 · P1 · Planejado | Fechar a cobertura da CI além dos dois workflows parciais. **Qualidade/CI**; AT-004. | Reusar suíte e build atuais, sem novo framework. | Rodar backend afetado, seleção frontend e checagem TypeScript; gatilhos cobrem novos módulos/testes. Hoje o workflow de frontend não executa `selection.test.cjs`; o de Comissão filtra paths e suíte. Registrar execução real da CI separada do teste local. |
+| OPS-02 · P1 · Homologar | Verificar restauração e isolamento operacional com importação concorrente e reset. **Workspaces/SQLite/operação**. | Backup consistente e writer guard existentes; ambiente descartável. | Workspace correto, cópia com WAL consistente, restore, reset e falha de importação em cópia. Preservar origem/arquivos e confirmar integridade. Não usar banco ativo como bancada nem tratar reset como limpeza de performance. |
+| OPS-03 · P1 · Planejado | Alinhar versão distribuída, nome de arquivo, instalação e documentação do AutoCapture. **Distribuição/docs/exportador**. | EXT-01 para alegação operacional; atualização documental pode avançar antes. | O arquivo ainda se chama `FC26_AutoCapture_v1.1.1.lua`, mas seu cabeçalho e `VERSION` declaram 1.1.9; o MatchStats embutido declara 1.1.2. Conferir a cópia instalada e atualizar orientação/vínculos sem renomear o contrato por suposição. Esclarecer snapshot completo versus recibo pós-jogo; pacote/script existente não é instalação validada. |
+
+## Ordem de execução e dependências
+
+| Onda | Foco e itens | Saída / limite |
+| --- | --- | --- |
+| 0 · Confiança operacional | SEG-01 e EXT-01 como homologações específicas; OPS-03 alinha operação. | Evidência do cenário real ou gate nomeado como pendente. Não bloquear análise determinística já disponível por falta do jogo/provedor. |
+| 1 · Fechar o uso diário | OPS-01; DAD-01 → DAD-05; PERF-01; DAD-03; diagnóstico EXT-02. | Catálogo/cobertura verificáveis, CI rastreável, linha de base e família posicional clara. Cada corte pode ser entregue independentemente quando não alterar contrato alheio. |
+| 2 · Homologações dirigidas e latência | UX-01/02, FUT-01/02, IA-01/02, EXT-03, PERF-02/03 e OPS-02. | Jornadas e amostras além dos recortes antigos; otimizações apenas onde a medição justificar. Casos com pênalti alimentam DAD-02. |
+| 3 · Expansão com evidência | DAD-04, FUT-03/04, EXT-04, UX-03, ARM-03; avaliar ARM-01 e PERF-04. | Gestão/história mais amplas e decisão medida sobre codec/cache. IA-03 e SEG-02 continuam sujeitos aos gates próprios. |
+| 4 · Pesquisa opcional | EXT-05/06/07 e ARM-02. | Primeiro um relatório de viabilidade/paridade; não há promessa de substituir Lua, capturar base ou comprimir produção. |
+
+**Próximo corte recomendado:** OPS-01 para tornar a regressão contínua visível, DAD-01/05 para inventariar as lacunas reais de cobertura e PERF-01 para ordenar o trabalho de latência. DAD-03 é uma melhoria delimitada já sustentada pela auditoria. As homologações P0 correm conforme disponibilidade do ambiente e não autorizam reconfiguração de chaves, novo jogo ou transmissão externa nesta revisão.
+
+Não existe dependência geral de Diário/P07 nem de benchmark AT-020. ARM-01 não é pré-requisito para otimizar consultas. EXT-05 não é pré-requisito para aproveitar posse, passes ou participação já comprovados.
+
+## Remapeamento dos identificadores anteriores
+
+### AT e pacotes P
+
+| Origem | Disposição atual |
+| --- | --- |
+| AT-001 · P01 | Implementação preservada; SEG-01 fecha instalação e legado, SEG-02 fecha operação cloud. |
+| AT-002 · P02 | Correção temporal existente; regressões atuais aprovadas. Casos adicionais ficam em DAD-04/05 e FUT-02, sem reabrir correção já entregue. |
+| AT-003 · P12 | EXT-01. Recibos e testes de vínculo não encerram homologação nativa repetida. |
+| AT-004 · P01/transversal | OPS-01, SEG-02 e contratos afetados; não há gate geral de CI integral já fechado. |
+| AT-005/006/007 · P03 | Contrato inicial entregue; DAD-01/02/04/05 e EXT-02/03 fecham extensões específicas. |
+| AT-008/011 · P07 | Diário e contexto manual integrados ao fluxo automático estão **superados pelo escopo automático**. Preservar legado, sem nova entrega manual. UX-03/IA-01 verificam fronteiras. |
+| AT-009 · P07 | Escalação/participação automáticas seguem em EXT-03 e FUT-01/02. A proposta de observação manual não é dependência. |
+| AT-010 · P07 | Formação rival confirmada continua condicionada à fonte. EXT-06; estimativa deve manter seu rótulo e não usar a folha do próprio clube como prova. |
+| AT-012/013/015 · P08 | Rotação/contexto existentes; FUT-02 e DAD-05 homologam amplitude. Posse já integrada, sem bloqueio genérico BL-10. |
+| AT-014/016 · P06 | Profundidade/comparação existentes; FUT-01/02, DAD-03 e UX-01. Comparação individual com amostra pequena usa sinalização; não impor a ela o gate de outro serviço. |
+| AT-017 · P06 | Histórico/evolução existentes; DAD-04 e FUT-03. FUT-05 entregue no recorte documentado, com relatório coletivo de atributos e homologação visual. |
+| AT-018 · P09 | Expansível e trajetória entregues; FUT-03. H23/prontidão sem fonte continuam excluídos; planos manuais não retornam. |
+| AT-019 · P10 | **Cancelado**: simulador de mercado/sucessão não retorna à fila. Histórico automático de movimentações continua em DAD-04. |
+| AT-020 | **Fora do ciclo**: benchmark comparativo de modelos. Não confundir com PERF-01 ou testes funcionais de provedor. |
+| AT-021 · P11 | Amostra e revalidação entregues; IA-01/02/03 mantêm o restante explícito. |
+| AT-022 · P11 | Relatórios temporais entregues; DAD-03/04/05 e FUT-04 ampliam coerência/formatos. FUT-05 acrescenta atributos e contrato no corte. |
+| AT-023 · P11/P01 | Controles existentes; SEG-02 e IA-03 mantêm operação/custo e liberação pendentes. |
+| AT-024 · P04 | Goleiros implementados; FUT-02 e DAD-05 ampliam aceite. |
+| AT-025 · P05 | Defesa implementada; FUT-02. Minutos conjuntos reais continuam EXT-06, sem impedir contexto estimado. |
+
+### Bloqueios BL
+
+| Origem | Estado do bloqueio e destino |
+| --- | --- |
+| BL-01 | Contrato por fixture já existe; sai o bloqueio genérico. Inventário completo e cobertura cruzada em DAD-01/05. |
+| BL-02 | Semântica distinta preservada; paridade com pênalti segue DAD-02. |
+| BL-03 | Há passes detalhados do save, inclusive quebra-linhas no contrato documentado. Não declarar o campo globalmente ausente; ampliar paridade/cobertura em EXT-03. |
+| BL-04 | XI salvo e participação automática existem em recortes específicos; não há universalidade nem hierarquia confirmada. EXT-03 e FUT-01/02. |
+| BL-05 | Posição observada por atuação existe; segmentos por função continuam sem prova universal. EXT-03/06 e FUT-02. |
+| BL-06/07 | Serviços e testes de goleiro/defesa já existem; FUT-02/DAD-05 substituem o bloqueio de construção por homologação dirigida. |
+| BL-08 | Co-presença implementada; minutos juntos reais condicionados a EXT-06. |
+| BL-09 | Proposta de coleta manual superada; fonte automática/estimativa explícita em EXT-06. |
+| BL-10 | Bloqueio genérico de posse **superado** pelas entregas documentadas. Restam cobertura por partida e novas fontes em DAD-05/EXT-03. |
+| BL-11 | Restrição de partidas da base mantida. Cadastro/trajetória não dependem dela; FUT-03 e pesquisa EXT-07. |
+| BL-12 | Cancelado junto com P10/AT-019. |
+| BL-13 | Reconciliação e identidade histórica seguem DAD-04/05, sem presumir toda divergência como falha. |
+
+### Capacidades H
+
+A matriz de novembro continua sendo a origem das fórmulas e alternativas, **não um retrato da implementação atual**. Este mapa cobre H01–H35 sem portar pesos ou scores por padrão.
+
+| IDs de origem | Destino de acompanhamento |
+| --- | --- |
+| H01/H02/H03/H04/H05/H07/H32 | DAD-01/02/05, EXT-03; agregadores, amostras e fontes existentes preservados. |
+| H06/H08/H09/H10/H19/H21/H22 | FUT-01/02, EXT-03/06; função e hierarquia só quando comprovadas. |
+| H11/H12/H13/H14/H15/H16/H17 | FUT-02/DAD-05; H17 real condicionado a EXT-06. Não portar índice composto pronto. |
+| H18/H20/H35 | EXT-03/06, FUT-01/02; posse disponível não prova intenção tática nem formação rival. |
+| H23 | Excluído da construção; pesquisa EXT-07 requer nova fonte. |
+| H24/H25/H26/H28 | FUT-03/DAD-04; trajetória automática aprovada, score/prioridade manual superados. |
+| H27 | Cancelado com AT-019/P10. |
+| H29/H30/H31 | DAD-04/05 e FUT-03/04. |
+| H33/H34 | Relatórios existentes e IA-01/02/03, DAD-05. |
+
+## Manutenção e critérios de fechamento
+
+Cada corte de trabalho deve citar os IDs deste backlog e as origens pertinentes. Ao terminar, atualizar a linha correspondente com commit/PR se houver, cenário, comandos, resultado, artefato permanente e limites. Mover para o inventário de entregas somente o escopo comprovado; registrar o restante como delta, sem duplicar a entrega inteira.
+
+Aceite técnico exige o contrato e seus casos negativos; aceite de UI exige o percurso real; captura exige export/log real; qualidade esportiva exige revisão das afirmações. A [governança anterior](plano-evolucao-2026-11-10/governanca-e-validacao.md) continua útil para evidência, backup e reversão, com sequência e escopo substituídos por este documento. Mudanças de arquitetura persistente exigem decisão durável conforme as convenções do projeto; este remapeamento não aprova migração ou novo framework.
+
+### Verificação desta revisão
+
+- Código-base: `39cff82`; árvore inicialmente sem alterações reportadas por `git status --short`.
+- `python -B -m unittest discover -s tests -q`: **287 aprovados**, em 10,683 s.
+- `node --preserve-symlinks --preserve-symlinks-main --test frontend/tests/selection.test.cjs`: **23 aprovados**.
+- Conferência documental: 21 arquivos, 217 destinos locais existentes, 34 IDs únicos e cobertura integral do remapeamento AT-001–025, P01–P12, BL-01–13 e H01–H35. A conferência de destinos não validou URLs externas nem âncoras antigas.
+- `git diff --check`: aprovado. As mudanças desta revisão são documentais; os testes não representam inspeção visual ou execução no jogo.
+
+## Fontes de consulta
+
+- [Auditoria UX de 26/11, histórica](auditoria-ux-funcional-2026-11-26.md) e [auditoria de 27/11 com entregas até 30/11](auditoria-ux-funcional-2026-11-27.md).
+- [Auditoria de comparação e relatórios de 01/12](auditoria-comparacao-relatorios-2026-12-01.md) e [contrato de comparação](player-comparison.md).
+- [Performance](atlas-read-performance.md) e [armazenamento](atlas-storage-optimization.md).
+- [Plano anterior e suas seis entregas](plano-evolucao-2026-11-10/README.md), [matriz H](plano-evolucao-2026-11-10/matriz-reaproveitamento-hub-atlas.md), [BL](plano-evolucao-2026-11-10/backlog-metricas-hub.md) e [P01–P12](plano-evolucao-2026-11-10/plano-execucao-integracao-hub.md).
+- [Relatórios](monthly-reports.md), [Comissão](comissao-tecnica-atlas.md), [mapa de dados](database_map.md) e [lançador de replay](replay-comissao-tecnica-cli.md).
+- [Sonda de torneio juvenil](../exporter/FC26_YouthTournamentProbe_README.md) e [contrato atual de snapshot](../schemas/FC26_CareerTracker_Snapshot_Contract_v1.2.0.json).

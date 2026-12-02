@@ -1,5 +1,7 @@
 # Governança, validação e execução do plano
 
+> **Revisão de escopo e sequência em 01/12:** consultar o [backlog consolidado](../backlog-consolidado.md). As regras de evidência, backup, limites de validação e reversão abaixo continuam aplicáveis; a sequência P01–P12 e as propostas de entrada manual são históricas. Preservar registros manuais legados não os torna entrada do fluxo esportivo automático.
+
 [Voltar ao índice](README.md).
 
 Base documental original: análise estática de 10/11/2026, commit `8f063cf`. Revisão de 17/11/2026: Atlas `2737b53a8bcfaebd0be813f92250b14ddc3a3969` e Hub `6f235e70746fe014b3a8aa92f1cbba2e7ca7d2d2`. AT-001/002 estão parcialmente implementados, sem aceite integral; AT-020 está adiado. O plano registra decisões futuras, não resultados de homologação ou benchmark.

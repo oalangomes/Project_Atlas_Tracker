@@ -1,5 +1,13 @@
 # Project Atlas Tracker 1.2.7
 
+## Development planning
+
+The [consolidated backlog](docs/backlog-consolidado.md) tracks the current priorities,
+remaining work, validation gates and earlier audit IDs across data, extraction,
+performance, storage, UX, football analysis, AI, security and operations.
+The [November evolution plan](docs/plano-evolucao-2026-11-10/README.md) preserves
+the historical requirements and their original identifiers.
+
 ## v1.2.7 hotfix
 
 - Serializes Atlas-internal SQLite writers so snapshot imports, MatchStats and media background work no longer race for the single SQLite writer slot.
@@ -64,6 +72,12 @@ Project Atlas Tracker is a free, local, community-focused statistics companion f
 This community edition is independent from the private Project Atlas version line. It does not perform transfers, contract renewals, negotiations, scouting actions, youth creation, or other writes to an FC26 career.
 
 ## Optional Technical Commission reports
+
+Open **Reports → Attribute development** for current player attributes, their
+season and monthly changes, and the contract recorded at the selected snapshot.
+The panel includes imported weekly wages, expiry and remaining time, with a
+Markdown download of the selected scope and period. It works without AI.
+[Attribute and contract report rules](docs/player-attribute-reports.md).
 
 Open **Reports → Timeline** to review team results and squad development by
 calendar semester, month, custom month range or full season. The panel uses the

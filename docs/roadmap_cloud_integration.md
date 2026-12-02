@@ -1,5 +1,7 @@
 # 🚀 Plano de Evolução: Integração de Modelos Cloud & Otimização de Performance
 
+> **Histórico, remapeado em 01/12/2026.** A infraestrutura de provedores e os controles já existentes não devem ser reconstruídos a partir destas caixas antigas. Segurança e operação seguem SEG-01/02, qualidade segue IA-01–IA-03 e latência da aplicação segue PERF-01–PERF-04 no [backlog consolidado](backlog-consolidado.md). Nomes de modelo, disponibilidade e gratuidade abaixo não foram revalidados e não são recomendação atual.
+
 ## 1. Objetivo
 Expandir as capacidades de análise do Atlas integrando modelos de linguagem em nuvem (Cloud LLMs) para eliminar o impacto de performance na GPU durante o jogo e elevar a qualidade esportiva dos relatórios (reduzindo falsos positivos).
 

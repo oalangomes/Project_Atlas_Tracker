@@ -1,5 +1,7 @@
 # Backlog de impedimentos e oportunidades do Sheffield Hub
 
+> **Registro histórico:** BL-01–BL-13 foram remapeados no [backlog consolidado de 01/12](../backlog-consolidado.md). As ausências abaixo descrevem a revisão de novembro; posse, passes, participação, goleiros e defesa já têm implementações posteriores. A coleta manual não é alternativa no escopo atual. Consultar o remapeamento antes de abrir trabalho por estes bloqueios.
+
 Revisão de **17/11/2026**, com correção de escopo de BL-11 em **22/11/2026**. IDs H referem-se à [matriz](matriz-reaproveitamento-hub-atlas.md); AT referem-se ao [roadmap](README.md). Este backlog registra contratos ainda não comprovados e investimentos condicionais; não representa defeitos reproduzidos no save. Prioridade mede valor de esclarecer o bloqueio, não autorização de implementação. A ordem e os gates estão no [plano de execução](plano-execucao-integracao-hub.md).
 
 | ID | Domínio / H | Tipo e bloqueio verificável | AT / prioridade | Custo / benefício esportivo | Desbloqueio mínimo e decisão |

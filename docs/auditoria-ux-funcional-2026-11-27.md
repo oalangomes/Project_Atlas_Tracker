@@ -1,5 +1,7 @@
 # Auditoria de UX e análise funcional do Atlas · 27/11/2026
 
+> **Leitura em 01/12/2026:** os achados iniciais abaixo são históricos. As cinco entregas têm registros de implementação e validação nas seções finais, de 28 a 30/11. A fila restante e as ampliações de homologação estão no [backlog consolidado](backlog-consolidado.md); não reabrir a proposta inicial inteira como trabalho pendente.
+
 **Decisão proposta.** Organizar o Atlas em torno de três momentos da carreira no FC26. Antes de jogar, abrir o próximo compromisso e consultar o elenco salvo. Depois de jogar, ler o resultado e as atuações. Ao fechar o mês, entender o que mudou e voltar aos jogos que explicam a mudança. O produto já tem os três pontos de partida. A prioridade é conectá-los e garantir que todos mostrem a mesma carreira, data e origem dos dados.
 
 O escopo é o Atlas que está no workspace, incluindo alterações locais sobre a revisão `3856036`. A referência histórica é a [auditoria de 26/11](auditoria-ux-funcional-2026-11-26.md). O plano utiliza apenas informações que o próprio Atlas lê ou calcula automaticamente. O papel do jogador é consultar, filtrar, comparar e, se quiser, pedir uma interpretação. A configuração inicial da captura é operacional.

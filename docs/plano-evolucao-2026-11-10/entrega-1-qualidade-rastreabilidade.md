@@ -1,5 +1,7 @@
 # Entrega 1 — Qualidade e rastreabilidade dos dados
 
+> **Estado remapeado em 01/12:** o contrato inicial já existe; as extensões e conferências de AT-005–007 seguem DAD-01/02/04/05 e EXT-02/03 no [backlog consolidado](../backlog-consolidado.md). Os requisitos abaixo preservam a origem, sem representar construção integral pendente.
+
 [Índice](README.md) · [Governança](governanca-e-validacao.md) · Anterior: [Entrega 0](entrega-0-estabilizacao-seguranca-contratos.md) · Próxima: [Entrega 2](entrega-2-contexto-tatico-diario.md).
 
 **Prioridade:** P1. **Estado:** primeiro corte implementado; validação em dados reais e extensão do catálogo pendentes. **Dependências:** contratos de segurança e corte temporal da Entrega 0, especialmente AT-002. A numeração de PR original abaixo é histórica; vale [P03](plano-execucao-integracao-hub.md#prs-pequenos-propostos). [Contrato e verificação do P03](p03-contrato-evidencias.md).

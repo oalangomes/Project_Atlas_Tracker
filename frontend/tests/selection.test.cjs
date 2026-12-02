@@ -89,6 +89,101 @@ function app() {
     return {page, requests, run};
 }
 
+function attributeFixture() {
+    const change = {initial:{snapshotId:1,date:"2025-07-01"},current:{snapshotId:119,date:"2026-03-29"},
+        values:{overall:{initial:60,current:64,delta:4},potential:{initial:80,current:80,delta:0},finishing:{initial:0,current:0,delta:0}},
+        increased:0,decreased:0,comparableAttributes:1};
+    const labels = {title:["Evolução de atributos","Attribute development","Evolución de atributos"],
+        overall:["GER","OVR","GRL"],potential:["Potencial","Potential","Potencial"],
+        wage:["Salário semanal importado","Imported weekly wage","Salario semanal importado"],
+        annualWage:["Equivalente anual (semanal × 52)","Annual equivalent (weekly × 52)","Equivalente anual (semanal × 52)"],
+        noContract:["Contrato não registrado neste corte","Contract not recorded at this cutoff","Contrato no registrado en este corte"],
+        yearOnly:["Somente ano registrado","Only the year is recorded","Solo se registra el año"],
+        roleNote:["Papel sem promessa de minutagem","Role without playing-time promise","Rol sin promesa de minutos"]};
+    return {snapshotId:119,snapshotCareerDate:"2026-03-29",teamName:"Club",scope:"professional",playerCount:1,
+        availableMonths:["2025-07","2026-03"],period:{startMonth:"2025-07",endMonth:"2026-03"},
+        groups:{technique:["finishing"]},labels,
+        players:[{playerEaId:7,name:"Álvaro",position:"ST",age:21,status:"professional",currentRecorded:true,
+            lastObserved:change.current,partialSeason:false,includesBeforeClub:false,comparison:change,
+            months:[{month:"2026-03",state:"recorded",partial:false,comparison:change}],
+            contract:{state:"recorded",snapshotId:119,date:"2026-03-29",teamEaId:10,teamName:"Club",weeklyWage:0,
+                annualWage:0,signedDate:"2025-07-01",durationMonths:36,expires:"2028",role:null,signingBonus:null,
+                remaining:{precision:"year",years:2,expired:false},loans:[]},market:null}]};
+}
+
+function attributeUI() {
+    const harness = app();
+    const search={value:"",oninput:null}, download={disabled:false,isConnected:true}, scope={value:"professional"};
+    const card={dataset:{attributePlayer:"Álvaro 7"},hidden:false}, counter={textContent:""};
+    harness.page.querySelector = selector => ({"[data-attribute-search]":search,"[data-temporal-export]":download,
+        "[data-attribute-scope]":scope,"[data-attribute-count]":counter}[selector] || null);
+    harness.page.querySelectorAll = selector => selector === "[data-attribute-player]" ? [card] : [];
+    harness.run(`state.route="season-report"; state.seasonReportTab="attributes"; state.snapshotId=119;
+        state.snapshots[0].career_date="2026-03-20";state.snapshots[1].career_date="2026-03-29";`);
+    return {...harness,search,download,scope,card};
+}
+
+test("attribute report preserves zero wages and attributes, null bonus and year-only expiry", () => {
+    const {run} = app();
+    const report=attributeFixture();
+    const markup=run(`attributePlayerMarkup(${JSON.stringify(report)},${JSON.stringify(report.players[0])})`);
+    assert.match(markup,/Salário semanal importado/);
+    assert.match(markup,/Equivalente anual/);
+    assert.match(markup,/Somente ano registrado/);
+    assert.match(markup,/attribute-change ">0<\/span>/);
+    assert.doesNotMatch(markup,/2028-06-30/);
+    run('state.status={settings:{language:"en-GB"}}');
+    assert.match(run(`attributeContractMarkup(${JSON.stringify(report)},${JSON.stringify(report.players[0])})`),/Imported weekly wage/);
+});
+
+test("attribute report defaults to the selected first-team cutoff and exports the current search", async () => {
+    const {run,requests,search,download,card}=attributeUI();
+    const render=run('renderSeasonReport(()=>true)');
+    assert.match(requests[0].path,/sporting-reports\/attributes\?season_index=0&snapshot_id=119&scope=professional$/);
+    requests[0].resolve(attributeFixture());
+    await render;
+    search.value="alvaro";search.oninput();
+    assert.equal(card.hidden,false);
+    assert.equal(run('attributeReportContext.search'),"alvaro");
+    const exporting=download.onclick();
+    const params=new URL('http://local'+requests[1].path).searchParams;
+    assert.equal(params.get('q'),'alvaro');
+    assert.equal(params.get('snapshot_id'),'119');
+    assert.equal(params.get('format'),'markdown');
+    requests[1].reject(new Error('offline'));
+    run('toast=()=>{}');
+    await exporting;
+    assert.equal(download.disabled,false);
+});
+
+test("a delayed attribute report cannot replace another route", async () => {
+    const {page,run,requests}=attributeUI();
+    const render=run('renderAttributeReport(()=>state.route==="season-report")');
+    run('state.route="squad";content.innerHTML="new destination"');
+    requests[0].resolve(attributeFixture());await render;
+    assert.equal(page.innerHTML,"new destination");
+});
+
+test("monthly attribute details label OVR and potential without claiming a season interval", () => {
+    const {run} = app(), report = attributeFixture();
+    const markup = run(`attributeComparisonMarkup(${JSON.stringify(report)},${JSON.stringify(report.players[0].comparison)},true)`);
+    assert.match(markup, /<h4>GER \/ Potencial<\/h4>/);
+    assert.doesNotMatch(markup, /<h4>seasonDelta<\/h4>/);
+});
+
+test("attribute report history preserves scope, period, search and expanded player", () => {
+    const {page,run}=attributeUI();
+    const detail={dataset:{historyDetail:"attribute-player-7"},open:true};
+    page.querySelectorAll=()=>[detail];
+    run(`attributeReportContext={key:"1:119",scope:"season",search:"alvaro",selection:{mode:"month",month:"2026-03"}};
+        state.history=[{careerId:1,snapshotId:119,route:"season-report",data:{}}];state.historyIndex=0;
+        displayedHistoryEntry=state.history[0];rememberHistoryEntry();`);
+    assert.equal(run('state.history[0].attributeReportContext.scope'),'season');
+    assert.equal(run('state.history[0].attributeReportContext.selection.month'),'2026-03');
+    assert.equal(run('state.history[0].attributeReportContext.search'),'alvaro');
+    assert.equal(run('state.history[0].details[0]'),'attribute-player-7');
+});
+
 function comparisonUI() {
     const harness=app();
     harness.run(`

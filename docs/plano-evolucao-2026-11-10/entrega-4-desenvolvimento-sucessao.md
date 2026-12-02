@@ -1,5 +1,7 @@
 # Entrega 4 — Desenvolvimento e funções
 
+> **Estado remapeado em 01/12:** comparação e expansível da base já foram entregues em recortes registrados. Ampliações de AT-016–018 seguem DAD-03/04, FUT-03 e UX-01 no [backlog consolidado](../backlog-consolidado.md). AT-019/P10 permanece cancelado; planos manuais e score da base sem fonte não retornam.
+
 [Índice](README.md) · [Governança](governanca-e-validacao.md) · Anterior: [Entrega 3](entrega-3-rotacao-profundidade.md) · Próxima: [Entrega 5](entrega-5-comissao-relatorios.md).
 
 **Prioridade:** P2 para AT-016–AT-018. AT-014 permanece P1 e é compartilhado com a Entrega 3. **Estado:** relatório do P09 implementado. P10 (AT-019) cancelado e removido. **Dependências:** contratos da Entrega 1. Os PRs originais 8/9 são históricos. O escopo ativo está em [P06 e P09](plano-execucao-integracao-hub.md#prs-pequenos-propostos).

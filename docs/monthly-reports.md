@@ -1,5 +1,10 @@
 # Relatórios mensais e consolidado da temporada
 
+Para atributos detalhados e contrato no corte, consulte a aba
+[Evolução de atributos](player-attribute-reports.md). Ela acompanha valores
+atuais e mudanças mensais por snapshots, inclusive em meses sem partidas;
+este relatório temporal mantém seus contratos de estatísticas esportivas.
+
 O serviço `atlas.monthly_reports.build_season_report(conn, career_id, season_index, snapshot_id)`
 produz um dicionário estruturado, sem escrever no banco. `build_month_report(..., month)`
 seleciona um mês `AAAA-MM` com partida concluída. A renderização Markdown fica em

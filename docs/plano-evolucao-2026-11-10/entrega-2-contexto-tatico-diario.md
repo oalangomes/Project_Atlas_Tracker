@@ -1,5 +1,7 @@
 # Entrega 2 — Contexto tático e Diário do Treinador
 
+> **Proposta manual superada:** o Atlas atual usa fontes automáticas no fluxo esportivo. Diário e integração de respostas do treinador não voltam à fila. AT-008–011 estão remapeados em UX-03, IA-01, EXT-03/06 e FUT-01/02 no [backlog consolidado de 01/12](../backlog-consolidado.md). O conteúdo abaixo é histórico; preservar dados legados, sem usá-los como evidência automática.
+
 [Índice](README.md) · [Governança](governanca-e-validacao.md) · Anterior: [Entrega 1](entrega-1-qualidade-rastreabilidade.md) · Próxima: [Entrega 3](entrega-3-rotacao-profundidade.md).
 
 **Prioridade:** P1. **Estado:** planejada. **Dependências:** Entrega 0, especialmente AT-002; compatibilidade com o contrato de evidência AT-007. O núcleo de observações pode evoluir em paralelo à Entrega 1 após definição dos contratos comuns. PRs originais 5/6 são históricos; vale [P07](plano-execucao-integracao-hub.md#prs-pequenos-propostos).

@@ -305,26 +305,41 @@ class PlayerFinanceService:
         Reuse an existing dynamics state; opening a comparison must not generate
         world simulations. Missing model inputs are reported rather than invented.
         """
+        ids = sorted(set(int(pid) for pid in player_ids))
+        if not ids:
+            return {}
+        marks = ",".join("?" for _ in ids)
+        args = (snapshot["id"], *ids)
+        players = {int(r["ea_player_id"]): r for r in conn.execute(
+            f"SELECT * FROM player_states WHERE snapshot_id=? AND ea_player_id IN ({marks})", args)}
+        dynamics = {int(r["player_ea_id"]): r for r in conn.execute(
+            f"SELECT * FROM player_dynamic_states WHERE snapshot_id=? AND player_ea_id IN ({marks})", args)}
+        if not dynamics:
+            return {}
+        contracts = {int(r["player_ea_id"]): r for r in conn.execute(
+            f"SELECT * FROM contract_states WHERE snapshot_id=? AND player_ea_id IN ({marks})", args)}
+        rosters = {int(r["player_ea_id"]): r for r in conn.execute(
+            f"SELECT * FROM roster_states WHERE snapshot_id=? AND player_ea_id IN ({marks})", args)}
+        teams = {int(r["ea_team_id"]): r for r in conn.execute(
+            "SELECT * FROM team_states WHERE snapshot_id=?", (snapshot["id"],))}
+        contexts = {}
         result = {}
-        for player_id in player_ids:
-            player = conn.execute("SELECT * FROM player_states WHERE snapshot_id=? AND ea_player_id=?",
-                                  (snapshot["id"], player_id)).fetchone()
-            dynamic = conn.execute("SELECT * FROM player_dynamic_states WHERE snapshot_id=? AND player_ea_id=?",
-                                   (snapshot["id"], player_id)).fetchone()
+        for player_id in ids:
+            player, dynamic = players.get(player_id), dynamics.get(player_id)
             if player is None or dynamic is None:
                 continue
-            contract = conn.execute("SELECT * FROM contract_states WHERE snapshot_id=? AND player_ea_id=?",
-                                    (snapshot["id"], player_id)).fetchone()
-            roster = conn.execute("SELECT * FROM roster_states WHERE snapshot_id=? AND player_ea_id=?",
-                                  (snapshot["id"], player_id)).fetchone()
-            team = conn.execute("SELECT * FROM team_states WHERE snapshot_id=? AND ea_team_id=?",
-                                (snapshot["id"], player["team_ea_id"])).fetchone()
+            contract, roster = contracts.get(player_id), rosters.get(player_id)
+            team_id = player["team_ea_id"]
+            team = teams.get(team_id)
             legacy = self.financial.calculate_player(conn, snapshot, player, roster=roster, contract=contract, team_state=team)
             date_at_cut = str(snapshot["career_date"])
+            if team_id not in contexts:
+                contexts[team_id] = (self._league_market_context(team, snapshot, date_at_cut),
+                                     live_squad_strength(conn, int(snapshot["id"]), team_id)["average"])
+            league, strength = contexts[team_id]
             value = self._analyze_player(conn, snapshot, player, contract,
                                         PlayerDynamicsService._analysis_payload(dynamic), legacy, date_at_cut,
-                                        team, self._league_market_context(team, snapshot, date_at_cut),
-                                        live_squad_strength(conn, int(snapshot["id"]), player["team_ea_id"])["average"])
+                                        team, league, strength)
             result[player_id] = {"marketValue": value["market"]["value"], "weeklyWage": value["wage"]["display"],
                                  "wageSource": value["wage"]["operativeSource"], "modelId": value["modelId"],
                                  "careerDate": date_at_cut, "snapshotId": snapshot["id"], "reason": None}

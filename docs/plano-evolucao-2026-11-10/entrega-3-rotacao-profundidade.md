@@ -1,5 +1,7 @@
 # Entrega 3 — Análise de rotação e profundidade funcional
 
+> **Estado remapeado em 01/12:** rotação, contexto e comparação têm implementações posteriores. O restante de AT-012–015/025 segue FUT-01/02, DAD-05 e PERF-01–PERF-04 no [backlog consolidado](../backlog-consolidado.md). Contexto manual não é dependência atual.
+
 [Índice](README.md) · [Governança](governanca-e-validacao.md) · Anterior: [Entrega 2](entrega-2-contexto-tatico-diario.md) · Próxima: [Entrega 4](entrega-4-desenvolvimento-sucessao.md).
 
 **Prioridade:** P1. **Estado:** planejada. **Dependências:** segurança, corte temporal e contrato de evidência. Contexto manual da Entrega 2 é necessário somente às afirmações táticas que o consomem. A sequência de PRs original abaixo é histórica; valem [P05/P08](plano-execucao-integracao-hub.md#prs-pequenos-propostos).

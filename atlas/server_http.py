@@ -284,6 +284,34 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             self._json(self._chronology(int(match.group(1)), snapshot_id))
             return
 
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/attributes", path)
+        if match:
+            from .player_attribute_reports import build_attribute_report
+            from .player_attribute_markdown import attribute_markdown_download
+            raw_season = (query.get("season_index") or [None])[0]
+            raw_snapshot = (query.get("snapshot_id") or [None])[0]
+            if not all(raw is not None and re.fullmatch(r"\d+", str(raw)) for raw in (raw_season, raw_snapshot)) or int(raw_snapshot) == 0:
+                raise ValueError("A non-negative season index and positive snapshot ID are required")
+            output_format = (query.get("format") or ["json"])[0]
+            language = (query.get("language") or ["pt-BR"])[0]
+            if output_format not in {"json", "markdown"} or language not in {"pt-BR", "en-GB", "es-ES"}:
+                raise ValueError("Unsupported attribute report format or language")
+            database_uri = Path(self.state.database.path).resolve(strict=True).as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(database_uri, uri=True)) as conn:
+                conn.execute("BEGIN")
+                report = build_attribute_report(
+                    conn, int(match.group(1)), int(raw_season), int(raw_snapshot),
+                    scope=(query.get("scope") or ["professional"])[0], search=(query.get("q") or [""])[0],
+                    month=(query.get("month") or [None])[0], start_month=(query.get("start_month") or [None])[0],
+                    end_month=(query.get("end_month") or [None])[0], finance=self.state.player_finance)
+            # Apply the same aliases/visibility before either rendering path;
+            # filtering only the JSON would leak hidden players into Markdown.
+            report = self._presentation_payload(report)
+            report["playerCount"] = len(report["players"])
+            self._json(attribute_markdown_download(report, language) if output_format == "markdown" else report,
+                       apply_presentation=False)
+            return
+
         match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/semester", path)
         if match:
             raw_season = (query.get("season_index") or [None])[0]

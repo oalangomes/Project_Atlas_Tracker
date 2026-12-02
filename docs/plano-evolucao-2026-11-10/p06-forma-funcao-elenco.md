@@ -1,5 +1,7 @@
 # P06 — Forma, função e elenco
 
+> **Acompanhamento em 01/12:** os contratos e resultados desta entrega são preservados. A investigação de cache citada abaixo recebeu correções posteriores na [auditoria de comparação e relatórios](../auditoria-comparacao-relatorios-2026-12-01.md). Ampliações atuais seguem FUT-01/02/03, DAD-03/04/05 e IA-01/02 no [backlog consolidado](../backlog-consolidado.md); entradas manuais legadas não integram o fluxo esportivo automático.
+
 Implementação da P06 sobre os agregadores existentes do Atlas. O cache de métricas da Comissão passa à versão 5; a versão dos relatórios de IA não muda nesta entrega.
 
 ## Contratos entregues

@@ -1,5 +1,7 @@
 # Auditoria de UX e análise esportiva do Atlas
 
+> **Auditoria histórica:** a revisão seguinte e as entregas de 28–30/11 estão na [auditoria de 27/11](auditoria-ux-funcional-2026-11-27.md). Prioridade, estado e pendências atuais estão no [backlog consolidado de 01/12](backlog-consolidado.md). As contagens e lacunas abaixo pertencem ao corte auditado.
+
 **26/11/2026 · Atlas v1.2.7 · revisão `78307ed`**
 
 O Atlas já tem dados suficientes para acompanhar uma carreira no FC26 e tomar as decisões mais comuns entre partidas. A melhor evolução é oferecer caminhos curtos para **ver o próximo jogo, entender o último resultado, comparar jogadores e acompanhar a temporada**. O projeto esportivo proposto é de consulta, com dados lidos do FC26 e cálculos do Atlas. Diário, formulários, coleta visual e preenchimento manual de lacunas ficam fora da experiência proposta.

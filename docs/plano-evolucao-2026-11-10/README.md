@@ -1,19 +1,24 @@
 # Plano de evolução do Project Atlas Tracker
 
+> **Remapeado em 01/12/2026:** a referência vigente de prioridade, estado e sequência é o [backlog consolidado](../backlog-consolidado.md). Este diretório preserva requisitos, contratos e evidências com seus IDs AT/P/H/BL. As propostas e os estados históricos abaixo não constituem a fila atual. Diário/contexto manual foram superados pelo escopo automático; P10 permanece cancelado e AT-020 fora do ciclo.
+
+## Referência histórica de novembro
+
 Replanejado em **17/11/2026** com Atlas em `2737b53a8bcfaebd0be813f92250b14ddc3a3969` e Sheffield Hub em `6f235e70746fe014b3a8aa92f1cbba2e7ca7d2d2`. A base original de 10/11/2026 analisava `8f063cf`; suas seções abaixo são histórico de requisitos onde a revisão não as substitui.
 
 Repositório: [oalangomes/Project_Atlas_Tracker](https://github.com/oalangomes/Project_Atlas_Tracker).
 
 **Estado:** esta revisão é documental. AT-001/002 já têm implementação parcial anterior no commit `c0f1736`, mas os gates integrais permanecem abertos; AT-003 exige homologação real; AT-020 fica adiado fora deste ciclo. Nenhum outro AT é declarado implementado por este plano. As conclusões da base de 10/11 não equivalem a falhas reproduzidas ou aceite esportivo.
 
-As seis entregas e AT-001–AT-023 permanecem rastreáveis. A investigação do Hub adiciona AT-024 (goleiros) e AT-025 (defesa contextual), sem duplicar os serviços atuais. Os estados e a ordem vigentes estão na [matriz Hub → Atlas](matriz-reaproveitamento-hub-atlas.md), no [backlog de bloqueios](backlog-metricas-hub.md), no [plano de execução](plano-execucao-integracao-hub.md) e nas seções de revisão de cada entrega. Regras antigas de sequência de PR e AT-020 abaixo são substituídas por esses documentos.
+As seis entregas e AT-001–AT-023 permanecem rastreáveis. A investigação do Hub adicionou AT-024 (goleiros) e AT-025 (defesa contextual). A [matriz Hub → Atlas](matriz-reaproveitamento-hub-atlas.md), o [backlog de bloqueios](backlog-metricas-hub.md), o [plano de execução](plano-execucao-integracao-hub.md) e as seções de cada entrega registram a revisão de novembro. O remapeamento de estado e sequência de 01/12 está no [backlog consolidado](../backlog-consolidado.md).
 
-Para este ciclo, este conjunto é a referência de planejamento. O [roadmap anterior de integração cloud](../roadmap_cloud_integration.md) permanece como documento histórico: suas propostas de infraestrutura, modelos ou armazenamento não substituem os requisitos de segurança e reaproveitamento aqui definidos. Documentos existentes continuam como contexto e evidência a verificar, sem atualização retroativa de seus resultados.
+Este conjunto foi a referência de planejamento do ciclo de novembro. O [roadmap anterior de integração cloud](../roadmap_cloud_integration.md) também permanece histórico. Ambos devem ser lidos com o remapeamento atual, sem atualização retroativa de resultados ou presunção de que propostas antigas ainda exigem implementação.
 
 ## Documentos e ordem de leitura
 
 | Etapa | Prioridade | Documento | Pacotes | Resultado esperado |
 | --- | --- | --- | --- | --- |
+| Planejamento vigente | Todas | [Backlog consolidado de 01/12/2026](../backlog-consolidado.md) | Todas as frentes | Entregas comprovadas, deltas restantes, dependências e remapeamento integral de IDs |
 | Experiência do treinador | Produto | [Auditoria de UX e análise funcional de 27/11/2026](../auditoria-ux-funcional-2026-11-27.md) | Plano atual de UX | 26 telas, evolução entre cortes, interações de IA e prioridades verificáveis com os dados automáticos do Atlas |
 | Experiência do treinador | Histórico | [Auditoria de 26/11/2026](../auditoria-ux-funcional-2026-11-26.md) | Referência anterior | Situação da carreira e das telas no corte 113 |
 | Regras comuns | Todas | [Governança e validação](governanca-e-validacao.md) | Transversal | Critérios, evidências, rollback e sequência de PRs |

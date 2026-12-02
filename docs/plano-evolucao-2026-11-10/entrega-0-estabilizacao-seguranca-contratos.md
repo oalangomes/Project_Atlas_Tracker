@@ -1,5 +1,7 @@
 # Entrega 0 — Estabilização, segurança e contratos
 
+> **Estado remapeado em 01/12:** implementação e gates restantes de AT-001–004 estão no [backlog consolidado](../backlog-consolidado.md), itens SEG-01/02, EXT-01 e OPS-01. Preservar os contratos e resultados históricos abaixo sem reiniciar entregas existentes.
+
 [Índice](README.md) · [Governança](governanca-e-validacao.md) · Próxima: [Entrega 1](entrega-1-qualidade-rastreabilidade.md).
 
 **Prioridade:** P0. **Base em 17/11:** AT-001/002 parcialmente implementados, validação integral pendente; AT-003/004 pendentes. **Dependências funcionais:** nenhuma. Homologação do AutoCapture exige FC26/Live Editor; testes reais cloud exigem provedor configurado e escopo controlado.

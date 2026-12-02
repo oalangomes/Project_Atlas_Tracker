@@ -99,6 +99,7 @@ interface AtlasHistoryEntry {
   performanceTeam?: string;
   reportTab?: string;
   reportContext?: TemporalContext | null;
+  attributeReportContext?: AttributeReportContext | null;
   matchCompetition?: string;
 }
 
