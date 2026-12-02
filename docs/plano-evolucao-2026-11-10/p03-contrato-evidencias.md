@@ -64,9 +64,12 @@ contagens aparecem sem casas decimais e NPK-xG, xG derivado e xA exibem três.
   confiável da partida; `primary_position` nunca substitui observação.
 - `eventDate`, `captureId` e `importedAt` têm significados distintos. Ausência
   do identificador de captura não autoriza inferir sua data.
-- O contrato cobre os indicadores listados e o perfil MatchStats. O catálogo
-  universal de indicadores manuais, estimados e modelos de entregas futuras
-  ainda precisa de extensão antes de declarar AT-007 concluído para todo o Atlas.
+- O contrato cobre os indicadores listados e o perfil MatchStats. O inventário
+  de indicadores automáticos e modelos atuais recebeu a extensão DAD-01 de
+  02/12 no [catálogo de indicadores e fontes](../indicator-catalog.md),
+  com matriz por consumidor e modelos. O escopo é esportivo automático, sem
+  exigir catálogo manual. Cobertura real por carreira e consumidor continua
+  em DAD-05; as definições não comprovam disponibilidade dos valores.
 
 ## Verificação e reversão
 

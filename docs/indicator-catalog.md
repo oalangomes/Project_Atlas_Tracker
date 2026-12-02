@@ -1,0 +1,128 @@
+# Catálogo de indicadores e fontes — DAD-01
+
+O catálogo `atlas-indicator-catalog-v1` descreve os indicadores das consultas
+esportivas automáticas e os modelos que as complementam. A referência estruturada
+é [atlas/indicator_catalog.py](../atlas/indicator_catalog.py); a
+[matriz completa](indicator-catalog-matrix.md) relaciona **447 definições em 23
+famílias**, **14 consumidores** e suas fontes. Esta entrega amplia o contrato de
+[evidência por fixture](plano-evolucao-2026-11-10/p03-contrato-evidencias.md), sem
+substituir leitores, acumuladores, modelos ou telas existentes.
+
+## Contrato e uso
+
+`GET /api/indicators/catalog` devolve:
+
+- `version` e `coverageMeaning=definitions_only_not_career_coverage`;
+- `indicators`: ID, campo, fonte, origem, fórmula/algoritmo, unidade, universo,
+  corte, consumidores, referência de implementação e restrições;
+- `sources`: tabelas de origem principais e critérios de elegibilidade;
+- `consumers`: API, produtor e entrada de apresentação relacionada;
+- `cutoffs` e `producerVersions`: semântica temporal e versões dos produtores.
+
+A rota é independente de carreira, não aceita filtros e não abre banco, gera
+dinâmica, simula ligas, importa dados ou chama IA. Um parâmetro como
+`snapshot_id=127` é rejeitado: cobertura de uma carreira deve ser consultada nas
+APIs esportivas e reconciliada por DAD-05, não inferida desta lista.
+
+O vínculo de um indicador a um consumidor significa que seu contrato pode
+transportar esse campo, sujeito às condições indicadas. Não significa que todo
+cartão da tela o exiba ou que toda partida tenha um valor. A área comercial está
+identificada como API sem tela direta neste recorte. As demais entradas de
+apresentação foram conferidas no código atual.
+
+A lista de tabelas descreve a persistência principal de cada fonte. Dependências
+transitivas, parâmetros de perfil e configurações dos modelos continuam nas
+referências de algoritmo; este inventário não é um grafo completo de todas as
+consultas SQL do produto.
+
+### Fontes e regras reutilizadas
+
+| Família | Fonte e cálculo reutilizados | Distinção essencial |
+| --- | --- | --- |
+| MatchStats e seus acumulados | `_SUM_FIELDS`, razões, contexto e `aggregate_detailed_stats` | Cada campo tem cobertura; não preencher ausências com zero. Percentuais são recalculados dos componentes. |
+| Comparação | `COUNT_GROUPS`, `RATIOS`, `COMPOSITES`, `metric_value` e `regularity` | Interseção de componentes por jogador; /90 usa minutos positivos da mesma amostra. Diferenças percentuais são p.p. |
+| Relatórios mensais/semestre | `ROLE_FIELDS`, `_monthly_player`, `player_statistics` e acumulador existente | O /90 mensal exige campo e minutos em toda a amostra detalhada. O consolidado por fonte recalcula taxas; não calcula média de percentuais mensais. |
+| Evidência e save | `METRICS`, `PASS_METRICS`, `PASS_RATE_METRICS`, campos individuais e fallback opcional | MatchStats, mxif e deltas de temporada são fontes distintas. Chutes/defesa do save dependem de flag; catálogo não a ativa. |
+| Goleiros | `fixture_goalkeepers` e `summarize_keeper_matches` | Um goleiro elegível, minutagem conhecida e pares conciliados para contexto. xGA convencional não é post-shot xG. |
+| Defesa e rotação | `DIRECT_FIELDS`, `CONTEXT_FIELDS`, `METRICS` e funções existentes | Exposição ponderada é estimativa. Co-presença não é simultaneidade; limite superior de minutos não é tempo real conjunto. |
+| Atributos e contrato | `VALUE_KEYS`, `_comparison` e `_contract` | Valores atuais e contrato no corte; evolução com observações distintas; duração não é tempo restante. |
+| Pré-jogo e contexto | `selection_evidence`, `_best_assignment`, aparições e XI salvo | Forma recente ponderada por minutos, carga observada e encaixe posicional; não é condição física medida. |
+| Comissão | `STAT_FIELDS`, `analyze_players`, `analyze_team_identity` e limiares existentes | Nota de forma ponderada por minutos, últimos cinco jogos válidos e amostras utilizável/confiável; não confundir com média simples ou limiares do detalhe. |
+| Dinâmica, finanças, legado EA, mundo e comercial | IDs de versão e algoritmos das classes existentes | Modelo/estimativa/simulação não vira fato do jogo. Salário exibido pode ser importado ou estimado; consultar `operativeSource`. |
+
+Os modelos complexos são documentados por algoritmo, fatores, unidade, versão e
+referência de código. O catálogo não replica sua implementação nem apresenta
+uma fórmula resumida como calibragem comprovada. O campo `tableSource` distingue
+a classificação importada do FC26 de uma tabela simulada, mesmo quando a API do
+mundo traz `modelId`.
+
+O escopo não é um dicionário de todos os IDs, opções, colunas brutas ou elementos
+visuais do produto. Diário, formulários e lançamentos administrativos manuais
+legados não são requisitos deste inventário esportivo automático. Contratos
+comerciais locais e overrides de modelos são identificados como estado do Atlas,
+sem serem promovidos a fatos esportivos extraídos do FC26.
+
+## Diferenças e lacunas verificadas
+
+| ID | Evidência concreta | Destino / disposição |
+| --- | --- | --- |
+| CAT-01 · proveniência de atributos | `_profile` da Comparação combina `player_growth_states.raw_json` e `player_states.raw_json`, com precedência do segundo. Se o atributo não está no player atual, um valor de crescimento aparece no perfil sem data/origem por campo. Em fixture mínima, finalização ausente no atual e `42` no crescimento produz `42`; o contrato atual-only do relatório mantém ausência. Um null explícito do atual já impede esse fallback. | **DAD-06**, novo item P1 delimitado. Esta entrega cataloga separadamente `comparison-profile` e `attribute`; não decide que o valor do crescimento seja atual. Não houve medição de incidência na carreira real. |
+| CAT-02 · família posicional resumida | `_role('CAM')` e `_role('ST')` retornam ambos `ATT`. O catálogo preserva posição original e não declara essas funções equivalentes. | **DAD-03**, já planejado. Caso reproduzível anexado ao aceite; sem abrir item duplicado. |
+| CAT-03 · projeção opcional do save na cobertura | `fixture_evidence` aceita `save_shooting_defending`; `snapshot_fixture_evidence` não passa esse argumento. A função de baixo nível consegue registrar `shots=0` do save; isso não prova que `/coverage` informe esse campo. Há cinco definições em `save-optional`, com flag explícita. | **DAD-05** deve reconciliar o caminho de cobertura com Partida/Relatórios quando a flag estiver ativa; **EXT-03** mantém o gate de paridade. Flag não foi ativada e não se afirma perda de dados. |
+| CAT-04 · taxas de goleiro diferentes | `save_success_pct_derived` usa `saves/(saves+conceded)`; `saveRatePct` contextual reconcilia isso com chutes a gol do rival. Com 4 defesas, 1 gol e 8 chutes a gol, o primeiro é 80% e o segundo fica indisponível com `shots_on_target_mismatch`. | **Contrato distinto, não defeito confirmado.** Documentado na matriz e protegido por exemplo executável; ampliações seguem FUT-02/UX-02. |
+| CAT-05 · denominadores e cobertura | Com 2 chutes/30 min e 4 chutes/sem minutos, Comparação retorna total 6 e /90 igual a 6, apoiado só na primeira fixture. O resumo mensal não publica esse /90, pois exige minutos em toda a amostra detalhada. Também há nove campos no registro básico de evidência de equipes, contra um inventário mais amplo de estatísticas detalhadas. | **DAD-05** compara cobertura e denominadores por consumidor. Diferença de gate não é automaticamente divergência de fórmula nem dado perdido. |
+
+Os campos avançados sem fonte comprovada continuam em EXT-06/07; xA existente,
+posse e passes do save não foram declarados globalmente ausentes. A calibração
+de xG direto/NPK/derivado segue DAD-02. O catálogo não altera estes gates nem
+constitui validação de provedores, quotas ou qualidade das interpretações de IA.
+
+## Reprodução e manutenção
+
+```powershell
+python -B scripts/generate_indicator_catalog.py
+python -B scripts/generate_indicator_catalog.py --check
+python -B -m unittest discover -s tests -p test_indicator_catalog.py -v
+```
+
+O gerador só escreve a matriz derivada. `--check` falha se ela estiver
+desatualizada e não a reescreve. As regressões verificam:
+
+- IDs únicos, metadados obrigatórios, tabelas reais, referências Python,
+  rotas HTTP e entradas de apresentação existentes;
+- todos os campos produzidos pelo acumulador e pelos registros de Comparação,
+  papéis mensais e relatórios individuais incluídos no inventário;
+- zero/ausência, minutos da mesma amostra, taxa de goleiro, contexto defensivo,
+  fallback de crescimento e limites da cobertura opcional;
+- resposta HTTP real em servidor efêmero sem `AppState`, independência de banco
+  e de geração de estados, rejeição de filtros e isolamento dos metadados entre
+  chamadas;
+- consistência da matriz gerada, incluída na descoberta Python já coberta pela
+  CI de OPS-01.
+
+Os casos CAT-01/02/03 descrevem o comportamento diagnosticado, não um aceite
+permanente dessa limitação. Ao corrigir seus itens, atualizar os exemplos, a
+matriz e esta tabela em conjunto.
+
+Nenhuma tela foi alterada nem o Atlas ativo reiniciado. A validação de
+consumidores usa código e fixtures executáveis; não é inspeção visual de todos
+os cartões nem auditoria de cobertura da carreira real. DAD-05 continua sendo
+necessário para essa conferência por carreira/corte.
+
+### Resultado observado em 02/12/2026
+
+Base `7c79bc2`, alterações locais sem commit/push nesta entrega:
+
+- **13 testes novos** do catálogo aprovados, incluindo contrato HTTP real em
+  porta efêmera e exemplos dos consumidores.
+- Suíte completa Windows, Python 3.12.1: **312 aprovados**, sem skips, em
+  **11,797 s**.
+- Suíte completa Ubuntu-A2/WSL: **306 aprovados e seis skips esperados** de
+  proteção/credenciais Windows, em **4,256 s**.
+- Frontend: **28 aprovados**; TypeScript estrito e paridade do bundle aprovados.
+- Gerador `--check`, referências locais e `git diff --check` aprovados.
+
+Não houve nova execução remota da CI. A descoberta existente já inclui os testes
+novos, mas a evidência desta entrega é local. Os tempos acima medem suítes de
+teste, não a latência da aplicação. As 447 definições não representam 447 campos
+presentes em toda partida ou uma medição da cobertura do save.

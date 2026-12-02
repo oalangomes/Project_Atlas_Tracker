@@ -91,6 +91,12 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 self._log_slow_request("POST", parsed.path, time.perf_counter() - started)
 
     def _api_get(self, path: str, query: dict[str, list[str]]) -> None:
+        if path == "/api/indicators/catalog":
+            if query:
+                raise ValueError("Indicator catalogue describes definitions, not career or snapshot coverage; no filters are supported")
+            from .indicator_catalog import indicator_catalog
+            self._json(indicator_catalog(), apply_presentation=False)
+            return
         if path == "/api/status":
             self._json(self.state.status())
             return

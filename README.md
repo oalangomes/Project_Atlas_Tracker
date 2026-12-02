@@ -11,6 +11,10 @@ the historical requirements and their original identifiers.
 The [CI and local validation guide](docs/continuous-integration.md) describes
 the backend and frontend checks, the reproducible build, and remote validation gates.
 
+The [indicator and source catalogue](docs/indicator-catalog.md) maps metrics to
+their formulas, units, cutoffs and consumers. `GET /api/indicators/catalog` serves
+definitions without reading career data or generating model states.
+
 ## v1.2.7 hotfix
 
 - Serializes Atlas-internal SQLite writers so snapshot imports, MatchStats and media background work no longer race for the single SQLite writer slot.

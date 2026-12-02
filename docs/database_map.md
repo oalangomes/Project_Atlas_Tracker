@@ -4,6 +4,10 @@
 > (registry: `%LOCALAPPDATA%\ProjectAtlasTracker\workspaces.json`, global prefs: `global_settings.json`).
 > The `atlas.db` in the repository root is not the live career database.
 
+For indicator semantics, formulas, units, cutoffs and API consumers, use the
+[indicator catalogue](indicator-catalog.md) and its generated matrix. The catalogue
+does not add tables or migrate career data.
+
 ## Global Settings (`app_settings`)
 Installation-scoped key/value settings used by the server.
 - Table: `app_settings`
