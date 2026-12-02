@@ -111,7 +111,7 @@ necessário para essa conferência por carreira/corte.
 
 ### Resultado observado em 02/12/2026
 
-Base `7c79bc2`, alterações locais sem commit/push nesta entrega:
+Verificação local sobre `7c79bc2`, antes da publicação:
 
 - **13 testes novos** do catálogo aprovados, incluindo contrato HTTP real em
   porta efêmera e exemplos dos consumidores.
@@ -122,7 +122,26 @@ Base `7c79bc2`, alterações locais sem commit/push nesta entrega:
 - Frontend: **28 aprovados**; TypeScript estrito e paridade do bundle aprovados.
 - Gerador `--check`, referências locais e `git diff --check` aprovados.
 
-Não houve nova execução remota da CI. A descoberta existente já inclui os testes
-novos, mas a evidência desta entrega é local. Os tempos acima medem suítes de
-teste, não a latência da aplicação. As 447 definições não representam 447 campos
-presentes em toda partida ou uma medição da cobertura do save.
+Os tempos acima medem suítes de teste, não a latência da aplicação. As 447
+definições não representam 447 campos presentes em toda partida ou uma medição
+da cobertura do save.
+
+### Homologação remota de 02/12/2026
+
+A implementação foi publicada em `master` no commit
+[39c8b969817f7eb26f8e427d8e76afb23fd21b63](https://github.com/oalangomes/Project_Atlas_Tracker/commit/39c8b969817f7eb26f8e427d8e76afb23fd21b63).
+Os dois workflows disparados por **push desse SHA** concluíram com `success`.
+Foram conferidos os logs dos três jobs; não houve falha, correção de código ou
+reexecução necessária nesta homologação.
+
+| Execução / job | Ambiente | Evidência observada |
+| --- | --- | --- |
+| [Frontend #29](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586996) · [contract-ui-build](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586996/job/143823870817) | Ubuntu, Node **22.23.5** | **28 aprovados**, zero falhas; instalação pelo lockfile, TypeScript estrito, paridade do bundle, sintaxe e whitespace aprovados. |
+| [Backend #33](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586975) · [Windows](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586975/job/143823846166) | Python **3.12.10** | **312 aprovados**, sem skips, em **25,717 s**; compilação e whitespace aprovados. |
+| Mesma execução · [Ubuntu](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586975/job/143823845903) | Python **3.12.16** | **312 descobertos: 306 aprovados e seis skips esperados de proteção Windows**, em **3,937 s**; compilação e whitespace aprovados. |
+
+A descoberta integral de testes da CI de OPS-01 incluiu as 13 regressões do
+catálogo, com rota HTTP efêmera, vínculos de consumidores, cenários sem dados e
+consistência da matriz gerada. Esta evidência remota complementa a local e não
+substitui a conferência da carreira real de DAD-05 nem resolve as lacunas
+CAT-01/02/03, que continuam nos itens próprios do backlog.
