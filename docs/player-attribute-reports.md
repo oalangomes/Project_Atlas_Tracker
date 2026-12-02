@@ -14,6 +14,11 @@ foco e rolagem. Não há geração de IA ao abrir o relatório.
 
 ## Valores atuais e evolução
 
+O extrator de atributos e seus 34 campos são compartilhados com a Comparação
+em `atlas/player_attributes.py`. DAD-06 separou a referência de crescimento na
+Comparação; este relatório mantém a regra de usar apenas valores observados no
+player atual, sem crescimento como preenchimento ou data-base inferida.
+
 - **Atual** é sempre o snapshot do cabeçalho. Um corte antigo não usa atributos
   ou contrato posterior. A data efetiva do relógio entre capturas não substitui
   a data do snapshot para esses campos.

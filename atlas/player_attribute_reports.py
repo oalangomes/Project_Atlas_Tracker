@@ -1,7 +1,6 @@
 """Snapshot-only player development and current contracts; no writes or simulation."""
 from __future__ import annotations
 
-import math
 import re
 import sqlite3
 import unicodedata
@@ -10,35 +9,12 @@ from typing import Any
 
 from .monthly_report_api import validate_report_period
 from .player_attribute_labels import LABELS
+from .player_attributes import ATTRIBUTE_GROUPS, ATTRIBUTE_KEYS, VALUE_KEYS, nonnegative_integer as _number, recorded_attributes
 from .server_utils import age_on_date, as_int, parse_fc_date, parse_raw
 
 
-# The same 34 fields exposed by the existing player profile. Growth-table values
-# are deliberately excluded: they can represent an earlier season baseline.
-ATTRIBUTE_GROUPS = {
-    "pace": ("acceleration", "sprint_speed", "agility", "balance"),
-    "technique": ("ball_control", "dribbling", "finishing", "shot_power", "long_shots", "volleys",
-                  "penalties", "crossing", "free_kick_accuracy", "curve"),
-    "buildUp": ("vision", "short_passing", "long_passing", "positioning", "reactions", "composure"),
-    "defending": ("interceptions", "heading_accuracy", "defensive_awareness", "standing_tackle",
-                  "sliding_tackle", "aggression"),
-    "physical": ("jumping", "stamina", "strength"),
-    "goalkeeping": ("gk_diving", "gk_handling", "gk_kicking", "gk_reflexes", "gk_positioning"),
-}
-ATTRIBUTE_KEYS = tuple(key for fields in ATTRIBUTE_GROUPS.values() for key in fields)
-VALUE_KEYS = ("overall", "potential", *ATTRIBUTE_KEYS)
 SCOPES = ("professional", "youth", "loans", "season")
 REPORT_VERSION = 1
-
-
-def _number(value: Any, maximum: int | None = None) -> int | None:
-    try:
-        result = float(value) if value not in (None, "") and not isinstance(value, bool) else math.nan
-        if math.isfinite(result) and result.is_integer() and result >= 0 and (maximum is None or result <= maximum):
-            return int(result)
-    except (ValueError, TypeError, OverflowError):
-        pass
-    return None
 
 
 def _normalized(text: str) -> str:
@@ -185,7 +161,7 @@ def build_attribute_report(conn: sqlite3.Connection, career_id: int, season_inde
             if player is None and academy is None:
                 continue
             raw = parse_raw((player or {}).get("raw_json"))
-            values = {k: _number(raw.get(k), 99) for k in ATTRIBUTE_KEYS}
+            values = recorded_attributes(raw)
             basic = academy or player or {}
             values.update({k: _number(basic.get(k), 99) for k in ("overall", "potential")})
             observations.append({"snapshotId": s["id"], "date": s["career_date"], "values": values})

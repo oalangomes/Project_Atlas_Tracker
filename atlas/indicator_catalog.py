@@ -21,7 +21,7 @@ from .player_attribute_reports import VALUE_KEYS
 from .report_player_statistics import SAVE_PASS_FIELDS
 
 
-VERSION = "atlas-indicator-catalog-v1"
+VERSION = "atlas-indicator-catalog-v2"
 
 # A consumer is an API contract, with its existing presentation entry point.
 # Membership means that the API can carry the field; it does not promise that
@@ -51,7 +51,7 @@ SOURCES = {
     "snapshot": {"tables": ["player_states", "youth_player_states", "roster_states", "contract_states", "loan_states"], "origin": "observed", "eligibility": "same career and season, observed snapshot no later than selected career date/import sequence"},
     "fixtures": {"tables": ["fixture_observations", "fixtures"], "origin": "observed", "eligibility": "completed managed fixtures in the selected snapshot; known results only; competition category preserved"},
     "season": {"tables": ["season_stat_states", "team_league_states"], "origin": "observed", "eligibility": "snapshot totals by player/team and competition; cumulative totals cannot supply missing fixture values"},
-    "growth-fallback": {"tables": ["player_states", "player_growth_states"], "origin": "observed_or_historical", "eligibility": "comparison profile merges growth raw_json then current player raw_json; per-field baseline date is not exposed (CAT-01)"},
+    "growth-reference": {"tables": ["player_growth_states"], "origin": "historical_reference", "eligibility": "separate growthAttributes at selected snapshot; recordedCareerDate dates the record only; baselineDate stays null and no current value or delta is inferred"},
     "dynamics": {"tables": ["player_dynamic_states"], "origin": "model", "eligibility": "stored model version and performanceSource (observed/hybrid/simulated); not an FC26 attribute or measured fitness"},
     "finance": {"tables": ["player_states", "contract_states", "player_dynamic_states"], "origin": "model", "eligibility": "Atlas model, factors and optional override; imported wage remains separate from estimated wage"},
     "world": {"tables": ["atlas_simulated_player_stats", "atlas_league_simulations", "atlas_world_simulation_runs", "team_league_states", "season_stat_states"], "origin": "simulation", "eligibility": "seed, snapshot, prior state and model version; simulated results are not imported fixtures; world table also exposes tableSource for imported alternatives"},
@@ -236,7 +236,8 @@ def indicator_catalog() -> dict:
     for field in VALUE_KEYS:
         add("attribute", field, "snapshot", "current recorded value; delta = current - initial only with two distinct dated observations", "attribute points", "professional/youth/loan/season scopes; current availability explicit", "development", ("attributes",), "atlas/player_attribute_reports.py:_comparison", origin="observed", guard="No growth-table baseline; no carry-forward as current for departed players. Period filters monthly detail, not current contract or seasonal baseline.")
         if field not in {"overall", "potential"}:
-            add("comparison-profile", field, "growth-fallback", "current player raw_json overrides growth raw_json; fallback when key is absent, not when explicitly null", "attribute points", "player profile at selected snapshot; fallback baseline date unknown", "snapshot", ("comparison",), "atlas/player_comparison.py:_profile", guard="CAT-01: do not equate this fallback with the attributes report's current-only field.")
+            add("comparison-profile", field, "snapshot", "current player raw_json only; same recorded-attribute validation as the development report", "attribute points", "player at selected snapshot", "snapshot", ("comparison",), "atlas/player_comparison.py:_profile", guard="DAD-06: absent, null or invalid current values stay null; never filled from growthAttributes. Provenance in attributeProvenance.current.")
+            add("comparison-growth", field, "growth-reference", "separate recorded growth value; no subtraction, current-value fallback or inferred baseline date", "attribute points (reference)", "player growth row at selected snapshot, baseline date unknown", "snapshot", ("comparison",), "atlas/player_comparison.py:_profile", guard="DAD-06: growthAttributes is not current ability. attributeProvenance.growth separates recorded cutoff from unknown baselineDate.")
     for field, formula, unit in (
         ("averageRating", "arithmetic mean of eligible recorded ratings", "rating"),
         ("minutes", "sum of recorded appearance minutes; null when no minute records", "minutes"),

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from atlas.player_comparison import compare_players
+from atlas.player_attributes import ATTRIBUTE_KEYS, recorded_attributes
 from atlas.server_http import ApiHandler
 
 
@@ -113,6 +114,57 @@ class ComparisonFiltersTests(unittest.TestCase):
         self.assertEqual(monthly['evolution']['observations'],1)
         self.assertIsNone(monthly['evolution']['overallDelta'])
 
+    def test_current_attributes_do_not_use_growth_and_keep_valid_zero_and_null(self):
+        self.conn.execute('CREATE TABLE player_growth_states(snapshot_id,player_ea_id,raw_json)')
+        raw = {'finishing':66,'balance':0,'sprint_speed':None,'dribbling':True,'short_passing':2.5,
+               'stamina':'nan','acceleration':100,'curve':-1,'long_passing':'45','penalties':'0'}
+        self.conn.execute('UPDATE player_states SET raw_json=? WHERE snapshot_id=2 AND ea_player_id=31', (json.dumps(raw),))
+        self.conn.execute('INSERT INTO player_growth_states VALUES (2,31,?)',
+                          (json.dumps({'finishing':42,'balance':80,'sprint_speed':76,'ball_control':51,
+                                       'short_passing':80,'stamina':87,'contract_date':'2000-01-01'}),))
+        profile = self.compare()['players'][0]['profile']
+        flat = {k:v for values in profile['attributes'].values() for k,v in values.items()}
+        self.assertEqual(set(flat), set(ATTRIBUTE_KEYS))
+        self.assertEqual(flat, recorded_attributes(raw))
+        self.assertEqual((flat['finishing'], flat['balance'], flat['long_passing'], flat['penalties']), (66,0,45,0))
+        for field in ('sprint_speed','ball_control','dribbling','short_passing','stamina','acceleration','curve'):
+            self.assertIsNone(flat[field], field)
+        self.assertEqual(profile['growthAttributes']['shooting']['finishing'],42)
+        self.assertEqual(profile['growthAttributes']['dribbling']['balance'],80)
+        self.assertEqual(profile['attributeProvenance']['current'],
+                         {'source':'player_states.raw_json','snapshotId':2,'careerDate':'2026-04-20'})
+        source = profile['attributeProvenance']['growth']
+        self.assertEqual((source['recordedSnapshotId'], source['recordedCareerDate']), (2,'2026-04-20'))
+        self.assertIsNone(source['baselineDate'])
+        self.assertEqual(source['baselineDateReason'],'not_recorded')
+
+    def test_growth_reference_stays_at_cutoff_and_is_not_carried_from_other_observations(self):
+        self.conn.execute('CREATE TABLE player_growth_states(snapshot_id,player_ea_id,raw_json)')
+        for sid,value in ((1,40),(2,42),(3,99),(4,98),(5,97)):
+            self.conn.execute('INSERT INTO player_growth_states VALUES (?,31,?)',(sid,json.dumps({'finishing':value})))
+        base = self.compare()['players'][0]['profile']
+        for filters in ({'month':'2026-03'},{'position':'CAM','opponent_division':'same'}):
+            profile = self.compare(**filters)['players'][0]['profile']
+            for field in ('attributes','growthAttributes','attributeProvenance'):
+                self.assertEqual(profile[field],base[field])
+        self.assertEqual(base['growthAttributes']['shooting']['finishing'],42)
+        other = self.compare()['players'][1]['profile']
+        self.assertIsNone(other['growthAttributes'])
+        self.assertIsNone(other['attributeProvenance']['growth'])
+        self.conn.execute('DELETE FROM player_growth_states WHERE snapshot_id=2')
+        missing = self.compare()['players'][0]['profile']
+        self.assertIsNone(missing['growthAttributes'])
+        self.assertIsNone(missing['attributeProvenance']['growth'])
+
+    def test_profile_without_growth_table_preserves_current_attributes(self):
+        self.conn.execute('UPDATE player_states SET raw_json=? WHERE snapshot_id=2 AND ea_player_id=31',
+                          (json.dumps({'finishing':0,'ball_control':70}),))
+        profile = self.compare()['players'][0]['profile']
+        self.assertEqual(profile['attributes']['shooting']['finishing'],0)
+        self.assertEqual(profile['attributes']['dribbling']['ball_control'],70)
+        self.assertIsNone(profile['growthAttributes'])
+        self.assertIsNone(profile['attributeProvenance']['growth'])
+
     def test_no_details_still_has_profile_ratings_and_general_appearances(self):
         self.details = {31:[],32:[]}
         result = self.compare()
@@ -145,6 +197,9 @@ class ComparisonFiltersTests(unittest.TestCase):
         with self.assertRaises(ValueError):compare_players(self.conn,self.snapshot,31,31)
 
     def test_http_contract_dispatches_combined_filters_and_cutoff_finances(self):
+        self.conn.execute('CREATE TABLE player_growth_states(snapshot_id,player_ea_id,raw_json)')
+        self.conn.execute('INSERT INTO player_growth_states VALUES (2,31,?)',(json.dumps({'finishing':42}),))
+        before = self.conn.total_changes
         finance = Mock()
         finance.comparison_many.return_value = {31:{'marketValue':500000,'modelId':'existing','careerDate':'2026-04-20'}}
         api = SimpleNamespace(state=SimpleNamespace(database=SimpleNamespace(connect=lambda:nullcontext(self.conn)),
@@ -156,4 +211,9 @@ class ComparisonFiltersTests(unittest.TestCase):
         result=api._json.call_args.args[0]
         self.assertEqual(result['players'][0]['filteredSummary']['games'],1)
         self.assertEqual(result['players'][0]['profile']['finance']['marketValue'],500000)
+        profile = json.loads(json.dumps(result))['players'][0]['profile']
+        self.assertIsNone(profile['attributes']['shooting']['finishing'])
+        self.assertEqual(profile['growthAttributes']['shooting']['finishing'],42)
+        self.assertIsNone(profile['attributeProvenance']['growth']['baselineDate'])
+        self.assertEqual(self.conn.total_changes,before)
         finance.comparison_many.assert_called_once_with(self.conn,self.snapshot,[31,32])

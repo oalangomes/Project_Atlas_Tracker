@@ -1,12 +1,17 @@
 # Catálogo de indicadores e fontes — DAD-01
 
-O catálogo `atlas-indicator-catalog-v1` descreve os indicadores das consultas
+O catálogo `atlas-indicator-catalog-v2` descreve os indicadores das consultas
 esportivas automáticas e os modelos que as complementam. A referência estruturada
 é [atlas/indicator_catalog.py](../atlas/indicator_catalog.py); a
-[matriz completa](indicator-catalog-matrix.md) relaciona **447 definições em 23
+[matriz completa](indicator-catalog-matrix.md) relaciona **481 definições em 24
 famílias**, **14 consumidores** e suas fontes. Esta entrega amplia o contrato de
 [evidência por fixture](plano-evolucao-2026-11-10/p03-contrato-evidencias.md), sem
 substituir leitores, acumuladores, modelos ou telas existentes.
+
+A v2 acompanha DAD-06: `comparison-profile` descreve somente atributos atuais;
+34 definições de `comparison-growth` documentam a referência separada, sem
+data-base inferida. As verificações iniciais de DAD-01 abaixo pertencem à v1,
+com 447 definições, e não foram reescritas retroativamente.
 
 ## Contrato e uso
 
@@ -66,7 +71,7 @@ sem serem promovidos a fatos esportivos extraídos do FC26.
 
 | ID | Evidência concreta | Destino / disposição |
 | --- | --- | --- |
-| CAT-01 · proveniência de atributos | `_profile` da Comparação combina `player_growth_states.raw_json` e `player_states.raw_json`, com precedência do segundo. Se o atributo não está no player atual, um valor de crescimento aparece no perfil sem data/origem por campo. Em fixture mínima, finalização ausente no atual e `42` no crescimento produz `42`; o contrato atual-only do relatório mantém ausência. Um null explícito do atual já impede esse fallback. | **DAD-06**, novo item P1 delimitado. Esta entrega cataloga separadamente `comparison-profile` e `attribute`; não decide que o valor do crescimento seja atual. Não houve medição de incidência na carreira real. |
+| CAT-01 · proveniência de atributos | Corrigido em DAD-06: atributo atual ausente e 42 no crescimento agora produz null em `attributes` e 42 somente em `growthAttributes`. O extrator compartilhado preserva zero e null; a proveniência separa a data do registro da data-base desconhecida. API real no corte 127: Oseni 67 atual/62 referência; Pepple 70/64. | **Implementado e validado em API/testes**; resta inspeção visual real, bloqueada pela ferramenta de controle. [Contrato e limites](player-comparison.md). |
 | CAT-02 · família posicional resumida | `_role('CAM')` e `_role('ST')` retornam ambos `ATT`. O catálogo preserva posição original e não declara essas funções equivalentes. | **DAD-03**, já planejado. Caso reproduzível anexado ao aceite; sem abrir item duplicado. |
 | CAT-03 · projeção opcional do save na cobertura | `fixture_evidence` aceita `save_shooting_defending`; `snapshot_fixture_evidence` não passa esse argumento. A função de baixo nível consegue registrar `shots=0` do save; isso não prova que `/coverage` informe esse campo. Há cinco definições em `save-optional`, com flag explícita. | **DAD-05** deve reconciliar o caminho de cobertura com Partida/Relatórios quando a flag estiver ativa; **EXT-03** mantém o gate de paridade. Flag não foi ativada e não se afirma perda de dados. |
 | CAT-04 · taxas de goleiro diferentes | `save_success_pct_derived` usa `saves/(saves+conceded)`; `saveRatePct` contextual reconcilia isso com chutes a gol do rival. Com 4 defesas, 1 gol e 8 chutes a gol, o primeiro é 80% e o segundo fica indisponível com `shots_on_target_mismatch`. | **Contrato distinto, não defeito confirmado.** Documentado na matriz e protegido por exemplo executável; ampliações seguem FUT-02/UX-02. |
@@ -100,9 +105,9 @@ desatualizada e não a reescreve. As regressões verificam:
 - consistência da matriz gerada, incluída na descoberta Python já coberta pela
   CI de OPS-01.
 
-Os casos CAT-01/02/03 descrevem o comportamento diagnosticado, não um aceite
-permanente dessa limitação. Ao corrigir seus itens, atualizar os exemplos, a
-matriz e esta tabela em conjunto.
+CAT-01 agora protege a separação corrigida em DAD-06. CAT-02/03 continuam
+diagnósticos de limitações existentes, não um aceite permanente. Ao corrigir
+seus itens, atualizar os exemplos, a matriz e esta tabela em conjunto.
 
 Nenhuma tela foi alterada nem o Atlas ativo reiniciado. A validação de
 consumidores usa código e fixtures executáveis; não é inspeção visual de todos
@@ -144,4 +149,6 @@ A descoberta integral de testes da CI de OPS-01 incluiu as 13 regressões do
 catálogo, com rota HTTP efêmera, vínculos de consumidores, cenários sem dados e
 consistência da matriz gerada. Esta evidência remota complementa a local e não
 substitui a conferência da carreira real de DAD-05 nem resolve as lacunas
-CAT-01/02/03, que continuam nos itens próprios do backlog.
+CAT-02/03, que continuam nos itens próprios do backlog. A correção posterior de
+CAT-01 em DAD-06 tem evidência local e de API real no contrato da Comparação;
+não foi publicada nem executada remotamente nesta rodada.

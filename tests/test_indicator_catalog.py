@@ -108,7 +108,7 @@ class IndicatorCatalogTests(unittest.TestCase):
         fields = {row["field"] for row in self.rows if row["family"] == "defense"}
         self.assertTrue(set(empty["sectors"][0]["estimatedContext"]["metrics"]).issubset(fields))
 
-    def test_attributes_and_growth_fallback_have_distinct_catalogue_contracts(self):
+    def test_current_attributes_and_separate_growth_reference_match_catalogue(self):
         self.assertEqual(set(VALUE_KEYS), {row["field"] for row in self.rows if row["family"] == "attribute"})
         conn = sqlite3.connect(":memory:")
         self.addCleanup(conn.close)
@@ -123,10 +123,13 @@ class IndicatorCatalogTests(unittest.TestCase):
         """)
         snapshot = dict(conn.execute("SELECT * FROM snapshots").fetchone())
         profile = _profile(conn, snapshot, 7, "", {"player_growth_states"}, {})
-        self.assertEqual(profile["attributes"]["shooting"]["finishing"], 42)
+        self.assertIsNone(profile["attributes"]["shooting"]["finishing"])
+        self.assertEqual(profile["growthAttributes"]["shooting"]["finishing"], 42)
+        self.assertIsNone(profile["attributeProvenance"]["growth"]["baselineDate"])
         current_only = _comparison(None, {"snapshotId": 1, "date": "2026-06-28", "values": {}})
         self.assertIsNone(current_only["values"]["finishing"]["current"])
-        self.assertNotEqual(self.by_id["attribute.finishing"]["source"], self.by_id["comparison-profile.finishing"]["source"])
+        self.assertEqual(self.by_id["attribute.finishing"]["source"], self.by_id["comparison-profile.finishing"]["source"])
+        self.assertNotEqual(self.by_id["attribute.finishing"]["source"], self.by_id["comparison-growth.finishing"]["source"])
 
     def test_known_role_gap_is_preserved_as_evidence_not_silently_fixed(self):
         self.assertEqual(_role("CAM"), "ATT")

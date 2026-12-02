@@ -104,6 +104,14 @@ function comparisonMonth(month: string): string {
 
 // Labels stay local to comparison; imported attribute keys are not UI copy.
 const comparisonVocabulary: Record<string, [string, string, string]> = {
+    currentAttributes:["Atributos registrados no corte","Attributes recorded at cutoff","Atributos registrados en el corte"],
+    currentAttributeHelp:["Atributos ausentes ou inválidos no corte ficam sem registro.","Attributes missing or invalid at cutoff remain unrecorded.","Los atributos ausentes o inválidos en el corte quedan sin registro."],
+    unconfirmedAttributes:["Origem dos atributos não confirmada neste corte.","Attribute source is unconfirmed at this cutoff.","Origen de los atributos sin confirmar en este corte."],
+    growthReference:["Referência de crescimento","Growth reference","Referencia de crecimiento"],
+    growthReferenceHelp:["Referência importada separada dos valores atuais. Não é usada para calcular evolução ou preencher atributos ausentes.","Imported reference kept separate from current values. It is not used to calculate development or fill missing attributes.","Referencia importada separada de los valores actuales. No se usa para calcular evolución ni completar atributos ausentes."],
+    growthBaselineUnknown:["Data-base não informada","Baseline date not recorded","Fecha de referencia no registrada"],
+    growthBaseline:["Data-base","Baseline date","Fecha de referencia"],
+    recordedAtCutoff:["Registro no corte","Recorded at cutoff","Registro en el corte"],
     total:["Total","Total","Total"], per90:["Por 90 minutos","Per 90 minutes","Por 90 minutos"],
     mode:["Exibição","Display","Vista"], general:["Resumo geral do período","Whole-period summary","Resumen general del periodo"],
     filtered:["Atuações filtradas","Filtered appearances","Actuaciones filtradas"], profile:["Perfil no corte","Profile at cutoff","Perfil en el corte"],
@@ -214,8 +222,26 @@ function comparisonAttributes(players: JsonRecord[], plainTable: (headings:strin
         acceleration:["Aceleração","Acceleration","Aceleración"],sprint_speed:["Pique","Sprint speed","Velocidad"],agility:["Agilidade","Agility","Agilidad"],balance:["Equilíbrio","Balance","Equilibrio"],reactions:["Reações","Reactions","Reacciones"],ball_control:["Controle de bola","Ball control","Control de balón"],dribbling:["Drible","Dribbling","Regate"],composure:["Compostura","Composure","Compostura"],finishing:["Finalização","Finishing","Definición"],shot_power:["Força do chute","Shot power","Potencia de tiro"],long_shots:["Chutes de longe","Long shots","Tiros lejanos"],volleys:["Voleios","Volleys","Voleas"],penalties:["Pênaltis","Penalties","Penaltis"],positioning:["Posicionamento ofensivo","Attacking positioning","Posicionamiento ofensivo"],vision:["Visão","Vision","Visión"],crossing:["Cruzamento","Crossing","Centros"],free_kick_accuracy:["Cobrança de falta","Free kick accuracy","Precisión de faltas"],short_passing:["Passe curto","Short passing","Pase corto"],long_passing:["Passe longo","Long passing","Pase largo"],curve:["Curva","Curve","Efecto"],interceptions:["Interceptação","Interceptions","Intercepciones"],heading_accuracy:["Cabeceio","Heading accuracy","Precisión de cabeza"],defensive_awareness:["Consciência defensiva","Defensive awareness","Conciencia defensiva"],standing_tackle:["Desarme em pé","Standing tackle","Entrada normal"],sliding_tackle:["Carrinho","Sliding tackle","Entrada deslizante"],jumping:["Impulsão","Jumping","Salto"],stamina:["Fôlego","Stamina","Resistencia"],strength:["Força","Strength","Fuerza"],aggression:["Agressividade","Aggression","Agresividad"],gk_diving:["Elasticidade","GK diving","Estirada"],gk_handling:["Manejo","GK handling","Paradas"],gk_kicking:["Reposição","GK kicking","Saque"],gk_reflexes:["Reflexos","GK reflexes","Reflejos"],gk_positioning:["Posicionamento","GK positioning","Colocación"]
     };
     const index=atlasLanguage()==="en-GB"?1:atlasLanguage()==="es-ES"?2:0;
-    const groups=Object.keys(players[0]?.profile?.attributes || {});
-    return `<details data-history-detail="comparison-attributes"><summary>${comparisonWord("attributes")}</summary>${groups.map(group=>`<h3>${comparisonWord(group)}</h3>${plainTable(headings,Object.keys(players[0].profile.attributes[group]).map(key=>`<tr><th scope="row">${esc(names[key]?.[index]||key)}</th>${players.map(p=>`<td>${num(p.profile?.attributes?.[group]?.[key])}</td>`).join("")}</tr>`))}`).join("")}</details>`;
+    const currentConfirmed=(p:JsonRecord)=>p.profile?.attributeProvenance?.current?.source==="player_states.raw_json"
+        && p.profile.attributeProvenance.current.snapshotId===p.profile.snapshotId;
+    const growthConfirmed=(p:JsonRecord)=>p.profile?.attributeProvenance?.growth?.source==="player_growth_states.raw_json"
+        && p.profile.attributeProvenance.growth.recordedSnapshotId===p.profile.snapshotId;
+    const renderGroups=(field:string,confirmed:(p:JsonRecord)=>boolean,onlyRecorded:boolean)=>{
+        const groups=[...new Set(players.flatMap(p=>Object.keys(p.profile?.[field]||{})))];
+        return groups.map(group=>{
+            const fields=[...new Set(players.flatMap(p=>Object.keys(p.profile?.[field]?.[group]||{})))];
+            const keys=onlyRecorded?fields.filter(key=>players.some(p=>confirmed(p)&&p.profile?.[field]?.[group]?.[key]!=null)):fields;
+            return keys.length?`<h3>${comparisonWord(group)}</h3>${plainTable(headings,keys.map(key=>`<tr><th scope="row">${esc(names[key]?.[index]||key)}</th>${players.map(p=>`<td>${num(confirmed(p)?p.profile?.[field]?.[group]?.[key]:null)}</td>`).join("")}</tr>`))}`:"";
+        }).join("");
+    };
+    const growthTables=renderGroups("growthAttributes",growthConfirmed,true);
+    const growth=growthTables?`<details data-history-detail="comparison-growth-attributes"><summary>${comparisonWord("growthReference")}</summary>
+        <p class="data-note">${comparisonWord("growthReferenceHelp")}</p>
+        ${players.map(p=>{const source=p.profile?.attributeProvenance?.growth;return `<p class="data-note"><strong>${esc(p.display_name)}</strong> · ${growthConfirmed(p)?`${source.baselineDate?`${comparisonWord("growthBaseline")}: ${dateText(source.baselineDate)}`:comparisonWord("growthBaselineUnknown")} · ${comparisonWord("recordedAtCutoff")}: ${dateText(source.recordedCareerDate)}`:comparisonWord("missing")}</p>`;}).join("")}
+        ${growthTables}</details>`:"";
+    return `<details data-history-detail="comparison-attributes"><summary>${comparisonWord("currentAttributes")}</summary>
+        <p class="data-note">${comparisonWord("currentAttributeHelp")}${players.every(currentConfirmed)?"":` ${comparisonWord("unconfirmedAttributes")}`}</p>
+        ${renderGroups("attributes",currentConfirmed,false)}${growth}</details>`;
 }
 
 async function renderPlayerComparison(isCurrent: () => boolean) {

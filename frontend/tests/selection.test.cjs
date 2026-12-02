@@ -89,6 +89,48 @@ function app() {
     return {page, requests, run};
 }
 
+test("comparison separates current attributes from growth references in all languages", () => {
+    const report=comparisonFixture();
+    report.players.forEach((p,i)=>Object.assign(p.profile,{
+        snapshotId:119,attributes:{shooting:{finishing:66+i,shot_power:0,volleys:null}},
+        growthAttributes:{shooting:{finishing:42+i,shot_power:0,volleys:null}},
+        attributeProvenance:{current:{source:"player_states.raw_json",snapshotId:119,careerDate:"2026-04-13"},
+            growth:{source:"player_growth_states.raw_json",recordedSnapshotId:119,recordedCareerDate:"2026-04-13",baselineDate:null}},
+    }));
+    const messages={"pt-BR":"Data-base não informada","en-GB":"Baseline date not recorded","es-ES":"Fecha de referencia no registrada"};
+    for (const [language,message] of Object.entries(messages)) {
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const markup=run(`comparisonResults(${JSON.stringify(report)},"League")`);
+        const attributes=markup.split('data-history-detail="comparison-attributes"')[1];
+        const current=attributes.split('data-history-detail="comparison-growth-attributes"')[0];
+        const growth=attributes.split('data-history-detail="comparison-growth-attributes"')[1].split('</details>')[0];
+        assert.match(current,/<td>66<\/td><td>67<\/td>/);
+        assert.match(current,/<td>0<\/td><td>0<\/td>/);
+        assert.match(current,/<td>–<\/td><td>–<\/td>/);
+        assert.doesNotMatch(current,/<td>42<\/td>/);
+        assert.match(growth,/<td>42<\/td><td>43<\/td>/);
+        assert.match(growth,/<td>0<\/td><td>0<\/td>/);
+        assert.ok(growth.includes(message));
+        assert.doesNotMatch(growth,/player_growth_states/);
+    }
+});
+
+test("comparison does not label attributes without matching provenance as current", () => {
+    const report=comparisonFixture(), {run}=app();
+    report.players.forEach(p=>Object.assign(p.profile,{
+        snapshotId:119,attributes:{shooting:{finishing:42}},growthAttributes:null,
+        attributeProvenance:{current:{source:"player_states.raw_json",snapshotId:120},growth:null},
+    }));
+    const markup=run(`comparisonResults(${JSON.stringify(report)},"League")`);
+    const attributes=markup.split('data-history-detail="comparison-attributes"')[1].split('</details>')[0];
+    assert.match(attributes,/Origem dos atributos não confirmada/);
+    assert.match(attributes,/<td>–<\/td><td>–<\/td>/);
+    assert.doesNotMatch(attributes,/<td>42<\/td>/);
+    assert.doesNotMatch(markup,/comparison-growth-attributes/);
+    report.players.forEach(p=>delete p.profile.attributeProvenance);
+    assert.doesNotMatch(run(`comparisonResults(${JSON.stringify(report)},"League")`).split('data-history-detail="comparison-attributes"')[1].split('</details>')[0],/<td>42<\/td>/);
+});
+
 function attributeFixture() {
     const change = {initial:{snapshotId:1,date:"2025-07-01"},current:{snapshotId:119,date:"2026-03-29"},
         values:{overall:{initial:60,current:64,delta:4},potential:{initial:80,current:80,delta:0},finishing:{initial:0,current:0,delta:0}},

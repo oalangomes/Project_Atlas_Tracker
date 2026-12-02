@@ -11,6 +11,7 @@ from .match_competitive_context import pre_match_division_context
 from .match_stats import detailed_player_matches
 from .positions import CANONICAL_POSITIONS, trusted_actual_position
 from .pre_match_selection import fixture_calendar_source
+from .player_attributes import recorded_attributes
 from .server_utils import age_on_date, as_int, parse_raw
 
 OUTFIELD_METRICS = ("goals_derived", "assists", "npk_expected_goals", "expected_assists",
@@ -93,7 +94,10 @@ def _profile(conn: Any, snapshot: Any, pid: int, month: str, tables: set[str], f
     raw = parse_raw(row.get("raw_json"))
     growth = conn.execute("SELECT raw_json FROM player_growth_states WHERE snapshot_id=? AND player_ea_id=?",
                           (snapshot["id"], pid)).fetchone() if "player_growth_states" in tables else None
-    attributes = {**(parse_raw(growth[0]) if growth else {}), **raw}
+    # A growth row is a separate reference, not evidence of the current value.
+    # Its selected snapshot dates the record, not the unknown attribute baseline.
+    attributes = recorded_attributes(raw)
+    growth_attributes = recorded_attributes(parse_raw(growth[0])) if growth else None
     groups = {
         "pace": ("acceleration", "sprint_speed"),
         "shooting": ("finishing", "shot_power", "long_shots", "volleys", "penalties", "positioning"),
@@ -127,8 +131,16 @@ def _profile(conn: Any, snapshot: Any, pid: int, month: str, tables: set[str], f
             "height": row.get("height"), "weight": row.get("weight"), "preferredFoot": row.get("preferred_foot_id"),
             "weakFoot": as_int(raw.get("weak_foot")), "skillMoves": as_int(raw.get("skill_moves")),
             "contractUntil": row.get("contract_valid_until"), "finance": financial, "evolution": evolution,
-            "attributes": {group: {key: value if value is not None and 0 <= value <= 99 else None
-                           for key in keys for value in [as_int(attributes.get(key))]} for group, keys in groups.items()}}
+            "attributes": {group: {key: attributes[key] for key in keys} for group, keys in groups.items()},
+            "growthAttributes": ({group: {key: growth_attributes[key] for key in keys}
+                                  for group, keys in groups.items()} if growth_attributes is not None else None),
+            "attributeProvenance": {
+                "current": {"source": "player_states.raw_json", "snapshotId": snapshot["id"],
+                            "careerDate": snapshot["career_date"]},
+                "growth": {"source": "player_growth_states.raw_json", "recordedSnapshotId": snapshot["id"],
+                           "recordedCareerDate": snapshot["career_date"], "baselineDate": None,
+                           "baselineDateReason": "not_recorded"} if growth else None,
+            }}
 
 
 def _usage(conn: Any, snapshot: Any, pid: int, fid: int, detail: dict[str, Any] | None,

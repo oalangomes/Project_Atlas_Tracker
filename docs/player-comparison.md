@@ -93,6 +93,26 @@ independentemente dos filtros de partidas. GER/POT usam a primeira e a última
 observações no mês/temporada selecionados, com datas e limite do corte. Uma única
 observação não comprova evolução.
 
+Desde DAD-06, `profile.attributes` contém somente atributos atuais de
+`player_states.raw_json`, com os mesmos grupos e valores numéricos/null.
+Zero é válido; ausência, null, booleanos, valores fracionários ou fora de 0–99
+não são preenchidos com crescimento. Comparação e relatório reutilizam o
+extrator de [player_attributes.py](../atlas/player_attributes.py).
+
+`profile.growthAttributes` é uma referência separada, ou null quando não há
+registro nesse snapshot. `attributeProvenance.current` identifica fonte,
+snapshotId e careerDate; `attributeProvenance.growth` identifica fonte,
+recordedSnapshotId, recordedCareerDate, baselineDate e baselineDateReason.
+A data do registro não comprova a data-base: baselineDate é null, com motivo
+`not_recorded`. Essa referência não preenche valores atuais nem calcula evolução.
+Filtros de partidas não mudam as duas fontes do corte.
+
+A interface distingue **Atributos registrados no corte** e **Referência de
+crescimento**, indicando **Data-base não informada**. A referência só aparece
+quando há valores válidos. Payload sem proveniência confirmada para o mesmo
+snapshot não é apresentado como atributo atual; os demais blocos continuam
+disponíveis. Os textos estão em PT/EN/ES, com expansíveis no histórico existente.
+
 O perfil reutiliza o modelo financeiro existente, identificado como **Estimativa
 Atlas**, com modelo e data. O salário importado é identificado como contrato do
 snapshot. A leitura financeira da comparação reutiliza estados dinâmicos já
@@ -202,3 +222,33 @@ Os detalhes da execução estão no artefato local
 inicialização em `actual-runtime.out.log`/`actual-runtime.err.log` no mesmo
 diretório. A consulta de conferência não escreveu no SQLite. O Atlas real foi
 mantido aberto com o watcher ativo; a aba Chrome de teste foi encerrada.
+
+## DAD-06 — validação de 02/12/2026
+
+Base `27c13e7`, alterações locais sem commit/push. **315 testes Python** passaram
+no Windows (11,997 s); no Linux, **309 passaram e seis tiveram skips esperados**
+de proteção Windows (4,664 s). Os **30 testes frontend** passaram, incluindo
+separação das fontes nas três línguas, proveniência ausente/incompatível, zero
+e null. Build TypeScript, paridade do bundle e matriz do catálogo v2 aprovados.
+As três regressões Python novas cobrem validação numérica, ausência de tabela
+ou registro de crescimento, carreira/temporada/corte, filtros e API sem escrita.
+O exemplo CAT-01 do catálogo agora protege a correção.
+
+O Atlas deste checkout foi encerrado graciosamente e iniciado pelo lançador
+existente, PID **4256**, workspace **ARGILA**, watcher ativo e 126 snapshots
+cadastrados. Na API real, corte **127 de 28/06/2026**:
+
+| Jogador | Finalização atual | Referência de crescimento | Data-base da referência |
+| --- | ---: | ---: | --- |
+| Owen Oseni | 67 | 62 | Não informada |
+| Bim Pepple | 70 | 64 | Não informada |
+
+O snapshot 127 e sua data identificam o registro, sem datar a base de
+crescimento. Evidência local ignorada pelo Git: `artifacts/dad06/live-api.json`.
+O Atlas ficou em execução com a correção.
+
+**Limite visual:** a ferramenta de controle de interface encerrou a automação
+porque não conseguiu determinar a URL atual da janela Windows com confiança
+suficiente para aplicar a política. Não foi concluída nova inspeção visual na
+janela real; os testes frontend usam ambiente simulado. Esse é o delta de
+homologação de DAD-06, distinto dos percursos históricos descritos acima.
