@@ -8,6 +8,9 @@ performance, storage, UX, football analysis, AI, security and operations.
 The [November evolution plan](docs/plano-evolucao-2026-11-10/README.md) preserves
 the historical requirements and their original identifiers.
 
+The [CI and local validation guide](docs/continuous-integration.md) describes
+the backend and frontend checks, the reproducible build, and remote validation gates.
+
 ## v1.2.7 hotfix
 
 - Serializes Atlas-internal SQLite writers so snapshot imports, MatchStats and media background work no longer race for the single SQLite writer slot.

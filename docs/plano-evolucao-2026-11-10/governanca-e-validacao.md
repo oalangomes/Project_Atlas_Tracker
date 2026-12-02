@@ -64,6 +64,10 @@ Em PR exclusivamente documental, explicar os itens não aplicáveis sem afirmar 
 
 A CI deve validar o conjunto afetado pelo PR. Workflows específicos do frontend e da Comissão Técnica não substituem regressão do Atlas. Definir comandos reais na implementação, com base na suíte existente, e registrar o SHA dos resultados; não inventar nomes de testes ou comandos neste planejamento.
 
+**Implementação de OPS-01 em 02/12:** os dois workflows foram ampliados para a
+suíte Python completa, frontend, TypeScript e paridade do bundle. Comandos,
+evidência local e gate remoto separado estão no [guia de CI](../continuous-integration.md).
+
 ## Contrato transversal de evidência
 
 AT-007 consolida a implementação do catálogo. As demais entregas devem usar a mesma semântica desde o início:

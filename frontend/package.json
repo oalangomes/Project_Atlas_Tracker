@@ -7,6 +7,8 @@
     "typescript": "^5.0.0"
   },
   "scripts": {
-    "build": "tsc"
+    "build": "node ../tools/build_frontend.mjs",
+    "check": "node ../tools/build_frontend.mjs --check",
+    "test": "node --test tests/selection.test.cjs"
   }
 }

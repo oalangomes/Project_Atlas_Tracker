@@ -1,13 +1,17 @@
-name: P0 Match Center frontend checks
+name: Atlas frontend regression checks
 
 on:
   pull_request:
-    paths:
-      - 'frontend/src/**'
-      - 'atlas/static/app.js'
-      - 'atlas/static/styles.css'
-      - '.github/workflows/p0-frontend.yml'
+  push:
+    branches: [master]
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   contract-ui-build:
@@ -15,12 +19,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify TypeScript (strict)
-        run: npx --yes --package=typescript@5.8.3 tsc --noEmit --project frontend/tsconfig.json
+      - name: Install locked frontend tooling
+        run: npm ci --prefix frontend --ignore-scripts --no-audit --no-fund
+      - name: Selection and navigation regression tests
+        run: npm --prefix frontend test
+      - name: Verify TypeScript and deployed bundle consistency
+        run: npm --prefix frontend run check
       - name: Verify deployed JavaScript syntax
         run: node --check atlas/static/app.js
       - name: Validate patch formatting
-        run: git diff --check
+        run: git diff --check HEAD^ HEAD
