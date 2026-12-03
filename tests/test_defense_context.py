@@ -92,6 +92,37 @@ class DefenseContextTests(unittest.TestCase):
         self.assertFalse(pair["simultaneousPresenceConfirmed"])
         self.assertFalse(pair["referenceUpperBoundReached"])
 
+    def test_sector_threshold_uses_unrounded_minutes_and_distinct_fixtures(self):
+        for minutes, qualified in ((89, False), (89.99, False), (90, True)):
+            with self.subTest(minutes=minutes):
+                result = build_defense_context([fixture(i, players=[player(minutes=minutes)]) for i in (1, 2, 3)])
+                sector = result['sectors'][0]
+                self.assertEqual(sector['qualified'], qualified)
+                self.assertEqual(result['sectorPanelAvailable'], qualified)
+                if qualified:
+                    self.assertEqual(sector['estimatedContext']['metrics']['xgaPer90Estimated'], 2)
+                else:
+                    self.assertTrue(all(v is None for v in sector['estimatedContext']['metrics'].values()))
+
+    def test_pair_upper_bound_can_reach_reference_without_confirmed_overlap(self):
+        replaced = [player(1, minutes=45), player(2, position='RCB', minutes=45)]
+        result = build_defense_context([fixture(i, players=replaced) for i in (1, 2, 3, 4)])
+        pair = result['pairs'][0]
+        self.assertEqual(pair['sameFixtureCount'], 4)
+        self.assertEqual(pair['overlapUpperBoundMinutes'], 180)
+        self.assertTrue(pair['referenceUpperBoundReached'])
+        self.assertFalse(pair['simultaneousPresenceConfirmed'])
+
+    def test_each_sector_metric_checks_its_unrounded_coverage(self):
+        games = [fixture(i, players=[player(minutes=89.99)]) for i in (1, 2, 3, 4)]
+        games[-1]['opponentStats'].update(shots=None, shots_on_target=None)
+        games[-1]['ownStats']['goals_conceded'] = None
+        sector = build_defense_context(games)['sectors'][0]
+        self.assertTrue(sector['qualified'])
+        self.assertEqual(sector['estimatedContext']['metrics']['xgaPer90Estimated'], 2)
+        for metric in ('shotsPer90Estimated', 'shotsOnTargetPer90Estimated', 'cleanSheetExposurePctEstimated'):
+            self.assertIsNone(sector['estimatedContext']['metrics'][metric])
+
     def test_future_observed_position_is_excluded_from_historical_cutoff(self):
         conn = sqlite3.connect(":memory:")
         conn.row_factory = sqlite3.Row

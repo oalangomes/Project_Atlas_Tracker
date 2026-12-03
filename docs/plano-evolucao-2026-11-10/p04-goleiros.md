@@ -88,7 +88,7 @@ skips esperados, 54 frontend e TypeScript estrito/paridade do bundle.
 
 Artefatos privados: `artifacts/fut02-2026-12-03/keeper-batch-{before,after}.json`,
 `hazard-profile-after.json`, `season-report-after.json`, `consumer-reconciliation.json`
-e `season-report.md`. FUT-02 continua em homologação: ampliar setores abaixo de
-270 minutos, pares substituídos, grupos de Rotação abaixo de três jogos e outras
-posições/cortes. Perfis não cadastrados como GK ainda exigem aceite específico
-da apresentação; a detecção do goleiro de emergência no lote já está protegida.
+e `season-report.md`. O [aceite de setores, pares e Rotação](p05-defesa-contextual.md#fut-02--amostras-de-setores-pares-e-rotação--03122026)
+avançou no recorte seguinte de 03/12. FUT-02 continua em homologação pela
+apresentação dos perfis não cadastrados como GK; a detecção do goleiro de
+emergência no lote já está protegida.

@@ -958,6 +958,46 @@ test("coverage audit rejects another cutoff and allows retry after failure", asy
 });
 
 
+test("FUT-02 sector samples stay visible below qualification without publishing estimates", () => {
+    for (const [language,title,below] of [['pt-BR','Setores defensivos','Abaixo do limiar'],
+        ['en-GB','Defensive sectors','Sample below threshold'],['es-ES','Sectores defensivos','Bajo el umbral']]) {
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const sector={sector:'centre_back',playerCount:4,qualified:false,qualificationMinutes:270,qualificationFixtures:3,
+            estimatedContext:{sample:{xga:{fixtures:1,minutes:182}},metrics:{xgaPer90Estimated:99}}};
+        const data={available:true,coverage:{linkedFixtures:1},sectors:[sector],players:[],pairs:[],sectorPanelAvailable:false};
+        let markup=run(`defenseContextView(${JSON.stringify(data)})`);
+        assert.ok(markup.includes(title));assert.ok(markup.includes(below));
+        assert.match(markup,/<td class="num">182<\/td>/);assert.doesNotMatch(markup,/99[,.]00/);
+        sector.estimatedContext.sample.xga={fixtures:3,minutes:270};
+        markup=run(`defenseContextView(${JSON.stringify(data)})`);
+        assert.match(markup,/&lt; 270/);assert.doesNotMatch(markup,/99[,.]00/);
+        sector.qualified=true;data.sectorPanelAvailable=true;
+        sector.estimatedContext.metrics.xgaPer90Estimated=0;
+        markup=run(`defenseContextView(${JSON.stringify(data)})`);
+        assert.match(markup,/<td class="num">0[,.]00<\/td>/);
+    }
+});
+
+test("FUT-02 rotation differences require three groups and metric-specific observations", () => {
+    const {run}=app();
+    run('state.status={settings:{language:"pt-BR"}}');
+    const metric=average=>({average,coveredMatches:3,groupMatches:3});
+    const keys=['goalsFor','goalsAgainst','npkXgFor','npkXgAgainst','shotsFor','shotsAgainst','npkXgBalance','shotsBalance','possessionPct'];
+    const group=value=>({matches:3,opponentOverallGapAverage:null,opponentGapCoveredMatches:0,
+        metrics:Object.fromEntries(keys.map(key=>[key,metric(value)]))});
+    const data={comparisonEligible:false,groups:{continued:group(2),changed:group(1)},matches:[],coverage:{},definition:{},
+        possessionShare:{averagePct:null,coveredMatches:0,totalMatches:0,status:'unavailable'}};
+    let markup=run(`rotationAnalysisView(${JSON.stringify(data)})`);
+    let difference=markup.split('Diferença (mantidos − alterados)')[1].split('</tr>')[0];
+    assert.doesNotMatch(difference,/>1,00</);assert.match(markup,/Amostra insuficiente/);
+    data.comparisonEligible=true;
+    data.groups.continued.metrics.npkXgFor.coveredMatches=1;
+    markup=run(`rotationAnalysisView(${JSON.stringify(data)})`);
+    difference=markup.split('Diferença (mantidos − alterados)')[1].split('</tr>')[0];
+    assert.match(difference,/>1,00</);assert.match(difference,/>N\/D</);
+    assert.match(markup,/\(1\/3\)/);assert.match(markup,/não demonstra efeito causal/);
+});
+
 test("FUT-02 goalkeeper report explains overall appearances and context records in three languages", () => {
     for (const [language,total,context] of [['pt-BR','3 atuações no período','2 têm registros'],
         ['en-GB','3 appearances in the period','2 have records'],['es-ES','3 actuaciones del período','2 tienen registros']]) {

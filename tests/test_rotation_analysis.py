@@ -50,6 +50,42 @@ class RotationContinuityTests(unittest.TestCase):
                 self.conn.execute("INSERT INTO match_team_detailed_stats VALUES(?,?,?)",
                                   (export_id, index, json.dumps(stats)))
 
+    def test_comparison_requires_three_distinct_fixtures_in_each_group(self):
+        for table in ('match_player_detailed_stats', 'match_team_detailed_stats', 'match_stat_exports',
+                      'fixture_observations', 'fixtures', 'snapshots'):
+            self.conn.execute(f'DELETE FROM {table}')
+        squads = [list(range(1, 12))] * 4 + [list(range(start, start + 11)) for start in (21, 41, 61)]
+        for sequence, squad in enumerate(squads, 1):
+            day = f'2025-08-{sequence:02}'
+            self.conn.execute('INSERT INTO snapshots VALUES(?,1,1,?,?,100)', (sequence, sequence, day))
+            self.conn.execute('INSERT INTO fixtures VALUES(?,1,100,200)', (sequence,))
+            self.conn.execute('INSERT INTO fixture_observations VALUES(?,?,1,1,?,\'League\',\'Own\',\'Rival\',1,0,\'{}\')',
+                              (sequence, sequence, day))
+            self.conn.execute("INSERT INTO match_stat_exports VALUES(?,1,?,?,'linked','complete_participant_export',100,200)",
+                              (sequence, sequence, sequence))
+            for slot, player in enumerate(squad):
+                self.conn.execute('INSERT INTO match_player_detailed_stats VALUES(?,0,?,?)',
+                                  (sequence, player, json.dumps({'array_index': slot})))
+            own = {'shots': 0, 'npk_expected_goals': 1.5} if sequence == 2 else {'shots': 0}
+            for side, stats in ((0, own), (1, {'shots': 0})):
+                self.conn.execute('INSERT INTO match_team_detailed_stats VALUES(?,?,?)',
+                                  (sequence, side, json.dumps(stats)))
+        with patch('atlas.rotation_analysis.pre_match_competitive_context', return_value={'available': False}), \
+             patch('atlas.rotation_analysis.match_lineup_phases', return_value=None):
+            early = rotation_continuity(self.conn, 1, self.conn.execute('SELECT * FROM snapshots WHERE id=6').fetchone(), [1])
+            final = rotation_continuity(self.conn, 1, self.conn.execute('SELECT * FROM snapshots WHERE id=7').fetchone(), [1])
+        self.assertEqual((early['groups']['continued']['matches'], early['groups']['changed']['matches']), (3, 2))
+        self.assertFalse(early['comparisonEligible'])
+        self.assertEqual(early['comparisonStatus'], 'insufficient_group_sample')
+        self.assertEqual((final['groups']['continued']['fixtureIds'], final['groups']['changed']['fixtureIds']),
+                         ([2, 3, 4], [5, 6, 7]))
+        self.assertTrue(final['comparisonEligible'])
+        self.assertEqual(final['comparisonStatus'], 'descriptive')
+        self.assertEqual(final['groups']['continued']['metrics']['npkXgFor'],
+                         {'average': 1.5, 'coveredMatches': 1, 'groupMatches': 3})
+        self.assertEqual(final['groups']['changed']['metrics']['shotsFor']['average'], 0)
+        self.assertIsNone(final['groups']['changed']['metrics']['npkXgFor']['average'])
+
     def tearDown(self) -> None:
         self.conn.close()
 

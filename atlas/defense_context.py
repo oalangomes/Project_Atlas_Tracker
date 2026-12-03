@@ -173,7 +173,8 @@ def build_defense_context(fixtures: list[dict[str, Any]]) -> dict[str, Any]:
     sector_items = []
     for sector, data in sectors.items():
         context = _context_output(data)
-        xga_minutes = context["sample"]["xga"]["minutes"]
+        # Qualification must precede presentation rounding: 269.97 is still <270.
+        xga_minutes = data["metrics"]["xga"]["minutes"]
         qualified = xga_minutes >= 270 and context["sample"]["xga"]["fixtures"] >= 3
         sector_metrics = dict(context["metrics"])
         for sample_key, metric_key in (("xga", "xgaPer90Estimated"),
@@ -181,7 +182,8 @@ def build_defense_context(fixtures: list[dict[str, Any]]) -> dict[str, Any]:
                                        ("shotsOnTarget", "shotsOnTargetPer90Estimated"),
                                        ("cleanSheet", "cleanSheetExposurePctEstimated")):
             sample = context["sample"][sample_key]
-            if not qualified or sample["minutes"] < 270 or sample["fixtures"] < 3:
+            raw_minutes = data["knownGoalsMinutes"] if sample_key == "cleanSheet" else data["metrics"][sample_key]["minutes"]
+            if not qualified or raw_minutes < 270 or sample["fixtures"] < 3:
                 sector_metrics[metric_key] = None
         sector_items.append({"sector": sector, "playerCount": len(sector_players[sector]),
                              "qualified": qualified, "qualificationMinutes": 270,
