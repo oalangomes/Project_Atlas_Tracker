@@ -703,6 +703,67 @@ for (const route of ['transfers','loans']) {
     });
 }
 
+for (const [language,missing,unavailable,partial,partialBalance,coverage] of [
+    ['pt-BR','Sem registro','Indisponível','parcial','Saldo parcial','Taxas registradas'],
+    ['en-GB','Not recorded','Unavailable','partial','Partial balance','Fees recorded'],
+    ['es-ES','Sin registro','No disponible','parcial','Balance parcial','Importes registrados'],
+]) {
+    test(`UX-02 transfer money distinguishes absent, zero and partial fees in ${language}`,async()=>{
+        const event=(direction,fee,index)=>({direction,fee,display_name:`Movement ${index}`,source:'manual'});
+        const scenarios=[
+            {kind:'empty',own:[]},
+            {kind:'unknown',own:[event('Incoming',null,1),event('Outgoing',null,2)]},
+            {kind:'zero',own:[event('Incoming',0,1),event('Outgoing',0,2)]},
+            {kind:'partial',own:[event('Incoming',0,1),event('Incoming',null,2),event('Outgoing',50000,3)]},
+            {kind:'negative',own:[event('Incoming',2000,1),event('Outgoing',1000,2)]},
+            {kind:'one-sided',own:[event('Incoming',0,1)]},
+        ];
+        for (const scenario of scenarios) {
+            const {page,requests,run}=app();
+            run(`state.route="transfers";state.status={settings:{language:${JSON.stringify(language)}}}`);
+            const pending=run('render()');
+            requests[0].resolve({seasonOptions:[],seasonIndex:0,own:scenario.own,
+                sourceSummary:{knownFees:99,unknownFees:99}});
+            await pending;
+            const cards=[...page.innerHTML.matchAll(/<div class="card metric-card">([\s\S]*?)<\/div>/g)].map(match=>match[1]);
+            assert.equal(cards.length,3,scenario.kind);
+            const values=cards.map(card=>card.match(/<strong class="metric-value[^"]*">(.*?)<\/strong>/)[1]);
+            assert.equal(requests.length,1);
+            assert.doesNotMatch(cards.join(''),/99/,'Only displayed own movements define fee coverage');
+            for (const item of scenario.own) assert.ok(page.innerHTML.includes(item.display_name));
+            if (scenario.kind==='empty') {
+                assert.deepEqual(values,['–','–','–']);
+                assert.doesNotMatch(cards.join(''),/0\/0|€/);
+            } else if (scenario.kind==='unknown') {
+                assert.deepEqual(values,[missing,missing,unavailable]);
+                assert.doesNotMatch(cards.join(''),/€/);
+                assert.ok(cards[2].includes(`${coverage}: 0/2`));
+            } else if (scenario.kind==='partial') {
+                assert.ok(cards[0].includes(partial));
+                assert.ok(cards[2].includes(partialBalance));
+                assert.ok(cards[2].includes(`${coverage}: 2/3`));
+                assert.equal(values[0].replace(/\D/g,''),'0','A recorded zero remains known in a partial subtotal');
+                assert.equal(values[2].replace(/\D/g,''),'50000');
+                assert.ok(values[2].startsWith('+'));
+                assert.ok(page.innerHTML.includes(missing));
+            } else {
+                assert.ok(values[0].includes('€'));
+                assert.doesNotMatch(cards[2],new RegExp(partialBalance));
+                if (scenario.kind==='negative') {
+                    assert.ok(values[2].startsWith('−'));
+                    assert.equal(values[2].replace(/\D/g,''),'1000');
+                } else {
+                    assert.ok(values[2].startsWith('+'));
+                    assert.equal(values[2].replace(/\D/g,''),'0');
+                    assert.ok(cards[2].includes(`${coverage}: ${scenario.kind==='zero'?'2/2':'1/1'}`));
+                    if (scenario.kind==='one-sided') assert.equal(values[1],'–');
+                    else assert.equal(values[1].replace(/\D/g,''),'0');
+                }
+            }
+        }
+    });
+}
+
 for (const [language,scope] of [['pt-BR','histórico global visível neste corte'],
     ['en-GB','visible global history at this cutoff'],['es-ES','historial global visible en este corte']]) {
     test(`UX-02 loan totals explain visible scope in ${language}`, async () => {

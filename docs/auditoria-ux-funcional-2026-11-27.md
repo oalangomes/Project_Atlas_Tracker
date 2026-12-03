@@ -334,3 +334,52 @@ testes frontend e build TypeScript estrito com paridade do bundle.
 As respostas reais estão nos arquivos privados e ignorados pelo Git
 `artifacts/perf01-2026-12-03/isolated/ux02-{loans,transfers}-{visible,unfiltered}.json`.
 UX-02 permanece em homologação pelas demais superfícies do backlog.
+
+## UX-02 — Taxas ausentes, zero e saldo parcial · 03/12/2026
+
+A apresentação de Transferências somava taxas ausentes como zero e mostrava
+€0 nas entradas/saídas e +€0 no saldo, mesmo sem nenhuma taxa registrada.
+A API já distinguia esses estados: no corte 120 havia 16 movimentações do
+clube, com **zero taxas conhecidas e 16 ausentes**. A correção reutiliza os
+eventos apresentados de `own`; não altera detecção, fonte, taxas ou resposta
+HTTP, nem usa as contagens globais de `sourceSummary` no resumo do clube.
+
+| Evidência apresentada | Valor e estado do resumo |
+| --- | --- |
+| Nenhuma movimentação registrada | Traço e mensagem específica de ausência de entradas/saídas; saldo sem valor. Não mostra €0 nem cobertura 0/0. |
+| Movimentações com todas as taxas ausentes | `Sem registro` nas entradas/saídas e `Indisponível` no saldo, com quantidade de taxas registradas sobre o total. |
+| Taxa zero registrada | Continua conhecida: €0 na taxa/subtotal; saldo zero completo pode mostrar +€0. |
+| Parte das taxas conhecida | Subtotal identificado como parcial e cobertura explícita; `Saldo parcial` é receita conhecida menos gasto conhecido. Não recebe cor de saldo positivo confirmado. |
+| Todas as taxas conhecidas | Total e saldo assinados; zero e saldo negativo preservados. Um lado sem movimentos não impede o saldo das taxas conhecidas do outro. |
+
+Os rótulos, a cobertura, a explicação do saldo e a ausência nas células têm
+PT/EN/ES. As notas contam **movimentações**, sem presumir jogadores distintos
+quando há mais de um evento da mesma pessoa. A ordenação, as linhas, os clubes,
+o seletor de temporada e a manutenção legada em Dados permanecem existentes.
+Essa mudança não declara a tradução completa da página; os demais rótulos
+continuam na matriz de UX-01.
+
+Na instância isolada real, carreira 1/corte 120, a interface mostrou **13
+entradas · 0/13 taxas**, **três saídas · 0/3** e **saldo indisponível · 0/16**.
+As células sem taxa mostraram `Sem registro`, com console sem erros. As APIs
+dos cortes 120 e 127 foram comparadas integralmente às referências anteriores,
+mantendo os hashes canônicos
+`bd51063053a9fac6773ed32b49db923e9120ad11d72c666e435ade5a06c8d504` e
+`5e85ba7cd3f700654091535712e1568ed7886181d09d827f126cd916c5ac39c4`.
+No 127 permanecem 17 taxas ausentes. Banco e preferências de produção não
+foram alterados; não se adicionou taxa fictícia à cópia para testar a interface.
+
+Três regressões de renderização integram a resposta ao componente real, uma
+por idioma, com seis cenários cada: vazio, totalmente ausente, zeros
+registrados, parcial, saldo negativo e apenas um lado com movimentos.
+Conservam nomes/linhas e conferem cobertura sobre o universo exibido. Esses
+18 cenários usam fixtures; o acervo real dessa conferência só comprova o
+caso sem taxas. Passaram **60 testes frontend**, build TypeScript estrito,
+paridade do bundle implantado, sintaxe JavaScript e `git diff --check`.
+
+Artefatos privados: `artifacts/ux02-fees-2026-12-03/transfers-{120,127}.json`,
+`api-parity-{120,127}.json` e `artifacts/ux02-fees-tests.log`.
+A conferência em 390 px também reproduziu conteúdo de 627 px dentro da área
+de 390 px, com cartões fora do limite visível; esse ajuste fica no recorte
+responsivo de UX-01. UX-02 mantém as demais superfícies, fontes e provedores
+do backlog em homologação.

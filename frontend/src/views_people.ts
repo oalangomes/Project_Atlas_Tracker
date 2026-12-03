@@ -57,9 +57,57 @@ async function renderLoans(isCurrent: () => boolean) {
 }
 
 function transferMoneyFull(value: any): string {
+    if(value==null) return "–";
     const amount=Number(value);
     if(!Number.isFinite(amount)) return "–";
     return new Intl.NumberFormat(atlasLanguage(), {style:"currency", currency:"EUR", maximumFractionDigits:0}).format(amount);
+}
+function transferFeeLabels() {
+    const words = {
+        "pt-BR": {arrivals:"Entradas",departures:"Saídas",balance:"Saldo de transferências",partialBalance:"Saldo parcial",
+            partial:"parcial",movement:"movimentação",movements:"movimentações",recorded:"Taxas registradas",
+            missing:"Sem registro",unavailable:"Indisponível",noArrivals:"Nenhuma entrada registrada.",
+            noDepartures:"Nenhuma saída registrada.",noMovements:"Nenhuma movimentação registrada.",
+            balanceRule:"Receitas menos gastos",partialRule:"Receitas conhecidas menos gastos conhecidos",
+            note:"Os totais usam apenas taxas registradas. Movimentações sem taxa continuam na contagem. O saldo parcial é a diferença entre receitas e gastos conhecidos."},
+        "en-GB": {arrivals:"Arrivals",departures:"Departures",balance:"Transfer balance",partialBalance:"Partial balance",
+            partial:"partial",movement:"movement",movements:"movements",recorded:"Fees recorded",
+            missing:"Not recorded",unavailable:"Unavailable",noArrivals:"No arrivals recorded.",
+            noDepartures:"No departures recorded.",noMovements:"No movements recorded.",
+            balanceRule:"Income minus spending",partialRule:"Known income minus known spending",
+            note:"Totals use recorded fees only. Movements without a fee remain in the count. The partial balance is the difference between known income and spending."},
+        "es-ES": {arrivals:"Llegadas",departures:"Salidas",balance:"Balance de traspasos",partialBalance:"Balance parcial",
+            partial:"parcial",movement:"movimiento",movements:"movimientos",recorded:"Importes registrados",
+            missing:"Sin registro",unavailable:"No disponible",noArrivals:"No hay llegadas registradas.",
+            noDepartures:"No hay salidas registradas.",noMovements:"No hay movimientos registrados.",
+            balanceRule:"Ingresos menos gastos",partialRule:"Ingresos conocidos menos gastos conocidos",
+            note:"Los totales solo usan importes registrados. Los movimientos sin importe permanecen en el recuento. El balance parcial es la diferencia entre ingresos y gastos conocidos."},
+    };
+    const language = atlasLanguage();
+    return words[language === "en-GB" || language === "es-ES" ? language : "pt-BR"];
+}
+function transferFeeMetrics(incoming: JsonRecord[], outgoing: JsonRecord[]): string {
+    const words = transferFeeLabels();
+    const summarize = (items: JsonRecord[]) => {
+        const known = items.filter(item => item.fee != null);
+        return {count:items.length,known:known.length,total:known.reduce((sum,item)=>sum+(Number(item.fee)||0),0)};
+    };
+    const arrivals = summarize(incoming), departures = summarize(outgoing);
+    const coverage = (known: number, count: number) => `${words.recorded}: ${num(known)}/${num(count)}`;
+    const side = (label: string, fees: ReturnType<typeof summarize>, empty: string, tone: string) => {
+        const partial = fees.known > 0 && fees.known < fees.count;
+        const value = fees.count === 0 ? "–" : fees.known === 0 ? words.missing : transferMoneyFull(fees.total);
+        const note = fees.count === 0 ? empty :
+            `${num(fees.count)} ${fees.count === 1 ? words.movement : words.movements} · ${coverage(fees.known,fees.count)}`;
+        return metric(`${label}${partial ? ` · ${words.partial}` : ""}`,value,note,fees.known ? tone : "");
+    };
+    const known = arrivals.known + departures.known, count = arrivals.count + departures.count;
+    const partial = known > 0 && known < count, balance = departures.total - arrivals.total;
+    const value = count === 0 ? "–" : known === 0 ? words.unavailable :
+        `${balance >= 0 ? "+" : "−"}${transferMoneyFull(Math.abs(balance))}`;
+    const note = count === 0 ? words.noMovements : known === 0 ? coverage(known,count) :
+        `${partial ? words.partialRule : words.balanceRule} · ${coverage(known,count)}`;
+    return `<div class="grid metrics transfer-history-metrics">${side(words.arrivals,arrivals,words.noArrivals,"blue")}${side(words.departures,departures,words.noDepartures,"green")}${metric(partial ? words.partialBalance : words.balance,value,note,known === 0 ? "" : partial ? "blue" : balance >= 0 ? "green" : "amber")}</div>`;
 }
 function transferCalendarDisplay(value: any): string {
     const text=String(value||""); const match=text.match(/^(\d{2})-(\d{2})$/);
@@ -81,12 +129,10 @@ async function renderLegacyTransfers(isCurrent: () => boolean): Promise<string> 
     if (!isCurrent()) return "";
     state.movementSeasonIndex=Number(d.seasonIndex);
     const incoming=(d.own||[]).filter((t:any)=>t.direction==="Incoming"), outgoing=(d.own||[]).filter((t:any)=>t.direction==="Outgoing");
-    const feeSum=(rows:any[])=>rows.reduce((sum:number,t:any)=>sum+(t.fee==null?0:Number(t.fee)||0),0);
-    const incomingFees=feeSum(incoming), outgoingFees=feeSum(outgoing), balance=outgoingFees-incomingFees;
-    const unknownIncoming=incoming.filter((t:any)=>t.fee==null).length, unknownOutgoing=outgoing.filter((t:any)=>t.fee==null).length;
-    const rows=(items:any[])=>items.map((t:any)=>`<tr><td>${transferPlayerCell(t)}</td><td>${transferClub(t.from_team_ea_id,t.from_team_name,t.fromIdentity)}</td><td class="center transfer-arrow" aria-label="moves to">→</td><td>${transferClub(t.to_team_ea_id,t.to_team_name,t.toIdentity)}</td><td>${t.date?dateText(t.date):"–"}</td><td class="num" data-sort="${t.fee==null?-1:Number(t.fee)||0}"><strong class="transfer-fee" title="${esc(t.source_label||"Historical fee")}">${t.fee==null?"unknown":transferMoneyFull(t.fee)}</strong></td><td>${movementSourceBadge(t)}</td></tr>`);
+    const words = transferFeeLabels();
+    const rows=(items:any[])=>items.map((t:any)=>`<tr><td>${transferPlayerCell(t)}</td><td>${transferClub(t.from_team_ea_id,t.from_team_name,t.fromIdentity)}</td><td class="center transfer-arrow" aria-label="moves to">→</td><td>${transferClub(t.to_team_ea_id,t.to_team_name,t.toIdentity)}</td><td>${t.date?dateText(t.date):"–"}</td><td class="num" data-sort="${t.fee==null?-1:Number(t.fee)||0}"><strong class="transfer-fee" title="${esc(t.source_label||"Historical fee")}">${t.fee==null?words.missing:transferMoneyFull(t.fee)}</strong></td><td>${movementSourceBadge(t)}</td></tr>`);
     const movementTable=(title:string,items:any[],empty:string)=>`<section class="card transfer-history-section"><header class="card-header"><div><h2>${title}</h2><span>${num(items.length)} movements</span></div></header>${items.length?table([{label:"Player"},{label:"From"},{label:"",cls:"center"},{label:"To"},{label:"Date"},{label:"Fee",cls:"num"},{label:"Source"}],rows(items)):`<div class="card-body muted">${empty}</div>`}</section>`;
-    const output=`<div class="page-filter-bar">${seasonPicker(d.seasonOptions,d.seasonIndex,"data-movement-season")}</div><div class="grid metrics transfer-history-metrics">${metric("Arrivals",transferMoneyFull(incomingFees),`${num(incoming.length)} players${unknownIncoming?` · ${num(unknownIncoming)} fees unknown`:""}`,"blue")}${metric("Departures",transferMoneyFull(outgoingFees),`${num(outgoing.length)} players${unknownOutgoing?` · ${num(unknownOutgoing)} fees unknown`:""}`,"green")}${metric("Transfer balance",`${balance>=0?"+":"−"}${transferMoneyFull(Math.abs(balance))}`,"Departures minus Arrivals",balance>=0?"green":"amber")}</div><div class="grid transfer-history-split">${movementTable("Arrivals",incoming,"No arrivals this season.")}${movementTable("Departures",outgoing,"No departures this season.")}</div><div class="data-note">Totals include all known fees. Movements without a recorded fee remain in the player count but not in the monetary total.</div>`;
+    const output=`<div class="page-filter-bar">${seasonPicker(d.seasonOptions,d.seasonIndex,"data-movement-season")}</div>${transferFeeMetrics(incoming,outgoing)}<div class="grid transfer-history-split">${movementTable(words.arrivals,incoming,words.noArrivals)}${movementTable(words.departures,outgoing,words.noDepartures)}</div><div class="data-note">${words.note}</div>`;
     return output;
 }
 
