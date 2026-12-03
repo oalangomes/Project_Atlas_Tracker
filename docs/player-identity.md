@@ -57,6 +57,46 @@ apagar a carreira. Esta proteção não migra a chave técnica `entities`.
 Um consumidor novo que atravesse snapshots deve aplicar a mesma resolução,
 em vez de assumir identidade estável por `ea_player_id` ou `entity_id`.
 
+## Estimativas derivadas e recálculo
+
+`PlayerDynamicsService` também separa identidades: a nova pessoa não recebe o
+delta anterior, lesão ou recuperação do antigo ocupante do ID. Evidências de
+partidas e minutos anteriores ao período da nova identidade ficam fora do
+cálculo. O estado seguinte da mesma pessoa pode usar o delta já corrigido.
+Valor de mercado e salário estimado são calculados por `PlayerFinanceService`
+a partir desse estado; não existe um segundo cache persistido de valores a
+apagar. Salários importados de contratos continuam sendo observações.
+
+Os estados corrigidos guardam `identity` e
+`identityVersion=recycled-player-estimates-v1` em `breakdown_json`. O cache de
+desempenho detecta estados reciclados sem essa revisão e refaz apenas essas
+linhas, em ordem cronológica. O identificador global e as sementes do modelo
+permanecem iguais, preservando as estimativas dos outros jogadores.
+
+Para revisar todos os estados persistidos afetados de uma carreira:
+
+```powershell
+python scripts/recalculate_reused_estimates.py --database "CAMINHO_DO_BANCO_ATIVO" --career-id 1
+```
+
+A prévia é somente leitura. Para aplicar, encerrar o Atlas e repetir com
+`--apply`. O script salva primeiro um JSON com todas as colunas dos registros
+originais em `artifacts/player-identity-repair/`, valida essa cópia e executa o
+recálculo em uma única transação. Triggers temporários restringem os pares
+snapshot/jogador permitidos; um authorizer impede alterações em outras tabelas
+de dados. Uma tentativa fora do escopo ou identidade divergente causa rollback.
+Também recusa sobrescrever registros que mudaram desde a prévia. A cópia JSON
+é uma recuperação dos registros alterados, não um backup integral do banco.
+
+Esse recálculo usa as entradas contextuais já existentes no corte. Não gera
+temporadas, ligas ou estatísticas mundiais para preencher caches históricos
+ausentes. No ARGILA auditado, os 17 IDs reciclados não tinham linhas em
+`atlas_simulated_player_stats`; o recálculo necessário era dos estados de
+desempenho e condição. O JSON de resultado informa quais valores numéricos
+mudaram e quais foram recalculados sem mudança; repetir a prévia após a
+correção deve retornar zero pendências. Reiniciar o Atlas carrega a proteção
+para os próximos snapshots.
+
 ## Evidência e verificação
 
 Em 02/12/2026, consulta somente leitura ao workspace ARGILA, carreira 1,
@@ -71,13 +111,34 @@ atributos no próprio snapshot 127, com delta ausente. Consultar o corte 56
 continuou retornando Gabriel e seus checkpoints históricos. Foi uma execução
 direta do código novo, sem reiniciar ou alterar o servidor em execução.
 
+No recálculo autorizado em seguida, foram corrigidos 522 registros persistidos
+de 17 IDs reutilizados, em 68 snapshots: 57 registros tiveram mudança numérica
+e os demais mantiveram os números após novo cálculo. A operação levou 612,413 s
+e salvou todas as linhas anteriores em
+`artifacts/player-identity-repair/reused-estimates-20261202T225815547352Z-before.json`.
+O authorizer e os guards limitaram as escritas à tabela de estados derivados
+e aos pares previamente listados. A auditoria posterior conferiu as identidades
+dos 522 registros e encontrou zero pendências. Os primeiros estados de novas
+identidades não tinham `previousDelta` herdado.
+
+O Atlas foi reiniciado no workspace ARGILA e as APIs da Base e do perfil de
+Raúl foram conferidas no servidor atualizado, incluindo a identidade do estado
+usado pelo cálculo financeiro. As avaliações dos 11 jovens atuais também foram
+recalculadas: valores de mercado e salários arredondados permaneceram iguais.
+O comparativo completo fica em `artifacts/player-identity-repair/verification.json`
+e o resultado por registro em
+`artifacts/player-identity-repair/reused-estimates-20261202T225815547352Z-result.json`.
+Na árvore verificada, a suíte completa passou com 340 testes.
+
 Regressões executáveis:
 
 ```powershell
-python -m unittest tests.test_player_identity tests.test_youth_development_report tests.test_youth_development_plans tests.test_player_attribute_reports tests.test_monthly_reports -q
+python -m unittest tests.test_reused_estimate_repair tests.test_player_identity tests.test_squad_finance tests.test_youth_development_report tests.test_youth_development_plans tests.test_player_attribute_reports tests.test_monthly_reports -q
 ```
 
 Os testes usam dados isolados: troca de pessoa, homônimos, campos ausentes,
 ausência intermediária, acentos, corte anterior/importações no mesmo dia,
-perfil e estatísticas, atributos, relatórios e proteção do plano manual.
+perfil e estatísticas, atributos, relatórios, proteção do plano manual, recálculo
+sem herdar lesão/delta, cadeia temporal corrigida, idempotência, preservação de
+jogadores alheios, cópia de recuperação e rollback em escrita fora do escopo.
 Após atualizar o código, reiniciar o processo do Atlas carrega as novas regras.

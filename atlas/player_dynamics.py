@@ -15,9 +15,11 @@ from .media_utils import season_start_from_date
 from .server_utils import age_on_date, as_int, parse_raw
 from .team_strength import live_squad_strength
 from .world_simulation import WorldSimulationService
+from .player_identity import compatible_player_record, player_identities
 
 MODEL_ID = "atlas-dynamic-performance-v12"
 NOISE_SEED_ID = "atlas-dynamic-performance-v3"  # preserve established career trajectories
+IDENTITY_VERSION = "recycled-player-estimates-v1"
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -226,7 +228,8 @@ class PlayerDynamicsService:
         return _clamp(usage, 0.02, 0.92)
 
     @staticmethod
-    def _managed_minute_usage(conn: sqlite3.Connection, snapshot_id: int, player_id: int) -> dict[str, Any] | None:
+    def _managed_minute_usage(conn: sqlite3.Connection, snapshot_id: int, player_id: int,
+                              *, since_date: str = "") -> dict[str, Any] | None:
         """Return observed all-competition minute share for the managed team.
 
         Match-rating history has one row per player appearance. Counting all
@@ -237,18 +240,18 @@ class PlayerDynamicsService:
 
         covered = conn.execute(
             "SELECT COUNT(DISTINCT COALESCE(NULLIF(fixture_key,''),NULLIF(date,''))) "
-            "FROM player_match_performances WHERE snapshot_id=? "
+            "FROM player_match_performances WHERE snapshot_id=? AND COALESCE(date,'')>=? "
             "AND COALESCE(NULLIF(fixture_key,''),NULLIF(date,'')) IS NOT NULL",
-            (snapshot_id,),
+            (snapshot_id, since_date),
         ).fetchone()[0]
         match_count = int(covered or 0)
         if match_count <= 0:
             return None
         rows = conn.execute(
             "SELECT COALESCE(NULLIF(fixture_key,''),NULLIF(date,'')) match_key,MAX(COALESCE(minutes_played,0)) minutes "
-            "FROM player_match_performances WHERE snapshot_id=? AND player_ea_id=? "
+            "FROM player_match_performances WHERE snapshot_id=? AND player_ea_id=? AND COALESCE(date,'')>=? "
             "AND COALESCE(NULLIF(fixture_key,''),NULLIF(date,'')) IS NOT NULL GROUP BY match_key",
-            (snapshot_id, player_id),
+            (snapshot_id, player_id, since_date),
         ).fetchall()
         minutes = sum(max(0, min(90, as_int(row["minutes"]) or 0)) for row in rows)
         appearances = sum(1 for row in rows if (as_int(row["minutes"]) or 0) > 0)
@@ -407,18 +410,25 @@ class PlayerDynamicsService:
         return result
 
     @staticmethod
-    def _detailed_match_evidence(conn: sqlite3.Connection, career_id: int, season_index: int) -> dict[int, dict[str, Any]]:
+    def _detailed_match_evidence(conn: sqlite3.Connection, career_id: int, season_index: int,
+                                 *, identities: dict | None = None) -> dict[int, dict[str, Any]]:
         rows = conn.execute(
-            """SELECT mpds.player_ea_id,mse.fixture_id,mpds.minutes_played,mpds.game_rating,mpds.stats_json
+            """SELECT mpds.player_ea_id,mse.fixture_id,mse.snapshot_id,fo.date,
+                      mpds.minutes_played,mpds.game_rating,mpds.stats_json
                FROM match_player_detailed_stats mpds
                JOIN match_stat_exports mse ON mse.id=mpds.export_id
                JOIN snapshots s ON s.id=mse.snapshot_id
+               LEFT JOIN fixture_observations fo ON fo.snapshot_id=mse.snapshot_id AND fo.fixture_id=mse.fixture_id
                WHERE mse.career_id=? AND s.season_index=? AND mse.superseded_by_export_id IS NULL""",
             (career_id, season_index),
         ).fetchall()
         grouped: dict[int, dict[str, Any]] = {}
         for row in rows:
             pid = int(row["player_ea_id"])
+            identity = (identities or {}).get(pid)
+            if identity and identity.reused and (not identity.includes(row["snapshot_id"])
+                                                  or (row["date"] or "") < identity.start_date):
+                continue
             item = grouped.setdefault(pid, {"fixtures": set(), "minutes": 0, "ratings": [], "npkXg": 0.0, "xA": 0.0})
             item["fixtures"].add(int(row["fixture_id"]))
             minutes = max(0, min(130, as_int(row["minutes_played"]) or 0))
@@ -593,8 +603,37 @@ class PlayerDynamicsService:
             return ["Passing", "Ball control", "Reactions"] if not _is_wide(position) else ["Pace", "Dribbling", "Crossing"]
         return ["Finishing", "Positioning", "Pace"]
 
-    def ensure_snapshot(self, snapshot_id: int) -> None:
-        self.world.ensure_snapshot(snapshot_id)
+    @staticmethod
+    def _academy_identities(conn: sqlite3.Connection, snapshot: Any) -> dict:
+        ids = [row[0] for row in conn.execute(
+            """SELECT DISTINCT y.player_ea_id FROM youth_player_states y JOIN snapshots s ON s.id=y.snapshot_id
+               WHERE s.career_id=? AND s.import_sequence<=?""",
+            (snapshot["career_id"], snapshot["import_sequence"]))]
+        return player_identities(conn, snapshot, ids)
+
+    @staticmethod
+    def _pending_identity_estimates(conn: sqlite3.Connection, snapshot_id: int, identities: dict) -> set[int]:
+        reused = {pid: person for pid, person in identities.items()
+                  if person.reused and person.includes(snapshot_id)}
+        if not reused:
+            return set()
+        rows = {row["player_ea_id"]: parse_raw(row["breakdown_json"]) for row in conn.execute(
+            """SELECT player_ea_id,breakdown_json FROM player_dynamic_states
+               WHERE snapshot_id=? AND player_ea_id IN (SELECT value FROM json_each(?))""",
+            (snapshot_id, json.dumps(list(reused))))}
+        # A youth-only observation has no derived player state to regenerate.
+        return {pid for pid, raw in rows.items()
+                if raw.get("identityVersion") != IDENTITY_VERSION
+                or (raw.get("identity") or {}).get("key") != reused[pid].key}
+
+    def ensure_snapshot(self, snapshot_id: int, *, recalculate_ids: Iterable[int] | None = None) -> None:
+        requested = None if recalculate_ids is None else set(int(pid) for pid in recalculate_ids)
+        if requested == set():
+            return
+        # An explicit identity repair reuses existing contextual inputs. It must
+        # not regenerate world leagues or unrelated player simulations.
+        if requested is None:
+            self.world.ensure_snapshot(snapshot_id)
         # Generate the previous snapshot first so smoothing is deterministic and does
         # not depend on which profile the user opened first.
         previous_id = None
@@ -602,13 +641,19 @@ class PlayerDynamicsService:
             current = probe.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             if not current:
                 raise ValueError("Snapshot not found.")
+            identities = self._academy_identities(probe, current)
             current_count = probe.execute(
                 "SELECT COUNT(*) FROM player_dynamic_states WHERE snapshot_id=? AND model_version=?",
                 (snapshot_id, MODEL_ID),
             ).fetchone()[0]
             player_count = probe.execute("SELECT COUNT(*) FROM player_states WHERE snapshot_id=?", (snapshot_id,)).fetchone()[0]
             if current_count == player_count and player_count > 0:
-                return
+                pending = self._pending_identity_estimates(probe, snapshot_id, identities)
+                if requested is None and not pending:
+                    return
+                targets = requested if requested is not None else pending
+            else:
+                targets = requested
             current_season = season_start_from_date(str(current["career_date"] or ""))
             candidates = probe.execute(
                 "SELECT id,career_date FROM snapshots WHERE career_id=? AND import_sequence<? ORDER BY import_sequence DESC",
@@ -617,7 +662,17 @@ class PlayerDynamicsService:
             previous = next((row for row in candidates if season_start_from_date(str(row["career_date"] or "")) == current_season), None)
             previous_id = int(previous["id"]) if previous else None
         if previous_id is not None:
-            self.ensure_snapshot(previous_id)
+            if targets is None:
+                self.ensure_snapshot(previous_id)
+            else:
+                with self.database.connect() as probe:
+                    previous_snapshot = probe.execute('SELECT * FROM snapshots WHERE id=?', (previous_id,)).fetchone()
+                    previous_identities = self._academy_identities(probe, previous_snapshot)
+                    previous_pending = self._pending_identity_estimates(probe, previous_id, previous_identities)
+                    previous_pending &= {pid for pid in targets
+                                         if pid in identities and identities[pid].includes(previous_id)}
+                if previous_pending:
+                    self.ensure_snapshot(previous_id, recalculate_ids=previous_pending)
 
         with self.database.transaction() as conn:
             snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
@@ -629,7 +684,10 @@ class PlayerDynamicsService:
             ).fetchone()[0]
             player_count = conn.execute("SELECT COUNT(*) FROM player_states WHERE snapshot_id=?", (snapshot_id,)).fetchone()[0]
             if existing == player_count and player_count > 0:
-                return
+                pending = self._pending_identity_estimates(conn, snapshot_id, identities)
+                if requested is None and not pending:
+                    return
+                targets = requested if requested is not None else pending
 
             players = [dict(row) for row in conn.execute("SELECT * FROM player_states WHERE snapshot_id=?", (snapshot_id,)).fetchall()]
             rosters = {int(row["player_ea_id"]): dict(row) for row in conn.execute("SELECT * FROM roster_states WHERE snapshot_id=?", (snapshot_id,)).fetchall()}
@@ -654,6 +712,7 @@ class PlayerDynamicsService:
             previous_states: dict[int, dict[str, Any]] = {}
             previous_morale_scores: dict[int, float] = {}
             previous_rosters: dict[int, dict[str, Any]] = {}
+            previous_people: dict[int, dict[str, Any]] = {}
             days_since_previous: int | None = None
             if previous_id is not None:
                 previous_snapshot = conn.execute("SELECT career_date FROM snapshots WHERE id=?", (previous_id,)).fetchone()
@@ -667,7 +726,10 @@ class PlayerDynamicsService:
                     for row in conn.execute("SELECT * FROM roster_states WHERE snapshot_id=?", (previous_id,)).fetchall()
                 }
                 for row in conn.execute(
-                    "SELECT player_ea_id,dynamic_delta,breakdown_json FROM player_dynamic_states WHERE snapshot_id=? AND model_version=?",
+                    """SELECT ds.player_ea_id,ds.dynamic_delta,ds.breakdown_json,p.display_name,p.nationality_id,p.raw_json
+                       FROM player_dynamic_states ds JOIN player_states p
+                         ON p.snapshot_id=ds.snapshot_id AND p.ea_player_id=ds.player_ea_id
+                       WHERE ds.snapshot_id=? AND ds.model_version=?""",
                     (previous_id, MODEL_ID),
                 ).fetchall():
                     try:
@@ -678,6 +740,7 @@ class PlayerDynamicsService:
                         "delta": float(row["dynamic_delta"]),
                         "breakdown": previous_breakdown,
                     }
+                    previous_people[int(row["player_ea_id"])] = dict(row)
                 previous_morale_scores = {}
 
             now = str(snapshot["imported_at"] or "")
@@ -693,13 +756,25 @@ class PlayerDynamicsService:
             managed_match_rows = self._managed_match_rows(conn, snapshot_id, reconstructed)
             detailed_evidence = self._detailed_match_evidence(
                 conn, int(snapshot["career_id"]), int(snapshot["season_index"]),
+                identities=identities,
             )
+            target_teams = {as_int(p.get("team_ea_id")) for p in players
+                            if targets is None or p["ea_player_id"] in targets}
             live_team_overalls = {
                 team_id: live_squad_strength(conn, snapshot_id, team_id)["average"]
-                for team_id in teams
+                for team_id in teams if team_id in target_teams
             }
             for player in players:
                 player_id = int(player["ea_player_id"])
+                if targets is not None and player_id not in targets:
+                    continue
+                identity = identities.get(player_id)
+                if ((identity and not identity.includes(previous_id))
+                        or (player_id in previous_people
+                            and not compatible_player_record(previous_people[player_id], player))):
+                    previous_states.pop(player_id, None)
+                    previous_rosters.pop(player_id, None)
+                    previous_morale_scores.pop(player_id, None)
                 team_id = as_int(player.get("team_ea_id"))
                 team = teams.get(team_id) if team_id is not None else None
                 league_id = as_int((team or {}).get("league_ea_id"))
@@ -737,7 +812,8 @@ class PlayerDynamicsService:
                     confidence = 0.52 if team_id is not None and league_id is not None else 0.34
                 confidence = _clamp(confidence + scouting_confidence_boost, 0.25, 0.98)
                 minute_usage = (
-                    self._managed_minute_usage(conn, snapshot_id, player_id)
+                    self._managed_minute_usage(conn, snapshot_id, player_id,
+                                               since_date=identity.start_date if identity and identity.reused else "")
                     if managed_team_id is not None and team_id == managed_team_id else None
                 )
                 usage = (
@@ -776,6 +852,8 @@ class PlayerDynamicsService:
                     }
                     confidence = _clamp(confidence + sample * .05, 0.25, 0.99)
                 recent_matches = managed_match_rows.get(player_id, []) if managed_team_id is not None and team_id == managed_team_id else []
+                if identity and identity.reused:
+                    recent_matches = [m for m in recent_matches if (m.get("date") or "") >= identity.start_date]
                 recent_score, recent_detail = self._match_window_score(recent_matches[:5], profile)
                 previous_window_score, previous_window_detail = self._match_window_score(recent_matches[5:10], profile)
                 if recent_score is None:
@@ -947,6 +1025,8 @@ class PlayerDynamicsService:
                         if performance_source == "simulated" else "Season statistics from the snapshot."
                     ),
                 }
+                if identity:
+                    breakdown.update({"identity": identity.public(), "identityVersion": IDENTITY_VERSION})
                 stored_stats = stats
                 if stats_are_private_proxy:
                     # The dynamic model may need a deterministic performance proxy
