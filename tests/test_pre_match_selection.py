@@ -90,3 +90,34 @@ class PreMatchSelectionTests(unittest.TestCase):
             cached = get_commission_report(conn, 1, 7, "next_match", fixture_id=10)
             self.assertTrue(cached["cached"])
             self.assertEqual(provider.call_count, 2)
+
+    def test_no_minutes_has_no_rotation_advantage_over_full_observed_load(self):
+        squad = lineup_evidence()
+        squad[-1].update(recent_rated_appearances=0, recent_rated_minutes=0, recent_average_rating=None,
+                         recorded_minutes_last_team_games=None)
+        unknown = suggest_lineup(squad, match_evidence(days_until_following_game=3))
+        squad[-1]['recorded_minutes_last_team_games'] = 410
+        observed = suggest_lineup(squad, match_evidence(days_until_following_game=3))
+        self.assertEqual([p['player_ea_id'] for p in unknown['players']],
+                         [p['player_ea_id'] for p in observed['players']])
+
+    def test_insufficient_or_incompatible_squad_has_no_suggestion(self):
+        self.assertIsNone(suggest_lineup(lineup_evidence()[:10], match_evidence()))
+        squad = lineup_evidence()
+        squad[0]['position'] = 'ST'
+        self.assertIsNone(suggest_lineup(squad, match_evidence()))
+
+    def test_form_threshold_and_top_six_boundary_remain_explicit(self):
+        squad = lineup_evidence()
+        picks = [{'player_ea_id': n, 'reason': 'recent_form'} for n in range(1, 12)]
+        picks[9]['player_ea_id'] = 12
+        formation = {'shape': '4-3-3', 'approach': 'balanced', 'players': picks}
+        squad[-1].update(recent_rated_appearances=3, recent_rated_minutes=179)
+        self.assertEqual(validate_lineup(formation, squad, ['4-3-3'])['players'][9]['reason'], 'position')
+        squad[-1]['recent_rated_minutes'] = 180
+        self.assertEqual(validate_lineup(formation, squad, ['4-3-3'])['players'][9]['reason'], 'recent_form')
+        self.assertEqual(_match_approach(match_evidence(own_rank=6, opponent_rank=6)),
+                         ('continuity', 'top_six_match'))
+        self.assertEqual(_match_approach(match_evidence(own_rank=6, opponent_rank=7)), ('balanced', 'standard'))
+        self.assertEqual(_match_approach(match_evidence(own_rank=1, opponent_rank=1, league_calendar_order=None)),
+                         ('balanced', 'standard'))

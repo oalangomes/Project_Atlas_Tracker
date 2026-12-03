@@ -44,6 +44,61 @@ Em **Preparar o XI**, o Atlas calcula a sugestão mesmo com a IA desligada. A es
 
 O cálculo combina encaixe de posição, GER, nota média ponderada por minutos e XI gravado. A forma pesa a partir de três atuações somando pelo menos 180 minutos com nota, nas últimas cinco atuações registradas do atleta. A carga usa a minutagem registrada nos últimos cinco jogos do clube. A falta de minutos registrados não dá vantagem de rotação. As indicações de banco ou reserva no XI sugerido incluem a evidência individual. Quando a justificativa é carga ou forma comparável, a ficha aponta o titular de referência da posição.
 
+O calendário anterior ao jogo escolhido inclui compromissos ainda agendados
+conhecidos naquele corte. Assim, abrir um jogo mais distante não ignora as
+partidas previstas entre o corte e esse jogo. Os compromissos mostram Agendado,
+Concluído ou resultado indisponível no corte, em PT/EN/ES. Esse calendário não
+projeta atuações: forma, notas e minutos continuam restritos aos jogos concluídos
+observados até a data da carreira. Um registro inconsistente de conclusão com
+data posterior ao corte não fornece minutos nem jogo anterior concluído.
+
+#### Aceite de FUT-01 · 03/12/2026
+
+Na cópia isolada ARGILA, carreira 1, corte 120 (29/03/2026, opção `#2`),
+foi reproduzido um erro ao abrir Plymouth–Exeter de 21/04: o jogo anterior era
+Bradford de 28/03, com intervalo de 24 dias, apesar de Wimbledon em 18/04 já
+constar como agendado. O cálculo agora usa esse compromisso de 18/04, com três
+dias de intervalo. A correção afeta a orientação de rotação; não cria partidas
+disputadas, forma ou carga futura.
+
+| Pré-jogo no corte 120 | Anterior / seguinte conhecidos | Critério conferido |
+| --- | --- | --- |
+| Bolton, 01/04, liga | Bradford concluído em 28/03 (4 dias) / Sunderland agendado em 05/04 (4 dias) | G6: posições verificáveis 1 e 6; continuidade |
+| Sunderland, 05/04, FA Cup | Bolton agendado em 01/04 (4 dias) / Luton agendado em 12/04 (7 dias) | Copa eliminatória; continuidade |
+| Exeter, 21/04, liga | Wimbledon agendado em 18/04 (3 dias) / Port Vale agendado em 25/04 (4 dias) | Intervalo curto; rotação, antes `standard` |
+
+Para cada um dos três jogos, uma reconstrução independente desde o calendário
+e `player_match_performances` conferiu os **32 atletas**: minutos nos cinco jogos
+do clube, atuações com minutos, cinco atuações individuais mais recentes, notas
+e minutos elegíveis para a média ponderada. As evidências do elenco permaneceram
+iguais antes/depois; os XIs de Bolton e Sunderland também. As três sugestões
+têm 11 IDs únicos, nas vagas e posições permitidas. Não houve contradições
+explícitas de identidade nas linhas consultadas contra os atletas desse corte;
+isso não prova identidade universal de IDs EA reciclados.
+
+As três respostas HTTP coincidiram com a validação direta das fontes e o mesmo
+corte. No navegador real, os jogos, intervalos, estados e critérios acima foram
+conferidos; a tabela do XI de Bolton e Exeter teve 12 linhas DOM incluindo o
+cabeçalho. O botão Revisar escalação com IA permaneceu separado e não foi
+acionado. Voltar conservou o corte e a agenda; console sem erros. Não foi
+executada nova revisão por modelo ou alterada configuração de produção.
+
+Seis regressões Python novas cobrem fonte legada/view de resultado, corte e
+carreira, jogos não realizados, time diferente, nota ausente/inválida,
+posição sem proveniência, limiar de três atuações/180 minutos, G6, elenco
+insuficiente/incompatível e ausência de vantagem por minutagem desconhecida.
+A revisão por IA com IDs válidos/inválidos e cache continua coberta pelo teste
+existente com provedor simulado; não representa rodada real. Uma regressão de
+renderização verifica os estados e a explicação de ausência de projeção em
+PT/EN/ES. Passaram 406 testes Windows, 400 Linux com seis skips esperados,
+53 frontend e build TypeScript estrito/paridade do bundle.
+
+As evidências privadas ficam em
+`artifacts/fut01-2026-12-03/{before,after,api-validation}.json` e
+`frontend-tests.txt`. FUT-01 sai da fila neste recorte. Disponibilidade física,
+minutos futuros e resultado esportivo do XI continuam sem previsão; UX-01/02
+e SEG-02 mantêm seus próprios gates de interface e provedor.
+
 O botão **Revisar escalação com IA** usa o mesmo recorte e a sugestão inicial como referência. A revisão precisa trazer 11 IDs distintos do elenco em vagas compatíveis. A interface mostra os números do banco do Atlas, com o modelo separado do XI calculado. A sugestão é para consulta. As alterações de escalação e a checagem de disponibilidade acontecem no FC26.
 
 A regra de comparar a mesma vaga com amostra suficiente foi inspirada em `gerar_contexto_tatico_funcional.py` do Sheffield Hub. O leitor `fc26_match_context.py` do Hub identifica rodada e fase a partir de partidas já concluídas. O pré-jogo do Atlas usa somente os campos ligados ao jogo futuro. [Regressões da escalação](../tests/test_pre_match_selection.py)

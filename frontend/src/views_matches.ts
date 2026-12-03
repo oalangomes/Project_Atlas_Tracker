@@ -245,7 +245,7 @@ function lineupLabels() {
             domestic_knockout_cup: "Copa eliminatória",
             short_interval: "Até três dias entre os jogos do calendário", standard: "Forma recente, posição e XI gravado",
             sample: "Minutos nos últimos jogos do clube. A nota pondera até cinco atuações próprias, com pelo menos três jogos e 180 minutos com nota para influenciar a escolha.",
-            scope: "Sugestão para avaliar antes do jogo. Confira a disponibilidade no FC26.",
+            scope: "Sugestão para o calendário conhecido neste corte. Minutos e forma não projetam jogos ainda não realizados. Confira a disponibilidade no FC26.",
         },
         "en-GB": {
             atlas: "Atlas suggested XI", ai: "AI-reviewed XI", review: "Review line-up with AI",
@@ -259,7 +259,7 @@ function lineupLabels() {
             domestic_knockout_cup: "Knockout cup",
             short_interval: "Up to three days between fixtures", standard: "Recent form, positions and saved XI",
             sample: "Minutes in the club's latest games. Ratings weight up to five individual appearances, with at least three games and 180 rated minutes to influence selection.",
-            scope: "A suggestion for the upcoming fixture. Check availability in FC26.",
+            scope: "A suggestion for the calendar known at this cutoff. Minutes and form do not project unplayed games. Check availability in FC26.",
         },
         "es-ES": {
             atlas: "Once sugerido por Atlas", ai: "Once revisado por la IA", review: "Revisar alineación con IA",
@@ -273,7 +273,7 @@ function lineupLabels() {
             domestic_knockout_cup: "Copa eliminatoria",
             short_interval: "Hasta tres días entre partidos", standard: "Forma reciente, posición y once guardado",
             sample: "Minutos en los últimos partidos del club. La nota pondera hasta cinco actuaciones, con un mínimo de tres partidos y 180 minutos con nota para influir en la selección.",
-            scope: "Sugerencia para el próximo partido. Comprueba la disponibilidad en FC26.",
+            scope: "Sugerencia para el calendario conocido en este corte. Los minutos y la forma no proyectan partidos aún no jugados. Comprueba la disponibilidad en FC26.",
         },
     };
     return translations[atlasLanguage() as keyof typeof translations] || translations["pt-BR"];
@@ -310,6 +310,7 @@ function previewLabels() {
             context:"Contexto da partida", preparation:"Preparar o XI", form:"Forma recente", schedule:"Calendário", venue:"Estádio",
             home:"Mandante", away:"Visitante", standings:"Classificação de liga", calendarOrder:"º jogo de liga no calendário",
             previous:"Jogo anterior", following:"Jogo seguinte", days:"dias", points:"pts", overall:"GER médio do elenco",
+            scheduled:"Agendado", completed:"Concluído",
             dataThrough:"Classificação em", noRank:"Tabela sem cobertura suficiente", noPhase:"Rodada ou fase sem registro",
             noRivalry:"Rivalidade sem registro", recentSample:"resultados no Atlas", pastPending:"Resultado indisponível no corte",
             decision:"Orientação para a escalação",
@@ -319,6 +320,7 @@ function previewLabels() {
             context:"Match context", preparation:"Plan the XI", form:"Recent form", schedule:"Calendar", venue:"Stadium",
             home:"Home", away:"Away", standings:"League standings", calendarOrder:" in league calendar order",
             previous:"Previous match", following:"Following match", days:"days", points:"pts", overall:"Average squad OVR",
+            scheduled:"Scheduled", completed:"Completed",
             dataThrough:"Standings as of", noRank:"Insufficient league coverage", noPhase:"Round or stage unavailable",
             noRivalry:"Rivalry unavailable", recentSample:"results in Atlas", pastPending:"Result unavailable at this cutoff",
             decision:"Line-up approach",
@@ -328,6 +330,7 @@ function previewLabels() {
             context:"Contexto del partido", preparation:"Preparar el once", form:"Forma reciente", schedule:"Calendario", venue:"Estadio",
             home:"Local", away:"Visitante", standings:"Clasificación de liga", calendarOrder:".º partido de liga en el calendario",
             previous:"Partido anterior", following:"Partido siguiente", days:"días", points:"pts", overall:"GRL medio de la plantilla",
+            scheduled:"Programado", completed:"Finalizado",
             dataThrough:"Clasificación a", noRank:"Cobertura de liga insuficiente", noPhase:"Jornada o fase sin registro",
             noRivalry:"Rivalidad sin registro", recentSample:"resultados en Atlas", pastPending:"Resultado no disponible en este corte",
             decision:"Criterio para la alineación",
@@ -357,7 +360,7 @@ function previewMatchContext(d: any, snapshotId: number, ownName: string, rivalN
     const fixtureInfo = (row: any, title: string, gap: number | null) => row ? `<div class="preview-calendar-row">
         <span>${esc(title)}${gap == null ? "" : ` · ${num(gap)} ${words.days}`}</span>
         ${matchLink(row.fixture_id, `${row.home_team_name} × ${row.away_team_name}`, snapshotId)}
-        <small>${dateText(row.date)} · ${esc(row.competition_name || "–")}</small>
+        <small>${dateText(row.date)} · ${esc(row.competition_name || "–")}${row.is_completed === 1 ? ` · ${esc(words.completed)}` : row.is_completed === 0 ? ` · ${esc(row.date < d.snapshot?.career_date ? words.pastPending : words.scheduled)}` : ""}</small>
     </div>` : "";
     const team = (name: string, league: string, table: any, overall: number | null) => `<div class="preview-standing">
         <b>${esc(name)}</b>

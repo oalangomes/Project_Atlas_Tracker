@@ -958,6 +958,27 @@ test("coverage audit rejects another cutoff and allows retry after failure", asy
 });
 
 
+test("FUT-01 calendar labels distinguish scheduled games, completed games and missing past results", () => {
+    for (const [language,scheduled,completed,pending,scope] of [
+        ['pt-BR','Agendado','Concluído','Resultado indisponível no corte','não projetam jogos'],
+        ['en-GB','Scheduled','Completed','Result unavailable at this cutoff','do not project unplayed games'],
+        ['es-ES','Programado','Finalizado','Resultado no disponible en este corte','no proyectan partidos']]) {
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const previous={fixture_id:1,date:'2026-04-18',competition_name:'League',home_team_name:'A',away_team_name:'B',is_completed:0};
+        const following={...previous,fixture_id:2,date:'2026-04-25',is_completed:1};
+        const data={snapshot:{career_date:'2026-03-29'},match:{competition_name:'League'},preMatch:{
+            selectionContext:{previous_fixture:previous,following_fixture:following,
+                days_since_previous_game:3,days_until_following_game:4},suggestedLineup:null}};
+        let markup=run(`previewMatchContext(${JSON.stringify(data)},120,"A","B")`);
+        assert.ok(markup.includes(scheduled));assert.ok(markup.includes(completed));
+        data.preMatch.selectionContext.previous_fixture.date='2026-03-28';
+        markup=run(`previewMatchContext(${JSON.stringify(data)},120,"A","B")`);
+        assert.ok(markup.includes(pending));
+        const lineup=run('suggestedLineupMarkup({shape:"4-3-3",approach:"rotation",players:[]},{})');
+        assert.ok(lineup.includes(scope));
+    }
+});
+
 test("DAD-03 families distinguish CAM from ST and preserve original monthly positions", () => {
     for (const [language,mid,attack,unknown] of [["pt-BR","Meia ofensivo","Centroavante","Posição desconhecida"],["en-GB","Attacking midfield","Striker","Unknown position"],["es-ES","Mediapunta","Delantero centro","Posición desconocida"]]) {
         const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
