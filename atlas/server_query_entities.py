@@ -444,7 +444,8 @@ class EntityQueryMixin:
                                                        as_of_import_sequence=int(snap["import_sequence"]), identity=identity)
             goalkeeper_season = None
             if str(state["primary_position"] or "").upper() == "GK":
-                contexts = contexts_for_exports(conn, [int(match["exportId"]) for match in detailed_matches])
+                contexts = contexts_for_exports(conn, [int(match["exportId"]) for match in detailed_matches],
+                                                as_of_import_sequence=int(snap["import_sequence"]))
                 season_sides = []
                 for match in detailed_matches:
                     evidence = contexts.get(int(match["exportId"])) or {}

@@ -167,6 +167,7 @@ const temporalLabels = {
     snapshotDelta: ["Diferença entre snapshots", "Snapshot difference", "Diferencia entre snapshots"],
     goalkeeperContext: ["Contexto do goleiro", "Goalkeeper context", "Contexto del portero"],
     goalkeeperHelp: ["Chutes do rival só entram nos jogos com atribuição verificada. O xG contra descreve as chances do adversário.", "Opponent shots only count in matches with verified attribution. Opponent xG describes the opposition's chances.", "Solo se cuentan los tiros del rival en partidos con atribución verificada. El xG rival describe sus ocasiones."],
+    goalkeeperSample: ["Cobertura sobre {total} atuações no período; {context} têm registros para conferir o contexto de goleiro. Cada indicador usa sua própria amostra.", "Coverage out of {total} appearances in the period; {context} have records for checking goalkeeper context. Each indicator uses its own sample.", "Cobertura sobre {total} actuaciones del período; {context} tienen registros para comprobar el contexto del portero. Cada indicador usa su propia muestra."],
     minutes: ["Minutos (jogos)", "Minutes (matches)", "Minutos (partidos)"],
     rating: ["Nota média (jogos)", "Avg. rating (matches)", "Nota media (partidos)"],
     overall: ["GER", "OVR", "Media"],
@@ -622,8 +623,10 @@ function reportGoalkeeperMarkup(stats: ReportGoalkeeping | null | undefined, tot
     ];
     const rows = metrics.filter(metric => metric.value != null).map(metric => `<div><span>${esc(metric.name)}</span>
         <strong>${num(metric.value, 2)}${metric.suffix}${total === undefined ? "" : ` <small>(${num(metric.count)}/${num(total)})</small>`}</strong></div>`);
+    const sample = total !== undefined && stats.sample.appearances != null
+        ? `<p class="muted">${esc(temporalText("goalkeeperSample").replace("{total}", num(total)).replace("{context}", num(stats.sample.appearances)))}</p>` : "";
     return rows.length ? `<div class="detailed-stat-groups"><section class="detailed-stat-group"><h4>${temporalText("goalkeeperContext")}</h4>
-        <p class="muted">${temporalText("goalkeeperHelp")}</p>${rows.join("")}</section></div>` : "";
+        <p class="muted">${temporalText("goalkeeperHelp")}</p>${sample}${rows.join("")}</section></div>` : "";
 }
 
 function temporalPlayerStatisticsMarkup(stats: ReportPlayerStatistics, playerId: number): string {

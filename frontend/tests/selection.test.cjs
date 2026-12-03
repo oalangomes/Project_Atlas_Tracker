@@ -958,6 +958,22 @@ test("coverage audit rejects another cutoff and allows retry after failure", asy
 });
 
 
+test("FUT-02 goalkeeper report explains overall appearances and context records in three languages", () => {
+    for (const [language,total,context] of [['pt-BR','3 atuações no período','2 têm registros'],
+        ['en-GB','3 appearances in the period','2 have records'],['es-ES','3 actuaciones del período','2 tienen registros']]) {
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const stats={sample:{appearances:2,saveRate:1,savesPer90:2,goalsConceded:2,goalsPrevented:0},
+            saveRatePct:0,savesPer90:0,goalsConcededPer90:1,goalsPrevented:null,goalsPreventedPer90:null};
+        const markup=run(`reportGoalkeeperMarkup(${JSON.stringify(stats)},3)`);
+        assert.ok(markup.includes(total));assert.ok(markup.includes(context));
+        assert.match(markup,/0[,.]00 % <small>\(1\/3\)/);
+        assert.doesNotMatch(markup,/xGA − GA<\/span>/);
+        delete stats.sample.appearances;
+        const legacy=run(`reportGoalkeeperMarkup(${JSON.stringify(stats)},3)`);
+        assert.ok(!legacy.includes(context));assert.doesNotMatch(legacy,/undefined|NaN/);
+    }
+});
+
 test("FUT-01 calendar labels distinguish scheduled games, completed games and missing past results", () => {
     for (const [language,scheduled,completed,pending,scope] of [
         ['pt-BR','Agendado','Concluído','Resultado indisponível no corte','não projetam jogos'],

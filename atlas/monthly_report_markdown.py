@@ -85,7 +85,12 @@ def _individual_stats_lines(stats: dict[str, Any]) -> list[str]:
         rows = [f"| {label} | {_fmt(keeper[field], 3)}{suffix} | {keeper['sample'][sample]}/{total} |"
                 for field, sample, label, suffix in metrics if keeper[field] is not None]
         if rows:
-            lines.extend(("**Contexto do goleiro**", "", "| Indicador | Valor | Jogos cobertos |",
+            sample_lines = (
+                f"Cobertura sobre {_fmt(total)} atuações no período; {_fmt(keeper['sample']['appearances'])} "
+                "têm registros para conferir o contexto de goleiro. Cada indicador usa sua própria amostra.", ""
+            ) if keeper["sample"].get("appearances") is not None else ()
+            lines.extend(("**Contexto do goleiro**", "", *sample_lines,
+                          "| Indicador | Valor | Jogos cobertos |",
                           "| --- | ---: | ---: |", *rows, ""))
     return lines or ["Estatísticas detalhadas: n/d.", ""]
 
