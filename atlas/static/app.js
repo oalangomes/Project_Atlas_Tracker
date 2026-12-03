@@ -198,6 +198,21 @@ const positionAliases = {
     ZDM: "CDM", RZM: "RCM", ZM: "CM", LZM: "LCM", ROM: "RAM", ZOM: "CAM", LOM: "LAM", HS: "CF", MS: "CF", LST: "LS", RST: "RS"
 };
 const positionById = { 0: "GK", 1: "SW", 2: "RWB", 3: "RB", 4: "RCB", 5: "CB", 6: "LCB", 7: "LB", 8: "LWB", 9: "RDM", 10: "CDM", 11: "LDM", 12: "RM", 13: "RCM", 14: "CM", 15: "LCM", 16: "LM", 17: "RAM", 18: "CAM", 19: "LAM", 20: "RF", 21: "CF", 22: "LF", 23: "RW", 24: "RS", 25: "ST", 26: "LS", 27: "LW" };
+function positionFamilyText(family) {
+    const labels = {
+        goalkeeper: ["Goleiro", "Goalkeeper", "Portero"],
+        centre_back: ["Zagueiro", "Centre-back", "Central"],
+        fullback: ["Lateral", "Fullback", "Lateral"],
+        defensive_midfield: ["Volante", "Defensive midfield", "Mediocentro defensivo"],
+        central_midfield: ["Meia central", "Central midfield", "Mediocentro"],
+        attacking_midfield: ["Meia ofensivo", "Attacking midfield", "Mediapunta"],
+        right_wing: ["Ponta pela direita", "Right wing", "Extremo derecho"],
+        left_wing: ["Ponta pela esquerda", "Left wing", "Extremo izquierdo"],
+        striker: ["Centroavante", "Striker", "Delantero centro"],
+        unknown: ["Posição desconhecida", "Unknown position", "Posición desconocida"],
+    };
+    return (labels[family || "unknown"] || labels.unknown)[atlasLanguage() === "en-GB" ? 1 : atlasLanguage() === "es-ES" ? 2 : 0];
+}
 function canonicalPosition(value, explicitId = null) {
     const raw = String(value || "").trim().toUpperCase();
     const hasExplicitId = explicitId !== null && explicitId !== undefined && String(explicitId).trim() !== "";
@@ -1958,7 +1973,7 @@ function temporalSquad(report) {
     const players = roster.map(({ history, last, minutes, rating, ratedMatches }) => {
         const rows = history.map(({ month, player }) => `<tr>
             <td>${esc(temporalMonthLabel(month))}</td><td>${esc(temporalCategory(player.category))}</td>
-            <td>${esc(player.position || temporalText("noData"))}</td><td class="num">${temporalNumber(player.overall)}</td>
+            <td>${esc(player.position || temporalText("noData"))}<small class="table-subline">${positionFamilyText(player.positionFamily)}</small></td><td class="num">${temporalNumber(player.overall)}</td>
             <td class="num">${temporalNumber(player.potential)}</td>
             <td class="num">${temporalNumber(player.minutes)} <small>(${num(player.matchesWithMinutes)})</small></td>
             <td class="num">${temporalNumber(player.averageRating, 2)} <small>(${num(player.matchesWithRating)})</small></td>
@@ -3607,7 +3622,7 @@ function comparisonResults(result, competitionName, mode = "per90") {
     const header = `<section class="card pad comparison-heading"><h2>${esc(comparisonMonth(result.month))}</h2><p>${esc(competitionName)} · ${dateText(result.careerDate)}</p>
         <div class="comparison-facts"><span>${copy.fixtures} <b>${num(result.fixtureCount)}</b></span><span>${copy.gamesTogether} <b>${num(result.sharedFixtures.length)}</b></span>
         <span>${word("filtered")} · ${copy.gamesTogether} <b>${num(result.sharedFilteredFixtures?.length)}</b></span></div>
-        <div class="grid two-col">${players.map(p => `<div class="comparison-player-heading"><h3>${playerLink(p.player_ea_id, p.display_name)}</h3><p>${esc(pos(p.registered_position))} · ${num(p.overall)} ${overallLabel} · ${num(p.potential)} POT</p>
+        <div class="grid two-col">${players.map(p => `<div class="comparison-player-heading"><h3>${playerLink(p.player_ea_id, p.display_name)}</h3><p>${esc(pos(p.registered_position))} · ${positionFamilyText(p.positionFamily)} · ${num(p.overall)} ${overallLabel} · ${num(p.potential)} POT</p>
             <p>${num(p.filteredSummary?.games)} ${labels.games} · ${num(p.filteredSummary?.minutes)} min · ${num(p.filteredSummary?.detailGames)} MatchStats (${num(p.filteredSummary?.detailMinutes)} min)</p></div>`).join("")}</div>
         <p class="data-note">${word("filtersNote")}</p><p class="data-note">${esc(copy.sources)}</p></section>`;
     const profileRows = [

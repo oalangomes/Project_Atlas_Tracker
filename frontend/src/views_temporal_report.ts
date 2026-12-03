@@ -3,6 +3,7 @@ interface TemporalPlayer {
     name: string;
     category: string;
     position: string | null;
+    positionFamily?: string;
     overall: number | null;
     potential: number | null;
     minutes: number | null;
@@ -519,7 +520,7 @@ function temporalSquad(report: TemporalReport): string {
     const players = roster.map(({history, last, minutes, rating, ratedMatches}) => {
         const rows = history.map(({month, player}) => `<tr>
             <td>${esc(temporalMonthLabel(month))}</td><td>${esc(temporalCategory(player.category))}</td>
-            <td>${esc(player.position || temporalText("noData"))}</td><td class="num">${temporalNumber(player.overall)}</td>
+            <td>${esc(player.position || temporalText("noData"))}<small class="table-subline">${positionFamilyText(player.positionFamily)}</small></td><td class="num">${temporalNumber(player.overall)}</td>
             <td class="num">${temporalNumber(player.potential)}</td>
             <td class="num">${temporalNumber(player.minutes)} <small>(${num(player.matchesWithMinutes)})</small></td>
             <td class="num">${temporalNumber(player.averageRating, 2)} <small>(${num(player.matchesWithRating)})</small></td>

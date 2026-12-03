@@ -5,6 +5,19 @@ from html import escape
 from typing import Any
 
 from .report_player_statistics import period_player_statistics, player_statistics
+from .positions import detailed_position_group
+
+POSITION_FAMILIES = {
+    "goalkeeper": "Goleiros", "centre_back": "Zagueiros", "fullback": "Laterais",
+    "defensive_midfield": "Volantes", "central_midfield": "Meias centrais",
+    "attacking_midfield": "Meias ofensivos", "right_wing": "Pontas pela direita",
+    "left_wing": "Pontas pela esquerda", "striker": "Centroavantes",
+    "unknown": "Posição desconhecida",
+}
+
+
+def _family(player: dict[str, Any]) -> str:
+    return detailed_position_group(player.get("position"), default="unknown")
 
 _APPEARANCE_SOURCE_NOTE = (
     "**Minutos e notas:** priorizam MatchStats; quando ausentes, usam o histórico da carreira. "
@@ -107,7 +120,8 @@ def _player_evaluation(player: dict[str, Any]) -> str:
         relevant = {"GK": ("saves", "goals_conceded"),
                     "DEF": ("tackles", "interceptions"),
                     "MID": ("passes", "key_passes"),
-                    "ATT": ("npk_goals", "npk_expected_goals", "key_passes")}[role]
+                    "ATT": ("npk_goals", "npk_expected_goals", "key_passes"),
+                    "UNKNOWN": ()}[role]
         labels = {"saves": "defesas", "goals_conceded": "gols sofridos", "tackles": "desarmes",
                   "interceptions": "interceptações", "passes": "passes", "key_passes": "passes-chave",
                   "npk_goals": "gols sem pênaltis no export", "npk_expected_goals": "NPK-xG"}
@@ -257,7 +271,7 @@ def render_month(report: dict[str, Any], month: dict[str, Any],
         comp = p["comparison"] or {}
         lines += [f"### {_clean(p['name'])} (EA {p['playerEaId']})", "",
                   f"**Vínculo:** {p['category']} · **idade:** {_fmt(p['age'])} · "
-                  f"**posição natural:** {_fmt(p['position'])} · **GER:** {_fmt(p['overall'])} "
+                  f"**posição natural:** {_fmt(p['position'])} · **família:** {POSITION_FAMILIES[_family(p)]} · **GER:** {_fmt(p['overall'])} "
                   f"(Δ {_delta(comp.get('overallDelta'))}) · **potencial:** {_fmt(p['potential'])}.", "",
                   f"**Atuação:** {_player_evaluation(p)} "
                   f"Comparação mensal de minutos: {_delta(comp.get('minutesDelta'))}; "
@@ -277,14 +291,8 @@ def render_month(report: dict[str, Any], month: dict[str, Any],
                               for key, value in p["per90"].items())
             lines += [f"Por 90 min do export: {rates}.", ""]
     lines += ["## Setores e desenvolvimento", ""]
-    sectors = (("Goleiros", lambda p: p["position"] == "GK"),
-               ("Laterais", lambda p: p["position"] in {"LB", "RB", "LWB", "RWB"}),
-               ("Zagueiros", lambda p: p["position"] in {"CB", "LCB", "RCB", "SW"}),
-               ("Volantes e meias centrais", lambda p: p["position"] in {"CDM", "CM"}),
-               ("Meias ofensivos e pontas", lambda p: p["position"] in {"CAM", "LM", "RM", "LW", "RW"}),
-               ("Centroavantes", lambda p: p["position"] in {"ST", "CF"}))
-    for label, predicate in sectors:
-        group = [p for p in month["players"] if predicate(p) and p["category"] != "academia"]
+    for family, label in POSITION_FAMILIES.items():
+        group = [p for p in month["players"] if _family(p) == family and p["category"] != "academia"]
         active = sorted((p for p in group if p["minutes"]), key=lambda p: p["minutes"], reverse=True)
         used = ", ".join("{} ({} min)".format(p["name"], p["minutes"]) for p in active[:3])
         lines += [f"### {label}", "",
@@ -450,11 +458,10 @@ def render_season(report: dict[str, Any], *, navigation: bool = True) -> str:
                  ". É indicador de uso rastreado, não prova de titularidade.")
     lines.append("")
     lines += ["", "## Leitura por setor", ""]
-    for label, role in (("Goleiros", "GK"), ("Defensores e laterais", "DEF"),
-                        ("Volantes e meias centrais", "MID"), ("Meias ofensivos e atacantes", "ATT")):
+    for family, label in POSITION_FAMILIES.items():
         trajectory = []
         for m in months:
-            active = [p for p in m["players"] if p["role"] == role and p["minutes"]]
+            active = [p for p in m["players"] if _family(p) == family and p["minutes"]]
             trajectory.append(f"{m['month']}: {len(active)} usados, {sum(p['minutes'] for p in active)} min rastreados")
         lines += [f"### {label}", "", "; ".join(trajectory) + ".", ""]
     lines += ["## Adversários de divisão superior", ""]

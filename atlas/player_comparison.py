@@ -9,7 +9,7 @@ from .comparison_metrics import MIN_GAMES as RELIABLE_GAMES, MIN_MINUTES as RELI
 from .fc26_save_participation import fixture_save_participation
 from .match_competitive_context import pre_match_division_context
 from .match_stats import detailed_player_matches
-from .positions import CANONICAL_POSITIONS, trusted_actual_position
+from .positions import CANONICAL_POSITIONS, detailed_position_group, trusted_actual_position
 from .pre_match_selection import fixture_calendar_source
 from .player_attributes import recorded_attributes
 from .server_utils import age_on_date, as_int, parse_raw
@@ -252,7 +252,9 @@ def compare_players(conn: Any, snapshot: Any, first: int, second: int,
             career_rating, detail_rating = _recorded_rating(history.get("rating")), _recorded_rating(stats.get("game_rating"))
             rating = career_rating if career_rating is not None else detail_rating
             usage, usage_source = _usage(conn, snapshot, pid, fid, detail, tables, usage_cache)
-            appearances.append({**fixture, "position": role, "positionSource": "career_observed" if role else "conflicting_positions" if roles else None,
+            appearances.append({**fixture, "position": role,
+                                "positionFamily": detailed_position_group(role, default="unknown"),
+                                "positionSource": "career_observed" if role else "conflicting_positions" if roles else None,
                                 "minutes": minutes, "rating": rating, "minutesSource": "career" if history else "matchstats",
                                 "ratingSource": "career" if career_rating is not None else "matchstats" if detail_rating is not None else None,
                                 "observationSnapshotId": history.get("source_snapshot_id") or (detail or {}).get("snapshotId"),
@@ -260,7 +262,7 @@ def compare_players(conn: Any, snapshot: Any, first: int, second: int,
                                 "opponentDivision": division_context[fid]["division"], "divisionContext": division_context[fid],
                                 "hasMatchStats": bool(detail)})
             if role:
-                item = observed.setdefault(role, {"position": role, "games": 0, "minutes": 0})
+                item = observed.setdefault(role, {"position": role, "positionFamily": detailed_position_group(role, default="unknown"), "games": 0, "minutes": 0})
                 item["games"] += 1
                 item["minutes"] += minutes or 0
         filtered = _filtered(appearances, position, utilization, opponent_division)
@@ -271,7 +273,9 @@ def compare_players(conn: Any, snapshot: Any, first: int, second: int,
         filtered_summary = regularity(filtered)
         filtered_summary["detailGames"] = len(sample)
         filtered_summary["detailMinutes"] = sum(number(row.get("minutes_played")) or 0 for row in sample)
-        players.append({**roster[pid], **summary, "appearances": appearances, "filteredAppearances": filtered,
+        players.append({**roster[pid], **summary,
+                        "positionFamily": detailed_position_group(roster[pid]["registered_position"], default="unknown"),
+                        "appearances": appearances, "filteredAppearances": filtered,
                         "detailGames": len(details), "generalSummary": {**summary, "detailGames": len(details)},
                         "filteredSummary": filtered_summary,
                         "unknownCounts": {"position": sum(row["position"] is None for row in appearances),

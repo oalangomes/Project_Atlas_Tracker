@@ -176,3 +176,38 @@ comparação de GER e taxa por 90 calculada somente com minutos dos exports.
 A [auditoria de comparação e relatórios de 01/12/2026](auditoria-comparacao-relatorios-2026-12-01.md)
 registra a conferência por posição com o banco real, as diferenças de fontes e
 a regressão de arredondamento encontrada e corrigida.
+
+## Famílias posicionais — DAD-03
+
+Relatórios e Comparação reutilizam `positions.detailed_position_group`, com as
+nove famílias canônicas: goleiro, zagueiro, lateral, volante, meia central, meia
+ofensivo, ponta pela direita, ponta pela esquerda e centroavante. Há ainda
+`unknown`, sem atribuir ao ataque quem não tem posição reconhecida. Aliases e
+IDs de posição seguem a normalização já existente em `positions.py`.
+
+No JSON, `positionFamily` acompanha a posição natural em cada mês e no jogador
+da Comparação. Nas atuações e no resumo de posições observadas da Comparação,
+a família vem exclusivamente da posição observada confiável; posição ausente
+ou conflitante não recebe a família do cadastro. Os códigos originais e os
+filtros permanecem iguais. Família de exibição não comprova função tática,
+aptidão ou minutos efetivos numa posição.
+
+O grupo estatístico resumido `role` também usa `broad_position_group`: CAM,
+LAM e RAM são MID; ST/CF/RS/LS são ATT; desconhecidos são UNKNOWN. Os campos de
+estatística geral continuam disponíveis e suas fórmulas não mudam. O conjunto
+priorizado de indicadores do relatório acompanha o grupo; /90 mantém seu gate
+de cobertura. Markdown mensal e de temporada usam setores detalhados, sem
+agrupar meias ofensivos e centroavantes como uma função única.
+
+Validação de 02/12/2026: **353 testes Python**, **37 frontend**, build TypeScript
+estrito, paridade do bundle e matriz do catálogo aprovados. Os cenários cobrem
+as 28 posições canônicas, aliases, SUB/RES e desconhecidos, natural CAM com
+observado ST, histórico CAM → ST, JSON/Markdown e rótulos PT/EN/ES. O diagnóstico
+CAT-02 foi substituído pela regressão da correção.
+
+Na carreira 1, snapshot 127, **597 registros jogador/mês** mantiveram posição
+original e família coerentes; os **57 registros CAM** ficaram em
+`attacking_midfield`. Comparação real de 199960 e 257247 confirmou a mesma
+família de cadastro; o Markdown mensal foi gerado sem escrita no banco.
+Evidências locais em `artifacts/dad03/validation.json` e `month.md`. A inspeção
+visual ampla continua separada em UX-01/02; não se declara realizada aqui.

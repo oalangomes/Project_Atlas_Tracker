@@ -6,9 +6,51 @@ from unittest.mock import patch
 from atlas.monthly_report_api import compact_report, markdown_download, report_period
 from atlas.monthly_report_markdown import render_month, render_season
 from atlas.monthly_reports import _monthly_player, build_month_report, build_season_report
+from atlas.positions import DETAILED_POSITION_GROUPS, POSITION_ALIASES
 
 
 class MonthlyReportTests(unittest.TestCase):
+    def test_report_families_preserve_all_positions_aliases_unknowns_and_source_sample(self):
+        for family, positions in DETAILED_POSITION_GROUPS.items():
+            for position in positions:
+                player = _monthly_player({"position": position}, [], None)
+                self.assertEqual(player["position"], position)
+                self.assertEqual(player["positionFamily"], family)
+        for alias, canonical in POSITION_ALIASES.items():
+            self.assertEqual(_monthly_player({"position": alias}, [], None)["positionFamily"],
+                             _monthly_player({"position": canonical}, [], None)["positionFamily"])
+        for position in (None, "", "SUB", "RES", "invalid"):
+            player = _monthly_player({"position": position}, [], None)
+            self.assertEqual(player["role"], "UNKNOWN")
+            self.assertEqual(player["positionFamily"], "unknown")
+            self.assertEqual(player["position"], position)
+
+    def test_json_and_markdown_distinguish_attacking_midfield_striker_and_unknown(self):
+        players = []
+        for pid, position in enumerate(("CAM", "LAM", "RAM", "ST", None), 1):
+            players.append(_monthly_player({"playerEaId": pid, "name": f"Player {pid}",
+                "position": position, "category": "profissional", "overall": 70, "potential": 80, "age": 21},
+                [{"fixtureId": 10, "minutes": 90, "rating": 7, "detail": {"minutes_played": 90, "passes": 10},
+                  "position": "ST", "superior": False}], None))
+        month = {"month": "2025-08", "partial": False, "matches": [], "players": players, "snapshotIdForPlayerState": 2,
+                 "competitions": {}, "goalsFor": 0, "goalsAgainst": 0, "pointsPct": None,
+                 "pointsLeague": 0, "exports": 0, "resultCoverage": 0, "rosterChanges": None,
+                 "metricCoverage": dict.fromkeys(("expected_goals_derived", "npk_expected_goals", "shots", "passes"), 0),
+                 "possessionShare": {"averagePct": None, "coveredMatches": 0, "totalMatches": 0}}
+        report = {"careerId": 1, "careerFingerprint": "test", "seasonIndex": 1, "snapshotId": 2,
+                  "snapshotCareerDate": "2025-08-31", "teamEaId": 10, "teamName": "Club",
+                  "fixtureCount": 0, "playerCount": 5, "months": [month]}
+        projected = compact_report(report)["months"][0]["players"]
+        self.assertEqual([p["positionFamily"] for p in projected], ["attacking_midfield"] * 3 + ["striker", "unknown"])
+        self.assertEqual([p["role"] for p in projected], ["MID"] * 3 + ["ATT", "UNKNOWN"])
+        self.assertEqual(players[0]["observedPositions"], ["ST"])
+        self.assertEqual(players[0]["per90"]["passes"], 10)
+        markdown = render_month(report, month, navigation=False)
+        self.assertIn("**posição natural:** CAM · **família:** Meias ofensivos", markdown)
+        self.assertIn("### Meias ofensivos\n\n3 atletas", markdown)
+        self.assertIn("### Centroavantes\n\n1 atletas", markdown)
+        self.assertIn("### Posição desconhecida\n\n1 atletas", markdown)
+
     def test_monthly_per90_rounds_once_from_source_totals(self):
         player = {"playerEaId": 7, "name": "Player", "position": "ST"}
         matches = [{"fixtureId": 1, "minutes": 94, "rating": 7, "position": "ST",
@@ -116,6 +158,12 @@ class MonthlyReportTests(unittest.TestCase):
         self.assertNotIn("[Índice](README.md)", render_month(report, july, navigation=False))
         with self.assertRaises(ValueError):
             build_season_report(conn, 2, 1, 2)
+        conn.execute("UPDATE player_states SET primary_position='CAM' WHERE snapshot_id=1")
+        with patch("atlas.monthly_reports.detailed_match", return_value=None), \
+             patch("atlas.monthly_reports.reconstruct_match_stats", return_value={}):
+            positional = build_season_report(conn, 1, 1, 2)
+        self.assertEqual([m["players"][0]["positionFamily"] for m in positional["months"]], ["attacking_midfield", "striker"])
+        self.assertEqual(positional["months"][0]["players"][0]["observedPositions"], report["months"][0]["players"][0]["observedPositions"])
         # Reusing the slot must not turn two different people into an OVR gain.
         conn.execute("UPDATE player_states SET display_name='New prospect' WHERE snapshot_id=2")
         with patch("atlas.monthly_reports.detailed_match", return_value=None), \

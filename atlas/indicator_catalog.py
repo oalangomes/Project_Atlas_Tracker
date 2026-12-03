@@ -21,7 +21,7 @@ from .player_attribute_reports import VALUE_KEYS
 from .report_player_statistics import SAVE_PASS_FIELDS
 
 
-VERSION = "atlas-indicator-catalog-v3"
+VERSION = "atlas-indicator-catalog-v4"
 
 # A consumer is an API contract, with its existing presentation entry point.
 # Membership means that the API can carry the field; it does not promise that
@@ -185,6 +185,8 @@ def indicator_catalog() -> dict:
     add("save", "possession_pct", "save", "direct saved percent; period average uses covered matches only", "%", "team / whole match, not time on pitch", "fixture", ("match", "coverage", "temporal", "rotation"), "atlas/metric_evidence.py:possession_summary")
     for field in ("minutes", "rating", "observedPosition"):
         add("appearance", field, "appearances", "recorded appearance; position requires trusted actual_position_source", "minutes" if field == "minutes" else "rating" if field == "rating" else "position code", "player / reconciled appearance", "fixture", ("match", "comparison", "temporal", "report-statistics", "commission"), "atlas/monthly_reports.py:build_season_report")
+    add("position", "registeredFamily", "snapshot", "canonical registered position -> existing nine detailed position groups; unknown remains unknown", "family code", "player / selected or monthly observed registration", "snapshot", ("comparison", "temporal"), "atlas/positions.py:detailed_position_group", origin="derived", guard="Display family, not tactical function or suitability. Original position and historical observation remain separate; CAM/LAM/RAM are attacking_midfield, not striker.")
+    add("position", "observedFamily", "appearances", "trusted observed position -> existing nine detailed position groups; absent/conflicting observation stays unknown", "family code", "player / observed fixture", "fixture", ("comparison",), "atlas/positions.py:detailed_position_group", origin="derived", guard="Never replace missing observed position with registered position; families do not alter comparison filters or football formulas.")
     for field in match_stats.COUNT_FIELDS:
         add("season-delta", field, "season-delta", "current competition counter - previous counter after unique new fixture reconciliation", "count", "player / uniquely attributable fixture", "fixture", ("match", "temporal", "report-statistics"), "atlas/match_stats.py:reconstruct_match_stats", origin="derived")
 

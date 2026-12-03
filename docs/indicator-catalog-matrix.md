@@ -2,7 +2,7 @@
 
 Gerada por `python scripts/generate_indicator_catalog.py`. Não editar à mão.
 
-Contrato `atlas-indicator-catalog-v3` · **481 definições**, **14 consumidores**. Definição não comprova cobertura em uma carreira.
+Contrato `atlas-indicator-catalog-v4` · **483 definições**, **14 consumidores**. Definição não comprova cobertura em uma carreira.
 
 [Escopo, validação e lacunas](indicator-catalog.md) · [Backlog](backlog-consolidado.md)
 
@@ -566,6 +566,13 @@ API é o contrato consumidor; apresentação é o ponto de entrada relacionado, 
 | `goalsFor` / `monthly-team.goalsFor` | fixtures / derived | sum managed goals when all results are known / **goals** | completed managed fixtures in month / period | temporal | `atlas/monthly_reports.py:build_season_report`; Missing inputs stay absent; recorded zero is a value. |
 | `pointsLeague` / `monthly-team.pointsLeague` | fixtures / derived | 3 * league wins + league draws, only when league results are all known / **points** | completed managed fixtures in month / period | temporal | `atlas/monthly_reports.py:build_season_report`; Missing inputs stay absent; recorded zero is a value. |
 | `pointsPct` / `monthly-team.pointsPct` | fixtures / derived | 100 * (3 * wins + draws) / (3 * known results), including cups / **%** | completed managed fixtures in month / period | temporal | `atlas/monthly_reports.py:build_season_report`; Missing inputs stay absent; recorded zero is a value. |
+
+## position (2)
+
+| Campo / ID | Fonte / origem | Fórmula / unidade | Universo / corte | Consumidores | Referência / limite |
+| --- | --- | --- | --- | --- | --- |
+| `observedFamily` / `position.observedFamily` | appearances / derived | trusted observed position -> existing nine detailed position groups; absent/conflicting observation stays unknown / **family code** | player / observed fixture / fixture | comparison | `atlas/positions.py:detailed_position_group`; Never replace missing observed position with registered position; families do not alter comparison filters or football formulas. |
+| `registeredFamily` / `position.registeredFamily` | snapshot / derived | canonical registered position -> existing nine detailed position groups; unknown remains unknown / **family code** | player / selected or monthly observed registration / snapshot | comparison, temporal | `atlas/positions.py:detailed_position_group`; Display family, not tactical function or suitability. Original position and historical observation remain separate; CAM/LAM/RAM are attacking_midfield, not striker. |
 
 ## preview (4)
 

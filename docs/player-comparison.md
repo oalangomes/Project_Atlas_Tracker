@@ -277,3 +277,7 @@ A CI confirma a versão publicada, incluindo os testes de proveniência nas
 três línguas e o catálogo v2. DAD-06 permanece **Homologar** somente para a
 inspeção visual real, cujo bloqueio está descrito acima; CI verde não encerra
 esse gate nem publica as alterações de outras frentes.
+
+A família de exibição `positionFamily` usa a mesma classificação canônica de
+[Relatórios — DAD-03](monthly-reports.md#famílias-posicionais-dad-03). Cadastro e
+observação permanecem separados; a família não modifica filtros ou métricas.

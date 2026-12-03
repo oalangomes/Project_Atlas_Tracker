@@ -69,3 +69,10 @@ class ComparisonCoverageTests(unittest.TestCase):
         self.assertTrue(result["metrics"][0]["values"][0]["smallSample"])
         self.assertIsNone(result["metrics"][0]["values"][1]["value"])
         self.assertEqual(result["position"], "")
+        conn.execute("UPDATE player_states SET primary_position='CAM' WHERE ea_player_id=31")
+        with patch("atlas.player_comparison.detailed_player_matches", side_effect=detail):
+            families = compare_players(conn, snapshot, 31, 32, competition=5)
+        self.assertEqual(families["players"][0]["registered_position"], "CAM")
+        self.assertEqual(families["players"][0]["positionFamily"], "attacking_midfield")
+        self.assertEqual(families["players"][0]["appearances"][0]["positionFamily"], "striker")
+        self.assertEqual(families["players"][1]["positionFamily"], "striker")

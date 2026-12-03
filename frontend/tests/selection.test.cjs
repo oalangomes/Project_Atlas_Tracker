@@ -747,3 +747,20 @@ test("coverage audit rejects another cutoff and allows retry after failure", asy
     await pending;
     assert.match(h.output.innerHTML,/Amostras comparáveis coincidem/);
 });
+
+
+test("DAD-03 families distinguish CAM from ST and preserve original monthly positions", () => {
+    for (const [language,mid,attack,unknown] of [["pt-BR","Meia ofensivo","Centroavante","Posição desconhecida"],["en-GB","Attacking midfield","Striker","Unknown position"],["es-ES","Mediapunta","Delantero centro","Posición desconocida"]]) {
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const data=comparisonFixture();
+        Object.assign(data.players[0],{registered_position:"CAM",positionFamily:"attacking_midfield"});
+        Object.assign(data.players[1],{registered_position:"ST",positionFamily:"striker"});
+        const markup=run(`comparisonResults(${JSON.stringify(data)},"League")`);
+        assert.ok(markup.includes(mid)); assert.ok(markup.includes(attack));
+        assert.equal(run('positionFamilyText("unknown")'),unknown);
+        const player={playerEaId:7,name:"Player",category:"profissional",position:"LAM",positionFamily:"attacking_midfield",minutes:90,matchesWithMinutes:1,matchesWithRating:1,averageRating:7};
+        const report={months:[{month:"2026-03",players:[player]},{month:"2026-04",players:[{...player,position:"ST",positionFamily:"striker"}]}]};
+        const history=run(`temporalSquad(${JSON.stringify(report)})`);
+        assert.ok(history.includes("LAM")); assert.ok(history.includes(mid)); assert.ok(history.includes(attack));
+    }
+});

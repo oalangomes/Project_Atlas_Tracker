@@ -144,7 +144,8 @@ class CoverageAuditTests(unittest.TestCase):
                     audit = json.load(response)
             self.assertEqual(audit["snapshotId"], 1)
             self.assertEqual(audit["careerId"], 1)
-            self.assertEqual(audit["catalogVersion"], "atlas-indicator-catalog-v3")
+            from atlas.indicator_catalog import VERSION
+            self.assertEqual(audit["catalogVersion"], VERSION)
             self.assertEqual(audit["evidenceStates"]["unlinked"], 1)
         finally:
             server.shutdown()

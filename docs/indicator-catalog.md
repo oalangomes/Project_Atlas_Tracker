@@ -1,9 +1,9 @@
 # Catálogo de indicadores e fontes — DAD-01
 
-O catálogo `atlas-indicator-catalog-v3` descreve os indicadores das consultas
+O catálogo `atlas-indicator-catalog-v4` descreve os indicadores das consultas
 esportivas automáticas e os modelos que as complementam. A referência estruturada
 é [atlas/indicator_catalog.py](../atlas/indicator_catalog.py); a
-[matriz completa](indicator-catalog-matrix.md) relaciona **481 definições em 24
+[matriz completa](indicator-catalog-matrix.md) relaciona **483 definições em 25
 famílias**, **14 consumidores** e suas fontes. Esta entrega amplia o contrato de
 [evidência por fixture](plano-evolucao-2026-11-10/p03-contrato-evidencias.md), sem
 substituir leitores, acumuladores, modelos ou telas existentes.
@@ -17,6 +17,9 @@ A v3 acompanha DAD-05: a cobertura projeta os cinco campos opcionais validados
 do save, preservando a flag e a proveniência. A [conferência por carreira e
 corte](coverage-audit.md) reutiliza os IDs e os produtores existentes; há
 evidência de carreira real no snapshot 127, separada do inventário de definições.
+
+A v4 acompanha DAD-03: `position.registeredFamily` e `position.observedFamily`
+descrevem as famílias canônicas de exibição, com posição desconhecida explícita.
 
 ## Contrato e uso
 
@@ -77,7 +80,7 @@ sem serem promovidos a fatos esportivos extraídos do FC26.
 | ID | Evidência concreta | Destino / disposição |
 | --- | --- | --- |
 | CAT-01 · proveniência de atributos | Corrigido em DAD-06: atributo atual ausente e 42 no crescimento agora produz null em `attributes` e 42 somente em `growthAttributes`. O extrator compartilhado preserva zero e null; a proveniência separa a data do registro da data-base desconhecida. API real no corte 127: Oseni 67 atual/62 referência; Pepple 70/64. | **Implementado e validado em API/testes**; resta inspeção visual real, bloqueada pela ferramenta de controle. [Contrato e limites](player-comparison.md). |
-| CAT-02 · família posicional resumida | `_role('CAM')` e `_role('ST')` retornam ambos `ATT`. O catálogo preserva posição original e não declara essas funções equivalentes. | **DAD-03**, já planejado. Caso reproduzível anexado ao aceite; sem abrir item duplicado. |
+| CAT-02 · família posicional resumida | **Corrigido em DAD-03:** CAM/LAM/RAM usam MID e família `attacking_midfield`; ST usa ATT e `striker`. Desconhecidos não são atacantes presumidos. Posições originais e observadas permanecem separadas. | [Regras, JSON, Markdown e validação](monthly-reports.md#famílias-posicionais-dad-03); mesma família em Comparação e Relatórios, com aliases canônicos. |
 | CAT-03 · projeção opcional do save na cobertura | **Corrigido em DAD-05.** `snapshot_fixture_evidence` passa os cinco campos validados de `save_shooting_defending`, com origem e identidade dos clubes, quando a flag já estiver ligada e sem substituir MatchStats disponível. | [Conferência e regressões](coverage-audit.md): flag ligada/desligada em fixture isolada, zeros e corte preservados. Nenhuma flag ativada na carreira real. **EXT-03** mantém o gate de paridade para ampliar a fonte. |
 | CAT-04 · taxas de goleiro diferentes | `save_success_pct_derived` usa `saves/(saves+conceded)`; `saveRatePct` contextual reconcilia isso com chutes a gol do rival. Com 4 defesas, 1 gol e 8 chutes a gol, o primeiro é 80% e o segundo fica indisponível com `shots_on_target_mismatch`. | **Contrato distinto, não defeito confirmado.** Documentado na matriz e protegido por exemplo executável; ampliações seguem FUT-02/UX-02. |
 | CAT-05 · denominadores e cobertura | Com 2 chutes/30 min e 4 chutes/sem minutos, Comparação retorna total 6 e /90 igual a 6, apoiado só na primeira fixture. O resumo mensal não publica esse /90, pois exige minutos em toda a amostra detalhada. Também há nove campos no registro básico de evidência de equipes, contra um inventário mais amplo de estatísticas detalhadas. | **Preservado e explicitado em DAD-05:** denominador publicado, minutos pareados e cobertura por consumidor no [relatório](coverage-audit.md). Diferença de gate não é automaticamente divergência de fórmula nem dado perdido. |
@@ -111,8 +114,7 @@ desatualizada e não a reescreve. As regressões verificam:
   CI de OPS-01.
 
 CAT-01 protege a separação corrigida em DAD-06. CAT-03 foi corrigido em DAD-05,
-com exemplos e matriz atualizados. CAT-02 continua sendo uma limitação
-posicional a corrigir em DAD-03, não um aceite permanente.
+com exemplos e matriz atualizados. CAT-02 também foi corrigido em DAD-03, com famílias compartilhadas.
 
 Nenhuma tela foi alterada nem o Atlas ativo reiniciado. A validação de
 consumidores usa código e fixtures executáveis; não é inspeção visual de todos
@@ -155,7 +157,7 @@ catálogo, com rota HTTP efêmera, vínculos de consumidores, cenários sem dado
 consistência da matriz gerada. Esta evidência remota complementa a local e não
 substitui a conferência da carreira real de DAD-05 nem resolve as lacunas
 CAT-02/03 naquele momento. CAT-03 foi posteriormente corrigido em DAD-05 e
-CAT-02 permanece em DAD-03. A correção posterior de
+CAT-02 foi corrigido em DAD-03. A correção posterior de
 CAT-01 em DAD-06 foi publicada em `a96447b`, com os três jobs da CI aprovados.
 [Publicação e evidências da Comparação](player-comparison.md). Permanece apenas
 a inspeção visual real, separada da validação automatizada e de API.

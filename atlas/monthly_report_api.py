@@ -13,7 +13,7 @@ _TEAM_METRICS = ("expected_goals_derived", "npk_expected_goals", "shots", "passe
 _MATCH_FIELDS = ("fixtureId", "date", "opponent", "opponentLeague", "competition",
                  "venue", "result", "goalsFor", "goalsAgainst", "superior", "exportId",
                  "standouts", "possessionPct")
-_PLAYER_FIELDS = ("playerEaId", "name", "category", "position", "age", "overall",
+_PLAYER_FIELDS = ("playerEaId", "name", "category", "position", "positionFamily", "age", "overall",
                   "potential", "role", "minutes", "matchesWithRating", "averageRating",
                   "matchesWithMinutes",
                   "detailedMatches", "detailedStats", "detailedCoverage", "per90", "sample",

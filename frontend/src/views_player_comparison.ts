@@ -166,7 +166,7 @@ function comparisonResults(result: JsonRecord, competitionName: string, mode = "
     const header = `<section class="card pad comparison-heading"><h2>${esc(comparisonMonth(result.month))}</h2><p>${esc(competitionName)} · ${dateText(result.careerDate)}</p>
         <div class="comparison-facts"><span>${copy.fixtures} <b>${num(result.fixtureCount)}</b></span><span>${copy.gamesTogether} <b>${num(result.sharedFixtures.length)}</b></span>
         <span>${word("filtered")} · ${copy.gamesTogether} <b>${num(result.sharedFilteredFixtures?.length)}</b></span></div>
-        <div class="grid two-col">${players.map(p => `<div class="comparison-player-heading"><h3>${playerLink(p.player_ea_id,p.display_name)}</h3><p>${esc(pos(p.registered_position))} · ${num(p.overall)} ${overallLabel} · ${num(p.potential)} POT</p>
+        <div class="grid two-col">${players.map(p => `<div class="comparison-player-heading"><h3>${playerLink(p.player_ea_id,p.display_name)}</h3><p>${esc(pos(p.registered_position))} · ${positionFamilyText(p.positionFamily)} · ${num(p.overall)} ${overallLabel} · ${num(p.potential)} POT</p>
             <p>${num(p.filteredSummary?.games)} ${labels.games} · ${num(p.filteredSummary?.minutes)} min · ${num(p.filteredSummary?.detailGames)} MatchStats (${num(p.filteredSummary?.detailMinutes)} min)</p></div>`).join("")}</div>
         <p class="data-note">${word("filtersNote")}</p><p class="data-note">${esc(copy.sources)}</p></section>`;
     const profileRows: [string, (p: JsonRecord) => string][] = [

@@ -131,9 +131,12 @@ class IndicatorCatalogTests(unittest.TestCase):
         self.assertEqual(self.by_id["attribute.finishing"]["source"], self.by_id["comparison-profile.finishing"]["source"])
         self.assertNotEqual(self.by_id["attribute.finishing"]["source"], self.by_id["comparison-growth.finishing"]["source"])
 
-    def test_known_role_gap_is_preserved_as_evidence_not_silently_fixed(self):
-        self.assertEqual(_role("CAM"), "ATT")
+    def test_role_groups_keep_attacking_midfield_distinct_from_strikers(self):
+        self.assertEqual(_role("CAM"), "MID")
+        self.assertEqual(_role("LAM"), "MID")
+        self.assertEqual(_role("RAM"), "MID")
         self.assertEqual(_role("ST"), "ATT")
+        self.assertEqual(_role(None), "UNKNOWN")
 
     def test_monthly_rate_gate_differs_from_comparison_paired_sample(self):
         player = {"position": "ST", "overall": 65}

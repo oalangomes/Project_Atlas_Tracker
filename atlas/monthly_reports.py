@@ -17,7 +17,7 @@ from .fc26_save_possession import fixture_save_player_passes
 from .goalkeeper_metrics import fixture_goalkeepers
 from .match_stats import aggregate_detailed_stats, detailed_match, reconstruct_match_stats
 from .metric_evidence import possession_summary, snapshot_fixture_evidence
-from .positions import trusted_actual_position
+from .positions import broad_position_group, detailed_position_group, trusted_actual_position
 from .player_identity import player_identities
 from .report_player_statistics import SAVE_PASS_FIELDS
 from .server_utils import age_on_date, parse_raw
@@ -28,18 +28,12 @@ ROLE_FIELDS = {
     "DEF": ("tackles", "interceptions", "possession_won", "defense_duels_won"),
     "MID": ("key_passes", "passes", "interceptions", "expected_assists"),
     "ATT": ("npk_goals", "npk_expected_goals", "expected_assists", "shots", "key_passes"),
+    "UNKNOWN": (),
 }
 
 
 def _role(position: str | None) -> str:
-    pos = str(position or "").upper()
-    if pos == "GK":
-        return "GK"
-    if pos in {"CB", "LCB", "RCB", "LB", "RB", "LWB", "RWB", "SW"}:
-        return "DEF"
-    if pos in {"CDM", "CM"}:
-        return "MID"
-    return "ATT"
+    return broad_position_group(position, default="UNKNOWN")
 
 
 def _num(value: Any) -> float | None:
@@ -75,7 +69,9 @@ def _monthly_player(player: dict[str, Any], matches: list[dict[str, Any]],
              if value is not None and detailed_minutes and
              summary["metricCoverage"].get(field) == len(detailed) and
              summary["metricCoverage"].get("minutes_played") == len(detailed)}
-    result = {**player, "role": role, "matchesWithRating": len(rated),
+    result = {**player, "role": role,
+              "positionFamily": detailed_position_group(player.get("position"), default="unknown"),
+              "matchesWithRating": len(rated),
               "matchesWithMinutes": len(minutes_rows), "minutes": minutes if minutes_rows else None,
               "averageRating": round(sum(ratings) / len(ratings), 2) if ratings else None,
               "detailedMatches": len(detailed), "detailedStats": role_stats,
