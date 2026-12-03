@@ -120,6 +120,15 @@ com API/contexto confirmados no arquivo exportado. A matriz completa e os
 cenários frios continuam abertos; esta entrega não muda a contagem nem encerra
 o aceite restante de PERF-01.
 
+**Ambiente de PERF-01 em 03/12:** ferramenta `performance_workspace.py` prepara
+backup consistente com origem somente leitura e servidor em caminhos isolados,
+sem watcher/importação e com mutações HTTP bloqueadas. Cinco regressões passaram
+no Windows e Linux; suíte Windows com 370 testes aprovada. A cópia real de
+22.259.601.408 bytes preservou 126 snapshots em 261 s. [Operação e contrato](atlas-read-performance.md#ambiente-isolado-para-perf-01-e-perf-02).
+O corte 119 tem partidas concluídas/futuras e estados derivados já persistidos;
+não confundir esse cenário com geração pendente de PERF-02. A medição das oito
+jornadas e os gates restantes de PERF-01 continuam abertos.
+
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |
 | PERF-01 · P1 · Planejado | Atualizar a linha de base das jornadas atuais. **API/frontend**. | Identificar checkout, workspace e corte da medição; base isolada se houver geração de estados. | Medir primeiro dado esportivo e conclusão em abertura fria e aquecida de Início, Elenco, Clube, Pré-jogo, Partida, Comparação, Relatórios e Rotação. Registrar SQL, payload, mídia e renderização separadamente quando úteis; repetir e comparar resultados, sem inventar percentis de logs que só retêm requisições lentas. Definir metas após a base. |

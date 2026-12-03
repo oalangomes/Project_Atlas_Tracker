@@ -202,3 +202,54 @@ foi encerrada; o Atlas existente continuou aberto.
 cache do sistema, e não uma linha de base fria nem a matriz completa.
 Evidência local: `artifacts/perf01-2026-12-03/browser-smoke.json`, cópia exata do
 arquivo baixado pela interface. A coleta não precisou reiniciar o Atlas.
+
+## Ambiente isolado para PERF-01 e PERF-02
+
+`scripts/performance_workspace.py` prepara uma cópia consistente e inicia os
+mesmos serviços de consulta/HTTP do Atlas em uma porta local separada. É uma
+ferramenta temporária de medição, sem registro na instalação principal.
+
+```powershell
+python scripts/performance_workspace.py prepare --source "CAMINHO_DO_SQLITE_ATIVO" --directory artifacts/perf01-copy --settings-file "CAMINHO_DO_GLOBAL_SETTINGS_JSON"
+python scripts/performance_workspace.py serve --directory artifacts/perf01-copy --port 8876
+```
+
+O diretório pai deve existir e o diretório de destino deve ser novo. A preparação
+recusa sobrescrever dados existentes, verifica espaço livre e usa a API de
+backup do SQLite com origem `mode=ro`, `query_only=ON` e transação de leitura.
+O backup inclui WAL confirmado e conserva um único corte mesmo que outro writer
+confirme dados enquanto copia. A lista de snapshots é conferida na origem e no
+destino. O manifesto só é publicado depois de terminar a preparação; o servidor
+recusa manifesto ou caminho incompatível, inclusive redirecionamento à origem.
+Uma preparação interrompida fica sem manifesto válido; não reutilizar esse
+diretório como uma instância pronta.
+
+A execução altera `LOCALAPPDATA` e `USERPROFILE` somente no processo temporário.
+Banco, registro, configurações globais, mídia, logs e entradas ficam abaixo do
+diretório novo. Não inicia watcher, scan automático, importação ou configuração
+canônica do exportador. Os GETs normais podem gerar estados derivados nessa
+cópia, como fariam na aplicação. POST/PUT/PATCH/DELETE são recusados com 405,
+exceto o POST de encerramento. O status informa `watcherActive=false` e o bloco
+`benchmarkIsolation`. A instância principal continua usando seus caminhos.
+
+A configuração de provedor é removida do banco copiado antes de iniciar os
+serviços. Isso impede usar a configuração nessa instância; a cópia integral
+continua sendo um artefato privado da carreira, sem alegação de anonimização.
+Somente idioma e filtro de futebol feminino são copiados do arquivo de
+configuração indicado. A mídia desta carreira não possui assets; essa condição
+precisa acompanhar as medições e não valida uma instalação com imagens.
+
+Para calibração separada, um GET com cabeçalho `X-Atlas-Profile: 1` gera um
+arquivo `.prof` e resumo JSON em `profiles/` da cópia. O resumo registra rota sem
+query, duração e chamadas/tempo próprio dos builtins SQLite `execute`/`fetch` no
+thread da requisição. Não é contagem de instruções SQL nem todo o custo de
+iteração/conversão. Os arquivos não guardam parâmetros SQL, cabeçalhos ou corpos.
+O custo do profiler exclui essa requisição da linha de base comum do navegador.
+
+Cinco testes novos validam WAL com writer concorrente, preservação da origem,
+recusa de sobrescrita, espaço, manifesto, remoção da configuração de provedor e
+servidor HTTP real: contexto isolado, importações bloqueadas, calibração e
+shutdown. Passaram no Windows e no Linux/WSL. A suíte Windows completa passou
+370 testes antes da extensão de calibração; os cinco testes direcionados foram
+reexecutados e passaram depois dessa extensão. O módulo não altera o servidor
+ou a instalação normais.
