@@ -171,6 +171,112 @@ nem autorização de geração em lote.
 
 O Ollama é opcional. Sem serviço local, as estatísticas, gráficos e comparações do Atlas continuam disponíveis. Relatórios existentes podem ser lidos do cache; uma chamada falha não grava uma análise nova. O piloto Windows com `qwen3.5:9b` foi executado em uma cópia do workspace Plymouth, nos checkpoints inicial (22/07/2025), intermediário (20/09/2025) e recente (25/10/2025): 12 chamadas reais v30 e três revalidações individuais v31 responderam sem cache e sem falha de conexão. O piloto encontrou uma falha de proveniência no modo individual (o modelo citava `matchstats`, mas os valores pertenciam à linha do jogador), corrigida no v31. Mesmo após a correção, as três revalidações individuais mantiveram `review_required` e rejeitaram de quatro a sete afirmações por relatório. Algumas recomendações continuaram genéricas ou não suficientemente ligadas a uma comparação histórica. Portanto, o piloto confirma conectividade, persistência na cópia e a correção da referência individual; **não demonstra qualidade esportiva suficiente para liberar o replay cronológico completo**. O replay completo permanece pendente até nova avaliação aprovar os relatórios coletivos e individuais sem falsos positivos relevantes.
 
+## IA-02 — Amostra fixa e revisão independente · 03/12/2026
+
+A auditoria existente agora aceita uma amostra explícita em
+[`commission-quality-sample.json`](commission-quality-sample.json). Os cinco
+relatórios fixados na Entrega 5 foram reaproveitados, com mais um perfil de
+jogador e uma identidade coletiva: sete relatórios v37, em cinco modos, e 20
+frases do modelo. Resumos e observações marcados `model_generated: false` ficam
+fora da contagem de frases de IA.
+
+```powershell
+python -m scripts.audit_commission_reports --db CAMINHO_DO_BANCO --career-id 1 --quality-sample docs/commission-quality-sample.json
+```
+
+O comando abre SQLite com `mode=ro`, `query_only` e uma transação de leitura. Não
+carrega provedor, solicita geração, regrava cache ou seleciona substitutos para
+casos ausentes. Cada caso fixa carreira, snapshot, modo, escopo, modelo, hash de
+fontes e SHA-256 dos bytes UTF-8 do payload salvo. Se o cache foi substituído,
+retorna `pinned_report_missing` ou `payload_changed`; duplicidade retorna
+`ambiguous_pinned_report`. A amostra não vira automaticamente o relatório mais
+recente. O inventário abrange todas as linhas da carreira, sem aplicar `--limit`
+ao recorte fixo. A saída JSON do CLI é UTF-8 também no Windows.
+
+Cada frase tem hash de seção, índice e conteúdo completo, incluindo tipo,
+referências e limitações. As referências preservam o ID original e o hash do
+valor citado. A saída mantém três avaliações separadas:
+
+- `rule_validation`: reaplicação das regras atuais contra os fatos **armazenados
+  na geração**, com motivos de rejeição. Não é reconciliação com fontes novas.
+- `specificity`: sinais lexicais de frase genérica e repetição textual. Não
+  detectam toda repetição semântica ou recomendação pouco útil.
+- `qualitative_review`: julgamento registrado em `adds_context`, `repeats_data`,
+  `generic`, `unsupported` ou `requires_review`, com justificativa. Esses valores
+  não são notas calculadas. A revisão de 03/12 foi feita pelo Codex contra o
+  catálogo salvo, independentemente do gerador; **não é aprovação humana**.
+
+`status: reviewed` significa que as frases têm anotações correspondentes aos
+hashes; não significa aceitação esportiva. Uma revisão positiva não suprime
+rejeições objetivas, e uma anotação órfã produz `unmatched_review_hashes`.
+
+### Resultado da amostra real
+
+| Caso fixo | Corte / escopo | Leitura contra os fatos e valor adicional |
+| --- | --- | --- |
+| Mando fora | 119 / `fixture:1723` | Quatro frases passam pelas regras. Duas destacam comparações já calculadas; “significativa” e a postura defensiva inferida de 41 × 3 desarmes pedem revisão. Contagens não comprovam localização ou significância estatística. |
+| Mando casa | 113 / `fixture:1707` | Duas passam. A queda de xG de 4,537 para 0,932 é uma chamada descritiva útil; posição e média do elenco repetem contexto disponível, sem descrever a atuação. |
+| Goleiro | 119 / `fixture:1723:player:242289` | Três passam. A síntese de xG convencional adversário, defesa e placar é útil; a repetição de 4/4 passes não acrescenta informação. A interpretação de construção curta não tem fonte para distância dos passes e pede revisão. |
+| Poucos minutos | 77 / `fixture:1506:player:199960` | Duas de três passam; a frase sobre terço final é rejeitada por `unsupported_pitch_zone`. As comparações de passes sob pressão e dribles são descritivas, com dois e cinco eventos. O relatório inteiro é inelegível para reutilização. |
+| Base | 121 / `youth_development:460025` | Duas passam. Repetição da ausência de evidência profissional e sugestão genérica de treino; sem nova evidência de desempenho da academia. |
+| Perfil do jogador | 118 / `player:199960` | Três passam. Atributos repetem a ficha; manutenção da função exige critério mais explícito e orientação de espaços defensivos é genérica. |
+| Identidade coletiva | 121 / `team_identity:season:1` | Três passam. Perfis de adversário com 18 jogos por grupo ajudam a descrever pontos por partida; médias agregadas não comprovam constância temporal nem instrução tática. |
+
+Das **20 frases**, **19 passam pelas regras** e uma é rejeitada. Os sete
+relatórios incluem seis elegíveis para cache e um inelegível; frases válidas
+dentro do relatório inelegível não o tornam exibível. A revisão qualitativa
+classificou **sete como contexto descritivo adicional, cinco como repetição,
+duas como genéricas, uma como não sustentada e cinco para revisão**. Os sinais
+lexicais não marcaram generalidade ou duplicidade nessa amostra; a leitura
+qualitativa identificou os problemas acima. Não são taxas de qualidade do
+acervo inteiro nem autorização para replay.
+
+O jogo básico 119/305786 foi reconsultado pelo produtor existente de fatos e
+resumo determinístico: Plymouth 4–0 Huddersfield, sem `matchstats` no catálogo.
+Isso confirma a leitura pelo placar; não conta como interpretação assistida.
+Os 24 minutos de Paterson não comprovam entrada como reserva. Não há
+participação persistida elegível desse fixture nesse corte; esse caso permanece
+como pouca minutagem, sem inventar titularidade.
+
+### Cobertura por modo e lacunas
+
+| Modo | Linhas salvas | v37 | Casos fixos v37 |
+| --- | ---: | ---: | ---: |
+| `match` | 89 | 12 | 2 |
+| `match_player` | 1.332 | 171 | 2 |
+| `next_match` | 1 | 0 | 0 |
+| `player` | 230 | 2 | 1 |
+| `player_form` | 1 | 0 | 0 |
+| `player_season` | 1 | 0 | 0 |
+| `team_identity` | 40 | 6 | 1 |
+| `youth_development` | 1 | 1 | 1 |
+
+O único `next_match` é legado sem versão; `player_form` e `player_season` são
+v34. IA-02 passa a homologação: faltam amostras reais atuais desses três modos,
+caso de reserva com participação comprovada, revisão esportiva humana e
+conferência das referências na interface para os novos escopos. Aberturas de
+referências dos casos antigos permanecem evidência da Entrega 5; não houve nova
+validação visual nesta etapa. IA-03 e SEG-02 conservam os gates de replay e
+provedor; a revisão não acionou chamadas externas nem corrigiu textos no cache.
+
+Foram reexaminadas **1.695 linhas** da cópia real existente, com o mesmo hash
+antes/depois e no inventário da amostra:
+`dd03aedecfa2c2707ddf33a10592e7dffdd91be9188c07776554535e4ac3b901`.
+O hash inclui as linhas do cache, não o banco inteiro. O manifesto tem SHA
+`92a535fc9f79f323434e615e9cb8f12a28fcaf760395551e2f19ee4d639e8eb6`.
+O CLI real produziu JSON idêntico ao resultado da função; a rodada também foi
+executada com chamadas HTTP via `urllib` bloqueadas por mock. Não houve criação de jobs ou
+relatórios. O banco de produção não foi alterado.
+
+Onze regressões novas protegem seleção exata, carreira/corte/modo/modelo, hashes,
+legado, estrutura inválida, tabela ausente, anotações órfãs, separação das
+avaliações, leitura sem rede/escrita, exclusividade do CLI e UTF-8 com terminal
+cp1252. Validação final: **440 testes Windows aprovados; 434 Linux aprovados e seis skips
+esperados**. O frontend não mudou nesta etapa.
+Artefatos privados: `artifacts/ia02-2026-12-03/{cache-before,cache-after,quality-reviewed,quality-cli,basic-match}.json`
+e payloads originais dos casos. O manifesto mantido contém hashes e pareceres,
+sem copiar os catálogos completos para o repositório.
+
 ## Avaliação reproduzível e alcance da evidência
 
 Nos relatórios de partida e de atuação, **Estatísticas individuais** mostra as

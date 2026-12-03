@@ -28,7 +28,7 @@ O objetivo é acompanhar a carreira com dados automáticos, explicar partidas e 
 
 Cada item abaixo representa a **diferença restante**, não toda a funcionalidade. O responsável indicado é o componente que deve conduzir o trabalho, sem atribuição presumida a uma pessoa. Não há prazo ou estimativa de horas: dependem da medição e do tamanho efetivo do corte.
 
-**Fila consolidada: 24 itens em nove frentes** — seis planejados, 11 de homologação e sete de pesquisa condicionada. São dois P0, 10 P1, nove P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
+**Fila consolidada: 24 itens em nove frentes** — cinco planejados, 12 de homologação e sete de pesquisa condicionada. São dois P0, 10 P1, nove P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
 
 ## Base da revisão e limites
 
@@ -212,7 +212,7 @@ UX-02 continua em homologação pelas demais superfícies da linha acima.
 
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |
-| IA-02 · P1 · Planejado | Ampliar avaliação independente de utilidade e sustentação. **Comissão/produto**; AT-021. | Reutilizar `audit_commission_reports.py` e amostras salvas; UX-02. | Amostra fixa por modo com goleiro, reserva, base, pouco detalhe, mandos invertidos e períodos; separar rejeição objetiva, afirmação genérica e valor adicional. Registrar hashes, referências e limites. Aprovação estrutural não é qualidade esportiva. Nenhuma chamada externa necessária à revisão do cache. |
+| IA-02 · P1 · Homologar | Completar os modos e cenários sem amostra atual e o aceite esportivo da leitura assistida. **Comissão/produto**; AT-021. | [Amostra fixa e revisão independente de 03/12](comissao-tecnica-atlas.md#ia-02--amostra-fixa-e-revisão-independente--03122026); [manifesto](commission-quality-sample.json); UX-02. Reuso de `audit_commission_reports.py`, sem nova geração. | Sete relatórios v37 em cinco modos, 20 frases: 19 passam pelas regras e uma é rejeitada; revisão separada registra sete sínteses descritivas úteis, cinco repetições, duas genéricas, uma não sustentada e cinco para revisão. Identidade, payload e referências fixados por hashes; CLI UTF-8 e leitura sem alteração das 1.695 linhas comprovados. Onze regressões novas; 440 Windows e 434 Linux + seis skips. Faltam v37 reais de `next_match`, `player_form` e `player_season`, reserva com participação comprovada, revisão humana e referências na UI dos novos escopos. Pouca minutagem não comprova reserva; estrutura aprovada não comprova qualidade. IA-03 não foi liberado. |
 | IA-03 · P2 · Homologar | Fechar o gate de liberação do replay histórico completo. **Comissão/operação**; AT-021/022/023. | IA-02, SEG-02 quando cloud, OPS-02. | Evidência coletiva e individual aceita no modelo/versão escolhidos; cópia isolada, backup, pausa/retomada, reutilização e progresso. Existência do CLI ou `state=complete` não comprova qualidade. Não iniciar lote nesta reorganização. |
 
 ### Segurança, provedores e privacidade

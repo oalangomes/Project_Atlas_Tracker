@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "reviewer": {
+    "name": "Codex",
+    "method": "Revisão qualitativa independente do gerador, contra os fatos armazenados; não é aprovação humana nem autorização de replay.",
+    "human_approved": false
+  },
+  "cases": [
+    {
+      "case_id": "mando_fora",
+      "career_id": 1,
+      "snapshot_id": 119,
+      "mode": "match",
+      "scope_key": "fixture:1723",
+      "model": "gemini-3.1-flash-lite",
+      "source_hash": "0aadf3804aaa6c7a755938ad7dc68bf7b06049acf18c2e8bc12c6fcd40a1b7b7",
+      "payload_sha256": "b1661ff3068270dfe355e229e7a4abd31b292c719d820ecea1d7b1be67b336e1",
+      "tags": [
+        "mando_fora"
+      ],
+      "reviews": {
+        "3c3026671536b63dc5a19df0377f9ca019023028f7959fea5fc70878af034429": {
+          "verdict": "adds_context",
+          "rationale": "Destaca 1 gol ante média de 2,8 nas cinco anteriores; comparação pré-calculada confirmada em match_comparisons. Valor editorial, sem explicação causal."
+        },
+        "31448d37fbb7d16720c8aa6066caf698e172958518ce614b19c3e4b2ab21d49c": {
+          "verdict": "adds_context",
+          "rationale": "Prioriza 3 chutes no alvo ante 7,4 nas cinco anteriores, mantendo o recorte; não mede qualidade das chances nem tendência durável."
+        },
+        "a03fed5232e0345b2add79f8f3fe11ff2e3ab4734899ab1c5b997de746c704cc": {
+          "verdict": "requires_review",
+          "rationale": "4 interceptações ante 10,0 estão sustentadas; significativa sugere força estatística não demonstrada por cinco jogos."
+        },
+        "c51d327aee870298a51bf32a7ec1c10cb8ec27c08a18dadd284c7ef00f6d25cc": {
+          "verdict": "requires_review",
+          "rationale": "41 desarmes ante 3 são fatos; a contagem não comprova postura defensiva ou localização das ações. A limitação territorial não resolve essa inferência."
+        }
+      }
+    },
+    {
+      "case_id": "mando_casa",
+      "career_id": 1,
+      "snapshot_id": 113,
+      "mode": "match",
+      "scope_key": "fixture:1707",
+      "model": "gemini-flash-lite-latest",
+      "source_hash": "157adf7cf4ac139b1bef75ebc767c8d83eeb9eee6b2a51f555b01686ab7cec21",
+      "payload_sha256": "09f3ebc3a60e0031fea0eba0ef084f3b3d34551b6574a1aa73c9f04d5a6b10e1",
+      "tags": [
+        "mando_casa"
+      ],
+      "reviews": {
+        "b3f1f56696f5573bbae4961312d6118a8b7da3f3f39bb575b65d1ff9d6597232": {
+          "verdict": "adds_context",
+          "rationale": "0,932 de xG ante 4,537 e diferença de -3,605 conferem no catálogo. A frase realça o desvio já calculado sem atribuir controle territorial."
+        },
+        "b1f235ef203af5316bcc6d9afca0a5ee9b2cc530e96a268f41c50373dba243ee": {
+          "verdict": "repeats_data",
+          "rationale": "Posições 14/1 e médias de elenco 63,7/66,3 conferem no contexto anterior de 15/03, já acessível na ficha; não acrescenta leitura da atuação."
+        }
+      }
+    },
+    {
+      "case_id": "goleiro",
+      "career_id": 1,
+      "snapshot_id": 119,
+      "mode": "match_player",
+      "scope_key": "fixture:1723:player:242289",
+      "model": "gemini-flash-lite-latest",
+      "source_hash": "dcd3fa73e1283e7611f504f7e74e4d804c016a6d5aecb2a5171d5dc7c5c87abb",
+      "payload_sha256": "560f3b2a9b79aaaf115709dc501bf429932948852a5c95de838aa8ef50d6eced",
+      "tags": [
+        "goleiro"
+      ],
+      "reviews": {
+        "3a4afb766789cfd41b5745c8fcacfa9560020cc1ad616a943b5bbf98fa22fad6": {
+          "verdict": "requires_review",
+          "rationale": "4/4 passes e 83,6% coletivos conferem, mas quatro eventos e pares de funções distintas não sustentam superioridade geral. A limitação fala em construção curta sem fonte para distância dos passes."
+        },
+        "aa5be97bb75421900c25b679af8b968cc04cfa250a1534af6a307609489ba0ce": {
+          "verdict": "adds_context",
+          "rationale": "Reúne xG convencional adversário 0,29, 1 chute no alvo, 1 defesa e zero sofridos da mesma partida; síntese útil sem atribuir mérito individual ou usar post-shot xG."
+        },
+        "175d9a318ae5f7439abb96fb3c32be15d9fd83fc9b6aeb854d4aeaef5dc6bc7b": {
+          "verdict": "repeats_data",
+          "rationale": "4/4 e 100% já constam da tabela e da primeira observação. Repetição semântica apesar de texto e assinatura diferentes."
+        }
+      }
+    },
+    {
+      "case_id": "poucos_minutos",
+      "career_id": 1,
+      "snapshot_id": 77,
+      "mode": "match_player",
+      "scope_key": "fixture:1506:player:199960",
+      "model": "gemini-flash-lite-latest",
+      "source_hash": "21df4520bcb293b5419d4c0e0d7a23f46fb1395d0de0b74926126fa793d17761",
+      "payload_sha256": "a46166f8ec0accd46f3467e6a2450f96983daaed721a444b365b0cc15c8fbf0d",
+      "tags": [
+        "poucos_minutos"
+      ],
+      "reviews": {
+        "8628b25eb8387d5e1ec404629e44004fbd5babe866314b515151f25350f9cdf7": {
+          "verdict": "unsupported",
+          "rationale": "Os 5/6 passes e três passes em profundidade são observados; objetividade no terço final exige localização ausente. O validador atual também rejeita unsupported_pitch_zone."
+        },
+        "e59cba635dfdd08c79f7e8f09669e7fda0f144b7573ab4a8f1c16004a363b2d9": {
+          "verdict": "adds_context",
+          "rationale": "50% em duas tentativas ante média dos colegas de 94% confere; a limitação explicita dois eventos. Apenas comparação descritiva em 24 minutos."
+        },
+        "699473738ae887cba30be4de45cb533b0490bc9dd7335ee3ab4c72e749019a8e": {
+          "verdict": "adds_context",
+          "rationale": "5/5 dribles ante média dos colegas de 90,754% confere; limita cinco eventos. Realça dado da atuação, sem generalizar capacidade do atleta."
+        }
+      }
+    },
+    {
+      "case_id": "base",
+      "career_id": 1,
+      "snapshot_id": 121,
+      "mode": "youth_development",
+      "scope_key": "youth_development:460025",
+      "model": "gemini-3.6-flash",
+      "source_hash": "0da9b0fa8affc8e38a0cdf8bf34b5f5df545a2f1f1506abf290ec6f7cbcb2e43",
+      "payload_sha256": "04f8062f8e36a7ec3a0a3849a5bb10523b0b0fe9b6ac57ef3d5a3b0bf1b0c9c3",
+      "tags": [
+        "base",
+        "pouco_detalhe"
+      ],
+      "reviews": {
+        "2b591120eb9462ffce8689cea49f860ecce496a6e47b0a7db1af7f8597acf0a6": {
+          "verdict": "repeats_data",
+          "rationale": "Ausência de posições profissionais e estatísticas está no resumo automático e em professional_evidence; não é prova de desempenho na academia."
+        },
+        "45e1f64e82758d27b7a17db452b27d786bf61e9a440fbbd7c403c0a528baa574": {
+          "verdict": "generic",
+          "rationale": "Teste condicional de posição em treino não se apoia em característica observada específica; serve a qualquer jovem sem minutos. O detector lexical não sinaliza essa generalidade."
+        }
+      }
+    },
+    {
+      "case_id": "player",
+      "career_id": 1,
+      "snapshot_id": 118,
+      "mode": "player",
+      "scope_key": "player:199960",
+      "model": "gemini-3.6-flash",
+      "source_hash": "a79ee1b0e7167c6db48b3ba3fc6a30fe9b5217650f7e10def5ff43cfb2b98dad",
+      "payload_sha256": "3b7b5d995a1755cf9c20bbc08bbb82913c8fd5445fd7ac5c934b6bb10905955d",
+      "tags": [
+        "player"
+      ],
+      "reviews": {
+        "bd4bc9aa1e637cb1b936e44bf4434abd81d3fa2c4d30bed179890bc56f046ace": {
+          "verdict": "requires_review",
+          "rationale": "Manter Paterson na articulação é compatível com CAM e nove assistências acumuladas, mas a recomendação não explicita comparação de funções, alternativa ou critério decisório."
+        },
+        "b1ff3a4770a282f439db71508a2a2d673fc585769a2d60ad243878e77ce9fe23": {
+          "verdict": "repeats_data",
+          "rationale": "Defesa 39,8 e físico 57,2 conferem em development_areas; repete a ficha de atributos sem nova comparação."
+        },
+        "8d05a8514870307ab2c079b41502eeab11c5b79138046dbf8fc9505bfaca07b1": {
+          "verdict": "generic",
+          "rationale": "Treinar ocupação de espaços sem bola é orientação geral sem fonte de posicionamento em campo. Atributos baixos não diagnosticam esse comportamento."
+        }
+      }
+    },
+    {
+      "case_id": "team_identity",
+      "career_id": 1,
+      "snapshot_id": 121,
+      "mode": "team_identity",
+      "scope_key": "team_identity:season:1",
+      "model": "gemini-flash-lite-latest",
+      "source_hash": "c65e7f1a3cd869a268a533dd673a8c775540cbb0ad9aa533363f2a7a1e61c6ad",
+      "payload_sha256": "0c33138f9ac1f36303d5d9d3e0d5e1281509d4733d7ded9a78f628d6a7bdb8c9",
+      "tags": [
+        "team_identity"
+      ],
+      "reviews": {
+        "67e83a91a0b4fda129e95d65e3f866035b3d92e8d36a2ab7903461cc66eeb8a8": {
+          "verdict": "requires_review",
+          "rationale": "3,65 NPK-xG, 147,56 passes e 54 partidas conferem; consistente exige distribuição ou série temporal além das médias agregadas. Não interpretar como evidência de constância."
+        },
+        "df3c83ba7f8add9dc5b277976315770986843349f7bb367a900f8f2e4e3bd97a": {
+          "verdict": "repeats_data",
+          "rationale": "8,54 chutes e 121,94 dribles completos por jogo já constam do perfil agregado; a limitação de posse 5/59 não explica a escolha dessas duas métricas."
+        },
+        "f38d22dda55fc1dccc17f44355899f18c00ba3e54b7bf2a6116197d65d067450": {
+          "verdict": "adds_context",
+          "rationale": "Compara 3,00 e 2,67 pontos em grupos de 18 jogos; os perfis são definidos por volume de finalizações do adversário. Síntese descritiva, sem causalidade tática."
+        }
+      }
+    }
+  ]
+}
