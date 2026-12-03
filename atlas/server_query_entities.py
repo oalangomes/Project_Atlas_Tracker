@@ -443,18 +443,20 @@ class EntityQueryMixin:
             detailed_matches = detailed_player_matches(conn, int(snap["career_id"]), player_id,
                                                        as_of_import_sequence=int(snap["import_sequence"]), identity=identity)
             goalkeeper_season = None
-            if str(state["primary_position"] or "").upper() == "GK":
-                contexts = contexts_for_exports(conn, [int(match["exportId"]) for match in detailed_matches],
-                                                as_of_import_sequence=int(snap["import_sequence"]))
-                season_sides = []
-                for match in detailed_matches:
-                    evidence = contexts.get(int(match["exportId"])) or {}
-                    side = next((item for item in evidence.get("sides", [])
-                                 if any(keeper.get("playerEaId") == player_id for keeper in item.get("keepers", []))), None)
-                    if side:
-                        match["goalkeeperEvidence"] = side
-                        if int(match["seasonIndex"]) == int(snap["season_index"]):
-                            season_sides.append(side)
+            # The current registration does not determine the role in past fixtures.
+            # Reuse fixture evidence, including emergency keepers and guarded attribution.
+            contexts = contexts_for_exports(conn, [int(match["exportId"]) for match in detailed_matches],
+                                            as_of_import_sequence=int(snap["import_sequence"]))
+            season_sides = []
+            for match in detailed_matches:
+                evidence = contexts.get(int(match["exportId"])) or {}
+                side = next((item for item in evidence.get("sides", [])
+                             if any(keeper.get("playerEaId") == player_id for keeper in item.get("keepers", []))), None)
+                if side:
+                    match["goalkeeperEvidence"] = side
+                    if int(match["seasonIndex"]) == int(snap["season_index"]):
+                        season_sides.append(side)
+            if season_sides or str(state["primary_position"] or "").upper() == "GK":
                 goalkeeper_season = summarize_keeper_matches(season_sides)
             detailed_season_stats = detailed_player_season_summary(
                 conn, int(snap["career_id"]), player_id, season_indices=[int(snap["season_index"])],

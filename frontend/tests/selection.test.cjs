@@ -575,6 +575,35 @@ test("opening another player returns to Overview with his recorded minutes, rati
     assert.match(page.innerHTML, />RB</);
 });
 
+test("FUT-02 player profile renders fixture goalkeeper context regardless of current position", async () => {
+    for (const position of ['CB',null]) {
+        for (const mode of ['eligible','multiple','absent']) {
+            const {page,requests,run}=app();
+            page.querySelector=()=>null;
+            run('state.route="player";state.routeData={id:23,tab:"stats"}');
+            const rendered=run('renderPlayer(()=>true)');
+            const excluded=mode==='multiple';
+            requests[0].resolve({snapshot:{career_date:'2026-03-20'},
+                player:{ea_player_id:23,display_name:'Emergency keeper',primary_position:position},
+                totals:{},history:[],performances:[],
+                goalkeeperSeason:mode==='absent'?null:{sample:{appearances:1,
+                    saveRate:excluded?0:1,savesPer90:excluded?0:1,excluded:excluded?1:0},
+                    saveRatePct:excluded?null:0,savesPer90:excluded?null:0,
+                    goalsConcededPer90:null,goalsPrevented:null,goalsPreventedPer90:null}});
+            await rendered;
+            if(mode==='absent') assert.doesNotMatch(page.innerHTML,/Goalkeeper context/);
+            else {
+                assert.match(page.innerHTML,/Goalkeeper context/);
+                assert.match(page.innerHTML,/Fixtures with multiple goalkeepers do not contribute/);
+                assert.ok(page.innerHTML.includes(excluded?'0 / 1 matches':'1 / 1 matches'));
+                assert.ok(page.innerHTML.includes(excluded?'–':'0,0 %'));
+            }
+            assert.equal(requests.length,1);
+            assert.doesNotMatch(page.innerHTML,/NaN|undefined/);
+        }
+    }
+});
+
 test("the match table preserves distinct sources and missing values", () => {
     const {run} = app();
     const value = run("appearanceValue(90, 91, 0)");

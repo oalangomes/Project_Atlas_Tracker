@@ -1,0 +1,125 @@
+"""FUT-02: profile context follows fixture roles, not the current registration."""
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock
+
+from atlas.db import Database
+from atlas.manual_data import ManualDataService
+from atlas.server_queries import QueryApiMixin
+
+
+class PlayerGoalkeeperContextTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.db = Database(self.root / "profiles.sqlite3")
+        self.api = object.__new__(QueryApiMixin)
+        self.api.state = SimpleNamespace(database=self.db, manual=ManualDataService(self.db),
+            static_dir=self.root, media=Mock(), player_dynamics=Mock(),
+            player_finance=SimpleNamespace(analyze=lambda *a: {"market": {}, "dynamic": {}}),
+            financial=SimpleNamespace(calculate_player=lambda *a, **kw: {
+                "market_value": {"value": 100}, "weekly_wage": {"value": 10}}))
+
+    def seed(self, *, current_position='CB', captured_position='CB', observed_position='GK',
+             observed_source='career_playermatchratinghistory_position'):
+        with self.db.transaction() as conn:
+            conn.execute("""INSERT INTO careers(id,public_id,fingerprint_candidate,display_name,created_at,updated_at)
+                VALUES(1,'a','a','A','','')""")
+            for sid, season, day in ((1,0,'2025-06-01'),(2,1,'2025-07-01'),
+                                    (3,1,'2025-08-01'),(4,1,'2025-09-01'),(5,2,'2026-07-01')):
+                conn.execute("""INSERT INTO snapshots(id,career_id,external_snapshot_id,schema_version,
+                    season_index,import_sequence,career_date,career_date_sort,managed_team_ea_id,
+                    managed_team_name,exported_at_utc,content_hash,import_status,source_path,imported_at)
+                    VALUES(?,1,?,'1',?,?,?,0,10,'Club','',?,'valid','','')""",
+                    (sid,str(sid),season,sid,day,str(sid)))
+            conn.execute("""INSERT INTO entities(id,career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id)
+                VALUES(7,1,'player','7',1,5),(8,1,'player','8',1,5)""")
+            for sid in range(1,6):
+                position = 'GK' if sid==1 else captured_position if sid==2 else current_position
+                for pid, name, position in ((7,'Alex',position),(8,'Keeper','GK')):
+                    conn.execute("""INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,
+                        display_name,team_ea_id,team_name,overall,potential,primary_position,raw_json)
+                        VALUES(?,?,?, ?,10,'Club',60,80,?,'{}')""", (sid,pid,pid,name,position))
+            for sid in (1,2,4):
+                conn.execute("INSERT INTO fixtures(id,career_id,fixture_key,home_team_ea_id,away_team_ea_id) VALUES(?,1,?,10,20)",
+                             (sid,str(sid)))
+                conn.execute("""INSERT INTO match_stat_exports(id,external_export_id,content_hash,
+                    career_id,fixture_id,snapshot_id,export_status,linkage_status,imported_at)
+                    VALUES(?,?,?,1,?,?,'complete_participant_export','linked','')""", (sid,str(sid),str(sid),sid,sid))
+                for index, team, stats in ((0,10,{'saves':4,'goals_conceded':1}),
+                                           (1,20,{'shots_on_target':5,'npk_expected_goals':1.8})):
+                    conn.execute('INSERT INTO match_team_detailed_stats VALUES(?,?,?,?)',
+                                 (sid,index,team,json.dumps(stats)))
+                conn.execute("""INSERT INTO match_player_detailed_stats(export_id,player_ea_id,
+                    team_index,minutes_played,stats_json) VALUES(?,7,0,90,?)""",
+                    (sid,json.dumps({'minutes_played':90,'saves':4,'goals_conceded':1})))
+            for sid, fixture, position in ((2,2,observed_position),(4,2,'CB'),(4,4,'GK')):
+                conn.execute("""INSERT INTO player_match_performances(snapshot_id,artificial_key,
+                    fixture_key,player_ea_id,actual_position,actual_position_source,raw_json)
+                    VALUES(?,?,?,7,?,?,'{}')""",
+                    (sid,str(fixture),str(fixture),position,
+                     observed_source if sid==2 else 'career_playermatchratinghistory_position'))
+
+    def test_emergency_keeper_with_changed_or_missing_current_position_keeps_fixture_context(self):
+        self.seed()
+        self.assert_emergency_context('CB')
+
+    def test_missing_current_position_keeps_emergency_keeper_context(self):
+        self.seed(current_position=None)
+        self.assert_emergency_context(None)
+
+    def assert_emergency_context(self, position):
+        profile = self.api._player(3,7)
+        self.assertEqual(profile['player']['primary_position'], position)
+        self.assertEqual(profile['goalkeeperSeason']['sample']['appearances'],1)
+        self.assertEqual(profile['goalkeeperSeason']['saveRatePct'],80.0)
+        matches = {row['exportId']: row for row in profile['detailedMatches']}
+        self.assertEqual(set(matches), {1,2})  # Future export and position correction excluded.
+        self.assertEqual(matches[2]['goalkeeperEvidence']['keepers'][0]['positionBasis'],'observed')
+        self.assertEqual(matches[1]['goalkeeperEvidence']['keepers'][0]['positionBasis'],'registered')
+
+    def test_current_gk_does_not_attribute_outfield_fixture_and_keeps_empty_season_contract(self):
+        self.seed(current_position='GK', captured_position='GK', observed_position='CB')
+        profile = self.api._player(3,7)
+        self.assertEqual(profile['goalkeeperSeason']['sample'], {})
+        self.assertIsNone(profile['goalkeeperSeason']['saveRatePct'])
+        self.assertNotIn('goalkeeperEvidence', profile['detailedMatches'][0])
+
+    def test_untrusted_emergency_position_does_not_create_a_current_season_panel(self):
+        self.seed(observed_source='registered_position')
+        profile = self.api._player(3,7)
+        self.assertIsNone(profile['goalkeeperSeason'])
+        self.assertNotIn('goalkeeperEvidence',profile['detailedMatches'][0])
+        self.assertIn('goalkeeperEvidence',profile['detailedMatches'][1])
+
+    def test_multiple_keepers_remain_visible_without_individual_team_context(self):
+        self.seed()
+        with self.db.transaction() as conn:
+            conn.execute("""INSERT INTO match_player_detailed_stats(export_id,player_ea_id,
+                team_index,minutes_played,stats_json) VALUES(2,8,0,15,'{"minutes_played":15,"saves":0,"goals_conceded":0}')""")
+        profile = self.api._player(3,7)
+        side = profile['detailedMatches'][0]['goalkeeperEvidence']
+        self.assertEqual(side['state'],'multiple_goalkeepers')
+        self.assertEqual({keeper['playerEaId'] for keeper in side['keepers']}, {7,8})
+        self.assertIsNone(side['eligibleKeeperId'])
+        self.assertIsNone(side['metrics']['opponentXg'])
+        self.assertEqual(profile['goalkeeperSeason']['sample'], {'appearances':1,'excluded':1})
+        self.assertIsNone(profile['goalkeeperSeason']['saveRatePct'])
+        self.assertIsNone(profile['goalkeeperSeason']['goalsPrevented'])
+
+    def test_prior_season_evidence_is_retained_without_creating_a_current_season_panel(self):
+        self.seed()
+        profile = self.api._player(5,7)
+        self.assertIsNone(profile['goalkeeperSeason'])
+        matches = {row['exportId']: row for row in profile['detailedMatches']}
+        self.assertIn('goalkeeperEvidence',matches[1])
+        self.assertIn('goalkeeperEvidence',matches[4])
+        self.assertNotIn('goalkeeperEvidence',matches[2])  # Correction is now within the cutoff.
+
+
+if __name__ == '__main__':
+    unittest.main()

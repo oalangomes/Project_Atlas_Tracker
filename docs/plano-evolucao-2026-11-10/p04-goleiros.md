@@ -89,6 +89,61 @@ skips esperados, 54 frontend e TypeScript estrito/paridade do bundle.
 Artefatos privados: `artifacts/fut02-2026-12-03/keeper-batch-{before,after}.json`,
 `hazard-profile-after.json`, `season-report-after.json`, `consumer-reconciliation.json`
 e `season-report.md`. O [aceite de setores, pares e Rotação](p05-defesa-contextual.md#fut-02--amostras-de-setores-pares-e-rotação--03122026)
-avançou no recorte seguinte de 03/12. FUT-02 continua em homologação pela
-apresentação dos perfis não cadastrados como GK; a detecção do goleiro de
+avançou no recorte seguinte de 03/12. A apresentação dos perfis não cadastrados
+como GK foi concluída no aceite abaixo; a detecção do goleiro de
 emergência no lote já está protegida.
+
+
+## Aceite do perfil por papel na partida — FUT-02 · 03/12/2026
+
+O perfil consulta o lote existente de contexto para os MatchStats vinculados à
+identidade do jogador até o corte, independentemente da posição atual. Cada
+partida recebe `goalkeeperEvidence` somente se o atleta pertence à lista de
+goleiros daquela evidência. `goalkeeperSeason` reúne apenas a temporada do corte
+quando há evidência de goleiro; o contrato anterior de resumo vazio para cadastro
+atual GK foi preservado. Um atleta de linha sem evidência na temporada mantém
+`goalkeeperSeason: null`, inclusive quando foi goleiro em temporada anterior.
+
+A posição observada confiável continua prevalecendo sobre o cadastro do export.
+Não há inferência de função a partir de defesas, nome, equipe ou posição atual.
+Dois goleiros conservam as linhas e a amostra excluída, sem atribuição individual
+de xG, taxa de defesas ou gols evitados. A tela de estatísticas existente já
+renderiza o contexto recebido sem exigir cadastro GK; nenhum novo painel ou
+agregador foi criado. O carregamento adicional dos perfis de linha usa o mesmo
+lote limitado a três SELECTs por até 400 exports, sem consulta por partida.
+
+Seis regressões com schema completo chamam o produtor real do perfil: cadastro
+atual CB, posição atual ausente, GK observado como jogador de linha, fonte de
+posição não confiável, dois goleiros e virada de temporada. Verificam também
+export/correção posteriores ao corte e preservação da evidência histórica.
+Uma regressão frontend exercita `renderPlayer` na aba Estatísticas em seis
+combinações de cadastro CB/ausente e contexto elegível/excluído/ausente. O DOM é
+simulado; zeros, indisponibilidade e amostras permanecem distintos.
+
+Na cópia consistente existente de 22,26 GB, carreira 1/corte 120 (sequência 119),
+a leitura SQLite somente leitura de 53 exports encontrou 40 goleiros com minutos
+positivos, todos cadastrados GK no corte. Não foi encontrado caso real de
+goleiro de emergência ou cadastro ausente nesse universo. Os cenários de
+cadastro divergente/ausente e dois goleiros são evidência integrada sintética,
+não uma atuação observada no FC26.
+
+Duas consultas HTTP reais à instância isolada confirmaram:
+
+| Perfil no corte 120 | Resultado |
+| --- | --- |
+| Conor Hazard · 242289 · GK | JSON completo idêntico ao artefato anterior; 45 registros, taxa contextual 78,0% em 38/45 e 2,03 defesas/90 em 45/45. |
+| Italo · 70419 · CDM | 18 partidas detalhadas; resumo de goleiro nulo e nenhuma evidência de goleiro anexada. |
+
+A configuração de provedor da cópia permanece removida e o watcher não foi
+iniciado. A instância isolada foi encerrada após as consultas. Não houve
+alteração do banco de produção, captura, cálculo esportivo ou geração assistida.
+
+Validação final: **429 testes Windows aprovados; 423 Linux aprovados e seis skips
+esperados; 57 frontend aprovados; TypeScript estrito e paridade do bundle**.
+Artefatos privados em `artifacts/fut02-profile-2026-12-03/`: `source-context.json`,
+`profile-242289.json`, `profile-70419.json` e `api-validation.json`.
+
+Com os aceites anteriores de goleiros, setores, pares e rotação, FUT-02 sai da
+fila ativa neste recorte. A falta de cronologia de trocas, simultaneidade real e
+post-shot xG permanece em EXT-06; amplitude de idioma/navegação permanece em
+UX-01/02. Esses limites não são convertidos em estimativas adicionais.
