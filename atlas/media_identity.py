@@ -159,6 +159,33 @@ class MediaIdentityMixin:
         portrait = self.resolve("player", player_id, "player_portrait")
         return {"portrait": portrait, "placeholderSeed": int(player_id)}
 
+    def player_media_many(self, player_ids: list[int] | set[int] | tuple[int, ...]) -> dict[int, dict[str, Any]]:
+        ids = {int(value) for value in player_ids}
+        portraits = self.resolve_many("player", ids, "player_portrait")
+        return {player_id: {"portrait": portraits.get(player_id), "placeholderSeed": player_id}
+                for player_id in ids}
+
+    def team_brief_many(self, team_ids: list[int] | set[int] | tuple[int, ...]) -> dict[int, dict[str, Any]]:
+        """Resolve one request's clubs in batches, without retaining state across requests."""
+        ids = sorted({int(value) for value in team_ids})
+        if not ids:
+            return {}
+        references = {}
+        with self.database.connect() as conn:
+            for start in range(0, len(ids), 800):
+                chunk = ids[start:start + 800]
+                marks = ",".join("?" for _ in chunk)
+                references.update({int(row["ea_team_id"]): dict(row) for row in conn.execute(
+                    f"SELECT * FROM reference_teams WHERE ea_team_id IN ({marks})", chunk)})
+        logos = self.resolve_many("club", ids, "club_logo")
+        return {team_id: {
+            "teamId": team_id,
+            "colors": unique_colors([references[team_id][key] for key in ("color1", "color2", "color3")])
+                      if team_id in references else [],
+            "logo": logos.get(team_id),
+            "referenceName": references[team_id]["team_name"] if team_id in references else None,
+        } for team_id in ids}
+
     def team_brief(self, team_id: int) -> dict[str, Any]:
         with self.database.connect() as conn:
             reference = conn.execute("SELECT * FROM reference_teams WHERE ea_team_id=?", (team_id,)).fetchone()

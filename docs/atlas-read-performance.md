@@ -472,7 +472,105 @@ Artefatos privados em `artifacts/perf01-2026-12-03/isolated/`:
 `perf03-manual-api-after.json`, `perf03-manual-api-payload.json` e
 `ux03-browser-after-reference-fix.json`.
 
-PERF-03 permanece aberto para Transferências/Empréstimos e o restante do
-Histórico legado: perfil por etapa/SQL, recorte necessário aos consumidores,
-paridade dos resultados e repetições antes/depois. As duas consultas de
-movimentos não foram otimizadas por esta alteração nas referências.
+O recorte administrativo não alterou as duas consultas de movimentos. A rodada
+seguinte abaixo mede e reduz seu enriquecimento de identidades; o restante de
+PERF-03 permanece descrito no backlog.
+
+### Identidades dos movimentos em lote
+
+A rodada seguinte, sobre `af4769a`, preservou o JSON completo de Transferências
+e Empréstimos como referência na mesma cópia/corte. Calibração separada com o
+profiler existente identificou 4.069 conexões SQLite em Transferências (813
+eventos antes do filtro de apresentação) e 8.879 em Empréstimos (1.775 eventos).
+Só `team_brief` foi chamado 1.626 e 3.550 vezes, respectivamente. Os perfis
+registraram 21.304 e 46.192 chamadas de builtins SQLite `execute`/`fetch`.
+Esses números são chamadas, não contagem de statements ou todo o custo de SQL;
+os tempos cumulativos de funções aninhadas não devem ser somados. A calibração
+com profiler não participa das medianas de requisições comuns.
+
+O enriquecimento das duas rotas passa a usar `player_media_many` e
+`team_brief_many`, apoiados no `resolve_many` já existente. Referências e logos
+dos clubes são consultados por lotes de até 800 IDs, e retratos também usam o
+resolvedor em lote. O mapa pertence apenas à chamada: alterações de referência,
+ativação ou imagem voltam a ser lidas na próxima requisição. Isso não amplia
+cache entre requisições e não depende de uma nova invalidação de PERF-04.
+
+As consultas que detectam os movimentos continuam iguais, incluindo corte,
+identidade, empréstimo/retorno, acordos observados e registros manuais.
+Permanecem o universo global, o subconjunto do clube, os totais e a origem de
+cada evento. A seleção não sazonal de imagens conserva preferência por
+`season_start` nulo/zero, fallback para a imagem válida mais recente, desempate
+por ID e URLs versionadas. Não se cria índice, migração ou nova dependência.
+
+Três regressões usam SQLite e assets cadastrados para comparar os resolvedores
+escalares e em lote, incluindo imagem ausente, clube sem referência, inativo,
+ignorado e fallback sazonal. Conferem 2.000 IDs, atualização entre requisições,
+IDs nulos e não vinculados nos movimentos, valor zero/ausente e payloads iguais.
+Mil eventos mantêm quatro conexões de leitura na consulta testada, incluindo a
+consulta principal, em vez de uma quantidade proporcional aos eventos.
+
+Após as três regressões direcionadas, passaram **392 testes Windows** e
+**386 Linux, com seis skips esperados**. As suítes completas terminaram antes
+da coleta HTTP posterior. A implementação anterior ficou carregada no PID
+31656 durante as amostras anteriores; depois a cópia foi encerrada
+graciosamente e reiniciada no PID 4744, checkout `af4769a` com este patch.
+
+Mesma carreira 1, corte 120, temporada 1, URLs e configuração de apresentação.
+Três amostras sequenciais sem profiler por rota antes/depois:
+
+| Rota | Antes (s) | Depois (s) | Mediana antes → depois | Redução observada |
+| --- | --- | --- | --- | ---: |
+| Transferências | 95,166; 96,038; 77,478 | 21,286; 10,100; 10,194 | 95,166 → 10,194 s | 89,3% |
+| Empréstimos | 39,382; 33,720; 36,614 | 5,138; 4,750; 4,784 | 36,614 → 4,784 s | 86,9% |
+
+As **12 respostas** retornaram 200 e passaram na comparação canônica integral,
+sem excluir campos ou reduzir o universo consultado. Transferências manteve
+632.907 bytes e SHA-256
+`c7180fe92356914f5dc6eace61b156dd7bef48261799643462c67c00fc9ec6fe`;
+Empréstimos, 1.536.309 bytes e
+`fa95ccd35744dbf155ee8814833d0200f09647b4310e6e87cf4fb42bd344ca2d`.
+Medianas de três amostras locais não são percentis nem SLA. Cache do sistema,
+atividade do PC e custo da primeira consulta no processo novo não foram
+isolados; a primeira amostra de Transferências permanece na tabela.
+
+A calibração posterior, fora das medianas, confirmou **sete conexões por rota**,
+incluindo apresentação. Builtins SQLite `execute`/`fetch`: Transferências
+21.304 → 179 chamadas; Empréstimos 46.192 → 57. Perfis posteriores
+`ddaf3b91dcb148c1a23af4484c0dadc2` e `fa86dca1f2a84c509f7754ce3a224168`
+em `isolated/profiles/`. Isso sustenta a redução do trabalho repetido, sem
+atribuir toda a diferença de tempo a uma única causa de I/O.
+
+Navegador real no mesmo corte: Transferências montou o DOM em 10.339,3 ms
+(GET 10.326,1 ms), com 13 entradas e três saídas. Empréstimos montou em
+7.742,8 ms (GET 7.545,2 ms), com três entradas e cinco saídas do clube.
+A opção All loans continuou acessível e mostrou 1.709 registros mais o
+cabeçalho, 1.710 linhas DOM; essa renderização levou 5.717,7 ms. Console sem
+erros, `ready`, `hidden=false`; JSON do coletor baixado e conferido.
+
+A cópia real não tem assets de mídia; a seleção de imagens foi conferida com
+assets cadastrados na regressão SQLite, não por carregamento de arquivos de
+imagem nessa carreira. A flag de ocultar futebol feminino estava ativa. A
+diferença entre o resumo de origem (1.775 importados) e a lista apresentada
+(1.709), presente antes e depois, fica em UX-02 para explicitar/reconciliar
+os universos. Não se alteraram contagens esportivas nesta otimização.
+
+Artefatos privados em `isolated/`: `perf03-{transfers,loans}-{before,after}.json`,
+`perf03-{transfers,loans}-baseline-payload.json`, perfis separados com sufixo
+`-profile.json` e `perf03-movement-browser-after.json`. O script de medição
+local `measure_movement_routes.py` compara cada resposta inteira com a
+referência. Dados e arquivos de medição continuam ignorados pelo Git.
+
+Para reproduzir sem o arquivo local de coleta, iniciar uma cópia pela ferramenta
+de [ambiente isolado](#ambiente-isolado-para-perf-01-e-perf-02), consultar
+`/api/snapshots/120/transfers?season_index=1` e
+`/api/snapshots/120/loans?season_index=1` três vezes sequencialmente por rota,
+medindo até terminar o corpo e conservando todos os campos. A forma canônica
+usada é `json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode('utf-8')`.
+Comparar esses bytes integralmente entre a versão anterior e a candidata;
+não remover campos para obter igualdade. O cabeçalho de calibração
+`X-Atlas-Profile: 1` deve ficar fora das amostras comuns.
+
+PERF-03 continua aberto para a consulta global residual de Transferências,
+demais percursos do Histórico legado e abrangência em outros cortes. Este
+recorte entrega o lote de identidades com paridade real; não encerra a frente
+inteira nem muda o schema.

@@ -162,17 +162,24 @@ class ManagementQueryMixin:
             items = self._season_loan_events(conn, int(snap["career_id"]), selected_index,
                                             as_of_sequence=snap["import_sequence"])
         managed_team_id = as_int(option.get("managed_team_ea_id"))
+        identities = self.state.media.team_brief_many({team_id for item in items
+            for key in ("parent_team_ea_id", "loan_team_ea_id")
+            if (team_id := as_int(item.get(key))) is not None})
+        media = self.state.media.player_media_many({player_id for item in items
+            if (player_id := as_int(item.get("ea_player_id") or item.get("player_ea_id"))) is not None})
         for item in items:
             parent_id = as_int(item.get("parent_team_ea_id"))
             loan_id = as_int(item.get("loan_team_ea_id"))
-            item["parentIdentity"] = self.state.media.team_brief(parent_id) if parent_id is not None else None
-            item["loanIdentity"] = self.state.media.team_brief(loan_id) if loan_id is not None else None
+            item["parentIdentity"] = identities.get(parent_id)
+            item["loanIdentity"] = identities.get(loan_id)
+            player_id = as_int(item.get("ea_player_id") or item.get("player_ea_id"))
+            if player_id is not None:
+                item["media"] = media[player_id]
             item["direction"] = (
                 "Loan in" if managed_team_id is not None and loan_id == managed_team_id
                 else "Loan out" if managed_team_id is not None and parent_id == managed_team_id
                 else "Global"
             )
-        items = self._enrich_players(items)
         incoming = [item for item in items if item.get("direction") == "Loan in"]
         outgoing = [item for item in items if item.get("direction") == "Loan out"]
         return {
@@ -203,12 +210,17 @@ class ManagementQueryMixin:
                 (selected["career_id"], selected_index, selected["import_sequence"]),
             ).fetchone()[0]
         managed_team_id = as_int(option.get("managed_team_ea_id"))
+        identities = self.state.media.team_brief_many({team_id for item in events
+            for key in ("from_team_ea_id", "to_team_ea_id")
+            if (team_id := as_int(item.get(key))) is not None})
+        media = self.state.media.player_media_many({player_id for item in events
+            if (player_id := as_int(item.get("player_ea_id"))) is not None})
         for item in events:
             from_id = as_int(item.get("from_team_ea_id"))
             to_id = as_int(item.get("to_team_ea_id"))
-            item["media"] = self.state.media.player_media(int(item["player_ea_id"])) if as_int(item.get("player_ea_id")) is not None else None
-            item["fromIdentity"] = self.state.media.team_brief(from_id) if from_id is not None else None
-            item["toIdentity"] = self.state.media.team_brief(to_id) if to_id is not None else None
+            item["media"] = media.get(as_int(item.get("player_ea_id")))
+            item["fromIdentity"] = identities.get(from_id)
+            item["toIdentity"] = identities.get(to_id)
             item["direction"] = (
                 "Incoming" if managed_team_id is not None and to_id == managed_team_id
                 else "Outgoing" if managed_team_id is not None and from_id == managed_team_id
