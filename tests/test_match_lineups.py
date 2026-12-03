@@ -6,6 +6,7 @@ import sqlite3
 import tempfile
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from atlas.db import Database
 from atlas.match_lineups import (_formation_shape, _line_shape, match_lineup_phases,
@@ -56,8 +57,9 @@ class MatchLineupPhasesTests(unittest.TestCase):
         del history[3]["actual_position"]
         self.assertIsNone(_line_shape(set(range(1, 12)), history))
 
-    def test_snapshot_history_must_be_fresh_for_this_fixture(self) -> None:
+    def fixture_connection(self) -> sqlite3.Connection:
         conn = sqlite3.connect(":memory:")
+        self.addCleanup(conn.close)
         conn.row_factory = sqlite3.Row
         conn.executescript("""
             CREATE TABLE snapshots(id INTEGER,career_id INTEGER,import_sequence INTEGER);
@@ -84,6 +86,10 @@ class MatchLineupPhasesTests(unittest.TestCase):
                              (snapshot_id, json.dumps(row)))
             conn.execute("INSERT INTO match_player_detailed_stats VALUES(1,0,?,?)",
                          (index, json.dumps({"array_index": index - 1})))
+        return conn
+
+    def test_snapshot_history_must_be_fresh_for_this_fixture(self) -> None:
+        conn = self.fixture_connection()
         detail = {"exportId": 1, "snapshotId": 2}
         self.assertIsNone(match_lineup_phases(conn, detail, 9))
         conn.execute("UPDATE generic_snapshot_rows SET raw_json=? WHERE snapshot_id=2 AND json_extract(raw_json,'$.player_id')='6'",
@@ -109,6 +115,46 @@ class MatchLineupPhasesTests(unittest.TestCase):
         self.assertEqual([(row["phase"], row["formation"]) for row in stored],
                          [("initial", "4-5-1")])
         self.assertEqual(json.loads(stored[0]["evidence_json"])["lineShape"], "4-5-1")
+
+    def test_global_history_decodes_only_participants_and_keeps_fresh_rival(self) -> None:
+        conn = self.fixture_connection()
+        positions = ["GK", "RB", "RCB", "LCB", "LB", "RM", "RCM", "CM", "LCM", "LM", "ST"]
+        team_ids = ["200", "200.0", "2e2", " 200 ", "200.9"]
+        for slot, position in enumerate(positions):
+            player_id = slot + 101
+            conn.execute("INSERT INTO match_player_detailed_stats VALUES(1,1,?,?)",
+                         (player_id, json.dumps({"array_index": slot})))
+            for snapshot_id in (1, 2):
+                row = {"team_id": team_ids[slot % len(team_ids)], "player_id": str(player_id),
+                       "actual_position": position,
+                       "minutes_played": "51" if snapshot_id == 2 and slot == 5 else "90"}
+                conn.execute("INSERT INTO generic_snapshot_rows VALUES(?,'last_match_players.csv',?)",
+                             (snapshot_id, json.dumps(row)))
+        # Same player IDs in unrelated teams cannot establish fresh fixture evidence.
+        for snapshot_id in (1, 2):
+            conn.executemany("INSERT INTO generic_snapshot_rows VALUES(?,'last_match_players.csv',?)",
+                             [(snapshot_id, json.dumps({"team_id": "999", "player_id": str(i),
+                                                        "minutes_played": str(snapshot_id * 45)}))
+                              for i in range(1, 401)])
+        decoded_teams = []
+        decode = json.loads
+
+        def record_decode(raw, *args, **kwargs):
+            result = decode(raw, *args, **kwargs)
+            if isinstance(result, dict) and "team_id" in result:
+                decoded_teams.append(result["team_id"])
+            return result
+
+        with patch("atlas.match_lineups.json.loads", side_effect=record_decode):
+            phases = match_lineup_phases(conn, {"exportId": 1, "snapshotId": 2}, 9)
+        self.assertEqual([(team["teamEaId"], team["initialFormation"]) for team in phases["teams"]],
+                         [(200, "4-5-1")])
+        self.assertNotIn("999", decoded_teams)
+        self.assertLess(len(decoded_teams), 50)
+        # A snapshot arriving with unchanged rival history must still be rejected.
+        conn.execute("UPDATE generic_snapshot_rows SET raw_json=json_set(raw_json,'$.minutes_played','90') "
+                     "WHERE json_extract(raw_json,'$.team_id') IN ('200','200.0','2e2',' 200 ','200.9')")
+        self.assertIsNone(match_lineup_phases(conn, {"exportId": 1, "snapshotId": 2}, 9))
 
 
 if __name__ == "__main__":

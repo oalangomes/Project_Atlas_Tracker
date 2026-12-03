@@ -366,3 +366,55 @@ separadamente os cenários de um/vários cortes de dinâmica pendentes; PERF-03
 mantém Histórico/Transferências/Empréstimos. Outros tamanhos de carreira,
 mídia populada e cache frio do sistema exigem novas medições quando pertinentes;
 nenhum desses cenários foi presumido por esta base.
+
+## PERF-05 — recorte de histórico de escalação
+
+`match_lineup_phases` lia todos os times de `last_match_players.csv` no snapshot
+do export e no anterior, embora só usasse os dois participantes. A consulta
+agora filtra `team_id` no SQLite antes de devolver/decodificar JSON no Python.
+O cast REAL → INTEGER conserva a normalização numérica de `as_int`, inclusive
+IDs textuais decimais, espaços e notação exponencial. A validação Python
+continua aplicada aos registros retornados. Não há índice novo, migração,
+cache persistente ou reaproveitamento entre requisições.
+
+As guardas de fixture recém-concluída, snapshot anterior, onze participantes,
+posição conhecida e registro novo do rival continuam iguais. A regressão com
+800 linhas de times alheios confirma que elas não são decodificadas e que
+histórico rival inalterado continua sem formação atribuída. Os cinco testes
+de escalação e cinco de Rotação passaram; a suíte integrada passou **378 testes
+Windows**, **372 Linux e seis skips esperados**.
+
+Medição HTTP sem profiler na mesma cópia, corte 120, três amostras por rota.
+O servidor foi reiniciado antes do depois (PID 30916, checkout `54a9492` com
+este patch). Cache do sistema não foi esvaziado; não é experimento isolado de
+I/O nem demonstra o mesmo ganho para outras carreiras.
+
+| Rota | Antes: segundos | Depois: segundos | Mediana antes → depois | Payload |
+| --- | --- | --- | --- | --- |
+| Rotação | 6,685; 7,123; 6,268 | 5,114; 5,432; 5,014 | 6,685 → 5,114 s (−23,5%) | 60.930 bytes; JSON canônico integral idêntico nas seis respostas |
+| Partida 1723 | 1,816; 1,861; 1,887 | 1,818; 2,065; 1,841 | 1,861 → 1,841 s | 325.603 bytes; JSON canônico integral idêntico nas seis respostas |
+
+SHA-256 canônico de Rotação:
+`744abd72f37c2012e79a7ebd898d9a94d9dacd9c35394c4cb159377148354361`.
+Partida:
+`3c08d64383a0e778ec75e3d2dd5b2489a583efbe9de66c87f72a2998ca1034aa`.
+Não se removeu campo volátil nem se comparou apenas um subconjunto esportivo.
+Arquivos privados locais: `isolated/perf05-{before,after}-measurements.json`
+e `isolated/perf05-before-{rotation,match}.json`.
+
+Calibração posterior separada: `history_at` caiu de 3,113 s para 0,778 s
+cumulativos; o filtro desloca parte do custo para SQLite, cujos builtins
+passaram de 0,856 s para 1,803 s. Não somar tempos cumulativos de funções
+aninhadas. A conclusão de ganho usa as amostras HTTP sem profiler acima.
+
+A interface real conferiu Bradford 0–1 Plymouth, os indicadores e destaques,
+e Rotação com 58 partidas concluídas, 53 XI conhecidos e posse em 4/58. Rotação
+ficou pronta em 4.623,2 ms (GET 4.582,1 ms), Partida em 2.397,2 ms. JSON do
+coletor baixado e conferido em `isolated/perf05-browser-after.json`; páginas
+visíveis, respostas 200 e console sem erros. Validação na cópia, sem reiniciar
+o Atlas principal para aplicar este patch.
+
+O ganho foi entregue, mas a meta de **4 s** de Rotação continua não atingida.
+PERF-05 permanece na fila para o custo restante de consulta/apresentação,
+mantendo a mesma exigência de paridade. Não declarar o item encerrado nem
+ampliar cache sem a invalidação de PERF-04.
