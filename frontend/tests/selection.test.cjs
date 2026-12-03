@@ -657,6 +657,38 @@ for (const failure of [false, true]) {
     });
 }
 
+for (const route of ['transfers','loans']) {
+    test(`UX-03 ${route} preserves legacy records without manual maintenance controls or reads`, async () => {
+        const {page,requests,run}=app();
+        run(`state.route=${JSON.stringify(route)};state.movementEditKind=${JSON.stringify(route==='loans'?'loan':'transfer')};state.movementEditId=9`);
+        const render=run('render()');
+        const item={source:'manual',manual_id:9,display_name:'Legacy player',direction:'Incoming',fee:0};
+        requests[0].resolve({seasonOptions:[],seasonIndex:0,own:[item],all:[item],incoming:[item],outgoing:[],
+            summary:{incoming:1,outgoing:0,imported:0,manual:1}});
+        await render;
+        assert.equal(requests.length,1);
+        assert.doesNotMatch(requests[0].path,/manual-data/);
+        assert.match(page.innerHTML,/Legacy player/);
+        assert.match(page.innerHTML,/Manual/);
+        assert.doesNotMatch(page.innerHTML,/data-movement-editor|movementManualForm|<form|Add historical (transfer|loan)/);
+    });
+}
+
+test('UX-03 historical maintenance remains available under Data with the existing editor', async () => {
+    const {page,requests,run}=app();
+    run('state.route="manual-data";state.manualTab="transactions";bindManualData=()=>{}');
+    const render=run('render()');
+    requests[0].resolve({seasons:[{id:7,season_index:0,start_year:2025,end_year:2026}],competitions:[],stats:[],
+        transactions:[{id:9,manual_season_id:7,display_name:'Legacy player',transaction_type:'transfer',fee:0}],
+        leagueFinishes:[],changes:[],backups:[],references:{teams:[],competitions:[],leagues:[]}});
+    await render;
+    assert.match(page.innerHTML,/Legacy player/);
+    assert.match(page.innerHTML,/data-manual-edit="transaction"/);
+    assert.match(page.innerHTML,/data-manual-new="transaction"/);
+    const shell=fs.readFileSync(path.join(root,'../atlas/static/index.html'),'utf8');
+    assert.match(shell,/<details id="dataNavigation"[\s\S]*data-route="manual-data"[\s\S]*<\/details>/);
+});
+
 test("returning to the original snapshot still discards both earlier Commission requests", async () => {
     const {page, requests, run} = app();
     run('state.route = "commission"; technicalCommission = data => data.managed_team_name;');

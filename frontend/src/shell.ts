@@ -85,7 +85,7 @@ async function selectCareer(id: number) {
     clearApiCache();
     Object.assign(state, {
         careerId: id, snapshots: [], snapshotId: null, careerClock: null, history: [], historyIndex: -1,
-        movementSeasonIndex: null, movementEditKind: null, movementEditId: null,
+        movementSeasonIndex: null,
         analysisSeasonIndex: null, recordsSeasonIndex: null,
         manualSeasonId: null, manualEditKind: null, manualEditId: null,
         clubTab: "overview", competitionListTab: "deeper",

@@ -277,31 +277,6 @@ async function saveManualForm(entity: string, form: HTMLFormElement, data: Manua
     return saved;
 }
 
-function bindMovementManualEditor(): void {
-    const form = $<HTMLFormElement>("#movementManualForm", content);
-    if (!form) return;
-    bindManualPlayerPicker(form); bindUnknownFee(form); bindManualKeyboard(form);
-    $<HTMLButtonElement>("[data-movement-editor-cancel]", form)?.addEventListener("click", async () => {
-        state.movementEditKind = null;
-        state.movementEditId = null;
-        await render(false);
-    });
-    form.onsubmit = async event => {
-        event.preventDefault();
-        const payload = formPayload(form);
-        const data = await api<ManualDataResponse>(`/api/careers/${state.careerId}/manual-data`);
-        const team = resolveManualReference(data, "team", String(payload.counterpartyTeamName || ""));
-        if (team && !payload.counterpartyTeamEaId) payload.counterpartyTeamEaId = team.ea_team_id;
-        saveManualPreferences({direction:payload.direction,counterpartyTeamName:payload.counterpartyTeamName,feeUnknown:Boolean(payload.feeUnknown)});
-        await api(`/api/careers/${state.careerId}/manual-data/transactions/save`, {method:"POST", body:JSON.stringify(payload)});
-        state.movementEditKind = null;
-        state.movementEditId = null;
-        clearApiCache();
-        toast(payload.transactionType === "loan" ? "Historical loan saved" : "Historical transfer saved");
-        await render(false);
-    };
-}
-
 function bindManualPlayerPicker(form: HTMLFormElement): void {
     const input = $<HTMLInputElement>("[data-manual-player-search]", form);
     const hidden = $<HTMLInputElement>("[name='playerEaId']", form);

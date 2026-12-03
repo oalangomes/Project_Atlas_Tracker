@@ -264,10 +264,7 @@ function bindContent() {
     $$<HTMLSelectElement>('[data-player-comparison-mode]',content).forEach(select=>select.onchange=async()=>{state.playerComparisonMode=select.value==='position'?'position':'group';await render(false);});
     $$('[data-competition-tab]',content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();navigate('competition',{...state.routeData,tab:n.dataset.competitionTab},true);});
     $$('[data-loan-scope]',content).forEach((n:any)=>n.onclick=async(e:any)=>{e.stopPropagation();state.loanScope=n.dataset.loanScope||'club';await render(false);});
-    $$<HTMLSelectElement>('[data-movement-season]',content).forEach(select=>select.onchange=async()=>{state.movementSeasonIndex=Number(select.value);state.movementEditId=null;clearApiCache();await render(false);});
-    $$<HTMLButtonElement>('[data-movement-editor-open]',content).forEach(button=>button.onclick=async()=>{state.movementEditKind=button.dataset.movementEditorOpen==='loan'?'loan':'transfer';state.movementEditId=null;await render(false);});
-    $$<HTMLButtonElement>('[data-movement-editor-edit]',content).forEach(button=>button.onclick=async()=>{state.movementEditKind=button.dataset.movementEditorEdit==='loan'?'loan':'transfer';state.movementEditId=Number(button.dataset.id);await render(false);});
-    $$<HTMLButtonElement>('[data-movement-editor-delete]',content).forEach(button=>button.onclick=async()=>{if(!confirm('Delete this manual history entry?'))return;await api(`/api/careers/${state.careerId}/manual-data/transactions/delete`,{method:'POST',body:JSON.stringify({id:Number(button.dataset.id)})});state.movementEditKind=null;state.movementEditId=null;clearApiCache();toast('Manual history entry deleted');await render(false);});
+    $$<HTMLSelectElement>('[data-movement-season]',content).forEach(select=>select.onchange=async()=>{state.movementSeasonIndex=Number(select.value);clearApiCache();await render(false);});
 
     $$<HTMLSelectElement>('[data-analysis-season]',content).forEach(select=>select.onchange=()=>{state.analysisSeasonIndex=Number(select.value);clearApiCache();void render();});
     $$<HTMLSelectElement>('[data-records-season]',content).forEach(select=>select.onchange=async()=>{state.recordsSeasonIndex=Number(select.value);clearApiCache();await render(false);});

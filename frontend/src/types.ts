@@ -132,8 +132,6 @@ interface AtlasState {
   loanScope: string;
   transferScope: string;
   movementSeasonIndex: number | null;
-  movementEditKind: "transfer" | "loan" | null;
-  movementEditId: number | null;
   analysisSeasonIndex: number | null;
   recordsSeasonIndex: number | null;
   seasonReportTab: string;

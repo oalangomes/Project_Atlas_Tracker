@@ -230,3 +230,37 @@ No cartão da Comissão, fontes com seção correspondente abrem o placar, os in
 No Chrome, abrir Bradford e expandir Hazard fez zero consultas à Comissão. Depois de pedir a leitura salva, as referências abriram a atuação do próprio Hazard e a comparação da partida no corte 119. Com o provedor simulado como indisponível, pedir a leitura de Huddersfield mostrou o 4 × 0 pelo resumo automático e o link voltou ao placar no mesmo corte. A verificação usou um servidor de teste local e abriu o banco em modo de leitura.
 
 Para reproduzir a amostra, execute `python -m scripts.audit_commission_reports --db <banco-do-workspace> --career-id 1 --plymouth-sample` na raiz. O comando usa a base em leitura. Se o cache substituir um relatório, identifica o registro faltante pelo hash. A medição usa a carreira e o cache disponíveis, sem nova geração. [Auditoria reproduzível](../scripts/audit_commission_reports.py) · [Regras da Comissão](comissao-tecnica-atlas.md)
+
+### UX-03 · Manutenção de movimentos em Dados · 03/12/2026
+
+O inventário dos acessos legados encontrou editores duplicados em Transferências
+e Empréstimos, além da administração já existente em Dados → Dados históricos.
+As duas jornadas de leitura deixam de oferecer inclusão/edição/exclusão manual
+e não consultam `/manual-data` para abrir um editor. A manutenção de movimentos
+permanece no painel existente **Transfers & loans**, sem novo formulário,
+alteração de API ou exclusão de registros. Foram removidos o editor duplicado,
+seus handlers e o estado que não era mais utilizado.
+
+Os históricos continuam apresentando movimentos manuais com o rótulo Manual,
+além dos importados/derivados; valores conhecidos e desconhecidos conservam a
+mesma agregação de histórico. Esta mudança de navegação não redefine fontes ou
+totais. As análises esportivas automáticas continuam com sua exclusão explícita
+de contexto manual. A regressão existente de Recordes/Cronologia injeta 100 gols
+manuais contra dois importados e mantém dois no recorde, nenhuma transferência
+manual e apenas o snapshot na cronologia; o registro legado continua no banco.
+Isso comprova esse contrato, não paridade universal de todos os consumidores.
+
+| Acesso identificado | Estado neste recorte | Diferença restante |
+| --- | --- | --- |
+| Dados → Dados históricos | Administração existente de temporadas, competições, estatísticas, movimentos, classificação e backup preservada | Não excluir tabelas ou acervo; contratos manuais continuam disponíveis |
+| Transferências / Empréstimos | Leitura dos históricos e filtros preservada; manutenção removida dessas rotas | Conferir percurso real até Dados e volta no mesmo corte |
+| Perfil → Estatísticas / Evolução | `playerManualEditor` e `playerDevelopmentEditor` ainda acoplados ao perfil | Reconciliar com administração existente, preservando desenvolvimento manual e seus contratos antes de deslocar os editores |
+| Relatórios → Prêmios / nota da temporada | Editor de prêmio do treinador e nota ainda existentes | Reconciliar manutenção sem confundir prêmio manual com avaliação automática |
+| Clube → Mídia e nome | Alias de exibição mantém formulário próprio | Avaliar ponto administrativo preservando a personalização; não muda fatos importados |
+
+Três regressões novas verificam os movimentos ainda visíveis sem controles de
+manutenção, ausência de consulta manual mesmo com estado de editor antigo e
+continuidade do editor em Dados. Passaram 49 testes frontend, build TypeScript
+estrito e paridade do bundle. Os testes usam ambiente simulado; a conferência
+real do percurso permanece pendente neste registro. UX-03 continua na fila pelas
+diferenças acima; não reabrir o editor duplicado nos movimentos.

@@ -35,8 +35,6 @@ interface AtlasState {
     loanScope: string;
     transferScope: string;
     movementSeasonIndex: number | null;
-    movementEditKind: "transfer" | "loan" | null;
-    movementEditId: number | null;
     analysisSeasonIndex: number | null;
     recordsSeasonIndex: number | null;
     seasonReportTab: string;
@@ -64,7 +62,7 @@ const state: AtlasState = {
     competitionQuery: "", matchCompetition: "all",
     compareFrom: null, compareTo: null,
     competitionTab: "results", chronologyType: "all", chronologyQuery: "", loanScope: "club", transferScope: "club",
-    movementSeasonIndex: null, movementEditKind: null, movementEditId: null,
+    movementSeasonIndex: null,
     analysisSeasonIndex: null, recordsSeasonIndex: null, seasonReportTab: "temporal", analysisTab: "overview", clubTab: "overview", competitionListTab: "deeper",
     mediaType: "all", mediaStatus: "all", mediaSources: null,
     manualSeasonId: null, manualTab: "competitions", manualEditKind: null, manualEditId: null, manualDraftCompetitionId: null, manualQuickEntry: false,
