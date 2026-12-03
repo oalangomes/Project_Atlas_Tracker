@@ -824,6 +824,10 @@ test("capture diagnostic retains score zero, missing score and explicit operatio
         assert.match(markup,/<td>0 : –<\/td>/);
         assert.match(markup,/<td>1 · 1 · 0<\/td>/);
         assert.match(markup,/&lt;untrusted&gt;/);assert.doesNotMatch(markup,/<untrusted>/);
+        if (language === "pt-BR") {
+            assert.match(markup,/Registros · com minutos · com nota/);
+            assert.match(markup.split('<h3>Pacotes operacionais atuais</h3>')[1],/Situação atual/);
+        }
     }
 });
 test("capture diagnostic is on demand and exports only the captured career cutoff", async () => {

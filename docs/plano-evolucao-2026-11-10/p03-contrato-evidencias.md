@@ -532,4 +532,27 @@ Na validação integrada de 03/12, passaram 377 testes Windows, 371 Linux com se
 skips esperados e 46 testes frontend. Build TypeScript e paridade aprovados. As
 quatro regressões de interface cobrem PT/EN/ES, zero/ausência, consulta sob demanda,
 download, repetição após falha e descarte de resposta de outro corte ou rota.
-A inspeção da tela e download reais continuam como gate explícito em EXT-02.
+A inspeção real em navegador integrado abriu Dados → Importações na cópia
+isolada, confirmou o corte 127 e acionou Diagnosticar capturas. Conferiu os
+estados 63/1/0/5, os quatro pacotes sem carreira, pendência/ambiguidade e o
+export 43 substituído pelo 44. A separação entre operação atual e histórico
+ficou explícita. A tabela preservou Rotherham (1–1, oito registros), Stevenage
+(1–3, quatro) e Huddersfield (4–0, seis), apesar da ausência de MatchStats.
+Luton em 12/04/2026 manteve 5–0 e 16 registros com detalhe parcial. Os rótulos
+finais dizem “com minutos/com nota” para essas contagens e “Situação atual”
+para o status operacional. Não houve erro no console.
+
+O botão Baixar diagnóstico JSON produziu `atlas-capturas-1-snapshot-127.json`,
+871.009 bytes, com schema v1 e carreira/corte conferidos. Evidência local:
+`artifacts/perf01-2026-12-03/isolated/capture-diagnostics-browser-127.json`.
+Duas revarreduras sem arquivos novos na cópia mantiveram os 69 exports e seus
+vínculos, sem notificações novas. A suíte integrada protege também chegada
+posterior de snapshot e reexport semântico.
+
+O Atlas normal foi encerrado graciosamente e iniciado pelo mesmo lançador
+`run.py --desktop --workspace ws_f5151a33099c`. PID 32856, API em 8765, watcher
+ativo e 126 snapshots; o diagnóstico real confirmou as mesmas 69 partidas.
+Hashes do registro de workspaces, configurações globais e caminho do exportador
+permaneceram iguais. Log e resultado em `artifacts/perf01-2026-12-03/`.
+Isso encerra EXT-02 no recorte descrito, sem produzir os exports ausentes, alterar
+regras de vínculo ou encerrar os cenários nativos de EXT-01/03 e DAD-02.

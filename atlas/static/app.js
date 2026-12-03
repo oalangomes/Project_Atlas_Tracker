@@ -4257,9 +4257,10 @@ const captureDiagnosticLabels = {
     scope: ["Pacotes e erros abaixo são operacionais e atuais. Não são totais históricos do corte acima; pacotes sem carreira continuam sem atribuição.", "Packages and errors below are current operational records, not historical totals for the cutoff above. Packages without a career remain unassigned.", "Los paquetes y errores son registros operativos actuales, no totales históricos del corte anterior. Los paquetes sin carrera siguen sin asignar."],
     retained: ["Placar e registros de minutos/notas do snapshot são preservados mesmo sem MatchStats. Completo descreve o pacote vinculado; cada indicador conserva sua própria cobertura.", "Snapshot score and recorded minutes/ratings are preserved without MatchStats. Complete describes the linked package; each indicator retains its own coverage.", "El marcador y los minutos/notas del snapshot se conservan sin MatchStats. Completo describe el paquete vinculado; cada indicador mantiene su cobertura."],
     fixtures: ["Partidas", "Matches", "Partidos"], score: ["Placar registrado", "Recorded score", "Marcador registrado"],
-    records: ["Registros · minutos · notas", "Records · minutes · ratings", "Registros · minutos · notas"],
+    records: ["Registros · com minutos · com nota", "Records · with minutes · with rating", "Registros · con minutos · con nota"],
     detail: ["Detalhe no corte", "Detail at cutoff", "Detalle en el corte"],
     packages: ["Pacotes operacionais atuais", "Current operational packages", "Paquetes operativos actuales"],
+    packageState: ["Situação atual", "Current state", "Estado actual"],
     failures: ["Falhas de importação atuais", "Current import failures", "Fallos de importación actuales"],
     empty: ["Nenhum registro", "No records", "Sin registros"], download: ["Baixar diagnóstico JSON", "Download diagnostic JSON", "Descargar diagnóstico JSON"],
     included: ["Detalhe elegível no corte", "Detail eligible at cutoff", "Detalle elegible en el corte"],
@@ -4292,7 +4293,7 @@ function captureDiagnosticsMarkup(report) {
                 <td>${snapshotAuditText(row.state)}${row.source.exportId == null ? "" : ` · #${num(row.source.exportId)} / Snapshot #${num(row.source.sourceSnapshotId)}`}</td>
                 <td>${num(row.recordedPerformances.recorded_rows)} · ${num(row.recordedPerformances.rows_with_minutes)} · ${num(row.recordedPerformances.rows_with_rating)}</td></tr>`))}</details>
         <h3>${t("packages")}</h3><p class="data-note">${t("scope")}</p><p class="chart-note">${t("limited")}</p>
-        ${operational.exports.length ? table([{ label: "ID / Capture" }, { label: t("detail") }, { label: t("rows") }, { label: t("included") }], operational.exports.map((row) => `<tr><td>#${num(row.exportId)}${row.captureId ? `<br><small>${esc(row.captureId)}</small>` : ""}
+        ${operational.exports.length ? table([{ label: "ID / Capture" }, { label: t("packageState") }, { label: t("rows") }, { label: t("included") }], operational.exports.map((row) => `<tr><td>#${num(row.exportId)}${row.captureId ? `<br><small>${esc(row.captureId)}</small>` : ""}
                 ${row.scope === "workspace_unassigned" ? `<br><small>${t("unassigned")}</small>` : ""}</td>
                 <td>${esc(t(row.state))}${row.successorExportId == null ? "" : ` → #${num(row.successorExportId)}`}</td>
                 <td>${value(row.participantRows)} · ${value(row.teamRows)}</td><td>${t(row.includedDetailedAtCutoff ? "yes" : "no")}</td></tr>`)) : `<p>${t("empty")}</p>`}
