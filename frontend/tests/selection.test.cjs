@@ -12,6 +12,104 @@ const sources = files.filter(file => file !== "src/app.ts")
     .map(file => fs.readFileSync(path.join(root, file), "utf8")).join("\n");
 const {outputText} = ts.transpileModule(sources, {compilerOptions: {target: ts.ScriptTarget.ES2022}});
 
+test("performance records preview and complete frames separately and cancels stale frame attribution", () => {
+    const {run} = app();
+    run(`let perfTime=0; const frames=[];
+        const collector=new AtlasPerformanceCollector(()=>perfTime, callback=>frames.push(callback));
+        const firstRun=collector.begin({route:"squad",careerId:1,snapshotId:113});
+        perfTime=10; collector.first(firstRun); collector.defer(firstRun);
+        collector.finish(firstRun);`);
+    assert.equal(run('collector.runs[0].firstDataDomMs'),10);
+    assert.equal(run('collector.runs[0].completeDomMs'),null);
+    run('perfTime=16; frames.shift()(); perfTime=40; collector.finish(firstRun,"ready",true)');
+    assert.equal(run('collector.runs[0].firstDataFrameMs'),16);
+    assert.equal(run('collector.runs[0].completeDomMs'),40);
+    run('collector.begin({route:"match",careerId:1,snapshotId:113});perfTime=50;frames.shift()()');
+    assert.equal(run('collector.runs[0].completeFrameMs'),null);
+});
+
+test("performance keeps failed and superseded work out of successful or visible frame timings", () => {
+    const {run}=app();
+    run(`let perfTime=0; const frames=[];
+        const collector=new AtlasPerformanceCollector(()=>perfTime, callback=>frames.push(callback),()=>true);
+        const old=collector.begin({route:"squad",careerId:1,snapshotId:113});
+        const next=collector.begin({route:"club",careerId:1,snapshotId:119});
+        perfTime=30;collector.first(old);collector.finish(old);
+        collector.finish(next,"error");frames.shift()();`);
+    assert.equal(run('collector.runs[0].outcome'),'superseded');
+    assert.equal(run('collector.runs[0].firstDataDomMs'),null);
+    assert.equal(run('collector.runs[1].outcome'),'error');
+    assert.equal(run('collector.runs[1].firstDataDomMs'),null);
+    assert.equal(run('collector.runs[1].completeFrameMs'),null);
+});
+
+test("performance associates requests with their initiating view and excludes secrets and bodies", () => {
+    const {run}=app();
+    run(`let perfTime=0;const collector=new AtlasPerformanceCollector(()=>perfTime,()=>{});
+        collector.begin({route:"match",careerId:1,snapshotId:113});
+        const finish=collector.request("/api/snapshots/113/matches/4?token=secret&q=private&view=summary","network");
+        collector.begin({route:"squad",careerId:1,snapshotId:119});
+        perfTime=10;finish(200,0);`);
+    const data=JSON.parse(run('collector.export()'));
+    assert.equal(data.runs[0].requests[0].path,'/api/snapshots/113/matches/4?view=summary');
+    assert.equal(data.runs[0].requests[0].bytes,0);
+    assert.equal(data.runs[0].requests[0].elapsedMs,10);
+    assert.equal(data.runs[1].requests.length,0);
+    assert.equal(run('collector.request("/api/settings/llm", "network")'),undefined);
+    assert.doesNotMatch(run('collector.export()'),/secret|private/);
+});
+
+test("performance preserves roster preview until full success or failure rather than completing at preview", async () => {
+    for (const fail of [false,true]) {
+        const {run,requests}=app();
+        run(`let firePreview;globalThis.window={setTimeout:callback=>(firePreview=callback,1),clearTimeout:()=>{}};
+            let perfTime=0;const collector=new AtlasPerformanceCollector(()=>perfTime,()=>{});
+            performanceCollector=()=>collector;
+            mountSquad=(data,status)=>{content.innerHTML=status;return (data,next)=>{content.innerHTML=next}};
+            state.route="squad";collector.begin({route:"squad",careerId:1,snapshotId:113});`);
+        const pending=run('renderSquad(()=>true)');
+        run('perfTime=10;firePreview()');
+        requests[1].resolve({players:[{ea_player_id:12}]});
+        await pending;
+        assert.equal(run('collector.runs[0].firstDataDomMs'),10);
+        assert.equal(run('collector.runs[0].completeDomMs'),null);
+        run('perfTime=40');
+        if (fail) requests[0].reject(new Error('offline'));
+        else requests[0].resolve({players:[{ea_player_id:12}],financial:{}});
+        await new Promise(resolve=>setImmediate(resolve));
+        assert.equal(run('collector.runs[0].completeDomMs'),40);
+        assert.equal(run('collector.runs[0].outcome'),fail?'partial_error':'ready');
+    }
+});
+
+test("performance API integration retains one network fetch, distinguishes caches and ignores writes", async () => {
+    const {run, networkApi}=app();
+    run(`let perfTime=0;const collector=new AtlasPerformanceCollector(()=>perfTime,()=>{});
+        performanceCollector=()=>collector;
+        const network=[];globalThis.fetch=(path,options)=>new Promise((resolve,reject)=>network.push({path,options,resolve,reject}));
+        collector.begin({route:"squad",careerId:1,snapshotId:113});`);
+    const first=networkApi('/api/snapshots/113/squad');
+    const second=networkApi('/api/snapshots/113/squad');
+    assert.equal(run('network.length'),1);
+    run('perfTime=12;network[0].resolve({ok:true,status:200,headers:{get:()=>"25"},json:async()=>({value:0})})');
+    assert.equal((await first).value,0);
+    assert.equal((await second).value,0);
+    assert.deepEqual(JSON.parse(run('JSON.stringify(collector.runs[0].requests.map(r=>r.source))')),['network','inflight']);
+    assert.equal(run('collector.runs[0].requests[0].bytes'),25);
+    const match=networkApi('/api/snapshots/113/matches/4');
+    run('network[1].resolve({ok:true,status:200,headers:{get:()=>null},json:async()=>({score:0})})');
+    await match;
+    await networkApi('/api/snapshots/113/matches/4');
+    assert.equal(run('network.length'),2);
+    assert.equal(run('collector.runs[0].requests[3].source'),'memory');
+    assert.equal(run('collector.runs[0].requests[2].bytes'),undefined);
+    const post=networkApi('/api/snapshots/113/example',{method:'POST',body:'private'});
+    run('network[2].resolve({ok:true,status:200,json:async()=>({ok:true})})');
+    await post;
+    assert.equal(run('collector.runs[0].requests.length'),4);
+    assert.doesNotMatch(run('collector.export()'),/private/);
+});
+
 function comparisonFixture() {
     const coverage = {games:1,minutes:90,fixtures:[4],components:["goals_derived"],source:"matchstats",smallSample:true};
     const one = {...coverage,total:0,per90:0,denominator:null,reason:null,rateReason:null,rateCoverage:coverage};
@@ -83,10 +181,11 @@ function app() {
     });
     vm.runInContext(outputText, context);
     const run = code => vm.runInContext(code, context);
+    const networkApi = run('api');
     run(`api = read; bindContent = () => {}; applyIcons = () => {};
         Object.assign(state, {careerId: 1, snapshotId: 113, careers: [{id: 1}],
             snapshots: [{id: 113, season_index: 0}, {id: 119, season_index: 0}]});`);
-    return {page, requests, run};
+    return {page, requests, run, networkApi};
 }
 
 test("comparison separates current attributes from growth references in all languages", () => {

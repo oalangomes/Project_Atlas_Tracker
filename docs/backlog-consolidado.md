@@ -110,6 +110,13 @@ PERF-01, EXT-02 ou UX-01/02; somente a equivalência de xG segue condicionada
 aos pares reais faltantes. As dependências próprias das demais frentes continuam
 valendo, inclusive PERF-01 antes das otimizações de PERF-02/03.
 
+**Instrumentação de PERF-01 em 03/12:** coletor opcional `?atlas_perf=1` entregue
+com exportação JSON, separação da prévia/conclusão do Elenco, GET de rede/cache,
+ação da Comparação e conferência de cobertura. Cinco regressões novas; 42 testes
+frontend, TypeScript e paridade aprovados. [Operação e limites](atlas-read-performance.md#coletor-opcional-de-navegação-perf-01).
+A homologação visual e a matriz completa de medições continuam abertas; esta
+entrega não muda a contagem nem o aceite restante de PERF-01.
+
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |
 | PERF-01 · P1 · Planejado | Atualizar a linha de base das jornadas atuais. **API/frontend**. | Identificar checkout, workspace e corte da medição; base isolada se houver geração de estados. | Medir primeiro dado esportivo e conclusão em abertura fria e aquecida de Início, Elenco, Clube, Pré-jogo, Partida, Comparação, Relatórios e Rotação. Registrar SQL, payload, mídia e renderização separadamente quando úteis; repetir e comparar resultados, sem inventar percentis de logs que só retêm requisições lentas. Definir metas após a base. |

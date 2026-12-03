@@ -130,3 +130,50 @@ Artefatos locais ignorados pelo Git:
 `artifacts/perf01-2026-12-03/measure_read_api.py` e
 `initial-read-baseline.json` no mesmo diretório. O JSON conserva as 15 amostras,
 tempos sem arredondamento de apresentação, rotas, hashes e metadados do corte.
+
+## Coletor opcional de navegação PERF-01
+
+O frontend inclui um coletor local ativado exclusivamente pelo parâmetro
+`?atlas_perf=1`. Ao abrir a aplicação com esse parâmetro, aparece o botão
+**PERF-01 · Exportar medição JSON**. A abertura normal não cria o coletor nem
+o botão. O coletor não envia dados, não grava preferências e não pede uma
+segunda cópia das respostas. O download é uma ação explícita do operador.
+
+Para medir uma jornada, abrir o frontend da instância a medir com o parâmetro,
+navegar até a tela, aguardar sua conclusão e exportar. Repetir o percurso no
+mesmo processo para registrar a consulta aquecida. Para abertura fria ou geração
+de estados, usar uma cópia consistente isolada e registrar as condições do
+processo, banco, cache e concorrência; o parâmetro sozinho não torna uma
+consulta fria. Não utilizar o banco ativo como bancada de geração ou limpeza.
+
+O módulo `frontend/src/performance.ts` mantém até 50 execuções e 200 leituras
+por execução, em memória. Cada execução identifica workspace, carreira, corte,
+rota, aba e entidade numérica quando aplicável. Os principais campos são:
+
+| Campo / estado | Significado |
+| --- | --- |
+| `startedFromNavigationMs` | Relógio `performance.now()` no início do render ou da ação. Na primeira execução, somar ao delta de conteúdo permite incluir o bootstrap na medição desde a navegação do documento. |
+| `firstDataDomMs` | Primeiro conteúdo montado pelo render, ou prévia do Elenco; o formulário de Comparação tem estado próprio, sem fingir que já há métricas. |
+| `completeDomMs` | Render, ícones e vínculos concluídos; no Elenco com prévia, somente após terminar a atualização completa. |
+| `firstDataFrameMs` / `completeFrameMs` | Delta após dois callbacks `requestAnimationFrame`; oportunidade de exibição, não pintura física nem carregamento completo de imagens. Ficam ausentes se a página estiver oculta em uma das observações ou outra navegação tiver começado. |
+| `outcome` | `ready`, `controls_ready`, `partial_error`, `error`, `superseded` ou `running`. Falha, abandono e trabalho pendente não são sucesso. |
+| `requests` | GETs iniciados durante a execução, com fonte `network`, `memory` ou `inflight`, duração até JSON consumido, status e tamanho de `Content-Length` quando disponíveis. Ausência de tamanho não vira zero. |
+
+A Comparação registra separadamente o formulário e a ação de carregar métricas;
+a conferência de cobertura registra a ação sob demanda. Cada requisição mantém
+a execução em que começou, mesmo que termine após navegar. O Elenco conserva
+o marco da prévia quando a consulta completa falha, com `partial_error`.
+Falhas tratadas por Análise e Relatórios também permanecem identificadas.
+
+São guardadas apenas rotas esportivas de leitura e parâmetros permitidos do
+recorte/filtro. Configuração, corpos, cabeçalhos, texto de busca e valores de
+parâmetros desconhecidos não entram no JSON. A coleta distingue acesso ao cache
+de uma transferência de rede, sem alterar a deduplicação existente.
+
+**Validação de implementação em 03/12:** 42 testes frontend aprovados, incluindo
+cinco regressões do coletor: prévia/conclusão, falha/aba oculta, callbacks de
+navegação antiga, cache real/inflight e exclusão de escrita/dados de busca.
+TypeScript estrito e paridade do bundle aprovados. São testes controlados; ainda
+falta conferir o botão/download e executar a matriz de jornadas na interface
+real. O coletor prepara essa evidência, não encerra PERF-01 nem substitui perfil
+SQL, medição de mídia e os cenários de estados pendentes de PERF-02.

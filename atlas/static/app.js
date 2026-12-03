@@ -1,4 +1,130 @@
 "use strict";
+class AtlasPerformanceCollector {
+    clock;
+    frame;
+    hidden;
+    runs = [];
+    starts = new Map();
+    deferred = new Set();
+    nextId = 0;
+    constructor(clock, frame, hidden = () => false) {
+        this.clock = clock;
+        this.frame = frame;
+        this.hidden = hidden;
+    }
+    begin(context) {
+        const previous = this.current();
+        if (previous)
+            previous.outcome = "superseded";
+        const id = ++this.nextId;
+        const start = this.clock();
+        this.starts.set(id, start);
+        this.runs.push({ ...context, id, startedAt: new Date().toISOString(), outcome: "running",
+            startedFromNavigationMs: start,
+            firstDataDomMs: null, firstDataFrameMs: null, completeDomMs: null,
+            completeFrameMs: null, hidden: this.hidden(), requests: [] });
+        if (this.runs.length > 50) {
+            const old = this.runs.shift();
+            this.starts.delete(old.id);
+            this.deferred.delete(old.id);
+        }
+        return id;
+    }
+    current() {
+        const run = this.runs[this.runs.length - 1];
+        return run?.outcome === "running" ? run : undefined;
+    }
+    find(id) { return this.runs.find(run => run.id === id); }
+    elapsed(id) { return this.clock() - this.starts.get(id); }
+    defer(id) { if (id !== undefined)
+        this.deferred.add(id); }
+    first(id) {
+        const run = id === undefined ? undefined : this.find(id);
+        if (!run || run.outcome !== "running" || run.firstDataDomMs !== null)
+            return;
+        run.firstDataDomMs = this.elapsed(run.id);
+        run.hidden ||= this.hidden();
+        this.frame(() => {
+            if (this.runs[this.runs.length - 1]?.id !== run.id || !this.starts.has(run.id))
+                return;
+            run.hidden ||= this.hidden();
+            if (!run.hidden)
+                run.firstDataFrameMs = this.elapsed(run.id);
+        });
+    }
+    finish(id, outcome = "ready", force = false) {
+        const run = id === undefined ? undefined : this.find(id);
+        if (!run || run.outcome !== "running" || (!force && this.deferred.has(run.id)))
+            return;
+        this.deferred.delete(run.id);
+        run.outcome = outcome;
+        run.completeDomMs = this.elapsed(run.id);
+        run.hidden ||= this.hidden();
+        this.frame(() => {
+            if (this.runs[this.runs.length - 1]?.id !== run.id || !this.starts.has(run.id))
+                return;
+            run.hidden ||= this.hidden();
+            if (!run.hidden)
+                run.completeFrameMs = this.elapsed(run.id);
+        });
+    }
+    request(path, source) {
+        const run = this.current();
+        if (!run || !/^\/api\/(snapshots\/\d+\/|careers\/\d+\/(analysis|sporting-reports|coverage-audit))/.test(path)
+            || run.requests.length >= 200)
+            return;
+        const [pathname, query] = path.split("?");
+        const safe = new URLSearchParams();
+        const allowed = new Set(["view", "first", "second", "snapshot_id", "season_index", "month",
+            "start_month", "end_month", "position", "competition", "utilization", "opponentDivision"]);
+        new URLSearchParams(query).forEach((value, key) => { if (allowed.has(key))
+            safe.set(key, value); });
+        const item = { path: pathname + (safe.size ? `?${safe}` : ""), source,
+            startedMs: this.elapsed(run.id) };
+        run.requests.push(item);
+        const start = this.clock();
+        return (status, bytes, failed = false) => {
+            item.elapsedMs = this.clock() - start;
+            if (status !== undefined)
+                item.status = status;
+            if (bytes !== undefined && Number.isFinite(bytes) && bytes >= 0)
+                item.bytes = bytes;
+            item.failed = failed;
+        };
+    }
+    export() {
+        return JSON.stringify({ version: "atlas-browser-performance-v1", exportedAt: new Date().toISOString(),
+            frameMethod: "two requestAnimationFrame callbacks; frame opportunity, not physical paint or image completion",
+            limits: "Process, OS cache, competing work and derived-state generation must be documented by the operator",
+            runs: this.runs }, null, 2);
+    }
+}
+let atlasPerf;
+function performanceCollector() {
+    if (typeof window === "undefined" || new URLSearchParams(window.location?.search).get("atlas_perf") !== "1")
+        return;
+    if (!atlasPerf) {
+        atlasPerf = new AtlasPerformanceCollector(() => performance.now(), callback => requestAnimationFrame(() => requestAnimationFrame(callback)), () => document.visibilityState !== "visible");
+        const button = document.createElement("button");
+        button.className = "button";
+        button.textContent = "PERF-01 · Exportar medição JSON";
+        button.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:10000";
+        button.onclick = () => downloadText("atlas-browser-performance.json", atlasPerf.export(), "application/json");
+        document.body.append(button);
+    }
+    return atlasPerf;
+}
+function beginPerformanceRun(subview) {
+    return performanceCollector()?.begin({ route: state.route, careerId: state.careerId,
+        snapshotId: state.snapshotId, workspaceId: state.status?.workspace?.id,
+        subview: subview || (state.route === "analysis" ? state.analysisTab : state.route === "season-report" ? state.seasonReportTab : undefined),
+        entityId: Number(state.routeData.id) || undefined });
+}
+function currentPerformanceRun() { return performanceCollector()?.current()?.id; }
+function firstPerformanceData(id) { performanceCollector()?.first(id); }
+function finishPerformanceRun(id, outcome = "ready", force = false) {
+    performanceCollector()?.finish(id, outcome, force);
+}
 let mediaProgressTimer = null;
 let lastMediaProgressPhase = null;
 let lastMediaPending = null;
@@ -417,19 +543,59 @@ function cacheableApiPath(path, options) {
 async function api(path, options) {
     const cacheable = cacheableApiPath(path, options);
     const cached = cacheable ? apiCache.get(path) : null;
-    if (cached && Date.now() - cached.time < 300000)
-        return cached.value;
+    if (cached && Date.now() - cached.time < 300000) {
+        const measured = performanceCollector()?.request(path, "memory");
+        if (!measured)
+            return cached.value;
+        try {
+            const value = await cached.value;
+            measured();
+            return value;
+        }
+        catch (error) {
+            measured(undefined, undefined, true);
+            throw error;
+        }
+    }
     const sharePending = !options && (/^\/api\/careers\/\d+\/(?:analysis(?:\/rotation)?|commission\/report-cache)\?/.test(path)
         || /^\/api\/snapshots\/\d+\/squad(?:\?view=roster)?$/.test(path));
     const pending = sharePending ? pendingApiReads.get(path) : undefined;
-    if (pending)
-        return pending;
+    if (pending) {
+        const measured = performanceCollector()?.request(path, "inflight");
+        if (!measured)
+            return pending;
+        try {
+            const value = await pending;
+            measured();
+            return value;
+        }
+        catch (error) {
+            measured(undefined, undefined, true);
+            throw error;
+        }
+    }
     const request = (async () => {
-        const r = await fetch(path, { headers: { "Content-Type": "application/json", ...(options?.headers || {}) }, ...options });
-        const p = await r.json().catch(() => ({}));
-        if (!r.ok)
-            throw new Error(p.error || `HTTP ${r.status}`);
-        return p;
+        const measured = String(options?.method || "GET").toUpperCase() === "GET"
+            ? performanceCollector()?.request(path, "network") : undefined;
+        let status, bytes, failed = false;
+        try {
+            const r = await fetch(path, { headers: { "Content-Type": "application/json", ...(options?.headers || {}) }, ...options });
+            status = r.status;
+            const length = r.headers?.get("Content-Length");
+            if (length !== null && length !== undefined)
+                bytes = Number(length);
+            const p = await r.json().catch(() => ({}));
+            if (!r.ok)
+                throw new Error(p.error || `HTTP ${r.status}`);
+            return p;
+        }
+        catch (error) {
+            failed = true;
+            throw error;
+        }
+        finally {
+            measured?.(status, bytes, failed);
+        }
     })();
     if (cacheable)
         apiCache.set(path, { time: Date.now(), value: request });
@@ -791,6 +957,7 @@ async function render(resetScroll = true, restore) {
         displayedHistoryEntry = undefined;
         setLoading();
     }
+    const perfRun = beginPerformanceRun();
     const routes = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "player-comparison": renderPlayerComparison, "match-center": renderMatchCenter, schedule: current => renderMatchList("schedule", current), results: current => renderMatchList("results", current), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
     try {
         await (routes[route] || renderOverview)(isCurrent);
@@ -807,10 +974,14 @@ async function render(resetScroll = true, restore) {
             restoreHistoryPosition(restore);
         else
             focusReportEvidence(state.routeData);
+        if (route !== "player-comparison")
+            firstPerformanceData(perfRun);
+        finishPerformanceRun(perfRun, route === "player-comparison" ? "controls_ready" : "ready");
     }
     catch (error) {
         if (isCurrent())
             content.innerHTML = errorState("Page could not be loaded", error.message);
+        finishPerformanceRun(perfRun, isCurrent() ? "error" : "superseded", true);
     }
 }
 function renderNoData() { const configured = Boolean(state.status?.snapshotRoot); content.innerHTML = `<div class="content-inner">${pageHead("Welcome to Project Atlas Tracker", "FC26 career statistics and world tracking")}${emptyState(configured ? "No career imported yet" : "Set up the snapshot folder", configured ? "Place a complete export in the ready folder and start a scan." : "Choose the shared root folder used by the LUA exporter and Project Atlas Tracker.", `<button class="button primary" data-action="${configured ? "scan" : "setup"}">${configured ? "Scan now" : "Open setup"}</button>`)}</div>`; applyIcons(content); bindContent(); }
@@ -862,6 +1033,7 @@ async function renderOverview(isCurrent) {
       <aside class="dashboard-side"><section class="card"><header class="card-header"><h2>Top players</h2><button class="entity-link" data-route="squad">Squad</button></header><div class="card-body list">${d.topPlayers.map((p) => `<div class="list-row">${playerPortrait(p.media, p.display_name, "list-portrait")}<div class="list-main">${playerLink(p.ea_player_id, p.display_name)}<small>${pos(p.primary_position)} · #${num(p.jersey_number)}</small></div>${overallBadge(p.overall)}</div>`).join("")}</div></section><section class="card"><header class="card-header"><h2>Top scorers</h2></header><div class="card-body list">${d.leaders.map((p) => `<div class="list-row"><div class="list-main">${playerLink(p.player_ea_id, p.display_name)}<small>${num(p.appearances)} apps · ${ratingValue(p.average_rating, true)} avg.</small></div><div class="list-value"><strong>${num(p.goals)} G</strong><small>${num(p.assists)} A</small></div></div>`).join("") || '<span class="muted">No season statistics.</span>'}</div></section><section class="card"><header class="card-header"><h2>Snapshot timeline</h2><button class="entity-link" data-route="snapshots">Open</button></header><div class="card-body timeline">${d.timeline.slice(-6).reverse().map((s) => `<div class="timeline-item ${Number(s.id) === Number(state.snapshotId) ? "current" : ""}"><h3>${dateText(s.career_date)}</h3><p>${esc(s.season_label || "Season unknown")}${s.career_season_number ? ` · Career season ${num(s.career_season_number)}` : ""} · Sequence ${num(s.import_sequence)}</p></div>`).join("")}</div></section></aside></div></div>`;
 }
 async function renderSquad(isCurrent) {
+    const perfRun = currentPerformanceRun();
     const snapshotId = state.snapshotId;
     const path = `/api/snapshots/${snapshotId}/squad`;
     const full = api(path).then(data => ({ data, error: null }), error => ({ data: null, error }));
@@ -884,9 +1056,13 @@ async function renderSquad(isCurrent) {
     if (first.kind === "preview" && first.data) {
         const roster = first.data;
         const update = mountSquad(roster, "loading");
+        firstPerformanceData(perfRun);
+        performanceCollector()?.defer(perfRun);
         void full.then(result => {
-            if (isCurrent())
+            if (isCurrent()) {
                 update(result.data ?? roster, result.data ? "ready" : "failed");
+                finishPerformanceRun(perfRun, result.data ? "ready" : "partial_error", true);
+            }
         });
         return;
     }
@@ -1490,6 +1666,7 @@ async function renderAnalysis(isCurrent) {
     catch (error) {
         if (!isCurrent())
             return;
+        finishPerformanceRun(currentPerformanceRun(), "error", true);
         const message = error instanceof Error ? error.message : String(error);
         content.innerHTML = `<div class="content-inner wide">${pageHead(title, "")}${tabs}<div class="card empty error-card"><div role="alert"><h2>Analysis could not be loaded</h2><p>${esc(message)}</p><button class="button" data-analysis-retry>Try again</button></div></div></div>`;
         $("[data-analysis-retry]", content).onclick = () => { void render(); };
@@ -1735,6 +1912,7 @@ async function renderTemporalSeasonReport(isCurrent) {
         const retry = content.querySelector("[data-temporal-retry]");
         if (retry)
             retry.onclick = () => { void render(); };
+        finishPerformanceRun(currentPerformanceRun(), "error", true);
         return;
     }
     if (!isCurrent())
@@ -2283,6 +2461,7 @@ async function renderAttributeReport(isCurrent) {
         const retry = content.querySelector("[data-attribute-retry]");
         if (retry)
             retry.onclick = () => { void render(); };
+        finishPerformanceRun(currentPerformanceRun(), "error", true);
         return;
     }
     if (!isCurrent())
@@ -3796,6 +3975,7 @@ async function renderPlayerComparison(isCurrent) {
     };
     let request = 0;
     const load = async (selection, focus = "") => {
+        const perfRun = beginPerformanceRun("comparison-results");
         const version = ++request;
         const stillHere = () => version === request && isCurrent() && output.isConnected;
         output.setAttribute("aria-busy", "true");
@@ -3820,6 +4000,8 @@ async function renderPlayerComparison(isCurrent) {
             paint();
             if (focus === "results")
                 output.focus();
+            firstPerformanceData(perfRun);
+            finishPerformanceRun(perfRun);
         }
         catch {
             if (!stillHere())
@@ -3830,6 +4012,7 @@ async function renderPlayerComparison(isCurrent) {
             retry.onclick = () => { void load(selection, "results"); };
             if (focus)
                 retry.focus();
+            finishPerformanceRun(perfRun, "error", true);
         }
         finally {
             if (stillHere())
@@ -4027,6 +4210,7 @@ function bindSnapshotCoverageAudit(panel, isCurrent, careerId, snapshotId) {
     if (!button || !output)
         return;
     button.onclick = async () => {
+        const perfRun = beginPerformanceRun("coverage-audit");
         button.disabled = true;
         output.textContent = snapshotAuditText("loading");
         try {
@@ -4042,10 +4226,13 @@ function bindSnapshotCoverageAudit(panel, isCurrent, careerId, snapshotId) {
                     if (isCurrent() && output.isConnected)
                         downloadText(`atlas-cobertura-${careerId}-snapshot-${snapshotId}.json`, JSON.stringify(audit, null, 2), "application/json;charset=utf-8");
                 };
+            firstPerformanceData(perfRun);
+            finishPerformanceRun(perfRun);
         }
         catch (error) {
             if (isCurrent() && output.isConnected)
                 output.innerHTML = `<p>${snapshotAuditText("error")}: ${esc(error.message)}</p>`;
+            finishPerformanceRun(perfRun, "error", true);
         }
         finally {
             button.disabled = false;

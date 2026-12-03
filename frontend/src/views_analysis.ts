@@ -453,6 +453,7 @@ async function renderAnalysis(isCurrent: () => boolean): Promise<void> {
         await loadAnalysis(active, isCurrent);
     } catch (error) {
         if (!isCurrent()) return;
+        finishPerformanceRun(currentPerformanceRun(), "error", true);
         const message = error instanceof Error ? error.message : String(error);
         content.innerHTML = `<div class="content-inner wide">${pageHead(title, "")}${tabs}<div class="card empty error-card"><div role="alert"><h2>Analysis could not be loaded</h2><p>${esc(message)}</p><button class="button" data-analysis-retry>Try again</button></div></div></div>`;
         $<HTMLButtonElement>("[data-analysis-retry]", content).onclick = () => { void render(); };

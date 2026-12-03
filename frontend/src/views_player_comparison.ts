@@ -338,6 +338,7 @@ async function renderPlayerComparison(isCurrent: () => boolean) {
     };
     let request = 0;
     const load = async (selection: ComparisonDraft & {position: string}, focus: "results" | "position" | "" = "") => {
+        const perfRun = beginPerformanceRun("comparison-results");
         const version = ++request;
         const stillHere = () => version === request && isCurrent() && output.isConnected;
         output.setAttribute("aria-busy", "true");
@@ -358,6 +359,8 @@ async function renderPlayerComparison(isCurrent: () => boolean) {
             };
             paint();
             if (focus === "results") output.focus();
+            firstPerformanceData(perfRun);
+            finishPerformanceRun(perfRun);
 
         } catch {
             if (!stillHere()) return;
@@ -366,6 +369,7 @@ async function renderPlayerComparison(isCurrent: () => boolean) {
             const retry = $<HTMLButtonElement>("[data-comparison-retry]", output);
             retry.onclick = () => { void load(selection, "results"); };
             if (focus) retry.focus();
+            finishPerformanceRun(perfRun, "error", true);
         } finally {
             if (stillHere()) output.setAttribute("aria-busy", "false");
         }

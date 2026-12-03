@@ -292,6 +292,7 @@ async function renderTemporalSeasonReport(isCurrent: () => boolean): Promise<voi
             `<button class="button" data-temporal-retry>${temporalText("retry")}</button>`));
         const retry = content.querySelector<HTMLButtonElement>("[data-temporal-retry]");
         if (retry) retry.onclick = () => { void render(); };
+        finishPerformanceRun(currentPerformanceRun(), "error", true);
         return;
     }
     if (!isCurrent()) return;

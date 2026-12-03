@@ -124,6 +124,7 @@ function bindSnapshotCoverageAudit(panel: Element, isCurrent: () => boolean, car
     const output = panel.querySelector<HTMLElement>("[data-coverage-audit-result]");
     if (!button || !output) return;
     button.onclick = async () => {
+        const perfRun = beginPerformanceRun("coverage-audit");
         button.disabled = true;
         output.textContent = snapshotAuditText("loading");
         try {
@@ -135,8 +136,11 @@ function bindSnapshotCoverageAudit(panel: Element, isCurrent: () => boolean, car
             if (download) download.onclick = () => {
                 if (isCurrent() && output.isConnected) downloadText(`atlas-cobertura-${careerId}-snapshot-${snapshotId}.json`, JSON.stringify(audit, null, 2), "application/json;charset=utf-8");
             };
+            firstPerformanceData(perfRun);
+            finishPerformanceRun(perfRun);
         } catch (error) {
             if (isCurrent() && output.isConnected) output.innerHTML = `<p>${snapshotAuditText("error")}: ${esc(error.message)}</p>`;
+            finishPerformanceRun(perfRun, "error", true);
         } finally { button.disabled = false; }
     };
 }

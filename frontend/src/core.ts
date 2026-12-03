@@ -433,19 +433,38 @@ function cacheableApiPath(path: string, options?: RequestInit): boolean {
 async function api<T = JsonRecord>(path: string, options?: RequestInit): Promise<T> {
     const cacheable = cacheableApiPath(path, options);
     const cached = cacheable ? apiCache.get(path) : null;
-    if (cached && Date.now() - cached.time < 300000) return cached.value;
+    if (cached && Date.now() - cached.time < 300000) {
+        const measured = performanceCollector()?.request(path, "memory");
+        if (!measured) return cached.value;
+        try { const value = await cached.value; measured(); return value; }
+        catch (error) { measured(undefined, undefined, true); throw error; }
+    }
     // These views can change under the same snapshot ID. Share only an in-flight read.
     const sharePending = !options && (
         /^\/api\/careers\/\d+\/(?:analysis(?:\/rotation)?|commission\/report-cache)\?/.test(path)
         || /^\/api\/snapshots\/\d+\/squad(?:\?view=roster)?$/.test(path)
     );
     const pending = sharePending ? pendingApiReads.get(path) : undefined;
-    if (pending) return pending;
+    if (pending) {
+        const measured = performanceCollector()?.request(path, "inflight");
+        if (!measured) return pending;
+        try { const value = await pending; measured(); return value; }
+        catch (error) { measured(undefined, undefined, true); throw error; }
+    }
     const request = (async () => {
-        const r = await fetch(path, { headers: { "Content-Type": "application/json", ...(options?.headers || {}) }, ...options });
-        const p = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(p.error || `HTTP ${r.status}`);
-        return p;
+        const measured = String(options?.method || "GET").toUpperCase() === "GET"
+            ? performanceCollector()?.request(path, "network") : undefined;
+        let status: number | undefined, bytes: number | undefined, failed = false;
+        try {
+            const r = await fetch(path, { headers: { "Content-Type": "application/json", ...(options?.headers || {}) }, ...options });
+            status = r.status;
+            const length = r.headers?.get("Content-Length");
+            if (length !== null && length !== undefined) bytes = Number(length);
+            const p = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(p.error || `HTTP ${r.status}`);
+            return p;
+        } catch (error) { failed = true; throw error; }
+        finally { measured?.(status, bytes, failed); }
     })();
     if (cacheable) apiCache.set(path, { time: Date.now(), value: request });
     if (sharePending) pendingApiReads.set(path, request);

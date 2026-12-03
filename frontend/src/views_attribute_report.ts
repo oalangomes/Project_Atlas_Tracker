@@ -175,6 +175,7 @@ async function renderAttributeReport(isCurrent: () => boolean): Promise<void> {
         shell(emptyState(temporalText("error"), String(error.message), `<button class="button" data-attribute-retry>${temporalText("retry")}</button>`));
         const retry = content.querySelector<HTMLButtonElement>("[data-attribute-retry]");
         if (retry) retry.onclick = () => { void render(); };
+        finishPerformanceRun(currentPerformanceRun(), "error", true);
         return;
     }
     if (!isCurrent()) return;

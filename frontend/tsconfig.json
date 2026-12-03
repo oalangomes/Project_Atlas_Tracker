@@ -15,6 +15,7 @@
   },
   "files": [
     "src/types.ts",
+    "src/performance.ts",
     "src/core.ts",
     "src/shell.ts",
     "src/views_overview.ts",

@@ -324,6 +324,7 @@ async function render(resetScroll = true, restore?: AtlasHistoryEntry) {
         displayedHistoryEntry = undefined;
         setLoading();
     }
+    const perfRun = beginPerformanceRun();
     const routes: Record<string, (current: () => boolean) => Promise<void>> = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "player-comparison": renderPlayerComparison, "match-center": renderMatchCenter, schedule: current => renderMatchList("schedule", current), results: current => renderMatchList("results", current), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
     try {
         await (routes[route] || renderOverview)(isCurrent);
@@ -335,8 +336,12 @@ async function render(resetScroll = true, restore?: AtlasHistoryEntry) {
         if (displayedHistoryEntry) displayedHistoryEntry.snapshotId = state.snapshotId;
         if (restore) restoreHistoryPosition(restore);
         else focusReportEvidence(state.routeData);
+        // The comparison form is ready before a comparison has been requested.
+        if (route !== "player-comparison") firstPerformanceData(perfRun);
+        finishPerformanceRun(perfRun, route === "player-comparison" ? "controls_ready" : "ready");
     } catch (error) {
         if (isCurrent()) content.innerHTML = errorState("Page could not be loaded", error.message);
+        finishPerformanceRun(perfRun, isCurrent() ? "error" : "superseded", true);
     }
 }
 function renderNoData() { const configured = Boolean(state.status?.snapshotRoot); content.innerHTML = `<div class="content-inner">${pageHead("Welcome to Project Atlas Tracker", "FC26 career statistics and world tracking")}${emptyState(configured ? "No career imported yet" : "Set up the snapshot folder", configured ? "Place a complete export in the ready folder and start a scan." : "Choose the shared root folder used by the LUA exporter and Project Atlas Tracker.", `<button class="button primary" data-action="${configured ? "scan" : "setup"}">${configured ? "Scan now" : "Open setup"}</button>`)}</div>`; applyIcons(content); bindContent(); }

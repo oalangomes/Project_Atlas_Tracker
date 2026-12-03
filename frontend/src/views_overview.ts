@@ -28,6 +28,7 @@ type SavedSquadPlayer = {
 
 
 async function renderSquad(isCurrent: () => boolean) {
+    const perfRun = currentPerformanceRun();
     const snapshotId = state.snapshotId;
     const path = `/api/snapshots/${snapshotId}/squad`;
     const full = api(path).then(data => ({data, error: null}), error => ({data: null, error}));
@@ -47,8 +48,13 @@ async function renderSquad(isCurrent: () => boolean) {
     if (first.kind === "preview" && first.data) {
         const roster = first.data;
         const update = mountSquad(roster, "loading");
+        firstPerformanceData(perfRun);
+        performanceCollector()?.defer(perfRun);
         void full.then(result => {
-            if (isCurrent()) update(result.data ?? roster, result.data ? "ready" : "failed");
+            if (isCurrent()) {
+                update(result.data ?? roster, result.data ? "ready" : "failed");
+                finishPerformanceRun(perfRun, result.data ? "ready" : "partial_error", true);
+            }
         });
         return;
     }
