@@ -253,7 +253,7 @@ Isso comprova esse contrato, não paridade universal de todos os consumidores.
 | Acesso identificado | Estado neste recorte | Diferença restante |
 | --- | --- | --- |
 | Dados → Dados históricos | Administração existente de temporadas, competições, estatísticas, movimentos, classificação e backup preservada | Não excluir tabelas ou acervo; contratos manuais continuam disponíveis |
-| Transferências / Empréstimos | Leitura dos históricos e filtros preservada; manutenção removida dessas rotas | Conferir percurso real até Dados e volta no mesmo corte |
+| Transferências / Empréstimos | Leitura dos históricos e filtros preservada; manutenção removida dessas rotas | Percurso real até Dados e volta conferido no corte 120; a espera dos GETs permanece em PERF-03 |
 | Perfil → Estatísticas / Evolução | `playerManualEditor` e `playerDevelopmentEditor` ainda acoplados ao perfil | Reconciliar com administração existente, preservando desenvolvimento manual e seus contratos antes de deslocar os editores |
 | Relatórios → Prêmios / nota da temporada | Editor de prêmio do treinador e nota ainda existentes | Reconciliar manutenção sem confundir prêmio manual com avaliação automática |
 | Clube → Mídia e nome | Alias de exibição mantém formulário próprio | Avaliar ponto administrativo preservando a personalização; não muda fatos importados |
@@ -261,6 +261,24 @@ Isso comprova esse contrato, não paridade universal de todos os consumidores.
 Três regressões novas verificam os movimentos ainda visíveis sem controles de
 manutenção, ausência de consulta manual mesmo com estado de editor antigo e
 continuidade do editor em Dados. Passaram 49 testes frontend, build TypeScript
-estrito e paridade do bundle. Os testes usam ambiente simulado; a conferência
-real do percurso permanece pendente neste registro. UX-03 continua na fila pelas
-diferenças acima; não reabrir o editor duplicado nos movimentos.
+estrito e paridade do bundle. Os testes usam ambiente simulado.
+
+Na cópia real ARGILA, carreira 1, corte 120 (29/03/2026, opção `#2`),
+Transferências mostrou 13 entradas e três saídas e Empréstimos mostrou três
+entradas/cinco saídas do clube. Nenhuma das páginas exibiu Add historical,
+Edit ou Delete. Dados → Dados históricos abriu a temporada existente; sua aba
+Transfers & loans manteve o botão Add transfer or loan. O formulário existente
+foi aberto e cancelado, sem preenchimento/submissão; o banco manteve zero
+transações manuais. Voltar retornou ao Início com a carreira e o corte 120
+preservados. Console sem erros; a aba temporária foi encerrada.
+
+Essa conferência encontrou esperas reais de 110,028 s em Transferências,
+57,146 s em Empréstimos e 184,330 s no painel histórico. [PERF-03](atlas-read-performance.md#perf-03--movimentos-e-referências-administrativas)
+registra os limites, as diferenças restantes e o ajuste das referências, após
+o qual o painel abriu em 3,478 s no mesmo corte. Não foi aplicado cache novo.
+Os arquivos baixados pelo coletor e conferidos estão em
+`artifacts/perf01-2026-12-03/isolated/ux03-browser-before-reference-fix.json` e
+`ux03-browser-after-reference-fix.json`, privados e ignorados pelo Git.
+
+UX-03 continua na fila pelas diferenças do perfil, prêmios/nota e alias do
+clube acima; não reabrir o editor duplicado nos movimentos.
