@@ -171,6 +171,15 @@ PERF-02 mantém geração pendente e PERF-05 registra o gargalo medido de Rotaç
 | ARM-02 · P3 · Pesquisa condicionada | Avaliar deduplicação temporal de fatos e resultados mundiais. **Persistência/consultas**. | ARM-01 comparado como alternativa menor; PERF-04. | Mapear consumidores SQL e reconstruir qualquer snapshot exatamente. Comparar espaço, escrita e leitura com baseline. Não reutilizar dinâmica só porque `player_states` coincide; sem vantagem demonstrada, não mudar esquema. |
 | ARM-03 · P2 · Planejado | Tornar crescimento e custo de manutenção mensuráveis por carreira. **Operação/persistência**. | Reusar inventário da auditoria de armazenamento. | Registrar tamanho, snapshots, maiores tabelas quando `dbstat` estiver disponível, tempo/espaço de backup e capacidade livre. Separar folga em página de freelist; nenhuma limpeza, retenção destrutiva ou `VACUUM` automático. |
 
+**Avanço de ARM-03 em 03/12:** [inventário somente leitura](atlas-storage-optimization.md#6-inventário-operacional-de-armazenamento--arm-03)
+com páginas, WAL/SHM, snapshots por carreira, capacidade livre, comparação entre
+coletas e vínculo do manifesto de backup existente. Origem real e cópia com
+22.259.601.408 bytes e 126 snapshots; backup anterior de 261 s reutilizado como
+evidência histórica, sem executar outro. 388 testes Windows, 382 Linux + seis
+skips. `dbstat` indisponível no SQLite Windows; a varredura real na cópia offline
+com o SQLite Linux permanece em execução. O item não é encerrado antes desse
+resultado; nenhuma migração, limpeza ou retenção foi aplicada.
+
 ### UX, navegação e legibilidade
 
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |

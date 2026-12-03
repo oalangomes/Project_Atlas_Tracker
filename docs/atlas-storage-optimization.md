@@ -1,6 +1,9 @@
 # Auditoria de armazenamento do Atlas
 
-O protótipo e os resultados abaixo permanecem evidências de 16/11. A decisão sobre codec, deduplicação e crescimento segue ARM-01–ARM-03 do [backlog consolidado](backlog-consolidado.md). Nenhuma migração de produção é declarada entregue.
+O protótipo e os resultados das seções 1–5 permanecem evidências de 16/11.
+A seção 6 registra o inventário operacional de 03/12. A decisão sobre codec e
+deduplicação segue ARM-01/02 do [backlog consolidado](backlog-consolidado.md).
+Nenhuma migração de produção é declarada entregue.
 
 Data da medição: 2026-11-16. Escopo: código desta árvore e banco da carreira em
 `%LOCALAPPDATA%/ProjectAtlasTracker/workspaces/ws_f5151a33099c/atlas_tracker.sqlite3`.
@@ -192,3 +195,80 @@ precisaria reconstruir exatamente o estado de qualquer `snapshot_id` e cobrir
 todos os consumidores SQL listados acima. Não se deve descartar ou regenerar
 estados dinâmicos históricos com uma chave de cache que ignore o snapshot
 anterior, as sementes, as configurações e o `MODEL_ID`.
+
+## 6. Inventário operacional de armazenamento — ARM-03
+
+`scripts/storage_inventory.py` transforma as consultas da auditoria em um JSON
+reproduzível. Abre somente o arquivo existente indicado com `mode=ro`,
+`query_only=ON` e uma transação explícita de leitura. Não inicializa os serviços
+do Atlas, não cria banco ausente nem executa backup, checkpoint, reset, limpeza,
+retenção ou `VACUUM`.
+
+```powershell
+python scripts/storage_inventory.py --database "CAMINHO_DO_SQLITE" > inventario-01.json
+python scripts/storage_inventory.py --database "CAMINHO_DO_SQLITE" --dbstat --top 10 > inventario-com-tabelas.json
+python scripts/storage_inventory.py --database "CAMINHO_DO_SQLITE" --previous-report inventario-01.json > inventario-02.json
+python scripts/storage_inventory.py --database "CAMINHO_DO_SQLITE" --backup-manifest "artifacts/perf01-2026-12-03/isolated/manifest.json" > inventario-com-backup.json
+```
+
+Usar destinos de relatório distintos: o redirecionamento do shell pode
+sobrescrever um arquivo antes da execução. Não direcionar saída ao SQLite,
+manifesto ou relatório usado como entrada. O programa só emite JSON em stdout.
+
+O inventário registra:
+
+- Tamanho físico do arquivo principal, WAL e SHM antes/depois da consulta;
+  arquivo lateral ausente fica `null`, diferente de um arquivo existente vazio.
+- Páginas/tamanho lógico, modo de journal e freelist, observados no mesmo corte
+  SQLite que os totais por carreira e os objetos `dbstat`.
+- Por carreira: número de snapshots, primeira/última data da carreira, última
+  sequência de importação e número de temporadas; inclui carreira sem snapshot.
+- Capacidade livre/usada/total do volume após a coleta, sem reserva de espaço.
+- Com `--dbstat`, maiores objetos e folga interna, incluindo índices. É uma
+  varredura opcional de todas as páginas, que pode demorar em bancos grandes;
+  `--top` limita a lista exibida, não o trabalho de leitura. Limite de 1 a 100.
+- Com `--previous-report`, diferenças de tamanho lógico/físico e snapshots
+  apenas no mesmo caminho resolvido e formato. Carreiras adicionadas/removidas
+  ficam explícitas. Deltas negativos podem refletir reset/substituição; não há
+  previsão linear nem atribuição causal de crescimento por snapshot.
+- Com `--backup-manifest`, tempo e tamanho registrados na preparação isolada
+  existente, exigindo versão conhecida e vínculo entre o banco consultado e a
+  origem/cópia do manifesto. Arquivos da cópia são observados novamente, mas
+  isso não executa novo backup, valida restauração ou mede pico de disco.
+
+O tamanho de objetos é do **banco inteiro**: não é rateado pelo número de
+snapshots de cada carreira. Bytes em freelist são páginas livres; `dbstat.unused`
+é folga dentro de páginas ocupadas. Nenhum dos dois é economia garantida de
+`VACUUM`. Arquivos e espaço livre são observações do filesystem, separadas da
+transação SQLite, e podem mudar durante importação concorrente. O tempo de
+coleta não é tempo de abertura do Atlas.
+
+Se o SQLite usado não oferece `dbstat`, a seção retorna `unavailable` com motivo
+e os demais indicadores continuam disponíveis. Nenhuma dependência é instalada
+automaticamente. Um erro diferente de indisponibilidade não é ocultado.
+
+### Evidência de 03/12/2026
+
+Cinco regressões cobrem WAL confirmado sem checkpoint, carreira vazia, ausência
+de escrita na origem, entrada inexistente, limites, comparação entre inventários,
+vínculo do manifesto e distinção de freelist/folga interna. Passaram **388 testes
+Windows**, **382 Linux e seis skips esperados** na suíte integrada.
+
+O SQLite 3.43.1 do Windows não inclui `dbstat`, e essa ausência foi reportada
+explicitamente. Consulta somente leitura à origem ARGILA: 22.259.601.408 bytes,
+5.434.473 páginas de 4.096 bytes, freelist zero, 126 snapshots entre 01/07/2025 e
+28/06/2026, uma temporada, última sequência 126. Coleta leve em 0,020 s;
+46.095.716.352 bytes livres no volume naquele instante. O acesso fora do
+workspace precisou da execução aprovada pelo sandbox; não houve alteração de
+permissões ou uso de modo de escrita no SQLite.
+
+A cópia consistente exibiu os mesmos totais e uma segunda coleta no mesmo
+caminho registrou deltas zero de páginas, arquivo e snapshots. O manifesto
+existente registrou backup online de 22.259.601.408 bytes em 261,021 s, com 126
+snapshots; a validação prévia `quick_check` levou 615 s. Esses tempos descrevem
+backup/integridade e não foram substituídos por uma simulação nova.
+
+Artefatos privados locais: `artifacts/perf01-2026-12-03/storage-inventory-production.json`,
+`isolated/storage-inventory-windows.json` e `isolated/storage-inventory-repeat.json`.
+Os relatórios podem conter caminhos e nomes da carreira; permanecem locais e
+ignorados pelo Git.
