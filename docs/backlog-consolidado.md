@@ -28,7 +28,7 @@ O objetivo é acompanhar a carreira com dados automáticos, explicar partidas e 
 
 Cada item abaixo representa a **diferença restante**, não toda a funcionalidade. O responsável indicado é o componente que deve conduzir o trabalho, sem atribuição presumida a uma pessoa. Não há prazo ou estimativa de horas: dependem da medição e do tamanho efetivo do corte.
 
-**Fila consolidada: 27 itens em nove frentes** — seis planejados, 14 de homologação e sete de pesquisa condicionada. São dois P0, 13 P1, nove P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
+**Fila consolidada: 26 itens em nove frentes** — seis planejados, 13 de homologação e sete de pesquisa condicionada. São dois P0, 12 P1, nove P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
 
 ## Base da revisão e limites
 
@@ -42,6 +42,7 @@ O snapshot **126** é o corte da auditoria de comparação de 01/12; **113/119**
 
 | Capacidade existente | Evidência e alcance | O que continua na fila |
 | --- | --- | --- |
+| IA-01 · Elegibilidade do cache da Comissão | [Contrato, operação e evidência de 03/12](comissao-tecnica-atlas.md#elegibilidade-e-legado--ia-01--03122026). Legado incompleto é ignorado sem interromper busca ou apagar cache. Oito modos e PT/EN/ES em regressões; leitura SQLite somente leitura com ready/stale/missing e isolamento de carreira/corte/temporada. Auditoria real: 1.695 linhas, 192 v37, 189 elegíveis/três incompatíveis, sem mudança de registros, chamadas de provedor ou novos jobs. 400 testes Windows, 394 Linux + seis skips. | Acervo v37 real em cinco modos; demais modos e EN/ES validados em fixtures. Não mede utilidade esportiva nem libera replay ou nova geração. IA-02/03 conservam seus gates. |
 | ARM-03 · Inventário operacional de armazenamento | [Ferramenta, operação e medição real de 03/12](atlas-storage-optimization.md#6-inventário-operacional-de-armazenamento--arm-03). Origem e cópia: 22,26 GB, 126 snapshots; freelist, WAL/SHM, espaço livre, comparação e manifesto de backup existente. `dbstat` real no Linux: 225 objetos em 1.115,580 s, com folga interna separada. 388 testes Windows, 382 Linux + seis skips; nenhuma limpeza ou migração. | Objetos ocupam espaço compartilhado do banco, sem rateio por carreira. Folga não prevê ganho de `VACUUM`; ARM-01/02 mantêm codec/deduplicação e OPS-02 a restauração. Tempo de backup de 261 s é histórico do preparo PERF-01, sem novo backup alegado. |
 | PERF-01 · Linha de base das oito jornadas | [Matriz de navegador, primeira passagem após reinício e metas de 03/12](atlas-read-performance.md#oito-jornadas-no-navegador--03122026). Carreira 1, corte 120, cópia consistente de 22,26 GB; Início, Elenco, Clube, Pré-jogo, Partida, Comparação, Relatórios e Rotação com DOM, frame, rede/cache e payload discriminados. Repetições reais e calibração SQL separada. | Derivados já persistidos, sem mídia populada, cache do sistema sem controle e reinício por sequência, não por rota. PERF-02 cobre geração pendente; PERF-03 cobre jornadas legadas; PERF-05 trata o gargalo de histórico da Rotação medido. Metas locais não são SLA nem ganhos implementados. |
 | EXT-02 · Diagnóstico de capturas | [Contrato e aceite real de 03/12](plano-evolucao-2026-11-10/p03-contrato-evidencias.md#diagnóstico-de-capturas--ext-02). Consulta sob demanda em Importações e JSON baixado: carreira 1, corte 127, 69 fixtures (63 completas, uma parcial e cinco ausentes), quatro pacotes sem carreira, um substituído. Cobertura histórica separada da operação atual; placar, registros com minutos/nota e valores disponíveis conservam sua fonte. Duas revarreduras reais na cópia mantiveram os vínculos, sem notificações novas. 377 testes Windows, 371 Linux + seis skips, 46 frontend e build/paridade aprovados. | Cinco ausências e uma parcial continuam explícitas; não foram gerados detalhes faltantes. EXT-01/03 e DAD-02 mantêm os próprios gates. Reinício normal preservou configuração, watcher e snapshots; não equivale a novos ciclos nativos no FC26. |
@@ -211,7 +212,6 @@ UX-02 continua em homologação pelas demais superfícies da linha acima.
 
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |
-| IA-01 · P1 · Homologar | Ampliar regressões da elegibilidade do cache quando mudam regras de evidência. **Comissão**; AT-021/023. | Revalidação implementada em `39cff82`; `test_commission_cache_coherence.py`. | Mais modos/idiomas, fatos antigos incompletos, conflito de equipe/atleta e retorno sem dados. Cache inválido fica ignorado, sem exclusão ou regeneração automática; válido continua reutilizável. Os três casos da auditoria de 01/12 já foram corrigidos. |
 | IA-02 · P1 · Planejado | Ampliar avaliação independente de utilidade e sustentação. **Comissão/produto**; AT-021. | Reutilizar `audit_commission_reports.py` e amostras salvas; UX-02. | Amostra fixa por modo com goleiro, reserva, base, pouco detalhe, mandos invertidos e períodos; separar rejeição objetiva, afirmação genérica e valor adicional. Registrar hashes, referências e limites. Aprovação estrutural não é qualidade esportiva. Nenhuma chamada externa necessária à revisão do cache. |
 | IA-03 · P2 · Homologar | Fechar o gate de liberação do replay histórico completo. **Comissão/operação**; AT-021/022/023. | IA-02, SEG-02 quando cloud, OPS-02. | Evidência coletiva e individual aceita no modelo/versão escolhidos; cópia isolada, backup, pausa/retomada, reutilização e progresso. Existência do CLI ou `state=complete` não comprova qualidade. Não iniciar lote nesta reorganização. |
 
@@ -235,7 +235,7 @@ UX-02 continua em homologação pelas demais superfícies da linha acima.
 | --- | --- | --- |
 | 0 · Confiança operacional | SEG-01 e EXT-01 como homologações específicas; OPS-03 alinha operação. | Evidência do cenário real ou gate nomeado como pendente. Não bloquear análise determinística já disponível por falta do jogo/provedor. |
 | 1 · Fechar o uso diário | PERF-01, diagnóstico EXT-02, DAD-01/03/04/05/06 e OPS-01 entregues nos recortes registrados. | Catálogo/cobertura verificáveis, CI rastreável, linha de base e família posicional clara. Cada corte pode ser entregue independentemente quando não alterar contrato alheio. |
-| 2 · Homologações dirigidas e latência | UX-01/02, FUT-01/02, IA-01/02, EXT-03, PERF-02/03/05 e OPS-02. | Jornadas e amostras além dos recortes antigos; otimizações apenas onde a medição justificar. Casos com pênalti alimentam DAD-02. |
+| 2 · Homologações dirigidas e latência | UX-01/02, FUT-01/02, IA-02, EXT-03, PERF-02/03/05 e OPS-02; IA-01 entregue no recorte de elegibilidade. | Jornadas e amostras além dos recortes antigos; otimizações apenas onde a medição justificar. Casos com pênalti alimentam DAD-02. |
 | 3 · Expansão com evidência | FUT-03/04, EXT-04, UX-03; ARM-03 entregue no recorte, avaliar ARM-01 e PERF-04. | Gestão/história mais amplas e decisão medida sobre codec/cache. IA-03 e SEG-02 continuam sujeitos aos gates próprios. |
 | 4 · Pesquisa opcional | EXT-05/06/07 e ARM-02. | Primeiro um relatório de viabilidade/paridade; não há promessa de substituir Lua, capturar base ou comprimir produção. |
 
@@ -263,7 +263,7 @@ Não existe dependência geral de Diário/P07 nem de benchmark AT-020. ARM-01 n�
 | AT-018 · P09 | Expansível e trajetória entregues; FUT-03. H23/prontidão sem fonte continuam excluídos; planos manuais não retornam. |
 | AT-019 · P10 | **Cancelado**: simulador de mercado/sucessão não retorna à fila. Histórico automático de movimentações continua em DAD-04. |
 | AT-020 | **Fora do ciclo**: benchmark comparativo de modelos. Não confundir com PERF-01 ou testes funcionais de provedor. |
-| AT-021 · P11 | Amostra e revalidação entregues; IA-01/02/03 mantêm o restante explícito. |
+| AT-021 · P11 | Amostra e revalidação entregues; IA-01 fecha elegibilidade no recorte de 03/12, IA-02/03 mantêm qualidade e replay explícitos. |
 | AT-022 · P11 | Relatórios temporais entregues; DAD-03/04/05 entregues nos recortes; FUT-04 amplia coerência/formatos. FUT-05 acrescenta atributos e contrato no corte. |
 | AT-023 · P11/P01 | Controles existentes; SEG-02 e IA-03 mantêm operação/custo e liberação pendentes. |
 | AT-024 · P04 | Goleiros implementados; FUT-02 e DAD-05 ampliam aceite. |

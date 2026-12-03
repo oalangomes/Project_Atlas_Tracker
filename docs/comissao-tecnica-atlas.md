@@ -64,6 +64,56 @@ o provedor. Um relatório incompatível é ignorado; a geração continua depend
 de ação explícita. A [auditoria de 01/12/2026](auditoria-comparacao-relatorios-2026-12-01.md)
 documenta três casos reais e as regressões em `tests/test_commission_cache_coherence.py`.
 
+### Elegibilidade e legado — IA-01 · 03/12/2026
+
+A leitura exige modo conhecido e coerente com a linha buscada, catálogo de fatos
+com IDs únicos e valores declarados, resumo com texto e seções em listas de
+afirmações. Resumo determinístico continua dispensado de referências de modelo,
+mas sua estrutura precisa ser válida. Entrada sem relatório, seção escalar ou
+fato legado incompatível fica inelegível. A busca continua pelas entradas
+anteriores elegíveis do mesmo escopo, carreira, temporada e corte; uma entrada
+ruim não deve interromper a consulta. Se nenhuma servir, retorna `missing`, sem
+resultado, exclusão ou geração automática. Cache com fatos diferentes conserva
+o estado `stale`; a correção não promete que esse texto represente o corte atual.
+
+Foram reproduzidos em fixtures dois defeitos da leitura anterior: relatório
+ausente era aceito e seção numérica causava `TypeError`. Não foram encontrados
+esses formatos nos 192 relatórios reais v37 examinados. As novas regressões
+incluem oito modos × três idiomas × afirmação numérica válida/conflitante,
+conflito de equipe e atleta, fatos incompletos, modo divergente e busca em SQLite
+com somente leitura. Esta última cobre retorno `ready`, `stale` e `missing`,
+entrada inválida mais recente e isolamento de outro corte/carreira/temporada.
+
+O inventário existente ganhou a opção independente `--cache-eligibility`:
+
+```powershell
+python -m scripts.audit_commission_reports --db CAMINHO_DO_BANCO --career-id 1 --cache-eligibility
+```
+
+Abre com `mode=ro` e `query_only`, sem chamar provedor ou gerar relatório. Informa
+linhas examinadas, total encontrado, truncamento por `--limit` (padrão 5.000),
+contagens por modo e versão atual e SHA-256 das linhas examinadas. O hash inclui
+metadados e payload original; não é checksum do banco inteiro. Não publica textos
+nem catálogos no resultado. `--immutable` continua restrito a banco checkpointado
+sem WAL pendente; não deve ser usado para ocultar escrita concorrente.
+
+Na cópia real ARGILA, carreira 1, foram examinadas todas as **1.695 linhas**, em
+oito modos: **192 v37**, sendo **189 elegíveis e três incompatíveis**, iguais à
+linha de base anterior à mudança. Os v37 reais abrangem cinco modos; os outros
+três modos e EN/ES foram exercitados em fixtures, sem alegar novos relatórios
+reais nesses idiomas. Leitura real dos três casos históricos rejeitados
+(77/1506/199960, 113/1313/75330 e 113/1653/264311) retornou `missing`; o controle
+119/1723/242289 permaneceu `stale`, com cache. Zero chamadas de provedor, novos
+jobs ou alterações de cache; SHA das linhas antes/depois
+`dd03aedecfa2c2707ddf33a10592e7dffdd91be9188c07776554535e4ac3b901`.
+
+Passaram 400 testes Windows e 400 descobertos no Linux (394 aprovados e seis
+skips esperados). As evidências privadas ficam em
+`artifacts/ia01-2026-12-03/{cache-before,cache-after,real-cache-reads}.json`.
+IA-01 sai da fila neste recorte de elegibilidade. A qualidade esportiva do texto
+e a liberação do replay completo continuam em IA-02/03; não houve rodada externa
+nem autorização de geração em lote.
+
 O Ollama é opcional. Sem serviço local, as estatísticas, gráficos e comparações do Atlas continuam disponíveis. Relatórios existentes podem ser lidos do cache; uma chamada falha não grava uma análise nova. O piloto Windows com `qwen3.5:9b` foi executado em uma cópia do workspace Plymouth, nos checkpoints inicial (22/07/2025), intermediário (20/09/2025) e recente (25/10/2025): 12 chamadas reais v30 e três revalidações individuais v31 responderam sem cache e sem falha de conexão. O piloto encontrou uma falha de proveniência no modo individual (o modelo citava `matchstats`, mas os valores pertenciam à linha do jogador), corrigida no v31. Mesmo após a correção, as três revalidações individuais mantiveram `review_required` e rejeitaram de quatro a sete afirmações por relatório. Algumas recomendações continuaram genéricas ou não suficientemente ligadas a uma comparação histórica. Portanto, o piloto confirma conectividade, persistência na cópia e a correção da referência individual; **não demonstra qualidade esportiva suficiente para liberar o replay cronológico completo**. O replay completo permanece pendente até nova avaliação aprovar os relatórios coletivos e individuais sem falsos positivos relevantes.
 
 ## Avaliação reproduzível e alcance da evidência

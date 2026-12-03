@@ -8,6 +8,7 @@ Does not contact Ollama, modify the database, or claim to score football reasoni
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sqlite3
 from collections import Counter
@@ -15,7 +16,8 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from atlas.commission import (_briefing_facts, _deterministic_report_summary,
+from atlas.commission import (REPORT_VERSION, _briefing_facts, _deterministic_report_summary,
+                              _report_cache_eligible,
                               _report_recommendation_target_conflict, _validate_report_item)
 from atlas.commission_prompt_policy import claim_signature, is_generic_claim
 
@@ -207,15 +209,60 @@ def audit_database(db_path: Path, career_id: int | None = None,
         con.close()
 
 
+def audit_cache_eligibility(db_path: Path, career_id: int | None = None,
+                            limit: int = 5000, *, immutable: bool = False) -> dict[str, Any]:
+    """Apply the read path's eligibility gate without generating or rewriting reports."""
+    con = _open_read_only(db_path, immutable)
+    try:
+        con.execute("PRAGMA query_only=ON")
+        con.execute("BEGIN")
+        exists = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='technical_commission_report_cache'").fetchone()
+        if not exists:
+            return {"scanned": 0, "warning": "No technical_commission_report_cache table"}
+        where, args = (" WHERE career_id=?", [career_id]) if career_id is not None else ("", [])
+        total = con.execute("SELECT COUNT(*) FROM technical_commission_report_cache" + where, args).fetchone()[0]
+        sql = ("SELECT * FROM technical_commission_report_cache"
+               + where + " ORDER BY career_id,snapshot_id,mode,scope_key,rowid LIMIT ?")
+        counts: Counter[str] = Counter({key: 0 for key in (
+            "scanned", "eligible", "ineligible", "current_version", "current_eligible", "current_ineligible")})
+        modes: dict[str, Counter[str]] = {}
+        digest = hashlib.sha256()
+        for row in con.execute(sql, [*args, max(1, limit)]):
+            digest.update(json.dumps(tuple(row), ensure_ascii=False, default=str).encode("utf-8") + b"\n")
+            try:
+                value = json.loads(row["payload_json"])
+                current = isinstance(value, dict) and int(value.get("report_version") or 0) == REPORT_VERSION
+            except (ValueError, TypeError):
+                current = False
+            eligible = _report_cache_eligible(row["payload_json"], ":coach:" in row["scope_key"], expected_mode=row["mode"])
+            key = "eligible" if eligible else "ineligible"
+            counts["scanned"] += 1
+            counts[key] += 1
+            counts["current_version"] += int(current)
+            counts["current_" + key] += int(current)
+            modes.setdefault(str(row["mode"]), Counter())[key] += 1
+        return {"reportVersion": REPORT_VERSION, **dict(counts), "totalRowsMatched": total,
+                "truncated": counts["scanned"] < total, "byMode": {k: dict(v) for k, v in modes.items()},
+                "scannedRowsSha256": digest.hexdigest(),
+                "caveat": "Eligibility against stored facts only; no provider calls, cache writes or sporting quality score."}
+    finally:
+        con.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, required=True, help="SQLite file (opened read-only)")
     parser.add_argument("--career-id", type=int, default=None)
     parser.add_argument("--limit", type=int, default=5000)
     parser.add_argument("--plymouth-sample", action="store_true", help="Replay the pinned Plymouth v37 sample.")
+    parser.add_argument("--cache-eligibility", action="store_true", help="Audit the current cache reuse gate without replay or generation.")
     parser.add_argument("--immutable", action="store_true", help="Open a checkpointed database with no WAL writes.")
     args = parser.parse_args()
-    if args.plymouth_sample:
+    if args.plymouth_sample and args.cache_eligibility:
+        parser.error("Choose either --plymouth-sample or --cache-eligibility")
+    if args.cache_eligibility:
+        result = audit_cache_eligibility(args.db, args.career_id, max(1, args.limit), immutable=args.immutable)
+    elif args.plymouth_sample:
         from contextlib import closing
         with closing(_open_read_only(args.db, args.immutable)) as conn:
             result = audit_plymouth_sample(conn, args.career_id or 1)

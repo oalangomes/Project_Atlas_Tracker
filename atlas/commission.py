@@ -3876,7 +3876,7 @@ def _provider_failover_note(primary: str, used: str, model: str, language: str =
     return templates.get(language, templates["pt-BR"]).format(p=primary_label, u=used_label, m=model)
 
 
-def _report_cache_eligible(payload_json: Any, coach_requested: bool) -> bool:
+def _report_cache_eligible(payload_json: Any, coach_requested: bool, *, expected_mode: str | None = None) -> bool:
     """Only reuse reports produced by the current report contract."""
     try:
         value = json.loads(payload_json)
@@ -3884,7 +3884,18 @@ def _report_cache_eligible(payload_json: Any, coach_requested: bool) -> bool:
         return False
     if not isinstance(value, dict):
         return False
-    facts = value.get("fact_catalog") or []
+    mode = value.get("mode")
+    if not isinstance(mode, str) or mode not in PLAYER_REPORT_MODES | {"match", "match_player", "next_match", "team_identity"}:
+        return False
+    if expected_mode is not None and mode != expected_mode:
+        return False
+    facts = value.get("fact_catalog")
+    if not isinstance(facts, list) or not facts or not all(
+            isinstance(fact, dict) and isinstance(fact.get("id"), str)
+            and fact["id"].strip() and "value" in fact for fact in facts):
+        return False
+    if len({fact["id"] for fact in facts}) != len(facts):
+        return False
     if any(isinstance(fact, dict) and fact.get("id") == "coach_diary" for fact in facts):
         return False
     if not coach_requested and (value.get("coach_context_received") or any(
@@ -3898,9 +3909,7 @@ def _report_cache_eligible(payload_json: Any, coach_requested: bool) -> bool:
     # Stored claims can outlive a validation-policy fix within the same report
     # version. Recheck their original evidence before reuse; never rewrite the
     # cached payload or ask a model merely to read a report.
-    if not isinstance(facts, list) or not all(isinstance(fact, dict) and "id" in fact for fact in facts):
-        return False
-    report = value.get("report") or {}
+    report = value.get("report")
     if not isinstance(report, dict):
         return False
     match = next((fact.get("value") for fact in facts if fact["id"] == "match"), {}) or {}
@@ -3909,11 +3918,22 @@ def _report_cache_eligible(payload_json: Any, coach_requested: bool) -> bool:
     valid_ids = {str(fact["id"]) for fact in facts}
     claims = [("summary", report.get("summary"))]
     for section in ("observations", "recommendations", "strengths", "development_areas", "training_suggestions"):
-        claims.extend((section, item) for item in report.get(section) or [])
+        items = report.get(section)
+        if items is not None and not isinstance(items, list):
+            return False
+        claims.extend((section, item) for item in items or [])
     for section, item in claims:
-        if not isinstance(item, dict) or item.get("model_generated") is False:
+        if not isinstance(item, dict) or not isinstance(item.get("text"), str) or not item["text"].strip():
+            return False
+        if item.get("model_generated") is False:
             continue
-        if not _validate_report_item(context, str(value.get("mode") or ""), item, valid_ids, section):
+        try:
+            eligible = _validate_report_item(context, mode, item, valid_ids, section)
+        except (TypeError, ValueError, AttributeError, KeyError):
+            # Legacy nested facts may not satisfy the current validator's data
+            # contract. Ignore that entry and keep looking; never repair it on read.
+            return False
+        if not eligible:
             return False
     return True
 
@@ -3939,7 +3959,7 @@ def _cached_report_row(conn: Any, career_id: int, snapshot_id: int, mode: str, s
         params.append(source_hash)
     sql += " ORDER BY generated_at DESC, snapshot_id DESC, rowid DESC"
     for row in conn.execute(sql, tuple(params)):
-        if _report_cache_eligible(row["payload_json"], ":coach:" in scope):
+        if _report_cache_eligible(row["payload_json"], ":coach:" in scope, expected_mode=mode):
             return row
     return None
 
