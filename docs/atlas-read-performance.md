@@ -574,3 +574,73 @@ PERF-03 continua aberto para a consulta global residual de Transferências,
 demais percursos do Histórico legado e abrangência em outros cortes. Este
 recorte entrega o lote de identidades com paridade real; não encerra a frente
 inteira nem muda o schema.
+
+
+## PERF-05 — candidatos do clube antes da ordenação temporal · 03/12/2026
+
+A medição do custo residual identificou `_completed_fixtures`: a janela de
+última observação ordenava **437.170 observações de 4.338 fixtures** do calendário
+global até o corte 120. Apenas **80 fixtures**, com **6.967 observações**, haviam
+sido relacionados ao clube. A calibração direta isolou a consulta SQL, sem
+confundir tempos cumulativos do profiler HTTP com duração da resposta.
+
+A consulta agora recorta os snapshots de carreira/temporada/sequência, encontra
+os IDs dos fixtures com alguma observação `managed_team_involved=1` nesse
+universo e ordena **todas** as observações desses candidatos. Somente depois de
+escolher a última observação aplica `is_completed=1` e
+`managed_team_involved=1`. Uma correção posterior que retire conclusão ou vínculo
+continua prevalecendo; não se recupera um estado antigo por filtrar as flags
+antes da janela. Permanecem o desempate por ID do snapshot, a ordenação por
+temporada/data/sequência e o mesmo universo de referência do XI anterior.
+
+Não houve índice novo, migração, cache entre requisições ou alteração de
+fórmula/limiar. O conteúdo retornado é o mesmo; reduz-se a janela ordenada.
+Três regressões novas protegem correção de conclusão, remoção/restauração de
+vínculo, desempate de sequência e exclusão de outra carreira, temporada ou
+observação futura. A bateria passou **443 testes Windows** e **437 Linux com
+seis skips esperados**. O frontend não foi alterado.
+
+### Medição e paridade real
+
+Mesma cópia consistente existente de 22,26 GB, carreira 1/corte 120, sequência
+119. O servidor isolado foi reiniciado entre versões (PID 20796 → 30028); sem
+watcher, importação automática ou configuração de provedor. O cache do sistema
+não foi esvaziado, e outras atividades da máquina não foram controladas. Os
+testes já haviam terminado antes das amostras HTTP posteriores.
+
+| Medida | Antes | Depois | Resultado |
+| --- | --- | --- | --- |
+| Consulta de fixtures, três execuções por versão | Mediana 3,259 s | Mediana 0,392 s | Linhas completas e ordem idênticas nos cortes 7, 11 e 120; comparação com a função extraída do HEAD anterior, na mesma transação somente leitura. |
+| Rotação HTTP, três amostras | 27,228; 5,279; 5,274 s | 2,218; 2,119; 1,967 s | Mediana 5,279 → 2,119 s, redução observada de 59,9%. Primeira leitura anterior de 27,228 s preservada no resultado; não é medição controlada de cache frio. |
+| Partida 1723 HTTP, controle | 2,711; 2,132; 2,240 s | 1,811; 1,784; 1,794 s | JSON integral igual; a variação dessa rota não é atribuída à mudança de Rotação. |
+
+Vinte respostas HTTP completas, dez antes e dez depois, mantiveram paridade
+JSON canônica sem remover campos: Rotação e Partida com três repetições, mais
+Rotação nos cortes 7/11, mando casa e todas as temporadas no corte 120. Esses
+quatro últimos casos são checagens de paridade, não distribuições de latência.
+O SHA canônico de Rotação continua
+`744abd72f37c2012e79a7ebd898d9a94d9dacd9c35394c4cb159377148354361`,
+e o de Partida continua
+`3c08d64383a0e778ec75e3d2dd5b2489a583efbe9de66c87f72a2998ca1034aa`.
+
+Na interface real, a aba manteve **58 partidas concluídas, 53 XI conhecidos,
+48 partidas comparáveis e posse em 4/58**, com console sem erros. O coletor
+existente, ativado por `?atlas_perf=1`, registrou `ready`, `hidden=false`, uma
+requisição de rede 200, **2.389,4 ms no GET, 2.414,4 ms até o DOM completo e
+2.452,5 ms até a oportunidade de frame**. O método de dois
+`requestAnimationFrame` não mede pintura física nem carregamento de imagens.
+A Visão geral de Análise na mesma visita levou 5.555,1 ms até o DOM; permanece
+uma jornada separada, abrangida pelo custo residual de PERF-03.
+
+O JSON do coletor foi baixado pelo botão e conferido. Aba temporária fechada e
+instância isolada encerrada; configuração e banco de produção preservados.
+Artefatos privados em `artifacts/perf05-residual-2026-12-03/`:
+`{before,after}-measurements.json`, `{before,after}-{rotation,match,early,mid,home,all}.json`,
+`query-parity-and-measurements.json`, `rotation-direct-before.prof`,
+`browser-after.json`, `http-summary.json` e `validation-summary.json`.
+
+PERF-05 sai da fila ativa **nesse recorte**: a meta local de 4 s de Rotação foi
+atingida na API e na abertura medida da interface, com paridade integral. Não
+é SLA nem evidência de abertura fria, outra carreira ou geração de derivados
+pendentes. PERF-02/03 conservam seus próprios fluxos, e PERF-04 conserva a
+invalidação antes de eventual ampliação de cache.
