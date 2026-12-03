@@ -440,6 +440,17 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         if match:
             self._json(self._dashboard(int(match.group(1))))
             return
+        match = re.fullmatch(r"/api/careers/(\d+)/capture-diagnostics", path)
+        if match:
+            if set(query) != {"snapshot_id"} or len(query["snapshot_id"]) != 1:
+                raise ValueError("Capture diagnostics requires exactly one explicit snapshot_id")
+            raw_snapshot = query["snapshot_id"][0]
+            if not re.fullmatch(r"[0-9]+", raw_snapshot) or not 0 < int(raw_snapshot) <= 9223372036854775807:
+                raise ValueError("Capture diagnostics requires a positive snapshot_id")
+            from .capture_diagnostics import capture_diagnostics
+            with closing(sqlite3.connect(self.state.database.path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+                self._json(capture_diagnostics(conn, int(match.group(1)), int(raw_snapshot)))
+            return
         match = re.fullmatch(r"/api/careers/(\d+)/coverage-audit", path)
         if match:
             if set(query) != {"snapshot_id"} or len(query["snapshot_id"]) != 1:

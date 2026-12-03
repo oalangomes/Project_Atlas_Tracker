@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 from atlas.db import Database
 from atlas.match_stats_importer import MatchStatsImporter
+from atlas.capture_diagnostics import capture_diagnostics
 
 
 def _add_snapshot(db, snapshot_id, capture_id=None):
@@ -96,6 +97,11 @@ class MatchStatsPipelineLinkageTests(unittest.TestCase):
                 self.assertFalse(importer.last_linked_matches)
                 self.assertFalse(first_path.exists())
                 self.assertTrue((ready.parent / "imported" / first_path.name).is_dir())
+                with db.connect() as conn:
+                    diagnostics = capture_diagnostics(conn, 1, 1)
+                package = next(row for row in diagnostics["operational"]["exports"] if row["exportId"] == first.export_id)
+                self.assertEqual(package["state"], "pending")
+                self.assertFalse(package["includedDetailedAtCutoff"])
 
                 same_token = _write_ready(ready, "reexport", "pmc-first")
                 (same_token / "20_match_export_summary.csv").write_text(
@@ -110,6 +116,13 @@ class MatchStatsPipelineLinkageTests(unittest.TestCase):
                 self.assertEqual(
                     importer.last_linked_matches, [{"career_id": 1, "fixture_id": 2, "snapshot_id": 2}],
                 )
+                with db.connect() as conn:
+                    early = capture_diagnostics(conn, 1, 1)
+                    current = capture_diagnostics(conn, 1, 2)
+                self.assertNotIn(2, [row["fixtureId"] for row in early["fixtures"]])
+                package = next(row for row in early["operational"]["exports"] if row["exportId"] == first.export_id)
+                self.assertFalse(package["includedDetailedAtCutoff"])
+                self.assertEqual(next(row for row in current["fixtures"] if row["fixtureId"] == 2)["state"], "complete")
 
                 _add_snapshot(db, 3, "pmc-second")
                 _write_ready(ready, "second", "pmc-second")

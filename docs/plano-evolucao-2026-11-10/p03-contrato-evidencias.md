@@ -482,3 +482,47 @@ Miloš Stepanović 1 jogo e 0 gols. O teste controlado do Hub em um torneio
 5x5 também observou que `TcEm` permaneceu igual antes e depois da partida.
 O leitor de tática ignora contadores que versões anteriores possam ter
 gravado no mesmo registro. [Teste do torneio no Hub](https://github.com/oalangomes/ea-fc-sheffield-hub/blob/325481c596e05cca5cee15049012a216af16618d/docs/fc26-youth-5x5-reverse-checkpoint-2026-08-22.md#embedded-db-changes)
+
+## Diagnóstico de capturas — EXT-02
+
+`GET /api/careers/{career_id}/capture-diagnostics?snapshot_id={id}` explica a
+cobertura dos dados já importados. Exige exatamente um corte positivo da
+carreira indicada. Abre o banco em `mode=ro`; o produtor
+`atlas/capture_diagnostics.py` usa um savepoint de leitura consistente, preserva
+a transação e o `row_factory` do consumidor e não reconcilia nem importa dados.
+
+O contrato separa dois universos:
+
+- **Partidas no corte:** reutiliza `snapshot_fixture_evidence`, com as regras
+  existentes de carreira, temporada, sequência e supersessão. Expõe estado,
+  motivo, origem do detalhe e chaves dos indicadores disponíveis. Placar de
+  `fixture_observations` e contagens dos registros de minutos/notas em
+  `player_match_performances` continuam identificados por snapshot, mesmo sem
+  MatchStats utilizável. Zero de placar não vira ausência. Essas contagens não
+  são titularidade, minutos acumulados nem uma média de notas.
+- **Operação atual:** até 100 exports da carreira selecionada ou ainda sem
+  carreira no workspace, priorizando os sem vínculo, e 50 falhas recentes de
+  importação do workspace. Expõe status, captura, substituto, origem, contagens
+  de linhas e elegibilidade no corte. Tem `asOfSnapshot=false`: não é histórico
+  esportivo. Um export substituído atualmente pode continuar sendo o elegível
+  de um corte anterior. Pacote sem carreira não é atribuído por proximidade.
+
+Arquivos rejeitados pela validação de participantes completos continuam nos
+eventos de erro. O diagnóstico não transforma seu conteúdo em MatchStats
+completo, nem inventa números a partir de arquivos inválidos. O subconjunto
+confirmado no snapshot permanece consultável. A reconciliação automática e a
+revarredura usam o importador existente; não há novo vínculo manual.
+
+Regressões com schema real cobrem ausência/parcialidade/zero, sucessor futuro,
+carreira errada, conexão somente leitura, transação do chamador, limites e
+prioridade de pacote antigo sem vínculo. O fluxo existente de importação foi
+ampliado com conferências antes/depois de chegar o snapshot: reexport semântico,
+revarredura idempotente e vínculo posterior não contaminam o corte anterior.
+
+Consulta na cópia consistente da carreira ARGILA, corte 127, em 03/12/2026:
+69 partidas (63 completas, uma parcial e cinco ausentes), 69 exports na lista
+operacional (quatro sem carreira e um substituído) e uma falha registrada.
+Tempo pontual: 0,531 s, sem controle de cache e sem alegação de benchmark.
+Artefato local: `artifacts/perf01-2026-12-03/isolated/capture-diagnostics-127.json`.
+A abertura normal das telas não dispara o diagnóstico; a interface o consulta
+por ação explícita em Importações, com exportação JSON do mesmo corte.
