@@ -10,6 +10,64 @@ from atlas.server_http import ApiHandler
 
 
 class AnalysisViewTests(unittest.TestCase):
+    def test_timeline_keeps_squad_events_without_full_statistics_or_world_loan_comparisons(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Database(Path(folder) / 'timeline.sqlite3')
+            with db.transaction() as conn:
+                conn.execute("INSERT INTO careers(id,public_id,fingerprint_candidate,display_name,created_at,updated_at) "
+                             "VALUES(1,'c1','f1','Career','x','x')")
+                for snapshot,sequence,team in ((30,1,10),(4,2,20),(20,3,20)):
+                    conn.execute("""INSERT INTO snapshots(id,career_id,external_snapshot_id,schema_version,season_index,
+                        career_date,career_date_sort,managed_team_ea_id,managed_team_name,exported_at_utc,
+                        content_hash,import_status,source_path,imported_at,import_sequence)
+                        VALUES(?,1,?,'1',1,?,?,?,'Club','x',?,'valid','x','x',?)""",
+                        (snapshot,f's{snapshot}',f'2025-07-0{sequence}',20250700+sequence,team,f'h{snapshot}',sequence))
+                for entity,kind,ea_id in ((100,'team',10),(200,'team',20),
+                                          (1,'player',1),(2,'player',2),(3,'player',3),(4,'player',4)):
+                    conn.execute('INSERT INTO entities VALUES(?,1,?,?,30,20)',(entity,kind,str(ea_id)))
+                for snapshot,team,players in ((30,10,(1,2,3)),(4,20,(1,3,4)),(20,20,(1,3,4))):
+                    for player in players:
+                        overall = 60 if snapshot==30 else 62
+                        if player==3:
+                            overall = None if snapshot==30 else 0
+                        if snapshot==20:
+                            overall = 80
+                        conn.execute("""INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,
+                            overall,potential,team_ea_id,primary_position,raw_json)
+                            VALUES(?,?,?, ?,?,70,?,'CM','{}')""",(snapshot,player,player,f'Player {player}',overall,team))
+                        conn.execute("""INSERT INTO roster_states(snapshot_id,player_entity_id,team_entity_id,
+                            player_ea_id,team_ea_id,raw_json) VALUES(?,?,?,?,?,'{}')""",
+                            (snapshot,player,100 if team==10 else 200,player,team))
+                        conn.execute("""INSERT INTO contract_states(snapshot_id,player_ea_id,team_ea_id,wage,
+                            duration_months,raw_json) VALUES(?,?,?,0,12,'{}')""",(snapshot,player,team))
+                conn.execute("INSERT INTO loan_states(snapshot_id,player_ea_id,parent_team_ea_id,loan_team_ea_id,"
+                             "loan_end_date,raw_json) VALUES(4,4,10,20,'2026-06-30','{}')")
+
+            statements = []
+            class TracedDatabase:
+                def connect(self):
+                    connection = db.connect()
+                    connection.set_trace_callback(statements.append)
+                    return connection
+            handler = object.__new__(ApiHandler)
+            handler.server = SimpleNamespace(state=SimpleNamespace(database=TracedDatabase()))
+            timeline = handler._chronology(1,4)
+            self.assertEqual(timeline['snapshot']['id'],4)
+            self.assertEqual(timeline['summary']['by_type'],{'snapshot':2,'loan':1,'squad':2,'development':1})
+            additions = [event for event in timeline['events'] if event['type']=='squad']
+            self.assertEqual({event['player_id'] for event in additions},{2,4})
+            development = next(event for event in timeline['events'] if event['type']=='development')
+            self.assertEqual((development['player_id'],development['data']['overall_delta']),(1,2))
+            self.assertTrue(all(event['data'].get('snapshot_id')!=20 for event in timeline['events']))
+            scans = '\n'.join(statements)
+            self.assertNotIn('FROM season_stat_states',scans)
+            self.assertNotIn('FROM team_league_states',scans)
+            self.assertNotIn('SELECT * FROM loan_states',scans)
+            comparison = handler._compare(1,30,4)
+            self.assertTrue(comparison['managedTeamChanged'])
+            self.assertEqual(comparison['summary']['new_loans'],1)
+            self.assertEqual(comparison['changedPlayers'][0]['wage_delta'],0)
+
     def test_performance_view_uses_only_match_data_and_accepts_all_seasons(self):
         conn = sqlite3.connect(":memory:")
         self.addCleanup(conn.close)

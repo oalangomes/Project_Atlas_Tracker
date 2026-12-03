@@ -826,8 +826,67 @@ Artefatos privados: `artifacts/perf03-residual-2026-12-03/`, incluindo
 `before-http.json`, `after-http.json`, `after-verified-http.json`, corpos
 `*-baseline.json`, `candidate-query-plan.json`, calibração direta e logs de
 testes. O script local `measure_routes.py` compara JSON canônico integral em
-cada resposta. PERF-03 continua aberto para Linha do tempo e o aceite das
-jornadas restantes: a coleta identificou 40,302 s na primeira consulta dessa
-rota e 8,654 / 8,860 s nas seguintes, calculando comparações completas onde
-somente as mudanças de elenco são consumidas. Isso é a próxima investigação,
-não um ganho já entregue.
+cada resposta. A coleta também identificou 40,302 s na primeira consulta de
+Linha do tempo e 8,654 / 8,860 s nas seguintes, calculando comparações completas
+onde somente as mudanças de elenco são consumidas. A etapa abaixo trata essa
+consulta; PERF-03 conserva os percursos restantes de Análise.
+
+## PERF-03 — comparação de elenco compartilhada com Linha do tempo · 03/12/2026
+
+Linha do tempo passa a usar `_compare_squads`, extraído da comparação completa.
+O mesmo leitor de elenco e os mesmos deltas continuam em
+`/api/careers/{id}/compare`; a rota pública conserva resultados, estatísticas,
+classificação, empréstimos e seus resumos. A cronologia usa apenas entradas,
+saídas e mudanças de atributos/contrato e deixa de calcular os demais blocos
+para cada par de snapshots. Ela reutiliza sua conexão de leitura. Não houve
+alteração de fórmula, fonte, ordenação dos eventos, identidade ou persistência.
+
+Mesma cópia e corte 120, resposta inteira de `/api/careers/1/chronology?snapshot_id=120`,
+três amostras por versão, sem profiler HTTP e com testes encerrados:
+
+| Medida | Antes | Depois |
+| --- | --- | --- |
+| Tempos HTTP | 40,302; 8,654; 8,860 s | 0,881; 0,546; 0,534 s |
+| Mediana | 8,860 s | 0,546 s |
+| Conteúdo | 257 eventos, 99.864 bytes | JSON integral idêntico |
+
+A redução mediana observada foi de **93,8%**. O primeiro tempo anterior foi
+mantido; não houve controle de cache do sistema, disco ou atividade externa,
+portanto não se atribui a diferença entre as primeiras amostras só ao patch.
+O SHA canônico permaneceu
+`22f1bc1da5472ef865e875f7c11d02058e8570569a41511391ce7cc78b34e056`.
+Três respostas da Comparação completa também conservaram o JSON integral,
+com 12 entradas, sete saídas, 19 jogadores alterados, 58 resultados novos e
+124 empréstimos novos/cinco encerrados. São um controle funcional, não ganho
+de performance atribuído a essa rota.
+
+Os cortes **7 e 127**, com 55 e 279 eventos, foram comparados somente leitura
+com o método de cronologia extraído do commit anterior `919df6e`. Todas as
+propriedades e a ordem dos eventos coincidiram. Esses controles não usam
+fixtures simuladas nem são distribuições de latência.
+
+No navegador real, Temporada → Histórico exibiu 257 eventos, 143 classificados
+como detectados entre snapshots e o feed da carreira. A busca `Hazard` mostrou
+um contrato; abrir Comparação e voltar manteve a busca e o corte 120. Comparação
+continuou mostrando os jogadores adicionados/removidos e deltas. Dados históricos
+continuou acessível. Transferências conservou 13 entradas e três saídas;
+Empréstimos conservou três entradas/cinco saídas do clube e 1.709 observações
+globais, com 1.710 linhas incluindo o cabeçalho na opção `All loans`. Console
+sem erros. Não foi coletado tempo DOM/frame nessas visitas funcionais.
+
+Uma regressão nova usa o schema real para proteger a troca do clube gerido,
+IDs de snapshot fora da ordem de importação, chegada/saída, GER ausente versus
+zero, salário zero, limite temporal e manutenção do evento de empréstimo.
+Confere também que a cronologia não consulta totais de temporada, classificação
+ou todos os empréstimos de cada par; a comparação completa continua calculando
+seus blocos. Passaram **455 testes Windows**, **449 Linux com seis skips
+esperados**, **57 frontend**, compilação Python, build TypeScript estrito,
+paridade do bundle e sintaxe JavaScript.
+
+Artefatos adicionais na mesma pasta privada: `chronology-after-http.json`,
+`timeline-extra-cutoffs-parity.json`, `tests-timeline-{windows,linux,frontend}.log`.
+PERF-03 permanece aberto para medir o custo residual da Visão geral de Análise,
+o contrato agregado sem `view` e a abrangência que faltar nesses percursos.
+A visita anterior de Visão geral (5,555 s até DOM) não é nova medição deste
+patch. Outras carreiras/temporadas não foram presumidas homologadas. Instância
+isolada encerrada e aba temporária fechada após a conferência; origem preservada.

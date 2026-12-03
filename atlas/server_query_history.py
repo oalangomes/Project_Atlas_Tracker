@@ -17,6 +17,53 @@ from .server_utils import (
 )
 
 class HistoryQueryMixin:
+    def _compare_squads(self, conn: sqlite3.Connection, career_id: int, old: sqlite3.Row,
+                        new: sqlite3.Row) -> dict[str, Any]:
+        def roster_map(snap: sqlite3.Row) -> dict[int, dict[str, Any]]:
+            rows = conn.execute(
+                """SELECT p.ea_player_id,p.display_name,p.overall,p.potential,p.team_ea_id,p.team_name,
+                          p.primary_position,p.contract_valid_until,r.jersey_number,c.wage,c.duration_months
+                   FROM roster_states r JOIN player_states p
+                     ON p.snapshot_id=r.snapshot_id AND p.ea_player_id=r.player_ea_id
+                   LEFT JOIN contract_states c ON c.snapshot_id=p.snapshot_id AND c.player_ea_id=p.ea_player_id
+                   WHERE r.snapshot_id=? AND r.team_ea_id=?""",
+                (snap["id"], snap["managed_team_ea_id"]),
+            ).fetchall()
+            return {row["ea_player_id"]: dict(row) for row in rows}
+
+        before = roster_map(old)
+        after = roster_map(new)
+        added_ids = sorted(set(after) - set(before), key=lambda pid: after[pid]["display_name"])
+        removed_ids = sorted(set(before) - set(after), key=lambda pid: before[pid]["display_name"])
+        changed = []
+        def observed_delta(before_value: Any, after_value: Any) -> int | float | None:
+            return after_value - before_value if before_value is not None and after_value is not None else None
+
+        for player_id in sorted(set(before) & set(after), key=lambda pid: after[pid]["display_name"]):
+            a, b = before[player_id], after[player_id]
+            delta = {
+                "player_id": player_id,
+                "display_name": b["display_name"],
+                "before": a,
+                "after": b,
+                "overall_delta": observed_delta(a.get("overall"), b.get("overall")),
+                "potential_delta": observed_delta(a.get("potential"), b.get("potential")),
+                "wage_delta": observed_delta(a.get("wage"), b.get("wage")),
+                "delta_source": {"careerId": career_id, "fromSnapshotId": old["id"],
+                                 "toSnapshotId": new["id"], "kind": "imported_snapshot_states"},
+                "changed_fields": [],
+            }
+            for field in ("overall", "potential", "team_ea_id", "primary_position", "jersey_number", "wage", "duration_months", "contract_valid_until"):
+                if a.get(field) != b.get(field):
+                    delta["changed_fields"].append(field)
+            if delta["changed_fields"]:
+                changed.append(delta)
+        return {
+            "addedPlayers": [after[player_id] for player_id in added_ids],
+            "removedPlayers": [before[player_id] for player_id in removed_ids],
+            "changedPlayers": changed,
+        }
+
     def _compare(self, career_id: int, from_id: int, to_id: int) -> dict[str, Any]:
         with self.state.database.connect() as conn:
             old = conn.execute("SELECT * FROM snapshots WHERE id=? AND career_id=?", (from_id, career_id)).fetchone()
@@ -24,45 +71,7 @@ class HistoryQueryMixin:
             if not old or not new:
                 raise ValueError("Snapshots do not belong to the selected career.")
 
-            def roster_map(snap: sqlite3.Row) -> dict[int, dict[str, Any]]:
-                rows = conn.execute(
-                    """SELECT p.ea_player_id,p.display_name,p.overall,p.potential,p.team_ea_id,p.team_name,
-                              p.primary_position,p.contract_valid_until,r.jersey_number,c.wage,c.duration_months
-                       FROM roster_states r JOIN player_states p
-                         ON p.snapshot_id=r.snapshot_id AND p.ea_player_id=r.player_ea_id
-                       LEFT JOIN contract_states c ON c.snapshot_id=p.snapshot_id AND c.player_ea_id=p.ea_player_id
-                       WHERE r.snapshot_id=? AND r.team_ea_id=?""",
-                    (snap["id"], snap["managed_team_ea_id"]),
-                ).fetchall()
-                return {row["ea_player_id"]: dict(row) for row in rows}
-
-            before = roster_map(old)
-            after = roster_map(new)
-            added_ids = sorted(set(after) - set(before), key=lambda pid: after[pid]["display_name"])
-            removed_ids = sorted(set(before) - set(after), key=lambda pid: before[pid]["display_name"])
-            changed = []
-            def observed_delta(before_value: Any, after_value: Any) -> int | float | None:
-                return after_value - before_value if before_value is not None and after_value is not None else None
-
-            for player_id in sorted(set(before) & set(after), key=lambda pid: after[pid]["display_name"]):
-                a, b = before[player_id], after[player_id]
-                delta = {
-                    "player_id": player_id,
-                    "display_name": b["display_name"],
-                    "before": a,
-                    "after": b,
-                    "overall_delta": observed_delta(a.get("overall"), b.get("overall")),
-                    "potential_delta": observed_delta(a.get("potential"), b.get("potential")),
-                    "wage_delta": observed_delta(a.get("wage"), b.get("wage")),
-                    "delta_source": {"careerId": career_id, "fromSnapshotId": from_id,
-                                     "toSnapshotId": to_id, "kind": "imported_snapshot_states"},
-                    "changed_fields": [],
-                }
-                for field in ("overall", "potential", "team_ea_id", "primary_position", "jersey_number", "wage", "duration_months", "contract_valid_until"):
-                    if a.get(field) != b.get(field):
-                        delta["changed_fields"].append(field)
-                if delta["changed_fields"]:
-                    changed.append(delta)
+            squad_changes = self._compare_squads(conn, career_id, old, new)
 
             old_completed = {
                 row["fixture_key"]: row
@@ -131,9 +140,7 @@ class HistoryQueryMixin:
             "from": dict(old),
             "to": dict(new),
             "managedTeamChanged": old["managed_team_ea_id"] != new["managed_team_ea_id"],
-            "addedPlayers": [after[player_id] for player_id in added_ids],
-            "removedPlayers": [before[player_id] for player_id in removed_ids],
-            "changedPlayers": changed,
+            **squad_changes,
             "newResults": new_results,
             "statDeltas": stat_deltas,
             "leagueBefore": clean_raw(league_before),
@@ -141,9 +148,9 @@ class HistoryQueryMixin:
             "newLoans": [loan_after[key] for key in loan_after.keys() - loan_before.keys()],
             "endedLoans": [loan_before[key] for key in loan_before.keys() - loan_after.keys()],
             "summary": {
-                "added_players": len(added_ids),
-                "removed_players": len(removed_ids),
-                "changed_players": len(changed),
+                "added_players": len(squad_changes["addedPlayers"]),
+                "removed_players": len(squad_changes["removedPlayers"]),
+                "changed_players": len(squad_changes["changedPlayers"]),
                 "new_results": len(new_results),
                 "new_loans": len(loan_after.keys() - loan_before.keys()),
                 "ended_loans": len(loan_before.keys() - loan_after.keys()),
@@ -297,7 +304,9 @@ class HistoryQueryMixin:
 
             # Snapshot-to-snapshot changes become derived career events when multiple snapshots exist.
             for previous, current in zip(snapshots, snapshots[1:]):
-                comparison = self._compare(career_id, previous["id"], current["id"])
+                # Timeline consumes squad changes only. Full comparison also reads
+                # results, season totals, standings and worldwide loans for each pair.
+                comparison = self._compare_squads(conn, career_id, previous, current)
                 for player in comparison["addedPlayers"]:
                     add("squad", current["career_date"], f"New to squad: {player.get('display_name')}",
                         f"OVR {player.get('overall') or '–'} · POT {player.get('potential') or '–'}",
