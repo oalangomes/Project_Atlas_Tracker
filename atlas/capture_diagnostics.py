@@ -66,7 +66,9 @@ def _capture_diagnostics(conn, career_id: int, snapshot_id: int) -> dict:
                                         if key != "fixture_key"}},
             "availableIndicators": [{"teamEaId": team["teamEaId"],
                                      "keys": [metric["key"] for metric in team["indicators"]
-                                              if metric["state"] == "available"]}
+                                              if metric["state"] == "available"],
+                                     "values": [{key: metric[key] for key in ("key", "value", "unit", "origin", "source")}
+                                                for metric in team["indicators"] if metric["state"] == "available"]}
                                     for team in evidence["teams"]],
         })
     # This operational list describes the current workspace, not a historical fixture universe.

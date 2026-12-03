@@ -28,7 +28,7 @@ O objetivo é acompanhar a carreira com dados automáticos, explicar partidas e 
 
 Cada item abaixo representa a **diferença restante**, não toda a funcionalidade. O responsável indicado é o componente que deve conduzir o trabalho, sem atribuição presumida a uma pessoa. Não há prazo ou estimativa de horas: dependem da medição e do tamanho efetivo do corte.
 
-**Fila consolidada: 29 itens em nove frentes** — nove planejados, 13 de homologação e sete de pesquisa condicionada. São dois P0, 14 P1, 10 P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
+**Fila consolidada: 29 itens em nove frentes** — oito planejados, 14 de homologação e sete de pesquisa condicionada. São dois P0, 14 P1, 10 P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
 
 ## Base da revisão e limites
 
@@ -92,12 +92,20 @@ equivalência de xG a testes sintéticos ou a um único jogo sem pênalti.
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |
 | EXT-01 · P0 · Homologar | Fechar AT-003/P12 no fluxo completo do AutoCapture. **Exportador/importador/watcher/UI**. | FC26 e Live Editor compatíveis, uma cópia segura do save e versão efetivamente carregada. | Registrar ciclos reais: armar antes do jogo → export final → recibo do hub → importação → vínculo → atualização visual → rearmar próximo jogo. Incluir empate/derrota, gols contra, identidade repetida e captura iniciada tarde. Sem crash observado nos ciclos descritos; testes textuais Lua não substituem isso. |
-| EXT-02 · P1 · Planejado | Tornar recuperação parcial e pacotes sem vínculo diagnosticáveis, preservando o subconjunto confirmado. **Ingestão/qualidade**; AT-005. | Reaproveitar `match_stats_importer`, estados e telas de importação. | Inventariar caminhos atuais antes de alterar; pacote sem detalhe não some como se não houvesse placar/notas. Ambiguidade, parcialidade e supersessão ficam explícitas; revarredura idempotente e vínculo futuro não contaminam consulta histórica. Não promover parcial a MatchStats completo. |
+| EXT-02 · P1 · Homologar | Homologar o diagnóstico sob demanda em Importações, com API somente leitura e exportação JSON. **Ingestão/qualidade**; AT-005. | Reutiliza `match_stats_importer`, evidências e estados existentes. [Contrato](plano-evolucao-2026-11-10/p03-contrato-evidencias.md#diagnóstico-de-capturas--ext-02). | API/regressões entregues: cobertura no corte separada da operação atual; placar, minutos/notas e valores por fonte preservados sem detalhe completo. Ambiguidade, pendência e substituição explícitas. Reexport semântico, revarredura idempotente e vínculo posterior protegidos por integração. Falta homologar interface e download reais; não promover parcial a MatchStats completo. |
 | EXT-03 · P1 · Homologar | Medir paridade por campo entre save e MatchStats, incluindo passes e participação. **Leitor `fc26_save_*`**; BL-03/04/05/10. | Pares da mesma carreira/partida; DAD-02 apenas para equivalência de xG. | Layouts declarados, mandante/visitante, participantes únicos, deltas de um jogo, reset e salto de contadores, troca simultânea e fonte de um só lado. Relatório campo/valor/cobertura/divergência. Auditar flags de comparação/fallback existentes antes de qualquer ativação; nenhuma ativação nesta revisão. |
 | EXT-04 · P2 · Planejado | Completar o mapa dos dados persistidos de gestão. **Extração/gestão**. | Reutilizar escalação, predefinições e feed já importados. | Inventariar lesões, histórico do técnico, pré-contratos e academia por campo/ID/unidade. Publicar só famílias comprovadas, com estado por bloco. Preset é plano gravado; código de feed não é texto de notícia. |
 | EXT-05 · P2 · Pesquisa condicionada | Avaliar snapshot do save como alternativa ao snapshot Lua. **Extração/contrato de snapshot**. | Inventário de campos obrigatórios, EXT-03/04 conforme a família. | Executar ingestões em base isolada e comparar identidade, calendário global, elenco, contratos, empréstimos, base e temporada por competição em carreiras/temporadas distintas. Só propor liberação após paridade; manter MatchStats complementar. |
 | EXT-06 · P3 · Pesquisa condicionada | Investigar cronologia de eventos, posição por trecho, sobreposição real, xA e demais campos avançados ausentes. **Extração**; BL-05/08/09. | Fonte binária ou payload comprovado e captura estável. | Spike limitado com bytes/payload, identidade, unidade e casos reproduzíveis. Não deduzir minuto, titularidade ou coordenada por contagem. Sem fonte, registrar indisponível e encerrar o spike; não bloquear rotação atual. |
 | EXT-07 · P3 · Pesquisa condicionada | Avaliar se há fonte real para torneios da base. **Extração/base**; H23, BL-11. | Nova evidência além do `YouthTournamentProbe`. | A sonda atual registra eventos, não gols, notas ou minutos. Só reabrir produto 5x5/11x11 após provar campo e vínculo; até lá preservar a exclusão de score/prontidão. |
+
+**Avanço de EXT-02 em 03/12:** API conferida na cópia real: 69 fixtures (63
+completas, uma parcial e cinco ausentes), quatro pacotes sem carreira atribuída,
+um substituído e uma falha. Interface em PT/EN/ES usa consulta explícita e separa
+operação atual do corte histórico. Sete regressões Python, integração ampliada
+de reconciliação e quatro regressões frontend; 46 testes frontend e build/paridade
+aprovados; suíte final com 377 testes Windows e 371 Linux + seis skips esperados.
+A conferência visual real permanece no item acima.
 
 ### Performance de leitura e processamento
 
@@ -128,6 +136,12 @@ no Windows e Linux; suíte Windows com 370 testes aprovada. A cópia real de
 O corte 119 tem partidas concluídas/futuras e estados derivados já persistidos;
 não confundir esse cenário com geração pendente de PERF-02. A medição das oito
 jornadas e os gates restantes de PERF-01 continuam abertos.
+
+A cópia real passou no `PRAGMA quick_check` em 615 s. Foram conferidos 21.359
+estados de dinâmica e um registro de simulação mundial no corte 127, zero assets
+de mídia e ausência da configuração de provedor. A validação não é um tempo de
+abertura da aplicação. A instância isolada usa a porta 8876; a origem continuou
+na 8765, com watcher ativo e hashes de configuração preservados.
 
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |

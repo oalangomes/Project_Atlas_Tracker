@@ -133,6 +133,20 @@ class CaptureDiagnosticsTests(unittest.TestCase):
         self.assertEqual(rows[0]["exportId"], 5)
         self.assertFalse(rows[0]["includedDetailedAtCutoff"])
 
+    def test_available_zero_keeps_its_field_source_even_without_matchstats(self):
+        self.conn.execute("INSERT INTO fc26_save_possession VALUES(12,1,'hash',0,100)")
+        self.conn.commit()
+        report = capture_diagnostics(self.conn, 1, 1)
+        missing_detail = next(row for row in report["fixtures"] if row["fixtureId"] == 12)
+        self.assertEqual(missing_detail["state"], "absent")
+        metric = missing_detail["availableIndicators"][0]["values"][0]
+        self.assertEqual((metric["key"], metric["value"]), ("possession_pct", 0))
+        self.assertNotEqual(metric["source"]["kind"], missing_detail["source"]["kind"])
+        complete = next(row for row in report["fixtures"] if row["fixtureId"] == 10)
+        shot = next(row for row in complete["availableIndicators"][0]["values"] if row["key"] == "shots")
+        self.assertEqual(shot["value"], 0)
+        self.assertEqual(shot["source"]["exportId"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

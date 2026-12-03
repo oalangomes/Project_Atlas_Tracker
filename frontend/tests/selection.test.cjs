@@ -798,6 +798,63 @@ function coverageAuditFixture() {
         consumers:{match:{fixtureIds:[4,5],metrics:[{indicatorId:"detail.shots",source:"matchstats",
             coveredMatches:1,totalMatches:2,zeroFixtureIds:[4],denominator:{kind:"covered_fixtures",value:1}}]}}};
 }
+
+function captureDiagnosticFixture() {
+    return {version:"atlas-capture-diagnostics-v1",careerId:1,snapshotId:113,careerDate:"2026-04-13",
+        fixtureCount:1,evidenceStates:{absent:1},fixtures:[{fixtureId:4,date:"2026-04-01",homeTeamName:"Club",awayTeamName:"Rival",
+            state:"absent",source:{},basicResult:{homeScore:0,awayScore:null},
+            recordedPerformances:{recorded_rows:1,rows_with_minutes:1,rows_with_rating:0}}],
+        operational:{asOfSnapshot:false,exports:[{exportId:3,state:"pending",captureId:"<untrusted>",scope:"workspace_unassigned",
+            participantRows:0,teamRows:2,includedDetailedAtCutoff:false}],failures:[]}};
+}
+function captureDiagnosticHarness() {
+    const h=app(), button={disabled:false}, download={};
+    const output={innerHTML:"",textContent:"",isConnected:true,querySelector:()=>download};
+    h.page.insertAdjacentHTML=()=>{};
+    h.page.querySelector=selector=>selector==="[data-capture-diagnostics]"?button:output;
+    h.run('let diagnosticCurrent=true;bindPlayerAndMatchLinks=()=>{};downloadText=(...args)=>globalThis.captureDownloaded=args;bindCaptureDiagnostics(content,()=>diagnosticCurrent,1,113)');
+    return {...h,button,output,download};
+}
+test("capture diagnostic retains score zero, missing score and explicit operational scope in three languages", () => {
+    for (const [language,scope,pending] of [["pt-BR","operacionais e atuais","Vínculo pendente"],
+        ["en-GB","current operational records","Link pending"],["es-ES","registros operativos actuales","Vínculo pendiente"]]) {
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const markup=run(`captureDiagnosticsMarkup(${JSON.stringify(captureDiagnosticFixture())})`);
+        assert.ok(markup.includes(scope));assert.ok(markup.includes(pending));
+        assert.match(markup,/<td>0 : –<\/td>/);
+        assert.match(markup,/<td>1 · 1 · 0<\/td>/);
+        assert.match(markup,/&lt;untrusted&gt;/);assert.doesNotMatch(markup,/<untrusted>/);
+    }
+});
+test("capture diagnostic is on demand and exports only the captured career cutoff", async () => {
+    const h=captureDiagnosticHarness();
+    assert.equal(h.requests.length,0);
+    const pending=h.button.onclick();
+    assert.equal(h.button.disabled,true);
+    assert.equal(h.requests[0].path,'/api/careers/1/capture-diagnostics?snapshot_id=113');
+    h.requests[0].resolve(captureDiagnosticFixture());await pending;
+    assert.equal(h.button.disabled,false);
+    h.download.onclick();
+    const [name,body]=h.run('captureDownloaded');
+    assert.equal(name,'atlas-capturas-1-snapshot-113.json');
+    assert.equal(JSON.parse(body).fixtures[0].basicResult.awayScore,null);
+});
+test("capture diagnostic discards delayed responses and errors after navigation", async () => {
+    for (const failure of [false,true]) {
+        const h=captureDiagnosticHarness(), pending=h.button.onclick();
+        h.run('diagnosticCurrent=false;state.snapshotId=119');h.output.innerHTML='new view';
+        if(failure)h.requests[0].reject(new Error('late'));else h.requests[0].resolve(captureDiagnosticFixture());
+        await pending;assert.equal(h.output.innerHTML,'new view');
+    }
+});
+test("capture diagnostic rejects another cutoff and retries without changing selection", async () => {
+    const h=captureDiagnosticHarness();let pending=h.button.onclick();
+    h.requests[0].resolve({...captureDiagnosticFixture(),snapshotId:119});await pending;
+    assert.match(h.output.innerHTML,/Resposta de outro corte descartada/);
+    pending=h.button.onclick();h.requests[1].resolve(captureDiagnosticFixture());await pending;
+    assert.match(h.output.innerHTML,/Cobertura no corte selecionado/);
+    assert.equal(h.requests[1].path,h.requests[0].path);
+});
 function coverageAuditHarness() {
     const harness=app();
     const download={};

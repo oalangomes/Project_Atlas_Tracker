@@ -26,6 +26,7 @@
     "src/views_people.ts",
     "src/views_player_comparison.ts",
     "src/views_history.ts",
+    "src/views_capture_diagnostics.ts",
     "src/views_manual.ts",
     "src/views_media.ts",
     "src/bindings.ts",

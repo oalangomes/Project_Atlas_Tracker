@@ -495,7 +495,8 @@ O contrato separa dois universos:
 
 - **Partidas no corte:** reutiliza `snapshot_fixture_evidence`, com as regras
   existentes de carreira, temporada, sequência e supersessão. Expõe estado,
-  motivo, origem do detalhe e chaves dos indicadores disponíveis. Placar de
+  motivo, origem do detalhe e indicadores disponíveis com valor, unidade e fonte
+  por campo, inclusive quando vêm do save sem MatchStats elegível. Placar de
   `fixture_observations` e contagens dos registros de minutos/notas em
   `player_match_performances` continuam identificados por snapshot, mesmo sem
   MatchStats utilizável. Zero de placar não vira ausência. Essas contagens não
@@ -526,3 +527,9 @@ Tempo pontual: 0,531 s, sem controle de cache e sem alegação de benchmark.
 Artefato local: `artifacts/perf01-2026-12-03/isolated/capture-diagnostics-127.json`.
 A abertura normal das telas não dispara o diagnóstico; a interface o consulta
 por ação explícita em Importações, com exportação JSON do mesmo corte.
+
+Na validação integrada de 03/12, passaram 377 testes Windows, 371 Linux com seis
+skips esperados e 46 testes frontend. Build TypeScript e paridade aprovados. As
+quatro regressões de interface cobrem PT/EN/ES, zero/ausência, consulta sob demanda,
+download, repetição após falha e descarte de resposta de outro corte ou rota.
+A inspeção da tela e download reais continuam como gate explícito em EXT-02.
