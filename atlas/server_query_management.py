@@ -10,6 +10,7 @@ from statistics import median
 from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
+from .player_identity import compatible_player_record, player_identities
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
     competition_format_info, contract_role_label, fixture_group_value, parse_fc_date,
@@ -253,32 +254,31 @@ class ManagementQueryMixin:
                 (snapshot_id,),
             ).fetchall()
             plans = self.state.manual.youth_plans(int(snap["career_id"]))
+            identities = player_identities(conn, snap, [row["player_ea_id"] for row in rows])
+            plans = [plan for plan in plans if (identity := identities.get(plan["player_ea_id"]))
+                     and identity.includes(plan["basis_snapshot_id"])]
             plans_by_player = {int(plan["player_ea_id"]): plan for plan in plans}
             history: dict[int, list[dict[str, Any]]] = {}
             first_professional = {}
+            current_players = {row["player_ea_id"]: row for row in rows}
             if rows:
                 ids = list(dict.fromkeys(int(row["player_ea_id"]) for row in rows))
                 placeholders = ",".join("?" for _ in ids)
                 for observation in conn.execute(
-                    f"""WITH daily AS (
-                         SELECT y.player_ea_id,y.overall,y.potential,s.career_date,
-                                ROW_NUMBER() OVER (PARTITION BY y.player_ea_id,s.career_date ORDER BY s.import_sequence DESC,s.id DESC) latest
+                    f"""SELECT y.snapshot_id,y.player_ea_id,y.overall,y.potential,s.career_date
                            FROM youth_player_states y JOIN snapshots s ON s.id=y.snapshot_id
                           WHERE s.career_id=? AND s.import_sequence<=? AND s.career_date<=?
                             AND y.player_ea_id IN ({placeholders})
-                     ), checkpoints AS (
-                         SELECT *,ROW_NUMBER() OVER (PARTITION BY player_ea_id ORDER BY career_date DESC) recent
-                           FROM daily WHERE latest=1
-                     )
-                     SELECT player_ea_id,overall,potential,career_date FROM checkpoints WHERE recent<=2
-                      ORDER BY career_date DESC""",
+                          ORDER BY s.import_sequence DESC,s.id DESC""",
                     (snap["career_id"], snap["import_sequence"], snap["career_date"], *ids),
                 ):
-                    history.setdefault(observation["player_ea_id"], []).append(dict(observation))
+                    identity = identities[observation["player_ea_id"]]
+                    points = history.setdefault(observation["player_ea_id"], [])
+                    if (identity.includes(observation["snapshot_id"]) and len(points) < 2
+                            and all(p["career_date"] != observation["career_date"] for p in points)):
+                        points.append(dict(observation))
                 for appearance in conn.execute(
-                    f"""WITH ranked AS (
-                         SELECT p.player_ea_id,f.id fixture_id,fo.date,fo.home_team_name,fo.away_team_name,
-                                ROW_NUMBER() OVER(PARTITION BY p.player_ea_id ORDER BY fo.date,f.id) first_match
+                    f"""SELECT p.player_ea_id,p.display_name,f.id fixture_id,fo.date,fo.home_team_name,fo.away_team_name
                            FROM player_match_performances p
                            JOIN fixtures f ON f.career_id=? AND f.fixture_key=p.fixture_key
                            JOIN fixture_observations fo ON fo.snapshot_id=p.snapshot_id AND fo.fixture_id=f.id
@@ -286,10 +286,13 @@ class ManagementQueryMixin:
                             AND fo.is_completed=1 AND fo.managed_team_involved=1 AND p.minutes_played>0
                             AND CAST(json_extract(p.raw_json,'$.managed_team_id') AS INTEGER) IN (f.home_team_ea_id,f.away_team_ea_id)
                             AND p.player_ea_id IN ({placeholders})
-                    ) SELECT player_ea_id,fixture_id,date,home_team_name,away_team_name FROM ranked WHERE first_match=1""",
+                          ORDER BY fo.date,f.id""",
                     (snap["career_id"], snapshot_id, snap["career_date"], *ids),
                 ):
-                    first_professional[appearance["player_ea_id"]] = dict(appearance)
+                    identity = identities[appearance["player_ea_id"]]
+                    if (compatible_player_record(appearance, current_players[appearance["player_ea_id"]])
+                            and (not identity.reused or appearance["date"] >= identity.start_date)):
+                        first_professional.setdefault(appearance["player_ea_id"], dict(appearance))
             items = []
             for row in rows:
                 source = dict(row)
@@ -312,6 +315,7 @@ class ManagementQueryMixin:
                     conn, snap, player_context, roster=roster_context, contract=contract_context
                 )
                 item = clean_raw(source) or {}
+                item["identity"] = identities[row["player_ea_id"]].public()
                 item["academyCheckpoints"] = history.get(row["player_ea_id"], [])
                 item["firstProfessionalAppearance"] = first_professional.get(row["player_ea_id"])
                 item["growth"] = parse_raw(growth_raw)

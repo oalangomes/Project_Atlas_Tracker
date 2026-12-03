@@ -96,6 +96,21 @@ class AttributeReportTests(unittest.TestCase):
         self.assertNotIn('PlayStyles dos snapshots', markdown)
         self.assertNotIn('Game Changer', markdown)
 
+    def test_recycled_youth_id_starts_a_new_attribute_history(self):
+        self.conn.execute("UPDATE player_states SET display_name='New prospect',raw_json=? WHERE snapshot_id=3 AND ea_player_id=8",
+                          (json.dumps({'finishing': 70, 'birthdate_raw': 155770}),))
+        self.conn.execute("INSERT INTO youth_player_states VALUES(3,8,'New prospect','CM',60,85)")
+        report = self.report(scope='youth')
+        player = next(p for p in report['players'] if p['playerEaId'] == 8)
+        self.assertEqual(player['name'], 'New prospect')
+        self.assertTrue(player['identity']['reusedEaId'])
+        self.assertEqual(player['comparison']['initial']['snapshotId'], 3)
+        self.assertIsNone(player['comparison']['values']['overall']['delta'])
+        self.assertIsNone(player['comparison']['values']['finishing']['delta'])
+        old = build_attribute_report(self.conn, 1, 1, 2, scope='youth')['players'][0]
+        self.assertEqual(old['name'], 'Young')
+        self.assertEqual(old['comparison']['initial']['snapshotId'], 1)
+
     def test_attributes_are_observed_changes_and_not_growth_or_future_values(self):
         self.conn.execute('PRAGMA query_only=ON')
         report = self.report()

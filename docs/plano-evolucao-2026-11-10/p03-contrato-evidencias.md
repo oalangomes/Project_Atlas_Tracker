@@ -448,6 +448,10 @@ sempre que havia tentativas de tabela.
 
 #### Tática gravada e limite da leitura de torneios da base
 
+A identidade histórica de jovens deve respeitar a
+[regra de IDs EA reutilizados](../player-identity.md): compartilhar o número EA
+não permite herdar trajetória, atributos ou checkpoints de outro jogador.
+
 O [leitor da carreira](../../atlas/fc26_save_career_setup.py) usa o diretório
 e os campos das tabelas embutidas no save. Ele adapta o mecanismo de leitura
 do Hub em `325481c596e05cca5cee15049012a216af16618d`. Uma partida concluída

@@ -18,6 +18,7 @@ from .goalkeeper_metrics import fixture_goalkeepers
 from .match_stats import aggregate_detailed_stats, detailed_match, reconstruct_match_stats
 from .metric_evidence import possession_summary, snapshot_fixture_evidence
 from .positions import trusted_actual_position
+from .player_identity import player_identities
 from .report_player_statistics import SAVE_PASS_FIELDS
 from .server_utils import age_on_date, parse_raw
 
@@ -282,10 +283,11 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
     for month, games in sorted(by_month.items()):
         month_end = f"{month}-31"
         month_snapshot = conn.execute(
-            """SELECT id,career_date,import_sequence FROM snapshots WHERE career_id=? AND season_index=?
+            """SELECT id,career_id,career_date,import_sequence FROM snapshots WHERE career_id=? AND season_index=?
                AND import_sequence<=? AND career_date<=? ORDER BY import_sequence DESC,id DESC LIMIT 1""",
             (career_id, season_index, snapshot["import_sequence"], month_end)).fetchone()
         sid = int(month_snapshot["id"]) if month_snapshot else None
+        identities = player_identities(conn, month_snapshot, ids) if month_snapshot else {}
         rows = {int(row["ea_player_id"]): dict(row) for row in conn.execute(
             f"SELECT * FROM player_states WHERE snapshot_id=? AND ea_player_id IN ({','.join('?' for _ in ids)})",
             (sid, *sorted(ids)))} if ids and sid is not None else {}
@@ -297,6 +299,7 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
             "SELECT player_ea_id FROM loan_states WHERE snapshot_id=? AND parent_team_ea_id=?", (sid, team))} if sid is not None else set()
         players = []
         for pid in sorted(pid for pid in ids if first_seen.get(pid, month)[:7] <= month):
+            person = identities.get(pid)
             state = rows.get(pid, {})
             academy = youth.get(pid, {})
             if not state and not academy and month_snapshot is not None:
@@ -312,15 +315,28 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
                     (pid, career_id, season_index, month_snapshot["import_sequence"])).fetchone()
                 academy = dict(old_youth) if old_youth else {}
                 state = dict(old_state) if old_state else {}
+                if person:
+                    if state and not person.includes(state["snapshot_id"]):
+                        state = {}
+                    if academy and not person.includes(academy["snapshot_id"]):
+                        academy = {}
             raw = json.loads(state.get("raw_json") or "{}") if state else {}
             basic = {"playerEaId": pid, "name": state.get("display_name") or academy.get("display_name") or f"ID {pid}",
+                     "identity": person.public() if person else None,
                      "position": state.get("primary_position") or academy.get("primary_position"),
                      "overall": state.get("overall") if state else academy.get("overall"),
                      "potential": state.get("potential") if state else academy.get("potential"),
                      "age": age_on_date(raw.get("birthdate_raw"), month_snapshot["career_date"]) if month_snapshot and raw else None,
                      "category": "profissional" if pid in roster else ("academia" if pid in youth else
                                  ("emprestado" if pid in loans else ("academia histórica" if academy and not state else "histórico/saída")))}
-            players.append(_monthly_player(basic, player_matches[month].get(pid, []), previous_players.get(pid)))
+            matches = player_matches[month].get(pid, [])
+            previous_player = previous_players.get(pid)
+            if person:
+                if person.reused:
+                    matches = [m for m in matches if m["date"] >= person.start_date]
+                if ((previous_player or {}).get("identity") or {}).get("key") != person.key:
+                    previous_player = None
+            players.append(_monthly_player(basic, matches, previous_player))
         previous_players = {row["playerEaId"]: row for row in players}
         roster_changes = None if previous_roster is None else {
             "added": sorted(roster - previous_roster), "removed": sorted(previous_roster - roster)}

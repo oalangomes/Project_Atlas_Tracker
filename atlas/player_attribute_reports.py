@@ -10,6 +10,7 @@ from typing import Any
 from .monthly_report_api import validate_report_period
 from .player_attribute_labels import LABELS
 from .player_playstyles import compare_playstyles
+from .player_identity import player_identities
 from .player_attributes import ATTRIBUTE_GROUPS, ATTRIBUTE_KEYS, VALUE_KEYS, nonnegative_integer as _number, recorded_attributes
 from .server_utils import age_on_date, as_int, parse_fc_date, parse_raw
 
@@ -158,9 +159,13 @@ def build_attribute_report(conn: sqlite3.Connection, career_id: int, season_inde
         if r["snapshot_id"] == snapshot_id:
             current_loans.setdefault(int(r["player_ea_id"]), []).append(r)
     market = finance.comparison_many(conn, cut, ids) if finance is not None else {}
+    identities = player_identities(conn, cut, ids)
     for pid in ids:
+        person = identities.get(pid)
         observations = []
         for s in snapshots:
+            if person is not None and not person.includes(s["id"]):
+                continue
             player, academy = states.get((s["id"], pid)), academies.get((s["id"], pid))
             if player is None and academy is None:
                 continue
@@ -171,8 +176,9 @@ def build_attribute_report(conn: sqlite3.Connection, career_id: int, season_inde
             observations.append({"snapshotId": s["id"], "date": s["career_date"], "values": values,
                                  "raw": {key: raw.get(key) for key in ("trait1", "trait2", "icontrait1", "icontrait2")}})
         player, academy = states.get((snapshot_id, pid)), academies.get((snapshot_id, pid))
-        last_state = player or next((states[(s["id"], pid)] for s in reversed(snapshots) if (s["id"], pid) in states), None)
-        last_youth = academy or next((academies[(s["id"], pid)] for s in reversed(snapshots) if (s["id"], pid) in academies), None)
+        eligible = [s for s in snapshots if person is None or person.includes(s["id"])]
+        last_state = player or next((states[(s["id"], pid)] for s in reversed(eligible) if (s["id"], pid) in states), None)
+        last_youth = academy or next((academies[(s["id"], pid)] for s in reversed(eligible) if (s["id"], pid) in academies), None)
         identity = player or academy or last_state or last_youth or {}
         name = identity.get("display_name") or f"ID {pid}"
         if _normalized(search.strip()) not in _normalized(f"{name} {pid}"):
@@ -190,6 +196,7 @@ def build_attribute_report(conn: sqlite3.Connection, career_id: int, season_inde
         value = market.get(pid)
         result["players"].append({
             "playerEaId": pid, "name": name, "position": identity.get("primary_position"),
+            "identity": person.public() if person else None,
             "age": age_on_date(raw.get("birthdate_raw"), cut["career_date"]),
             "status": "professional" if pid in roster else "youth" if pid in youth else "loans" if pid in loaned else "former",
             "currentRecorded": current is not None,

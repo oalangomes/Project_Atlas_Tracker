@@ -583,6 +583,7 @@ def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int 
 def detailed_player_matches(
     conn: sqlite3.Connection, career_id: int, player_id: int, *, season_indices: list[int] | None = None,
     as_of_import_sequence: int | None = None,
+    identity: Any = None,
 ) -> list[dict[str, Any]]:
     params: list[Any] = [career_id, player_id]
     season_filter = ""
@@ -619,6 +620,9 @@ def detailed_player_matches(
     ).fetchall()
     result: list[dict[str, Any]] = []
     for row in rows:
+        if identity is not None and (not identity.includes(row["snapshot_id"])
+                                    or (identity.reused and (row["date"] or "") < identity.start_date)):
+            continue
         stats = _json_object(row["stats_json"])
         result.append({
             "exportId": int(row["export_id"]), "fixtureId": int(row["fixture_id"]), "fixtureKey": row["fixture_key"],
@@ -636,7 +640,7 @@ def detailed_player_matches(
 
 def _official_player_appearances(
     conn: sqlite3.Connection, career_id: int, player_id: int, season_indices: list[int],
-    *, as_of_import_sequence: int | None = None,
+    *, as_of_import_sequence: int | None = None, identity: Any = None,
 ) -> int | None:
     total = 0
     found = False
@@ -648,7 +652,7 @@ def _official_player_appearances(
             (career_id, season_index, as_of_import_sequence) if as_of_import_sequence is not None
             else (career_id, season_index),
         ).fetchone()
-        if not snap:
+        if not snap or (identity is not None and not identity.includes(snap["id"])):
             continue
         rows = conn.execute(
             "SELECT COALESCE(appearances,0) appearances FROM season_stat_states WHERE snapshot_id=? AND player_ea_id=?",
@@ -683,8 +687,9 @@ def _player_team_share(player: dict[str, Any], team: dict[str, Any]) -> dict[str
 
 
 def detailed_player_season_history(conn: sqlite3.Connection, career_id: int, player_id: int,
-                                   *, as_of_import_sequence: int | None = None) -> list[dict[str, Any]]:
-    matches = detailed_player_matches(conn, career_id, player_id, as_of_import_sequence=as_of_import_sequence)
+                                   *, as_of_import_sequence: int | None = None, identity: Any = None) -> list[dict[str, Any]]:
+    matches = detailed_player_matches(conn, career_id, player_id, as_of_import_sequence=as_of_import_sequence,
+                                      identity=identity)
     grouped: dict[int, list[dict[str, Any]]] = defaultdict(list)
     grouped_matches: dict[int, list[dict[str, Any]]] = defaultdict(list)
     competitions: dict[int, dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
@@ -698,7 +703,7 @@ def detailed_player_season_history(conn: sqlite3.Connection, career_id: int, pla
     for season_index in sorted(grouped, reverse=True):
         aggregate = aggregate_detailed_stats(grouped[season_index])
         official = _official_player_appearances(conn, career_id, player_id, [season_index],
-                                               as_of_import_sequence=as_of_import_sequence)
+                                               as_of_import_sequence=as_of_import_sequence, identity=identity)
         team = _player_team_context(conn, grouped_matches[season_index])
         covered = len({int(item["fixtureId"]) for item in grouped_matches[season_index]})
         result.append({
@@ -719,16 +724,17 @@ def detailed_player_season_history(conn: sqlite3.Connection, career_id: int, pla
 def detailed_player_season_summary(
     conn: sqlite3.Connection, career_id: int, player_id: int, *, season_indices: list[int] | None = None,
     as_of_import_sequence: int | None = None,
+    identity: Any = None,
 ) -> dict[str, Any]:
     matches = detailed_player_matches(conn, career_id, player_id, season_indices=season_indices,
-                                      as_of_import_sequence=as_of_import_sequence)
+                                      as_of_import_sequence=as_of_import_sequence, identity=identity)
     aggregate = aggregate_detailed_stats([item["stats"] for item in matches])
     competitions: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in matches:
         competitions[str(item.get("competitionName") or "Unknown competition")].append(item["stats"])
     resolved_seasons = season_indices or sorted({int(item.get("seasonIndex") or 0) for item in matches})
     official = (_official_player_appearances(conn, career_id, player_id, [int(value) for value in resolved_seasons],
-                                            as_of_import_sequence=as_of_import_sequence)
+                                            as_of_import_sequence=as_of_import_sequence, identity=identity)
                 if resolved_seasons else None)
     team = _player_team_context(conn, matches)
     covered = len({int(item["fixtureId"]) for item in matches})

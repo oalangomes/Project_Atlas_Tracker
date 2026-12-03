@@ -1366,10 +1366,12 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
         if mode in {"match", "next_match"}:
             scope = f"fixture:{fixture_id}"
     elif mode == "youth_development":
+        from .player_identity import player_identities
+
         if player_ea_id is None:
             raise ValueError("Select a player from the youth list.")
         youth = conn.execute(
-            """SELECT y.player_ea_id,y.display_name,y.overall,y.potential,y.primary_position,
+            """SELECT y.snapshot_id,y.player_ea_id,y.display_name,y.overall,y.potential,y.primary_position,
                       s.career_date,s.season_index,s.import_sequence
                  FROM youth_player_states y JOIN snapshots s ON s.id=y.snapshot_id
                 WHERE s.career_id=? AND y.player_ea_id=? AND s.import_sequence<=?
@@ -1378,6 +1380,8 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
         ).fetchall()
         if not youth:
             raise ValueError("Selected player is not in the youth export for this career.")
+        identity = player_identities(conn, snapshot, [player_ea_id])[int(player_ea_id)]
+        youth = [row for row in youth if identity.includes(row["snapshot_id"])]
         current = dict(youth[-1])
         if int(current["import_sequence"]) != int(snapshot["import_sequence"]):
             raise ValueError("Selected player is not in the chosen youth snapshot.")
@@ -1388,6 +1392,7 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
             "player_ea_id": int(current["player_ea_id"]), "display_name": current["display_name"],
             "registered_position": current["primary_position"], "overall": current["overall"],
             "potential": current["potential"], "snapshot_date": snapshot["career_date"],
+            "identity": identity.public(),
         }, "FC26 youth export at the selected snapshot")
         fact("youth_trajectory", "Observed youth OVR/POT and registered-position path", trajectory,
              "career-scoped FC26 youth snapshots; this is not youth match performance")

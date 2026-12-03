@@ -948,6 +948,12 @@ class ManualDataService:
                 (career_id, player_id),
             ).fetchone()
             if existing:
+                from .player_identity import player_identities
+
+                basis = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
+                person = player_identities(conn, basis, [player_id])[player_id]
+                if not person.includes(existing["basis_snapshot_id"]):
+                    raise ValueError("This EA ID was reused by another player; its existing plan cannot be revised for the new identity.")
                 plan_id = int(existing["id"])
                 revision = int(existing["revision"]) + 1
                 conn.execute(

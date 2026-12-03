@@ -5,6 +5,10 @@ profissional no snapshot selecionado. O grupo pode ser alterado para a base atua
 emprestados pelo clube ou todos os atletas vinculados ao clube na temporada,
 incluindo quem saiu. A busca aceita nome ou ID EA, sem distinção de acentos.
 
+IDs EA reutilizados por novos jovens têm períodos de identidade separados:
+o jogador atual não recebe atributos ou deltas do ocupante anterior. Veja a
+[regra de identidade e sua verificação](player-identity.md).
+
 O resumo de cada jogador mostra posição cadastrada, idade no corte, GER/POT e
 suas diferenças na temporada, contagem de atributos que aumentaram/diminuíram,
 salário semanal importado e vencimento. Expandir a linha abre os 34 atributos

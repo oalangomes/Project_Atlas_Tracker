@@ -116,6 +116,14 @@ class MonthlyReportTests(unittest.TestCase):
         self.assertNotIn("[Índice](README.md)", render_month(report, july, navigation=False))
         with self.assertRaises(ValueError):
             build_season_report(conn, 2, 1, 2)
+        # Reusing the slot must not turn two different people into an OVR gain.
+        conn.execute("UPDATE player_states SET display_name='New prospect' WHERE snapshot_id=2")
+        with patch("atlas.monthly_reports.detailed_match", return_value=None), \
+             patch("atlas.monthly_reports.reconstruct_match_stats", return_value={}):
+            recycled = build_season_report(conn, 1, 1, 2)
+        self.assertEqual(recycled['months'][0]['players'][0]['name'], 'Player')
+        self.assertEqual(recycled['months'][1]['players'][0]['name'], 'New prospect')
+        self.assertIsNone(recycled['months'][1]['players'][0]['comparison'])
         conn.close()
 
 

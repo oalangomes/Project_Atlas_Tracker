@@ -11,6 +11,7 @@ from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
 from .positions import broad_position_group, trusted_actual_position
+from .player_identity import compatible_player_record, player_identities
 from .team_strength import live_squad_strength
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
@@ -268,6 +269,7 @@ class EntityQueryMixin:
     def _player_career_path(
         self, conn: Any, career_id: int, player_id: int, development_history: list[dict[str, Any]],
         as_of_date: str | None = None,
+        since_date: str | None = None,
     ) -> dict[str, Any]:
         """Build a conservative club/season chronology from immutable snapshots and movement overlays."""
         stations: dict[tuple[int | None, str], dict[str, Any]] = {}
@@ -343,6 +345,8 @@ class EntityQueryMixin:
                     event_date = event.get("date") or event.get("first_observed_date") or event.get("last_observed_date")
                     if as_of_date and (not event_date or str(event_date) > as_of_date):
                         continue
+                    if since_date and (not event_date or str(event_date) <= since_date):
+                        continue
                     if event_type == "loan":
                         from_id, from_name = as_int(event.get("parent_team_ea_id")), event.get("parent_team_name")
                         to_id, to_name = as_int(event.get("loan_team_ea_id")), event.get("loan_team_name")
@@ -402,6 +406,7 @@ class EntityQueryMixin:
             ).fetchone()
             if not state:
                 raise ValueError("Player not found in the selected snapshot.")
+            identity = player_identities(conn, snap, [player_id])[player_id]
             stats = conn.execute(
                 """SELECT * FROM season_stat_states WHERE snapshot_id=? AND player_ea_id=?
                    ORDER BY competition_name""",
@@ -422,8 +427,13 @@ class EntityQueryMixin:
                 (snap["career_id"], snapshot_id, player_id),
             ).fetchall()
             reconstructed_matches = reconstructed_player_matches(conn, snapshot_id, player_id)
+            if identity.reused:
+                performances = [row for row in performances if (row["date"] or "") >= identity.start_date
+                                and compatible_player_record(row, state)]
+                reconstructed_matches = [row for row in reconstructed_matches
+                                         if (row.get("date") or "") >= identity.start_date]
             detailed_matches = detailed_player_matches(conn, int(snap["career_id"]), player_id,
-                                                       as_of_import_sequence=int(snap["import_sequence"]))
+                                                       as_of_import_sequence=int(snap["import_sequence"]), identity=identity)
             goalkeeper_season = None
             if str(state["primary_position"] or "").upper() == "GK":
                 contexts = contexts_for_exports(conn, [int(match["exportId"]) for match in detailed_matches])
@@ -439,10 +449,10 @@ class EntityQueryMixin:
                 goalkeeper_season = summarize_keeper_matches(season_sides)
             detailed_season_stats = detailed_player_season_summary(
                 conn, int(snap["career_id"]), player_id, season_indices=[int(snap["season_index"])],
-                as_of_import_sequence=int(snap["import_sequence"]))
+                as_of_import_sequence=int(snap["import_sequence"]), identity=identity)
             detailed_season_history = detailed_player_season_history(
                 conn, int(snap["career_id"]), player_id,
-                as_of_import_sequence=int(snap["import_sequence"]))
+                as_of_import_sequence=int(snap["import_sequence"]), identity=identity)
             history = conn.execute(
                 """SELECT s.id snapshot_id,s.career_id,s.career_date,s.season_index,s.import_sequence,
                           s.managed_team_ea_id,s.external_snapshot_id,
@@ -489,6 +499,8 @@ class EntityQueryMixin:
                 (snapshot_id,),
             ).fetchall()
             is_captain = False
+            history = [row for row in history if identity.includes(row["snapshot_id"])]
+            stat_history = [row for row in stat_history if identity.includes(row["snapshot_id"])]
             financial = self.state.financial.calculate_player(conn, snap, state, roster=roster, contract=contract)
             history_items: list[dict[str, Any]] = []
             for history_row in history:
@@ -597,6 +609,12 @@ class EntityQueryMixin:
         manual_history = self.state.manual.player_history(career_id, player_id)
         manual_editor = self.state.manual.player_editor(career_id, player_id)
         youth_plans = self.state.manual.youth_plans(career_id, player_id)
+        youth_plans = [plan for plan in youth_plans if identity.includes(plan["basis_snapshot_id"])]
+        # Legacy manual overlays have no snapshot/person key. Do not attribute
+        # them to the new occupant of a recycled ID without evidence.
+        if identity.reused:
+            manual_history = []
+            manual_editor = {**manual_editor, "development": [], "stats": []}
         with self.state.database.connect() as conn:
             season_numbers = self._career_season_numbers(conn, career_id)
             for item in history_items:
@@ -698,7 +716,8 @@ class EntityQueryMixin:
         with self.state.database.connect() as conn:
             player_analysis = self._player_analysis(conn, snap, player_item or {}, growth, totals)
             player_career = self._player_career_path(conn, career_id, player_id, development_history,
-                                                     as_of_date=str(snap["career_date"] or "") or None)
+                                                     as_of_date=str(snap["career_date"] or "") or None,
+                                                     since_date=identity.start_date if identity.reused else None)
         player_finance = self.state.player_finance.analyze(snapshot_id, player_id)
         financial["market_value"] = {
             "value": player_finance["market"].get("value"),
@@ -742,6 +761,7 @@ class EntityQueryMixin:
         return {
             "snapshot": dict(snap),
             "player": player_item,
+            "identity": identity.public(),
             "media": self.state.media.player_media(player_id),
             "teamIdentity": self.state.media.team_identity(team_id, season_start=season_start) if team_id is not None else None,
             "nationality": nationality,
