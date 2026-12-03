@@ -35,9 +35,9 @@ class SnapshotTransferEventsTests(unittest.TestCase):
                     (2, 15, 'Earlier loan', 200, NULL, 60, 'CM', '{}'),
                     (1, 16, 'New loan', 100, NULL, 60, 'CM', '{}'),
                     (2, 16, 'New loan', 200, NULL, 60, 'CM', '{}'),
-                    (4, 12, 'Later transfer', 300, NULL, 60, 'CM', '{}');
+                    (4, 12, 'Unchanged', 300, NULL, 60, 'CM', '{}');
                 INSERT INTO loan_states VALUES (1, 15, 100, 200), (2, 16, 100, 200),
-                                               (2, 11, 200, 100), (3, 11, 100, 200);
+                                               (2, 14, 200, 100), (3, 11, 100, 200);
             """)
             query = AnalysisQueryMixin()
             events = query._snapshot_transfer_events(conn, 1, 1)

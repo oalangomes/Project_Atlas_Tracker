@@ -142,3 +142,60 @@ perfil e estatísticas, atributos, relatórios, proteção do plano manual, rec�
 sem herdar lesão/delta, cadeia temporal corrigida, idempotência, preservação de
 jogadores alheios, cópia de recuperação e rollback em escrita fora do escopo.
 Após atualizar o código, reiniciar o processo do Atlas carrega as novas regras.
+
+## Reconciliação de histórico e movimentos — DAD-04
+
+O perfil passa a mesma `import_sequence` selecionada às opções de temporada,
+transferências e empréstimos. Data da carreira sozinha não basta: duas
+importações do mesmo dia podem trazer movimentos diferentes. O caminho
+automático exclui overlays manuais, mantém acordos observados distintos de
+mudanças de clube derivadas e conserva fonte/status. Não reescreve snapshots.
+
+A diferença entre clubes não gera transferência quando um empréstimo liga os
+dois clubes em qualquer direção nos snapshots comparados: isso cobre tanto a
+ida quanto o retorno. Uma contradição de identidade entre os dois registros do
+ID também impede confirmar uma transferência. Nome de clube diferente com o
+mesmo ID não é movimento. Nome vazio não contradiz o nome conhecido; acentos,
+caixa e espaços são normalizados. Mudança substantiva de pessoa continua
+conservadora conforme a regra de identidade acima, sem unir homônimos.
+
+Esta conferência de DAD-04 reutiliza também os contratos existentes: promoção
+não troca identidade; clube e temporada definem estações, com aliases de nome
+compartilhando o ID; estatísticas oficiais usam a última observação por
+carreira/temporada/ID de competição/clube representado, sem somar snapshots do
+mesmo acumulado. Evolução mensal conserva seus estados históricos. O relatório
+de atributos reinicia o baseline de temporada ao mudar `season_index`, sem
+transportar o ganho inteiro da temporada anterior para a nova.
+
+Valor de mercado contextual de um movimento usa somente o ponto de evolução
+mais recente na data do movimento ou antes dela. Sem ponto anterior, retorna
+indisponível; não usa uma observação futura por ser mais próxima. Esse valor
+continua uma estimativa contextual, não uma taxa de transferência confirmada.
+
+### Aceite de 02/12/2026
+
+`tests/test_data_history_reconciliation.py` acrescenta quatro cenários integrados
+com o schema SQLite real e produtores reais de perfil/identidade/movimentos/
+atributos. As dependências de mídia e modelos são dublês explícitos; não são
+alegadas como execução real de estimativas. Cobrem jovem → promoção → empréstimo
+→ retorno → temporada seguinte, aliases de nomes/competição, mesmo ID de clube,
+reuso de ID por outra pessoa, data do movimento e atualização posterior no
+mesmo dia. Um movimento só aparece no corte em que foi observado; o retorno
+não vira negociação. A amostra inclui dois índices de temporada e regressões
+históricas de JSON. Os casos anteriores de promoção, aliases, ID reciclado e
+limites de contrato continuam executados.
+
+**357 testes Python Windows aprovados**, além da suíte Linux (351 aprovados e
+seis skips esperados de proteção Windows). O frontend não mudou neste item.
+No banco real ARGILA, snapshot 127, a consulta somente leitura encontrou **17
+movimentos derivados/observados**, **8 empréstimos** e **6 candidatos de sequência
+academia/elenco**. Foram resolvidas 22 identidades, uma com ID reciclado; por
+isso candidatos não são contados automaticamente como promoções da mesma
+pessoa. Nenhum evento consultado usa observação posterior ao corte ou overlay
+manual. Evidência local: `artifacts/dad04/live-validation.json`.
+
+O banco ativo contém **126 snapshots, todos da temporada de índice 1**. A
+transição de temporada foi validada em fixture integrada, não em uma virada
+real do FC26 nesta sessão. Não se afirma recuperação de um evento que o jogo
+não exportou. Se empréstimos não estiverem registrados nos dois checkpoints,
+a mudança de clube mantém a origem derivada e não comprova preço ou motivo.

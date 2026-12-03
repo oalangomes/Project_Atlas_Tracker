@@ -270,6 +270,7 @@ class EntityQueryMixin:
         self, conn: Any, career_id: int, player_id: int, development_history: list[dict[str, Any]],
         as_of_date: str | None = None,
         since_date: str | None = None,
+        as_of_sequence: int | None = None,
     ) -> dict[str, Any]:
         """Build a conservative club/season chronology from immutable snapshots and movement overlays."""
         stations: dict[tuple[int | None, str], dict[str, Any]] = {}
@@ -330,16 +331,23 @@ class EntityQueryMixin:
                 ranked.append((abs((observed - target).days), point))
             if not ranked:
                 return None, None
-            closest = min(ranked, key=lambda item: item[0])[1]
+            prior = [item for item in ranked if str(item[1].get("effective_date") or item[1].get("career_date") or "")[:10] <= target_text]
+            if not prior:
+                return None, None
+            closest = min(prior, key=lambda item: item[0])[1]
             return closest.get("market_value"), str(closest.get("effective_date") or closest.get("career_date") or "") or None
 
         movements: list[dict[str, Any]] = []
         seen: set[str] = set()
-        for option in self._season_options(conn, career_id):
+        options = (self._season_options(conn, career_id, as_of_sequence=as_of_sequence, include_manual=False)
+                   if as_of_sequence is not None else self._season_options(conn, career_id))
+        for option in options:
             season_index = int(option["season_index"])
             for event_type, events in (
-                ("transfer", self._season_transfer_events(conn, career_id, season_index, player_id=player_id)),
-                ("loan", self._season_loan_events(conn, career_id, season_index, player_id=player_id)),
+                ("transfer", self._season_transfer_events(conn, career_id, season_index, player_id=player_id,
+                                                         as_of_sequence=as_of_sequence, include_manual=False)),
+                ("loan", self._season_loan_events(conn, career_id, season_index, player_id=player_id,
+                                                 as_of_sequence=as_of_sequence, include_manual=False)),
             ):
                 for event in events:
                     event_date = event.get("date") or event.get("first_observed_date") or event.get("last_observed_date")
@@ -392,8 +400,8 @@ class EntityQueryMixin:
             "movements": movements,
             "notes": [
                 "Club history comes from observed snapshot states.",
-                "Transfers and loans combine imported, derived and manually added records.",
-                "Market values are calculated from the closest available development point in time.",
+                "Transfers and loans use imported observations and explicitly identified snapshot differences at the selected cutoff.",
+                "Market values use the most recent available development point at or before the movement; they are not transfer fees.",
             ],
         }
 
@@ -717,6 +725,7 @@ class EntityQueryMixin:
             player_analysis = self._player_analysis(conn, snap, player_item or {}, growth, totals)
             player_career = self._player_career_path(conn, career_id, player_id, development_history,
                                                      as_of_date=str(snap["career_date"] or "") or None,
+                                                     as_of_sequence=int(snap["import_sequence"]),
                                                      since_date=identity.start_date if identity.reused else None)
         player_finance = self.state.player_finance.analyze(snapshot_id, player_id)
         financial["market_value"] = {

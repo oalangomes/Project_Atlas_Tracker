@@ -1,0 +1,101 @@
+"""DAD-04: automatic history across promotion, loan/return and season rollover."""
+import json
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock
+
+from atlas.db import Database
+from atlas.manual_data import ManualDataService
+from atlas.player_attribute_reports import build_attribute_report
+from atlas.player_identity import player_identities
+from atlas.server_queries import QueryApiMixin
+
+
+class HistoryReconciliationTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.db = Database(self.root / "history.sqlite3")
+        self.api = object.__new__(QueryApiMixin)
+        self.api.state = SimpleNamespace(database=self.db, manual=ManualDataService(self.db), static_dir=self.root,
+            media=Mock(), player_dynamics=Mock(), player_finance=SimpleNamespace(analyze=lambda *a: {"market": {}, "dynamic": {}}),
+            financial=SimpleNamespace(calculate_player=lambda *a, **kw: {"market_value": {"value": 100}, "weekly_wage": {"value": 10}}))
+        self.api._enrich_players = lambda players: players
+        with self.db.transaction() as conn:
+            conn.execute("INSERT INTO careers(id,public_id,fingerprint_candidate,display_name,created_at,updated_at) VALUES(1,'a','a','A','',''),(2,'b','b','B','','')")
+            for sid, season, day in ((1,0,"2025-06-01"),(2,1,"2025-07-01"),(3,1,"2025-08-01"),
+                                     (4,1,"2026-06-28"),(5,1,"2026-06-28"),(6,2,"2026-07-01")):
+                conn.execute("""INSERT INTO snapshots(id,career_id,external_snapshot_id,schema_version,season_index,
+                    import_sequence,career_date,career_date_sort,managed_team_ea_id,managed_team_name,
+                    exported_at_utc,content_hash,import_status,source_path,imported_at)
+                    VALUES(?,1,?,'1',?,?,?,0,10,'Club','',?,'valid','','')""", (sid,str(sid),season,sid,day,str(sid)))
+                if sid == 1:
+                    conn.execute("INSERT INTO entities(id,career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id) VALUES(1,1,'player','7',1,1)")
+                    conn.execute("INSERT INTO entities(id,career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id) VALUES(10,1,'team','10',1,1)")
+                raw = json.dumps({"birthdate_raw":155436, "nationality_id":198, "finishing":50+sid})
+                conn.execute("""INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,team_ea_id,
+                    team_name,overall,potential,primary_position,raw_json) VALUES(?,1,7,?,?,?, ?,80,'CAM',?)""",
+                    (sid, "  ÁLEX  " if sid == 2 else "Alex",20 if sid==3 else 30 if sid==5 else 10,
+                     "Club A" if sid < 4 else "Club A FC",60+sid,raw))
+                if sid == 1:
+                    conn.execute("INSERT INTO youth_player_states VALUES(1,7,'Alex',61,80,'CAM','{}')")
+                elif sid != 3 and sid != 5:
+                    conn.execute("INSERT INTO roster_states(snapshot_id,team_ea_id,player_ea_id,player_entity_id,team_entity_id,raw_json) VALUES(?,10,7,1,10,'{}')",(sid,))
+                if sid in (2,4,6):
+                    conn.execute("""INSERT INTO season_stat_states(snapshot_id,player_ea_id,represented_team_ea_id,
+                        competition_object_id,competition_name,display_name,appearances,raw_json) VALUES(?,7,10,100,?,'Alex',?,'{}')""",
+                        (sid,"League-One" if sid==2 else "League One",2 if sid==2 else 9 if sid==4 else 0))
+            conn.execute("INSERT INTO loan_states(snapshot_id,player_ea_id,parent_team_ea_id,loan_team_ea_id,loan_end_date,raw_json) VALUES(3,7,10,20,'2026-06-30','{}')")
+
+    def test_profile_cutoff_excludes_later_same_day_movement_and_season(self):
+        current = self.api._player(4,7)
+        self.assertEqual([row["snapshot_id"] for row in current["history"]], [1,2,3,4])
+        self.assertEqual([row["event_type"] for row in current["careerPath"]["movements"]], ["loan"])
+        self.assertEqual([(row["season_index"],row["appearances"]) for row in current["seasonStats"]], [(1,9)])
+        self.assertTrue(all(row["date"] <= "2026-06-28" for row in current["careerPath"]["movements"]))
+        future = self.api._player(5,7)
+        self.assertEqual([row["event_type"] for row in future["careerPath"]["movements"]], ["loan","transfer"])
+        self.assertIsNone(future["careerPath"]["movements"][-1]["fee"])
+
+    def test_promotion_loan_return_and_aliases_keep_one_person_and_season_baselines(self):
+        with self.db.connect() as conn:
+            snapshots = {sid: conn.execute("SELECT * FROM snapshots WHERE id=?",(sid,)).fetchone() for sid in (1,2,4,6)}
+            identities = [player_identities(conn,snapshots[sid],[7])[7] for sid in snapshots]
+            self.assertEqual(len({identity.key for identity in identities}),1)
+            self.assertEqual(identities[-1].snapshot_ids,{1,2,3,4,5,6})
+            self.assertEqual(self.api._snapshot_transfer_events(conn,1,1,player_id=7,as_of_sequence=4),[])
+            season = build_attribute_report(conn,1,1,4,scope="season")["players"][0]
+            next_season = build_attribute_report(conn,1,2,6,scope="season")["players"][0]
+            self.assertEqual(season["comparison"]["values"]["overall"]["initial"],62)
+            self.assertEqual(season["comparison"]["values"]["overall"]["current"],64)
+            self.assertIsNone(next_season["comparison"]["values"]["overall"]["delta"])
+            self.assertEqual(next_season["comparison"]["values"]["overall"]["initial"],66)
+        old = self.api._player(2,7)
+        self.assertEqual(old["careerPath"]["movements"],[])
+        stations = self.api._player(4,7)["careerPath"]["stations"]
+        self.assertEqual(len({(s["season_start_year"],s["team_ea_id"]) for s in stations}),len(stations))
+
+    def test_career_event_market_value_uses_only_prior_observations(self):
+        points=[{"team_ea_id":10,"team_name":"A", "season_start_year":2025,
+                 "effective_date":day,"market_value":value,"source":"snapshot"}
+                for day,value in (("2025-07-01",100),("2025-08-02",900))]
+        with self.db.connect() as conn:
+            path = self.api._player_career_path(conn,1,7,points,as_of_sequence=4,as_of_date="2026-06-28")
+        loan = path["movements"][0]
+        self.assertEqual(loan["market_value"],100)
+        self.assertEqual(loan["market_value_date"],"2025-07-01")
+
+    def test_changed_person_at_same_ea_slot_is_not_a_confirmed_transfer(self):
+        with self.db.transaction() as conn:
+            conn.execute("INSERT INTO entities(id,career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id) VALUES(2,1,'player','8',1,6)")
+            for sid,name,club in ((1,"Person A",10),(2,"Person B",20)):
+                conn.execute("INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,team_ea_id,raw_json) VALUES(?,2,8,?,?,'{}')",(sid,name,club))
+        with self.db.connect() as conn:
+            self.assertEqual(self.api._snapshot_transfer_events(conn,1,1,player_id=8,as_of_sequence=2),[])
+
+
+if __name__ == "__main__":
+    unittest.main()

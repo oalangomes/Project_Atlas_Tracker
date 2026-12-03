@@ -12,6 +12,7 @@ from .match_stats import detailed_analysis
 from .fc26_save_possession import season_save_possession
 from .metric_evidence import possession_summary, saved_possession_pct
 from .rotation_analysis import rotation_continuity
+from .player_identity import compatible_player_record
 from .defense_context import defense_context
 
 
@@ -222,7 +223,7 @@ class AnalysisQueryMixin:
             movements = conn.execute(
                 f"""{candidates}
                    SELECT new.ea_player_id,new.display_name,new.overall,new.primary_position,new.raw_json,
-                          old.display_name old_name,old.team_ea_id from_id,old.team_name from_name,
+                          old.display_name old_name,old.raw_json old_raw_json,old.team_ea_id from_id,old.team_name from_name,
                           new.team_ea_id to_id,new.team_name to_name
                    FROM {source} JOIN player_states new
                      ON new.snapshot_id=? AND new.ea_player_id=old.ea_player_id
@@ -231,12 +232,16 @@ class AnalysisQueryMixin:
                          SELECT 1 FROM loan_states l
                          WHERE l.snapshot_id IN (old.snapshot_id,new.snapshot_id)
                            AND l.player_ea_id=new.ea_player_id
-                           AND l.parent_team_ea_id=old.team_ea_id AND l.loan_team_ea_id=new.team_ea_id
+                           AND ((l.parent_team_ea_id=old.team_ea_id AND l.loan_team_ea_id=new.team_ea_id)
+                             OR (l.parent_team_ea_id=new.team_ea_id AND l.loan_team_ea_id=old.team_ea_id))
                      )
                    ORDER BY new.ea_player_id""",
                 (*args, after["id"], before["id"], *player_args),
             )
             for row in movements:
+                if not compatible_player_record({"display_name": row["old_name"], "raw_json": row["old_raw_json"]},
+                                                {"display_name": row["display_name"], "raw_json": row["raw_json"]}):
+                    continue
                 moved_player_id, from_id, to_id = row["ea_player_id"], row["from_id"], row["to_id"]
                 player_raw = parse_raw(row["raw_json"])
                 events.append({
