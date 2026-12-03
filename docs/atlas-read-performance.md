@@ -173,7 +173,32 @@ de uma transferência de rede, sem alterar a deduplicação existente.
 **Validação de implementação em 03/12:** 42 testes frontend aprovados, incluindo
 cinco regressões do coletor: prévia/conclusão, falha/aba oculta, callbacks de
 navegação antiga, cache real/inflight e exclusão de escrita/dados de busca.
-TypeScript estrito e paridade do bundle aprovados. São testes controlados; ainda
-falta conferir o botão/download e executar a matriz de jornadas na interface
-real. O coletor prepara essa evidência, não encerra PERF-01 nem substitui perfil
-SQL, medição de mídia e os cenários de estados pendentes de PERF-02.
+TypeScript estrito e paridade do bundle aprovados. São testes controlados;
+a homologação real do botão/download está registrada abaixo. Ainda falta a
+matriz de jornadas. O coletor prepara essa evidência, não encerra PERF-01 nem
+substitui perfil SQL, medição de mídia e os cenários de estados pendentes de
+PERF-02.
+
+### Homologação real do coletor em 03/12
+
+No navegador integrado, uma aba nova abriu a aplicação em
+`http://127.0.0.1:8765/?atlas_perf=1`. A interface mostrou workspace ARGILA,
+corte 28/06/2026, 126 snapshots e os dados da página Início. O botão de medição
+baixou `atlas-browser-performance.json`; o arquivo foi lido e seu schema,
+contexto, estado e requisição foram conferidos:
+
+| Execução | Primeiro conteúdo DOM | Conclusão DOM | Oportunidade de frame | GET de dados |
+| --- | ---: | ---: | ---: | --- |
+| Início, carreira 1 / snapshot 127 | 1.127,4 ms | 1.127,5 ms | 1.131,2 / 1.131,3 ms | dashboard HTTP 200, rede, 1.092,1 ms, 57.454 bytes |
+
+`startedFromNavigationMs` foi 2.345,4 ms: o primeiro conteúdo foi montado
+3.472,8 ms após o início do documento, incluindo o bootstrap desta abertura.
+O estado final foi `ready`, com página visível e contexto
+`ws_f5151a33099c` / carreira 1 / snapshot 127. Não houve erro no console. Uma
+navegação para a URL sem parâmetro confirmou ausência do botão. A aba temporária
+foi encerrada; o Atlas existente continuou aberto.
+
+É uma amostra de abertura de documento em processo existente, sem controle do
+cache do sistema, e não uma linha de base fria nem a matriz completa.
+Evidência local: `artifacts/perf01-2026-12-03/browser-smoke.json`, cópia exata do
+arquivo baixado pela interface. A coleta não precisou reiniciar o Atlas.

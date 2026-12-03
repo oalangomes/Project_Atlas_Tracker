@@ -114,8 +114,11 @@ valendo, inclusive PERF-01 antes das otimizações de PERF-02/03.
 com exportação JSON, separação da prévia/conclusão do Elenco, GET de rede/cache,
 ação da Comparação e conferência de cobertura. Cinco regressões novas; 42 testes
 frontend, TypeScript e paridade aprovados. [Operação e limites](atlas-read-performance.md#coletor-opcional-de-navegação-perf-01).
-A homologação visual e a matriz completa de medições continuam abertas; esta
-entrega não muda a contagem nem o aceite restante de PERF-01.
+A ativação, o download JSON e a ausência do botão sem o parâmetro foram
+conferidos no navegador real. Início no corte 127: 1.127,4 ms até conteúdo DOM,
+com API/contexto confirmados no arquivo exportado. A matriz completa e os
+cenários frios continuam abertos; esta entrega não muda a contagem nem encerra
+o aceite restante de PERF-01.
 
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |
