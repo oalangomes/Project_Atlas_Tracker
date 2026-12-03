@@ -379,7 +379,44 @@ paridade do bundle implantado, sintaxe JavaScript e `git diff --check`.
 
 Artefatos privados: `artifacts/ux02-fees-2026-12-03/transfers-{120,127}.json`,
 `api-parity-{120,127}.json` e `artifacts/ux02-fees-tests.log`.
-A conferência em 390 px também reproduziu conteúdo de 627 px dentro da área
-de 390 px, com cartões fora do limite visível; esse ajuste fica no recorte
-responsivo de UX-01. UX-02 mantém as demais superfícies, fontes e provedores
+A conferência inicial em 390 px também reproduziu conteúdo de 627 px dentro
+da área de 390 px, com cartões fora do limite visível. O recorte de UX-01 abaixo
+corrige essa contenção. UX-02 mantém as demais superfícies, fontes e provedores
 do backlog em homologação.
+
+## UX-01 — Transferências em 390 px · 03/12/2026
+
+A conferência real do resumo de taxas encontrou a página de Transferências
+mais larga que a área visível. Com viewport de 390 px, o `main` media 390 px,
+mas a coluna de conteúdo tinha 627 px; os cartões tinham 577 px e a parte
+direita do cabeçalho ficava fora da tela. As tabelas já possuíam contêiner
+de rolagem horizontal, portanto diminuir/remover suas colunas não resolveria
+o tamanho da coluna principal.
+
+O CSS passa a aplicar a Transferências o mesmo cabeçalho responsivo que já
+existia no relatório de atributos, até 720 px: duas linhas no topo, seletores
+flexíveis com largura mínima zero e altura reservada de 110 px. O seletor
+anterior de atributos permanece no mesmo grupo. Não muda a navegação, o corte,
+os campos ou a largura mínima das tabelas. O conteúdo deixa de herdar a largura
+excedente do cabeçalho; apenas a tabela rola quando suas colunas não cabem.
+
+Após recarregar os assets e retornar à carreira 1/corte 120:
+
+| Viewport | Conteúdo visível / largura de rolagem | Resultado observado |
+| --- | --- | --- |
+| 390 px | 375 / 375 px | Os 15 px restantes são a barra vertical. Seletor do corte, filtro de temporada e três cartões inteiros dentro da largura visível. |
+| 720 px | 705 / 705 px | Conteúdo contido também no limite do breakpoint. |
+| 1280 px, largura padrão restaurada | 1050 / 1050 px | Layout normal preservado, sem excesso horizontal do conteúdo. |
+
+Em 390 px, as tabelas mantiveram 980 px de colunas em um contêiner de 325 px.
+A rolagem horizontal real da primeira tabela mudou `scrollLeft` de zero para
+655 px, sem alargar o conteúdo principal. O resumo conservou 13 entradas,
+três saídas e zero taxas conhecidas sobre 16; mensagens e células de ausência
+continuaram visíveis. Console sem erros. A medição usa geometria DOM e inspeção
+visual do navegador real; não é um tempo de renderização nem teste de todas
+as páginas. O override de viewport foi restaurado e a aba temporária fechada.
+
+Este recorte entrega a contenção de Transferências. UX-01 permanece aberto
+para a matriz das demais rotas, foco/teclado, estados de erro e idiomas. A
+tradução completa do cabeçalho/tabelas dessa página também não foi declarada
+concluída pela correção dos estados financeiros de UX-02.
