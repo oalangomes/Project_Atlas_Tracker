@@ -68,3 +68,65 @@ A versão anterior executava seis instruções SQL para atualizar o relógio. O 
 Execute `py -3 -m unittest discover -s tests -q` e `npm.cmd run build --prefix frontend`. Para reproduzir a medição SQL do elenco, use a consulta de `_squad` em `atlas/server_query_dashboard.py`, compare `EXPLAIN QUERY PLAN` com a revisão anterior e confira o resultado completo no mesmo snapshot. Para as projeções de análise, compare os campos consumidos pela tela com a resposta agregada no mesmo banco e período. As listas de movimentações da visão geral e do relatório usam o recorte do clube gerido.
 
 Em Chrome headless com APIs locais simuladas, a inicialização e o polling buscaram o resumo do relógio. Importações buscou o histórico completo. O teste do Elenco confirmou a prévia, a preservação do foco e do filtro ao chegar o financeiro, além da recuperação após uma falha simulada.
+
+## Início de PERF-01 03/12/2026
+
+O bloqueio de DAD-02 não impede esta frente: a equivalência de xG depende de
+novos pares reais, enquanto a medição usa as fontes e contratos já disponíveis.
+Esta é uma **coleta inicial de APIs de leitura**, não a conclusão de PERF-01.
+
+**Recorte.** Medidor no checkout `b92f671`, árvore inicialmente limpa, Python
+3.12, Windows; aplicação já aberta em `http://127.0.0.1:8765/`, PID 8388 iniciado
+em 03/12 às 07:41:26 (America/Sao_Paulo). A API confirmou workspace ARGILA
+`ws_f5151a33099c`, carreira 1, snapshot 127, data da carreira 28/06/2026,
+temporada 1, sequência de importação 126. O processo não foi reiniciado para a
+coleta; o SHA indicado identifica o checkout do medidor, não uma versão exposta
+pelo processo HTTP.
+
+**Método.** Três ciclos sequenciais das cinco rotas abaixo, na ordem da tabela,
+sem requisições paralelas do medidor. Cada GET usou `urllib.request.urlopen`,
+com timeout de 90 s, e registrou primeiro byte, corpo completo, JSON pronto,
+bytes e SHA-256 do JSON canônico. Todas as 15 respostas foram HTTP 200, JSON
+válido e sem campo de erro; os três hashes de cada rota coincidiram. O relógio
+usado foi `time.perf_counter`. A tabela mede até receber o corpo completo,
+incluindo servidor e transporte local; não separa SQL de CPU ou serialização.
+
+| Consulta | Ciclo 1 (s) | Ciclo 2 (s) | Ciclo 3 (s) | Mediana (s) | Corpo (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Catálogo | 0,015 | 0,006 | 0,004 | 0,006 | 266.953 |
+| Prévia do Elenco | 0,817 | 4,644 | 3,504 | 3,504 | 23.941 |
+| Comparação Oseni/Pepple | 1,455 | 2,272 | 0,994 | 1,455 | 195.829 |
+| Relatórios, temporada completa | 17,664 | 13,038 | 7,800 | 13,038 | 3.824.134 |
+| Conferência de cobertura | 70,918 | 23,512 | 18,907 | 23,512 | 7.065.986 |
+
+Rotas exatas, com o mesmo host local:
+
+- `/api/indicators/catalog`
+- `/api/snapshots/127/squad?view=roster`
+- `/api/snapshots/127/player-comparison?first=76223&second=271325`
+- `/api/careers/1/sporting-reports?season_index=1&snapshot_id=127`
+- `/api/careers/1/coverage-audit?snapshot_id=127`
+
+A prévia usa `include_finance=False`; a Comparação reaproveita
+`comparison_many`, que lê a avaliação no corte sem gerar simulação. Relatório
+e cobertura usam conexões somente leitura nas rotas existentes. Não foi
+acionada geração de estados, importação ou chamada de IA pelo medidor. Ao final,
+snapshotCount permaneceu 126, a revisão de MatchStats não mudou e o watcher
+continuou ativo. A consulta de cobertura confirmou 69 fixtures e zero
+diferenças entre amostras comparáveis; o relatório confirmou 597 jogador/mês.
+
+**Limites e próximo passo.** O primeiro ciclo não representa abertura fria:
+cache de processo, cache do sistema e carga concorrente não foram controlados.
+A variação da prévia e da cobertura exige investigação; não comprova regressão
+frente aos tempos históricos de outra execução. O relatório medido inclui a
+temporada inteira; a tela pode pedir mês, semestre ou intervalo. Não foram
+medidos DOM, pintura, primeiro dado esportivo visível, imagens, SQL nem jornada
+completa. Faltam Início, Elenco completo, Clube, Pré-jogo, Partida e Rotação,
+além dos percursos reais de Comparação/Relatórios e da cobertura sob demanda.
+O próximo corte de PERF-01 deve medir esses percursos e separar geração de
+estados em cópia isolada antes de definir metas ou otimizar PERF-02/03.
+
+Artefatos locais ignorados pelo Git:
+`artifacts/perf01-2026-12-03/measure_read_api.py` e
+`initial-read-baseline.json` no mesmo diretório. O JSON conserva as 15 amostras,
+tempos sem arredondamento de apresentação, rotas, hashes e metadados do corte.
