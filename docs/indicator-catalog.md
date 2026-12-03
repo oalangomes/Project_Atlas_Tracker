@@ -159,5 +159,9 @@ substitui a conferência da carreira real de DAD-05 nem resolve as lacunas
 CAT-02/03 naquele momento. CAT-03 foi posteriormente corrigido em DAD-05 e
 CAT-02 foi corrigido em DAD-03. A correção posterior de
 CAT-01 em DAD-06 foi publicada em `a96447b`, com os três jobs da CI aprovados.
-[Publicação e evidências da Comparação](player-comparison.md). Permanece apenas
-a inspeção visual real, separada da validação automatizada e de API.
+[Publicação e evidências da Comparação](player-comparison.md). A inspeção visual
+real de DAD-06 foi posteriormente concluída no corte 127: valores atuais 67/70
+e referência de crescimento 62/64 para Oseni/Pepple, separados e com data-base
+desconhecida explícita. O catálogo atual v4 contém 483 definições e 14
+consumidores; sua matriz gerada foi reconferida. Isso não preenche as cinco
+células reais faltantes da pesquisa de xG em DAD-02.

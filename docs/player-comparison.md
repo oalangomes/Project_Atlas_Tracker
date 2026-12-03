@@ -247,7 +247,7 @@ O snapshot 127 e sua data identificam o registro, sem datar a base de
 crescimento. Evidência local ignorada pelo Git: `artifacts/dad06/live-api.json`.
 O Atlas ficou em execução com a correção.
 
-**Limite visual:** a ferramenta de controle de interface encerrou a automação
+**Limite visual daquela execução:** a ferramenta de controle de interface encerrou a automação
 porque não conseguiu determinar a URL atual da janela Windows com confiança
 suficiente para aplicar a política. Não foi concluída nova inspeção visual na
 janela real; os testes frontend usam ambiente simulado. Esse é o delta de
@@ -274,10 +274,42 @@ concluíram com sucesso, sem falhas nem reexecuções:
 | Mesma execução · [Ubuntu](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46987002869/job/143843360376) | Python **3.12.16** | **309 aprovados e seis skips esperados de proteção Windows**, em **4,015 s**; compilação e whitespace aprovados. |
 
 A CI confirma a versão publicada, incluindo os testes de proveniência nas
-três línguas e o catálogo v2. DAD-06 permanece **Homologar** somente para a
-inspeção visual real, cujo bloqueio está descrito acima; CI verde não encerra
-esse gate nem publica as alterações de outras frentes.
+três línguas e o catálogo v2. Naquela publicação, DAD-06 permaneceu **Homologar**
+somente para a inspeção visual real, cujo bloqueio está descrito acima; CI verde
+não encerrou esse gate nem publicou as alterações de outras frentes. A seção
+seguinte registra a homologação visual posteriormente concluída.
 
 A família de exibição `positionFamily` usa a mesma classificação canônica de
 [Relatórios — DAD-03](monthly-reports.md#famílias-posicionais-dad-03). Cadastro e
 observação permanecem separados; a família não modifica filtros ou métricas.
+
+### Homologação visual concluída — DAD-06, 02/12/2026
+
+O bloqueio visual registrado acima foi superado em nova execução autorizada.
+O Atlas foi encerrado graciosamente e iniciado pelo lançador existente, no
+mesmo workspace ARGILA (`ws_f5151a33099c`), com watcher ativo e 126 snapshots.
+A API do novo processo confirmou catálogo v4 (483 definições, 14 consumidores),
+corte 127 de 28/06/2026 e as origens distintas de atributos atuais e crescimento.
+
+Na aba local Chrome `http://127.0.0.1:8765/`, pelo percurso Elenco → Comparar
+jogadores, foram selecionados Owen Oseni e Bim Pepple. Em Perfil no corte →
+Atributos registrados no corte, a tabela de finalização exibiu **67 / 70**,
+com aviso de que atributos ausentes ou inválidos ficam sem registro. Ao abrir
+Referência de crescimento, a tabela separada exibiu **62 / 64** e o aviso:
+“Referência importada separada dos valores atuais. Não é usada para calcular
+evolução ou preencher atributos ausentes.” Para ambos, a interface informou
+data-base não informada e registro no corte de 28/06/2026. Valores, rótulos e
+avisos foram observados na árvore de acessibilidade e nas capturas da janela.
+Isso encerra o gate visual de DAD-06 no recorte indicado; não amplia o aceite
+geral de idiomas, teclado e responsividade de UX-01/02.
+
+A conferência integrada atual passou **365 testes Windows**, **359 Linux e seis
+skips esperados**, **37 testes frontend**, TypeScript estrito, paridade do bundle
+e matriz gerada do catálogo. Na API reiniciada, a evolução de Issa Mane e Alisson
+Bueno ficou em **+2 GER** para cada um, limitada à identidade atual (DAD-04), com
+uma e 12 atuações, respectivamente. A conferência cruzada de DAD-05 manteve
+69 fixtures, 63 completas, uma parcial e cinco ausentes, sem diferenças entre
+amostras comparáveis. As leituras de conferência não escreveram no SQLite.
+Artefatos locais: `artifacts/dad-final/runtime-validation.json` e
+`runtime-attribute-provenance.json`. Esta rodada teve commits locais, sem push
+ou nova CI remota; as execuções publicadas acima correspondem aos seus SHAs.

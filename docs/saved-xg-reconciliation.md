@@ -77,6 +77,24 @@ Outros quatro saves válidos são de 2027/2028, sem fixture correspondente no
 corte histórico disponível; não foram associados à carreira por suposição.
 Evidência local: `artifacts/dad02/sheffield-reconciliation.json` e inventários.
 
+### Rechecagem do diretório indicado
+
+O caminho informado pelo usuário,
+`C:\Users\alang\AppData\Local\EA SPORTS FC 26\settings`, corresponde ao diretório
+já inventariado. A rechecagem encontrou os mesmos sete saves, sem novos pares
+elegíveis. O save mais recente, `CmMgrC20261202140316963`, tem 36 slots de jogador
+e próximo marcador válido, mas as cópias da data de partida são `20080101` e
+`4294967295`; ambos os clubes MXIF e clubes/placar do MHAM mais recente são
+`4294967295`. São sentinelas, não uma partida identificável. Não associar esse
+bloco ao último jogo da carreira por data do arquivo. A presença de dados de
+jogadores aproveitáveis por outros leitores não comprova identidade de partida.
+
+No save `CmMgrC20260413085435554`, as datas duplicadas divergem (`20080101` e
+`20260516`) e os clubes MXIF também são sentinelas, apesar de MHAM conter clubes
+e placar. O leitor exige concordância estrutural; esse arquivo também não
+amplia a matriz. Os arquivos originais foram preservados. Evidência:
+`artifacts/dad02/indicated-folder-recheck.json` (hashes e campos diagnósticos).
+
 ## Verificação e limite de conclusão
 
 Sete regressões novas em `tests/test_save_xg_reconciliation.py` cobrem schema

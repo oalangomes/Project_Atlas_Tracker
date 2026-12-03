@@ -8,7 +8,7 @@ Revisão de **01/12/2026**, sobre `master` em `39cff82`. Esta é a referência d
 
 **Catálogo inicial de 02/12:** DAD-01 entregue no recorte de definições e contratos: 447 entradas, 14 consumidores, matriz gerada e API independente de carreira. Publicado em `39c8b96`, com frontend #29 e backend #33 aprovados nos três jobs. [Catálogo, homologação e lacunas](indicator-catalog.md). CAT-01 origina DAD-06; CAT-02 reforça DAD-03; CAT-03 entra no aceite de DAD-05, sem ativar flags ou alegar cobertura de uma carreira.
 
-**DAD-06 em 02/12:** separação publicada seletivamente em `a96447b`; [frontend #31](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46987002836) e [backend #35](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46987002869) aprovados nos três jobs, com 315 testes Windows, 309 + seis skips Linux e 30 frontend. API real conferida; catálogo v2 com 481 definições. Alterações paralelas preservadas. Resta somente inspeção visual real, bloqueada pela ferramenta por não confirmar a URL. [Contrato e evidências](player-comparison.md).
+**DAD-06 em 02/12:** separação publicada seletivamente em `a96447b`; [frontend #31](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46987002836) e [backend #35](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46987002869) aprovados nos três jobs. Homologação visual posteriormente concluída na aplicação real: Oseni/Pepple com finalização atual 67/70, referência separada 62/64 e data-base não informada. Alterações paralelas preservadas. [Contrato e evidências](player-comparison.md).
 
 **DAD-05 em 02/12:** conferência entregue no recorte da carreira 1 / snapshot 127: **69 fixtures**, 63 completos, 1 parcial e 5 ausentes, com amostras comparáveis coincidentes entre Partida, Comissão, Rotação e Relatórios. API somente leitura, botão sob demanda em Snapshots, JSON/Markdown, denominadores e CAT-03 reconciliado sem ativar a flag real; catálogo v3 conserva 481 definições. Cópia isolada: 326 testes Windows, 320 + seis skips Linux e 34 frontend. [Contrato, lacunas e limites](coverage-audit.md). Commit local seletivo; sem push ou nova CI nesta etapa; inspeção visual real permanece em UX-01/02.
 
@@ -28,7 +28,7 @@ O objetivo é acompanhar a carreira com dados automáticos, explicar partidas e 
 
 Cada item abaixo representa a **diferença restante**, não toda a funcionalidade. O responsável indicado é o componente que deve conduzir o trabalho, sem atribuição presumida a uma pessoa. Não há prazo ou estimativa de horas: dependem da medição e do tamanho efetivo do corte.
 
-**Fila consolidada: 30 itens em nove frentes** — nove planejados, 14 de homologação e sete de pesquisa condicionada. São dois P0, 15 P1, 10 P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
+**Fila consolidada: 29 itens em nove frentes** — nove planejados, 13 de homologação e sete de pesquisa condicionada. São dois P0, 14 P1, 10 P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
 
 ## Base da revisão e limites
 
@@ -42,7 +42,8 @@ O snapshot **126** é o corte da auditoria de comparação de 01/12; **113/119**
 
 | Capacidade existente | Evidência e alcance | O que continua na fila |
 | --- | --- | --- |
-| DAD-01 · Catálogo de indicadores e fontes | [Contrato e homologação de 02/12](indicator-catalog.md); [matriz gerada](indicator-catalog-matrix.md). Commit `39c8b96`: [frontend #29](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586996) e [backend #33](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586975) com sucesso. 13 regressões novas; Windows 312 aprovados, Linux 306 + seis skips esperados, frontend 28. Campos, fórmulas, unidades, universos, cortes e consumidores com registros existentes reutilizados. | DAD-06 implementou a separação e aguarda inspeção visual; DAD-03 corrigiu famílias posicionais; DAD-05 conferiu cobertura real no corte 127. Catálogo não prova presença de valores em outras carreiras nem calibração de modelos. |
+| DAD-01 · Catálogo de indicadores e fontes | [Contrato e homologação de 02/12](indicator-catalog.md); [matriz gerada](indicator-catalog-matrix.md). Commit `39c8b96`: [frontend #29](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586996) e [backend #33](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586975) com sucesso. 13 regressões novas; Windows 312 aprovados, Linux 306 + seis skips esperados, frontend 28. Campos, fórmulas, unidades, universos, cortes e consumidores com registros existentes reutilizados. | DAD-06 homologou a separação visual; DAD-03 corrigiu famílias posicionais; DAD-05 conferiu cobertura real no corte 127. Catálogo v4 com 483 definições e 14 consumidores reconferidos. Não prova presença de valores em outras carreiras nem calibração de modelos. |
+| DAD-06 · Proveniência dos atributos na Comparação | [Contrato, CI e homologação visual de 02/12](player-comparison.md). Atributos atuais usam somente `player_states.raw_json`; `growthAttributes` mantém referência separada. No corte 127, Oseni/Pepple exibem finalização atual 67/70 e referência 62/64. Avisos de separação, ausência e data-base desconhecida conferidos na janela real. | UX-01/02 ampliam jornadas e idiomas; a referência não preenche atributos atuais nem comprova sua data-base. |
 | DAD-04 · Reconciliação histórica | [Regras e aceite](player-identity.md#reconciliação-de-histórico-e-movimentos-dad-04). Perfil respeita sequência do corte também para movimentos; empréstimo/retorno e ID reciclado não viram transferências presumidas. Auditoria adicional protegeu evolução e atuações da Comparação contra IDs reciclados, com regressão de MatchStats antigo e consulta dos dois profissionais afetados no corte 127. Aliases, promoção, competição e evolução multitemporada conferidos com schema real. 357 testes Windows e 351 + seis skips Linux; consulta ativa: 17 movimentos, 8 empréstimos, 6 candidatos academia/elenco, sem observação futura. | A carreira ativa contém somente índice 1; virada validada em fixture integrada, sem alegar ciclo real do FC26. Ausência de evento não é preenchida. Negociação/valor não são inferidos de alteração cadastral. |
 | DAD-03 · Famílias posicionais | [Contrato e validação](monthly-reports.md#famílias-posicionais-dad-03): famílias canônicas existentes compartilhadas com Comparação; JSON, tela e Markdown distinguem CAM/LAM/RAM, centroavantes e desconhecidos. 353 testes Python e 37 frontend, build/paridade e catálogo aprovados. Carreira 1, corte 127: 597 jogador/mês, 57 registros CAM classificados como meias ofensivos. | Posição natural, observada e histórico preservados; família é exibição, não função tática nem aptidão. Não altera filtros ou fórmulas esportivas. |
 | DAD-05 · Conferência de cobertura entre consumidores | [Contrato, API/CLI, interface e validação local](coverage-audit.md). Reuso do catálogo e produtores das quatro frentes; 69 fixtures reais no corte 127; CAT-03 corrigido, CAT-05 explicitado. 11 regressões Python e quatro frontend; validação isolada Windows/Linux, build e paridade aprovados. | Cinco fixtures sem export elegível e uma parcial permanecem identificadas, sem preenchimento por acumulados. Posse disponível em 8/69. EXT-03 conserva paridade/flag; UX-01/02 e FUT-02 ampliam aceite visual/esportivo. Consulta completa observada em 15,515 s; PERF-01 mede linha de base. Sem nova CI remota nesta etapa. |
@@ -69,7 +70,22 @@ As cinco entregas da auditoria de UX de 27/11 têm registros posteriores de entr
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |
 | DAD-02 · P1 · Pesquisa condicionada | [Conferência reproduzível de xG](saved-xg-reconciliation.md) implementada e testada, com CLI somente leitura, vínculo por fixture/participantes e matriz explícita. **Extração/métricas**; AT-006, BL-02. | Faltam pares reais save/MatchStats com pênalti/gol contra e mando fora. Sete saves inventariados; somente Sheffield fixture 1593/export 6 corresponde ao banco histórico, sem pênalti ou gol contra. | Uma de seis células reais coberta. Faltam sem pênalti fora, com pênalti em casa/fora e gol contra em casa/fora. Sete regressões novas validam a ferramenta, não substituem esses casos. Séries/rótulos e fórmula de produção preservados; nenhuma equivalência alegada com um jogo sem pênalti. |
-| DAD-06 · P1 · Homologar | Conferir visualmente o perfil com atributos atuais e referência de crescimento separados. **Dados/Comparação**; CAT-01. | Publicado em `a96447b` e aprovado na CI; controle de interface com URL confirmável. | [Contrato e CI](player-comparison.md): atual usa somente `player_states.raw_json`, com zero/null preservados; referência separada em `growthAttributes`, fonte e registro identificados, baselineDate desconhecida. API real no corte 127 conferida. Frontend #31 e backend #35: 315 testes Windows, 309 + seis skips Linux, 30 frontend/PT-EN-ES e build aprovados. Falta somente percurso visual real: a ferramenta encerrou a inspeção por não determinar a URL da janela com confiança. Não reconstruir o recurso nem substituir esse gate por CI verde. |
+
+**Conferência final da frente DAD — 02/12:** DAD-01/03/04/05/06 entregues nos
+recortes documentados. A rodada integrada passou 365 testes Windows, 359 Linux
+e seis skips esperados, 37 frontend, build/paridade e matriz do catálogo. Após
+reinício gracioso no workspace ARGILA, a API confirmou catálogo v4, 597
+jogador/mês e cobertura de 69 fixtures sem divergência entre amostras
+comparáveis. Issa Mane e Alisson Bueno têm evolução de +2 GER cada, com histórico
+restrito à identidade atual, corrigido em `e1b8fa5`. A homologação visual de
+DAD-06 foi concluída. Os commits desta rodada são locais, sem nova CI remota.
+
+DAD-02 é a única pendência da frente: uma das seis células reais foi observada.
+A pasta de saves indicada pelo usuário foi reconferida; os mesmos sete arquivos
+não acrescentaram pares elegíveis. Os diagnósticos de sentinelas dos dois saves
+sem fixture reconciliada estão no [relatório de pesquisa](saved-xg-reconciliation.md).
+O encerramento da frente depende dos cinco casos reais faltantes, sem atribuir
+equivalência de xG a testes sintéticos ou a um único jogo sem pênalti.
 
 ### Extração, captura e ingestão
 
@@ -144,12 +160,12 @@ As cinco entregas da auditoria de UX de 27/11 têm registros posteriores de entr
 | Onda | Foco e itens | Saída / limite |
 | --- | --- | --- |
 | 0 · Confiança operacional | SEG-01 e EXT-01 como homologações específicas; OPS-03 alinha operação. | Evidência do cenário real ou gate nomeado como pendente. Não bloquear análise determinística já disponível por falta do jogo/provedor. |
-| 1 · Fechar o uso diário | PERF-01; diagnóstico EXT-02. DAD-06 aguarda somente inspeção visual; DAD-03, DAD-05, OPS-01 e DAD-01 entregues nos recortes registrados. | Catálogo/cobertura verificáveis, CI rastreável, linha de base e família posicional clara. Cada corte pode ser entregue independentemente quando não alterar contrato alheio. |
+| 1 · Fechar o uso diário | PERF-01; diagnóstico EXT-02. DAD-01/03/04/05/06 e OPS-01 entregues nos recortes registrados. | Catálogo/cobertura verificáveis, CI rastreável, linha de base e família posicional clara. Cada corte pode ser entregue independentemente quando não alterar contrato alheio. |
 | 2 · Homologações dirigidas e latência | UX-01/02, FUT-01/02, IA-01/02, EXT-03, PERF-02/03 e OPS-02. | Jornadas e amostras além dos recortes antigos; otimizações apenas onde a medição justificar. Casos com pênalti alimentam DAD-02. |
 | 3 · Expansão com evidência | FUT-03/04, EXT-04, UX-03, ARM-03; avaliar ARM-01 e PERF-04. | Gestão/história mais amplas e decisão medida sobre codec/cache. IA-03 e SEG-02 continuam sujeitos aos gates próprios. |
 | 4 · Pesquisa opcional | EXT-05/06/07 e ARM-02. | Primeiro um relatório de viabilidade/paridade; não há promessa de substituir Lua, capturar base ou comprimir produção. |
 
-**Próximo corte recomendado:** PERF-01 estabelece a linha de base dos fluxos reais, incluindo a conferência sob demanda de DAD-05, cuja execução pontual levou 15,515 s sem controle de cache. DAD-03 corrigiu as famílias posicionais e foi validado no corte 127. DAD-05 está entregue no recorte 127; a correção de DAD-06 aguarda inspeção visual real. OPS-01 tem homologação remota no recorte documentado. Os P0 continuam sujeitos aos cenários reais próprios, sem autorizar reconfiguração de chaves, novo jogo ou transmissão externa nesta revisão.
+**Próximo corte recomendado:** PERF-01 estabelece a linha de base dos fluxos reais, incluindo a conferência sob demanda de DAD-05, cuja execução pontual levou 15,515 s sem controle de cache. DAD-01/03/04/05/06 estão entregues nos recortes registrados; DAD-02 depende de novos pares reais conforme a matriz de pesquisa. OPS-01 tem homologação remota no recorte documentado. Os P0 continuam sujeitos aos cenários reais próprios, sem autorizar reconfiguração de chaves, novo jogo ou transmissão externa nesta revisão.
 
 Não existe dependência geral de Diário/P07 nem de benchmark AT-020. ARM-01 não é pré-requisito para otimizar consultas. EXT-05 não é pré-requisito para aproveitar posse, passes ou participação já comprovados.
 
