@@ -772,3 +772,62 @@ Artefatos privados em `artifacts/perf02-2026-12-03/`: `initial-pending-state.jso
 cópias continuam ignorados no Git. Esse recorte mede a atualização de quatro
 cortes; não é estimativa da atualização dos 126 snapshots, SLA ou evidência
 de outra carreira.
+
+## PERF-03 — vínculos compactos antes dos detalhes globais · 03/12/2026
+
+A consulta global de movimentos foi medida novamente sobre `43ee48e`, usando
+a cópia dedicada de PERF-02 na porta 8877. O recorte continua carreira 1,
+corte 120/sequência 119, temporada 1, sem importação, provedor ou alteração da
+origem. O lote de identidades já entregue permanece em uso.
+
+O caminho global passa a ler apenas ID EA e clube de cada snapshot, em ordem
+de ID pelo índice primário existente. O mapa do corte anterior é conservado
+somente durante essa chamada; cada corte é lido uma vez. Apenas os IDs presentes
+nos dois lados, com clubes conhecidos e diferentes, seguem para a consulta
+original de detalhes. `json_each` transmite os candidatos sem ultrapassar o
+limite de parâmetros. O plano confirma buscas pontuais pelas chaves de ambos
+os snapshots. A exclusão de empréstimos nos dois cortes e a verificação de
+identidade continuam depois desse filtro. IDs ausentes não atravessam lacunas;
+clube zero continua sendo valor conhecido. Os percursos filtrados por jogador
+ou clube mantêm a consulta indexada anterior.
+
+Não há índice novo, persistência adicional ou cache entre requisições. O ensaio
+direto conferiu **119 mapas compactos, 942 candidatos e 813 movimentos finais**.
+O tempo perfilado de calibração foi separado das amostras HTTP comuns.
+
+| Transferências, corte 120 | Três amostras HTTP | Mediana |
+| --- | --- | --- |
+| Antes | 10,392; 9,363; 9,889 s | 9,889 s |
+| Depois, testes já encerrados | 6,770; 6,782; 6,852 s | 6,782 s |
+
+A redução observada foi de **31,4%** nesse recorte. A primeira rodada posterior
+coincidiu parcialmente com a bateria de testes: seus tempos não entram na tabela.
+Cache do sistema, disco e outras atividades não foram controlados; não são
+percentis ou abertura fria. As respostas das duas rodadas posteriores foram
+comparadas integralmente com a nova referência anterior, sem remover campos.
+
+Foram conferidas **28 respostas completas**: Transferências nos cortes 7, 120 e
+127, Empréstimos, Comparação de snapshots 1→120 e Linha do tempo. Transferências
+120 manteve 633.109 bytes, 13 entradas, três saídas e SHA canônico
+`bd51063053a9fac6773ed32b49db923e9120ad11d72c666e435ade5a06c8d504`.
+Esses corpos atuais incluem rótulos/resumos entregues desde o ensaio anterior;
+não se compara seu hash com o artefato de outra versão. Nos controles sem
+alteração de código, a paridade comprova conteúdo, não ganho de latência.
+
+Duas regressões novas comparam a consulta global com o caminho indexado por
+jogador em três cortes, com 1.403 IDs, mais de mil movimentos simultâneos,
+IDs de snapshot fora da ordem cronológica, virada de temporada, outra carreira,
+empréstimos nos dois sentidos, identidade reciclada, observações ausentes e
+clube zero/nulo. Alterar o clube entre chamadas renova o resultado; voltar ao
+corte anterior conserva o resultado histórico. Passaram **454 testes Windows**
+e **448 Linux com seis skips esperados**.
+
+Artefatos privados: `artifacts/perf03-residual-2026-12-03/`, incluindo
+`before-http.json`, `after-http.json`, `after-verified-http.json`, corpos
+`*-baseline.json`, `candidate-query-plan.json`, calibração direta e logs de
+testes. O script local `measure_routes.py` compara JSON canônico integral em
+cada resposta. PERF-03 continua aberto para Linha do tempo e o aceite das
+jornadas restantes: a coleta identificou 40,302 s na primeira consulta dessa
+rota e 8,654 / 8,860 s nas seguintes, calculando comparações completas onde
+somente as mudanças de elenco são consumidas. Isso é a próxima investigação,
+não um ganho já entregue.

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 import re
 import unicodedata
@@ -204,13 +205,36 @@ class AnalysisQueryMixin:
         player_filter = "AND old.ea_player_id=?" if player_id is not None else ""
         player_args = (player_id,) if player_id is not None else ()
         events: list[dict[str, Any]] = []
+        previous_teams: dict[int, int | None] | None = None
+
+        def team_assignments(snapshot_id: int) -> dict[int, int | None]:
+            return dict(conn.execute(
+                """SELECT ea_player_id,team_ea_id FROM player_states
+                   WHERE snapshot_id=? ORDER BY ea_player_id""", (snapshot_id,),
+            ))
+
         for before, after in zip(ordered, ordered[1:]):
             # Return only movements from SQLite. Most player rows have large
             # raw JSON and represent the same club in consecutive snapshots.
             candidates = ""
             source = "player_states old"
             args: tuple[Any, ...] = ()
-            if team_id is not None:
+            if team_id is None and player_id is None:
+                # Global history needs every player, but only changed assignments need
+                # large identity records. Each compact snapshot map is read once here;
+                # it is never shared across requests, seasons or visibility settings.
+                old_teams = previous_teams if previous_teams is not None else team_assignments(before["id"])
+                previous_teams = team_assignments(after["id"])
+                changed_ids = [identifier for identifier, team in previous_teams.items()
+                               if team is not None and old_teams.get(identifier) is not None
+                               and old_teams[identifier] != team]
+                if not changed_ids:
+                    continue
+                # JSON supplies IDs without a parameter limit or a persistent index.
+                # Keep the original loan and identity guards below for these candidates.
+                source = "json_each(?) changed CROSS JOIN player_states old ON old.ea_player_id=changed.value"
+                args = (json.dumps(changed_ids),)
+            elif team_id is not None:
                 candidates = """WITH candidates AS (
                     SELECT ea_player_id FROM player_states WHERE snapshot_id=? AND team_ea_id=?
                     UNION
