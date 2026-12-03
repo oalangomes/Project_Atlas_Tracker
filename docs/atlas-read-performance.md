@@ -658,8 +658,117 @@ os números de v12 ao incorporar partidas futuras não validaria a correção.
 Cinco regressões novas comprovam a cadeia pendente e igualdade de estado ao
 abrir primeiro o corte antigo ou o novo. São fixtures integradas de três
 jogadores e dois snapshots, sem alegar tempo ou abrangência de uma carreira
-real. A consulta somente leitura da cópia real conferiu quatro cortes, sem
-regenerar estados. O próximo passo de PERF-02 continua sendo preparar um
-recorte isolado de dados reais e medir um/vários cortes pendentes, prévia,
-resposta completa e erro/retry. O ensaio histórico de 14,097 s permanece
-histórico e não representa v13 nem vários cortes pendentes.
+real. A consulta somente leitura da cópia real conferiu quatro cortes antes
+do ensaio abaixo. O resultado histórico de 14,097 s não representa v13 nem
+vários cortes pendentes.
+
+## PERF-02 — geração pendente e recuperação na interface · 03/12/2026
+
+Uma nova cópia consistente de **22,26 GB**, com 126 snapshots, foi preparada
+pelo `scripts/performance_workspace.py` em 300,0 s. A origem foi aberta somente
+leitura; a instância separada na porta 8877 não iniciou watcher, importação
+automática ou provedor. Não houve recálculo no banco ativo. O preparo da cópia
+não faz parte da latência das consultas.
+
+O recorte usa a carreira 1, cortes **1–4** (01–18/07/2025), com 21.344 jogadores
+por corte e 27 no elenco consultado. A dinâmica armazenada era v12 e a simulação
+mundial não existia nesses quatro cortes: a primeira referência foi gerada pela
+dinâmica **v13**, com o mundo **v6** anterior à otimização. Para repetir o ensaio,
+somente os marcadores de versão dos derivados da cópia foram invalidados,
+mantendo os fatos importados. No caso de um corte, apenas o 4 ficou pendente;
+no caso de vários, ficaram pendentes 1–4. Os predecessores continuam sendo
+calculados na ordem exigida pelo modelo.
+
+A calibração identificou repetições de `_expected_usage` na seleção ponderada
+do mesmo elenco e da busca de competição doméstica para clubes da mesma liga.
+Agora o peso é reutilizado **dentro de uma única simulação de elenco** e a
+competição dentro de uma geração de snapshot, inclusive quando não encontrada.
+As sementes, a ordem dos sorteios, fórmulas, parâmetros e suavização anterior
+permanecem iguais. Não há cache entre requisições, migração ou mudança de versão
+do mundo. O status passa a informar a constante atual da dinâmica, eliminando
+o rótulo v12 fixo que estava desatualizado.
+
+### Medição HTTP e paridade dos resultados
+
+Consulta completa: `/api/snapshots/4/squad`; prévia concorrente:
+`/api/snapshots/4/squad?view=roster`, iniciada 300 ms depois. Cada célula é uma
+execução real, **não uma mediana**, sem profiler HTTP, sem esvaziar cache do
+sistema e sem controle das demais atividades da máquina. Os testes automatizados
+foram executados depois dessas amostras.
+
+| Cenário | Antes | Depois | Evidência |
+| --- | --- | --- | --- |
+| Um corte pendente, resposta completa | 19,022 s | 14,302 s | Redução observada de 24,8%; predecessores 1–3 já prontos. |
+| Um corte pendente, resposta da prévia | 1,228 s | 1,142 s | Disponível em 1,529 / 1,443 s desde o início do ensaio. |
+| Quatro cortes pendentes, resposta completa | 76,814 s | 58,920 s | Redução observada de 23,3%; cadeia 1–4 regenerada. |
+| Quatro cortes pendentes, resposta da prévia | 2,273 s | 1,643 s | Disponível em 2,575 / 1,945 s desde o início do ensaio. |
+| Consulta completa aquecida, após um corte | 0,797 s | 0,782 s | Mesma resposta integral. |
+
+Depois dos quatro cortes, a consulta aquecida levou 0,816 s. Todas as respostas
+completas mantiveram igualdade JSON integral com a referência v13 anterior à
+otimização; prévia e completo mantiveram IDs e ordem dos 27 jogadores. Os corpos
+tinham 19.775 bytes na prévia e 198.759 no completo.
+
+Também foram comparados **151.082 registros** dos quatro cortes: 85.376 de
+dinâmica, 63.290 de estatísticas simuladas, 2.412 de classificação e quatro de
+controle mundial. Todos os valores, versões e campos JSON permaneceram iguais.
+Somente IDs substitutos SQLite e timestamps operacionais de geração foram
+excluídos dessa comparação de tabelas; nenhum campo foi removido da comparação
+das respostas HTTP. A paridade foi repetida após o ensaio de um corte, o de
+quatro cortes na API e o de quatro cortes na interface.
+
+### Prévia, filtros, falha e nova tentativa
+
+No navegador real, com quatro cortes pendentes, Elenco mostrou os 27 jogadores
+enquanto calculava valores e salários. A busca `Hazard` reduziu a lista a 1/27
+e permaneceu após a resposta completa, com valor estimado de €1,1m. Nessa visita,
+o trace do produtor levou 51,254 s e o log HTTP registrou 52,007 s para o
+completo; são outra execução, separada da tabela acima. O console estava sem
+erros. A coleta de download da ferramenta de navegador falhou: não se atribuem
+tempos de DOM, frame ou pintura a esse cenário sem o JSON correspondente.
+
+Para verificar recuperação, somente o corte 4 da cópia foi invalidado novamente.
+Uma conexão externa manteve `BEGIN IMMEDIATE`, sem alterar linhas, até provocar
+o timeout de escrita do serviço: `OperationalError` após 32,640 s no trace.
+A lista permaneceu disponível com `Hazard`, posição `GK`, ordenação `By name`
+e 1/27, exibindo falha de valores/salários e o botão `Try again`. O bloqueio
+foi liberado por rollback antes de clicar no botão. A nova tentativa concluiu,
+recuperou €1,1m e €1k, manteve os três filtros e o contrato 2028, e retirou o
+aviso de erro. O JSON completo e os 151.082 valores persistidos também foram
+conferidos após a recuperação. Trata-se de falha injetada na cópia, não de
+incidente observado em produção. Aba temporária fechada e servidor isolado
+encerrado ao final da validação.
+
+Quatro regressões novas protegem o reuso local e a instrumentação: fingerprints
+integrais do mundo v6 em simulação completa/híbrida/zero jogos, orçamento de
+gols e limite de participantes, alteração de lesão entre chamadas, recursão,
+argumentos, retorno e propagação de exceções sem registrar mensagens privadas.
+Passaram **452 testes Windows**, **446 Linux com seis skips esperados**, os
+**57 testes frontend**, compilação Python, build TypeScript estrito e paridade
+do bundle implantado.
+
+### Reprodução e rastreabilidade
+
+Usar o [ambiente isolado](#ambiente-isolado-para-perf-01-e-perf-02), conservando
+manifesto e cópia. O `serve --trace-derived` acrescenta eventos em
+`derived-events.jsonl`, com fase `world`/`dynamics`, snapshot, ID da chamada,
+início/fim UTC, duração e tipo do resultado. É opcional e desligado por padrão;
+não registra argumentos nem texto de exceções. As durações recursivas são
+inclusivas: **não somar chamadas pai e filhas** como tempo total.
+
+Em uma cópia dedicada e com o servidor parado, invalidar apenas as versões de
+`player_dynamic_states` e `atlas_world_simulation_runs` nos cortes escolhidos;
+não editar os fatos importados. Reiniciar a instância, iniciar as duas consultas
+com intervalo de 300 ms, guardar corpos completos e comparar o JSON canônico.
+Conferir os quatro conjuntos de tabelas antes/depois, explicitando as únicas
+colunas operacionais excluídas. O perfil direto de calibração não substitui a
+latência HTTP. A falha pode ser reproduzida mantendo uma transação de escrita
+sem alterações na cópia até o timeout; liberar por rollback antes do retry.
+
+Artefatos privados em `artifacts/perf02-2026-12-03/`: `initial-pending-state.json`,
+`model-values-baseline.json`, `model-parity-*.json`, `multiple-api-measurement.json`,
+`{single-before,single-after,multiple-after}-api-measurement.json`, corpos
+`*-full.json`/`*-preview.json`, perfil de calibração e logs de teste. Dados e
+cópias continuam ignorados no Git. Esse recorte mede a atualização de quatro
+cortes; não é estimativa da atualização dos 126 snapshots, SLA ou evidência
+de outra carreira.

@@ -12,7 +12,7 @@ from .match_diary import MatchDiaryService
 from .financial import FinancialService, PROFILE_FILE
 from .finance_core import FinanceCoreService
 from .player_finance import PlayerFinanceService
-from .player_dynamics import PlayerDynamicsService
+from .player_dynamics import MODEL_ID as DYNAMICS_MODEL_ID, PlayerDynamicsService
 from .club_names import ClubNameService
 from .commercial import CommercialService
 from .settings import SettingsService
@@ -126,7 +126,7 @@ class AppState:
             "reference": self.reference.status(),
             "financial": self.financial.status(),
             "playerFinance": {"model": "atlas-player-finance-v4", "mode": "atlas_primary"},
-            "playerDynamics": {"model": "atlas-dynamic-performance-v12"},
+            "playerDynamics": {"model": DYNAMICS_MODEL_ID},
             "commercial": self.commercial.status(),
             "matchStats": self.match_stats.status(),
             "settings": self.settings.get(),

@@ -7,15 +7,55 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 import urllib.error
 import urllib.request
 from unittest.mock import patch
 
-from scripts.performance_workspace import copy_database, validate_copy, WORKSPACE_ID
+from scripts.performance_workspace import copy_database, trace_derived_services, validate_copy, WORKSPACE_ID
 
 
 class PerformanceWorkspaceTests(unittest.TestCase):
+    def test_optional_trace_preserves_nested_service_calls_and_return_values(self):
+        class Service:
+            def ensure_snapshot(self, snapshot, *, recalculate_ids=None):
+                if snapshot > 1:
+                    self.ensure_snapshot(snapshot-1, recalculate_ids=recalculate_ids)
+                return (snapshot, recalculate_ids)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            state = SimpleNamespace(player_dynamics=Service())
+            state.player_dynamics.world = Service()
+            trace_derived_services(state, root)
+            self.assertFalse((root/'derived-events.jsonl').exists())
+            self.assertEqual(state.player_dynamics.ensure_snapshot(3,recalculate_ids={7}), (3,{7}))
+            self.assertEqual(state.player_dynamics.world.ensure_snapshot(1), (1,None))
+            events = [json.loads(line) for line in (root/'derived-events.jsonl').read_text().splitlines()]
+            self.assertEqual([row['snapshotId'] for row in events[:3]], [3,2,1])
+            self.assertEqual(len(events), 8)
+            starts = {row['callId']:row for row in events if row['event']=='started'}
+            for event in (row for row in events if row['event']=='finished'):
+                self.assertEqual(event['outcome'],'ready')
+                self.assertGreaterEqual(event['elapsedMs'],0)
+                self.assertEqual(event['snapshotId'],starts[event['callId']]['snapshotId'])
+            self.assertNotIn('recalculate_ids', (root/'derived-events.jsonl').read_text())
+
+    def test_optional_trace_records_failure_type_without_error_details_and_reraises(self):
+        for exception in (ValueError, KeyboardInterrupt):
+            with self.subTest(exception=exception.__name__), tempfile.TemporaryDirectory() as temp:
+                def fail(snapshot):
+                    raise exception('private_failure_details')
+                root = Path(temp)
+                state = SimpleNamespace(player_dynamics=SimpleNamespace(
+                    ensure_snapshot=fail,world=SimpleNamespace(ensure_snapshot=fail)))
+                trace_derived_services(state,root)
+                with self.assertRaisesRegex(exception,'private_failure_details'):
+                    state.player_dynamics.ensure_snapshot(1)
+                contents = (root/'derived-events.jsonl').read_text()
+                self.assertNotIn('private_failure_details',contents)
+                self.assertEqual(json.loads(contents.splitlines()[-1])['outcome'],exception.__name__)
+
     def source(self, root):
         path = root / "source.sqlite3"
         conn = sqlite3.connect(path)
@@ -150,6 +190,8 @@ class PerformanceWorkspaceTests(unittest.TestCase):
                     self.assertEqual(status["databasePath"], manifest["database"])
                     self.assertEqual(status["workspace"]["id"], WORKSPACE_ID)
                     self.assertFalse(status["watcherActive"])
+                    from atlas.player_dynamics import MODEL_ID
+                    self.assertEqual(status['playerDynamics']['model'],MODEL_ID)
                     self.assertFalse(status["benchmarkIsolation"]["automaticImport"])
                     request = urllib.request.Request(url + "api/status", headers={"X-Atlas-Profile": "1"})
                     with urllib.request.urlopen(request, timeout=10) as response:

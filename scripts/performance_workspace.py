@@ -94,7 +94,40 @@ def validate_copy(directory: Path) -> dict:
     return manifest
 
 
-def serve_copy(directory: Path, port: int) -> None:
+def trace_derived_services(state, directory: Path) -> None:
+    """Opt-in timings around the real services, including nested pending snapshots."""
+    path = directory / "derived-events.jsonl"
+    lock = threading.Lock()
+
+    def record(event):
+        with lock, path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(event) + "\n")
+
+    def instrument(service, phase):
+        original = service.ensure_snapshot
+
+        def measured(snapshot_id, *args, **kwargs):
+            identifier, started = uuid4().hex, time.perf_counter()
+            event = {"callId": identifier, "phase": phase, "snapshotId": int(snapshot_id)}
+            record({**event, "event": "started", "atUtc": datetime.now(timezone.utc).isoformat()})
+            outcome = "ready"
+            try:
+                return original(snapshot_id, *args, **kwargs)
+            except BaseException as error:
+                outcome = type(error).__name__
+                raise
+            finally:
+                record({**event, "event": "finished", "outcome": outcome,
+                        "elapsedMs": (time.perf_counter() - started) * 1000,
+                        "atUtc": datetime.now(timezone.utc).isoformat()})
+
+        service.ensure_snapshot = measured
+
+    instrument(state.player_dynamics, "dynamics")
+    instrument(state.player_dynamics.world, "world")
+
+
+def serve_copy(directory: Path, port: int, *, trace_derived: bool = False) -> None:
     manifest = validate_copy(directory)
     directory = Path(manifest["directory"])
     # Configure this process before importing Atlas; never switch the user's registry.
@@ -161,11 +194,14 @@ def serve_copy(directory: Path, port: int) -> None:
     watcher = HotFolderWatcher(SnapshotImporter(db, SnapshotValidator(contract)))
     stopped = threading.Event()
     state = MeasurementState(db, watcher, root / "atlas" / "static", stopped)
+    if trace_derived:
+        trace_derived_services(state, directory)
     server = AtlasHttpServer(("127.0.0.1", port), state)
     server.RequestHandlerClass = MeasurementHandler
     threading.Thread(target=server.serve_forever, daemon=True).start()
     runtime = {"url": f"http://127.0.0.1:{server.server_address[1]}/", "pid": os.getpid(),
                "database": manifest["database"], "watcherStarted": False,
+               "traceDerived": trace_derived,
                "startedAt": datetime.now(timezone.utc).isoformat()}
     (directory / "runtime.json").write_text(json.dumps(runtime, indent=2), encoding="utf-8")
     print(json.dumps(runtime), flush=True)
@@ -188,9 +224,10 @@ def main() -> None:
     serve = sub.add_parser("serve")
     serve.add_argument("--directory", type=Path, required=True)
     serve.add_argument("--port", type=int, default=0)
+    serve.add_argument("--trace-derived", action="store_true", help="Append real world/dynamics timings per snapshot to derived-events.jsonl.")
     args = parser.parse_args()
     if args.command == "serve":
-        serve_copy(args.directory, args.port)
+        serve_copy(args.directory, args.port, trace_derived=args.trace_derived)
         return
     settings = json.loads(args.settings_file.read_text(encoding="utf-8")) if args.settings_file else {}
     last = [0.0]

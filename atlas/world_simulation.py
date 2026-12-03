@@ -345,15 +345,20 @@ class WorldSimulationService:
         appearances: dict[int, int] = defaultdict(int)
         max_players_used_in_match = 0
         max_subs_used_in_match = 0
+        # Fixed squad inputs; reuse weights without changing the random draw sequence.
+        usage_values: dict[int, float] = {}
 
         def usage(player: dict[str, Any]) -> float:
             player_id = int(player["ea_player_id"])
+            if player_id in usage_values:
+                return usage_values[player_id]
             rank, squad_size = ranks.get(player_id, (1, max(1, len(ordered))))
             overall = as_int(player.get("overall")) or 60
             potential = as_int(player.get("potential")) or overall
-            return _expected_usage(
+            usage_values[player_id] = _expected_usage(
                 rank, squad_size, ages.get(player_id), max(0, potential - overall), injuries.get(player_id, 0)
             )
+            return usage_values[player_id]
 
         if full_simulation and matches > 0 and len(ordered) >= 11:
             goalkeepers = [player for player in ordered if _position_group(player.get("primary_position")) == "goalkeeper"]
@@ -841,6 +846,8 @@ class WorldSimulationService:
             for row in observed_stats:
                 observed_by_player[int(row["player_ea_id"])].append(row)
             simulated_player_rows = 0
+            # The competition catalog is fixed for this snapshot, including missing matches.
+            competition_ids: dict[tuple[int, str], int | None] = {}
             for league_id in sorted(simulated_league_ids):
                 for team_id in sorted(league_teams.get(league_id, [])):
                     team = teams.get(team_id)
@@ -848,7 +855,10 @@ class WorldSimulationService:
                     if team is None or not league_row:
                         continue
                     league_name = str(league_row["league_name"])
-                    competition_id = self._domestic_competition_id(league_id, league_name, competitions)
+                    competition_key = (league_id, league_name)
+                    if competition_key not in competition_ids:
+                        competition_ids[competition_key] = self._domestic_competition_id(league_id, league_name, competitions)
+                    competition_id = competition_ids[competition_key]
                     team_squad = list(squads.get(team_id, []))
                     observed_team_rows: dict[int, dict[str, Any]] = {}
                     for player in team_squad:
