@@ -299,7 +299,7 @@ function bindContent() {
         const target=state.snapshots.find((item:any)=>Number(item.id)===targetId);
         if(!targetId||!target)return;
         const mode=deleteFiles?.checked?'permanently delete':'archive';
-        const warning=`Reset this career to ${dateText(target.career_date)} (Snapshot #${num(target.import_sequence)})?\n\nAll later snapshots, MatchStats, transfer pulses and derived career state will be removed. Raw export folders will be ${mode}d. A database backup is created first.`;
+        const warning=`Reset this career to ${dateText(target.career_date)} (Snapshot #${num(target.import_sequence)})?\n\nAll later snapshots, MatchStats, transfer pulses and derived career state will be removed. Raw export folders inside the configured export locations will be ${mode}d. Files outside those locations are preserved. A database backup is created first.`;
         if(!confirm(warning))return;
         resetCareerButton.disabled=true;
         resetCareerButton.textContent='Resetting…';
@@ -309,7 +309,8 @@ function bindContent() {
             state.snapshotId=targetId;
             await refreshCareerBootstrap(true);
             fillSelectors();updateSystemUi();
-            toast(`Career reset · ${num(result.removedSnapshots)} later snapshot${Number(result.removedSnapshots)===1?'':'s'} removed`);
+            const rawWarnings=Array.isArray(result.rawFileWarnings)?result.rawFileWarnings.length:0;
+            toast(`Career reset · ${num(result.removedSnapshots)} later snapshot${Number(result.removedSnapshots)===1?'':'s'} removed${rawWarnings?` · ${num(rawWarnings)} raw-file warning${rawWarnings===1?'':'s'}`:''}`);
             await render();
         }catch(error:any){
             const message=String(error?.message||error||'Unknown reset error');

@@ -92,6 +92,72 @@ Credenciais exigem tratamento próprio: não criar cópias legíveis para rollba
 
 Alterações em cálculo, contexto ou observações podem invalidar cache. Usar a política/versionamento existente e registrar a necessidade de regeneração, sem reprocessamento histórico completo automático antes dos gates da Entrega 5.
 
+### Recuperação operacional · OPS-02 · 03/12/2026
+
+`Database.create_backup()` usa a API de backup online do SQLite e o mesmo
+`write_guard()` dos imports. `CareerResetService` mantém essa guarda durante o
+backup, alteração de uma cópia temporária, validação de chaves estrangeiras e
+restauração pela API SQLite. Não restaurar um banco ativo copiando apenas o
+arquivo principal sobre arquivos WAL/SHM: encerrar os consumidores ou coordenar
+os writers e usar o mecanismo consistente existente. A guarda Python coordena
+serviços com a mesma instância de `Database`, não processos independentes.
+
+Antes de criar o backup do reset, o serviço confere espaço no volume do banco:
+`3 × (page_count × page_size) + max(1 GiB, 10% do tamanho lógico)`. O orçamento
+considera coexistência de backup, cópia temporária e WAL da restauração, com
+folga; é uma estimativa conservadora, não reserva de disco nem medição de pico.
+Usar páginas lógicas inclui crescimento confirmado ainda no WAL. Falta de espaço
+recusa a operação antes de iniciar backup, substituição ou tratamento de arquivos.
+
+Clones conservam `source_path` nos fatos imutáveis. O reset agora resolve os
+caminhos e só arquiva/exclui fontes dentro da pasta configurada da família
+Snapshots, MatchStats ou TransferPulses. A própria raiz é preservada.
+Snapshots usa `snapshotRoot`, MatchStats usa `MatchStats` na raiz do exportador
+e TransferPulses usa essa raiz compartilhada. Uma origem
+externa gera `rawFileWarnings`; se existir uma cópia local com o mesmo nome em
+ready/imported, ela pode ser arquivada e o original externo permanece intacto.
+O resultado e o evento `career_reset` mantêm os avisos. A confirmação da interface
+explica esse limite e o toast informa a quantidade de avisos.
+
+Isso não cria cópias independentes de pacotes entre workspaces que compartilham
+a mesma raiz do exportador. Antes de homologar reset de uma branch com fontes
+reais, conferir essa raiz e separar os pacotes descartáveis. Ausência de pasta
+não comprova preservação de um arquivo que existia.
+
+Oito regressões em `tests/test_operational_recovery.py` executam o schema completo
+e os serviços reais em bancos/pacotes **sintéticos e descartáveis**. Os pacotes
+entram na etapa posterior à validação; não se alega validação contratual de um
+export nativo do FC26. Foram conferidos:
+
+- backup com WAL confirmado enquanto um leitor conserva o corte anterior;
+  restauração em outro arquivo com dump lógico integral idêntico, integridade e
+  chaves estrangeiras válidas;
+- rollback de importação após inserções parciais e falha injetada depois de
+  alterar a cópia do reset, preservando banco, pacotes e backup anterior;
+- importação esperando a guarda do reset e sendo confirmada depois dele, sem
+  perder o novo snapshot ou alterar a outra carreira; gatilhos imutáveis ativos;
+- alvo de outra carreira e capacidade insuficiente recusados antes do backup;
+- preservação externa nas três famílias, com arquivamento/exclusão solicitados,
+  caminho com `..` e fallback que arquiva apenas a cópia local.
+
+Na cópia real ARGILA, com **126 snapshots e 22.259.601.408 bytes lógicos**, apenas
+a checagem de capacidade do serviço foi exercitada por conexão `mode=ro` e
+`query_only`: requisito estimado de **69.004.764.364 bytes**, contra cerca de
+**44,96 GB livres**, com recusa e zero chamadas de backup. Os sete caminhos dos
+snapshots posteriores ao corte 120 foram inventariados; nenhuma dessas pastas
+estava presente. Esse inventário não substitui ensaio de arquivos reais existentes.
+Não foi realizado reset/restauração desse banco de 22,26 GB nem novo backup dele.
+
+Evidências privadas: `artifacts/ops02-2026-12-03/real-copy-path-check.json` e
+`real-capacity-preflight.json`. OPS-02 permanece em homologação: falta o ensaio
+em escala, com espaço suficiente, e o aceite de pacotes reais/raiz compartilhada.
+Os testes pequenos comprovam os caminhos exercitados, não tempo nem pico de disco
+da carreira grande. Não usar reset como limpeza de performance.
+Passaram 414 testes Windows, 408 Linux com seis skips esperados, 53 frontend e
+build TypeScript estrito/paridade do bundle. A mudança dos avisos da interface
+foi compilada e coberta pela suíte existente; não foi executado reset pelo
+navegador nesta etapa.
+
 ## Liberação e limites externos
 
 Testes reais cloud precisam de provedor configurado, escopo controlado e consentimento aplicável ao envio. Sem chave ou conexão, executar a cobertura simulada e registrar o teste real pendente; manter modo offline funcional.

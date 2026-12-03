@@ -19,6 +19,7 @@ definitions without reading career data or generating model states.
 
 - Serializes Atlas-internal SQLite writers so snapshot imports, MatchStats and media background work no longer race for the single SQLite writer slot.
 - Career reset now holds the same writer guard for the complete reset/restore operation.
+- Reset checks disk capacity before starting and preserves raw sources outside the configured export folders; local copies can still be archived. See [recovery validation and limits](docs/plano-evolucao-2026-11-10/governanca-e-validacao.md#recuperação-operacional--ops-02--03122026).
 - A transient `database is locked` / `database is busy` during snapshot import is retried instead of moving a valid snapshot to `failed`.
 - Snapshot packages that v1.2.5 moved to `failed` solely because of a SQLite lock are automatically returned to `ready` and retried.
 

@@ -48,6 +48,17 @@ class CareerResetService:
             career = conn.execute("SELECT * FROM careers WHERE id=?", (career_id,)).fetchone()
             if not target or not career:
                 raise ValueError("The selected snapshot does not belong to this career.")
+            # Backup + temporary copy + restore WAL can coexist. Use logical
+            # pages so committed growth still in WAL is included in the estimate.
+            database_bytes = conn.execute("PRAGMA page_count").fetchone()[0] * conn.execute("PRAGMA page_size").fetchone()[0]
+            required_free = database_bytes * 3 + max(1024 ** 3, database_bytes // 10)
+            available_free = shutil.disk_usage(self.database.path.parent).free
+            if available_free < required_free:
+                raise RuntimeError(
+                    "Not enough free disk space to reset safely. "
+                    f"Estimated requirement: {required_free:,} bytes; available: {available_free:,} bytes. "
+                    "No backup, database replacement or raw-file changes were started."
+                )
             later = conn.execute(
                 "SELECT * FROM snapshots WHERE career_id=? AND import_sequence>? ORDER BY import_sequence",
                 (career_id, int(target["import_sequence"])),
@@ -399,13 +410,27 @@ class CareerResetService:
             candidates = [Path(raw), root / "ready" / name, root / "imported" / name]
             if kind == "Snapshots":
                 candidates.append(root / "imported" / str(career_id) / name)
-            source = next((candidate for candidate in candidates if candidate.exists()), None)
+            # Clones keep the original source_path in immutable snapshot rows.
+            # Never move/delete that original when resetting a separately
+            # configured export tree; prefer a local copy when one exists.
+            allowed_root = root.resolve()
+            source = None
+            outside = set()
+            for candidate in candidates:
+                try:
+                    resolved = candidate.resolve(strict=True)
+                except (OSError, RuntimeError):
+                    continue
+                if resolved == allowed_root or not resolved.is_relative_to(allowed_root):
+                    if resolved not in outside:
+                        reason = "export root itself" if resolved == allowed_root else "source outside configured export folder"
+                        warnings.append(f"Preserved {kind} {reason}: {resolved}")
+                        outside.add(resolved)
+                    continue
+                source = resolved
+                break
             if source is None:
                 continue
-            try:
-                source = source.resolve()
-            except OSError:
-                pass
             if source in seen:
                 continue
             seen.add(source)
