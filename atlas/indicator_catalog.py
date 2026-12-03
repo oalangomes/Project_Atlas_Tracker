@@ -21,7 +21,7 @@ from .player_attribute_reports import VALUE_KEYS
 from .report_player_statistics import SAVE_PASS_FIELDS
 
 
-VERSION = "atlas-indicator-catalog-v2"
+VERSION = "atlas-indicator-catalog-v3"
 
 # A consumer is an API contract, with its existing presentation entry point.
 # Membership means that the API can carry the field; it does not promise that
@@ -181,7 +181,7 @@ def indicator_catalog() -> dict:
     for field in sorted(set(PLAYER_PASS_KEYS) | set(SAVE_PASS_FIELDS)):
         add("save-player", field, "save", "validated per-player mxif field; sum only covered fixtures", "passes", "reconciled player / fixture", "fixture", ("match", "temporal", "report-statistics"), "atlas/fc26_save_possession.py:fixture_save_player_passes")
     for field, _, unit in SHOOTING_DEFENDING_FALLBACK_METRICS:
-        add("save-optional", field, "save", "validated saved field only when optional shooting/defending fallback is enabled", unit, "reconciled fixture and side", "fixture", ("match", "temporal"), "atlas/fc26_save_comparison.py:fixture_save_stat_sources", guard="ATLAS_SAVE_SHOOTING_DEFENDING_FALLBACK=1; no flag activation by this catalogue. Snapshot coverage currently omits this optional projection (CAT-03).")
+        add("save-optional", field, "save", "validated saved field only when optional shooting/defending fallback is enabled", unit, "reconciled fixture and side", "fixture", ("coverage", "match", "temporal"), "atlas/fc26_save_comparison.py:fixture_save_stat_sources", guard="ATLAS_SAVE_SHOOTING_DEFENDING_FALLBACK=1; no flag activation by this catalogue. Snapshot coverage projects validated fields with their save provenance; this does not make MatchStats complete.")
     add("save", "possession_pct", "save", "direct saved percent; period average uses covered matches only", "%", "team / whole match, not time on pitch", "fixture", ("match", "coverage", "temporal", "rotation"), "atlas/metric_evidence.py:possession_summary")
     for field in ("minutes", "rating", "observedPosition"):
         add("appearance", field, "appearances", "recorded appearance; position requires trusted actual_position_source", "minutes" if field == "minutes" else "rating" if field == "rating" else "position code", "player / reconciled appearance", "fixture", ("match", "comparison", "temporal", "report-statistics", "commission"), "atlas/monthly_reports.py:build_season_report")

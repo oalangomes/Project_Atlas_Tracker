@@ -552,6 +552,9 @@ def analyze_team_identity(conn: Any, career_id: int, snapshot_id: int,
     metric_coverage = {
         key: {"covered_matches": sum(
             _float((row.get("own") or {}).get(field)) is not None for row in detailed_rows),
+              "fixture_ids": [row["fixture_id"] for row in detailed_rows
+                              if _float(row["own"].get(field)) is not None],
+              "zero_matches": sum(_float(row["own"].get(field)) == 0 for row in detailed_rows),
               "completed_matches": len(completed)}
         for key, field in (
             ("passes_per_match", "passes"), ("dribbles_completed_per_match", "dribbles_completed"),
@@ -565,9 +568,31 @@ def analyze_team_identity(conn: Any, career_id: int, snapshot_id: int,
             _float(row["own"].get("passes_completed")) is not None
             and _float(row["own"].get("passes")) is not None for row in detailed_rows),
         "completed_matches": len(completed),
+        "fixture_ids": [row["fixture_id"] for row in detailed_rows
+                        if _float(row["own"].get("passes_completed")) is not None
+                        and _float(row["own"].get("passes")) is not None],
+        "numerator": sum(_float(row["own"].get("passes_completed")) for row in detailed_rows
+                         if _float(row["own"].get("passes_completed")) is not None
+                         and _float(row["own"].get("passes")) is not None),
+        "denominator": sum(_float(row["own"].get("passes")) for row in detailed_rows
+                           if _float(row["own"].get("passes_completed")) is not None
+                           and _float(row["own"].get("passes")) is not None),
+        "zero_matches": sum(_float(row["own"].get("passes_completed")) == 0
+                            and (_float(row["own"].get("passes")) or 0) > 0 for row in detailed_rows),
     }
     metric_coverage["possession_share_pct"] = {"covered_matches": possession["coveredMatches"],
+                                               "fixture_ids": [fid for fid in by_fixture
+                                                               if saved_possession_pct(saved.get(fid), team_id) is not None],
+                                               "zero_matches": sum(saved_possession_pct(saved.get(fid), team_id) == 0
+                                                                   for fid in by_fixture),
                                                "completed_matches": len(completed), "source": possession["source"]}
+
+    # Preserve the compact public coverage contract; the audit also needs the
+    # actual paired fixture sample and ratio denominator from this producer.
+    metric_samples = metric_coverage
+    metric_coverage = {key: {name: value for name, value in sample.items()
+                             if name in {"covered_matches", "completed_matches", "source"}}
+                       for key, sample in metric_samples.items()}
 
     # Compare lower and upper thirds of the observed opposition shot-volume ranks.
     ranked = sorted((row for row in detailed_rows if row.get("opponent") and row["opponent"].get("shots") is not None),
@@ -600,8 +625,10 @@ def analyze_team_identity(conn: Any, career_id: int, snapshot_id: int,
     return {"career_id": int(career_id), "snapshot_id": int(snapshot_id),
             "season_index": int(snapshot["season_index"]), "team_name": snapshot["managed_team_name"],
             "completed_matches": len(completed), "detailed_matches": len(detailed_rows),
+            "completed_fixture_ids": sorted(by_fixture),
             "coverage_pct": round(100 * len(detailed_rows) / len(completed), 1) if completed else None,
             "metrics": metrics, "metric_coverage": metric_coverage, "opponent_profiles": cohorts,
+            "metric_samples": metric_samples,
             "style_sample_sufficient": len(detailed_rows) >= 5,
             "sample_note": "Amostra utilizável a partir de 5 partidas completas; sem isso, estilo e perfis ficam inconclusivos.",
             "unavailable": (["posse de bola percentual"] if not possession["coveredMatches"] else [])

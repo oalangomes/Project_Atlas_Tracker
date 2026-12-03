@@ -43,9 +43,9 @@ async function renderChronology(isCurrent: () => boolean) { const d = await api(
     if (!isCurrent()) return;
     const types = Object.keys(d.summary.by_type || {}).sort(); const query = state.chronologyQuery.toLowerCase(); const events = d.events.filter((event: any) => (state.chronologyType === "all" || event.type === state.chronologyType) && (!query || `${event.title} ${event.description}`.toLowerCase().includes(query))); const groups = new Map(); events.forEach((event: any) => { const key = event.date ? event.date.slice(0, 7) : "no-date"; if (!groups.has(key))
     groups.set(key, []); groups.get(key).push(event); }); content.innerHTML = `<div class="content-inner">${pageHead("Career timeline", "Events recorded or derived from career imports up to the selected snapshot", `<button class="button" data-route="compare">Compare snapshots</button>`)}<div class="grid metrics">${metric("Events", num(d.summary.event_count), "up to the selected snapshot")}${metric("Exact dates", num(d.summary.exact), "source includes a date", "green")}${metric("Snapshot-based", num(d.summary.snapshot_based), "detected between snapshots", "blue")}${metric("Estimated", num(d.summary.estimated), "clearly labelled", "amber")}</div>${careerFeedMarkup(d.saveCareerFeed)}<div class="filter-row"><input id="chronologyQuery" class="filter-input" value="${esc(state.chronologyQuery)}" placeholder="Search timeline…"><select id="chronologyType" class="filter-select"><option value="all">All events</option>${types.map((type: any) => `<option value="${esc(type)}" ${type === state.chronologyType ? "selected" : ""}>${esc(type)} (${num(d.summary.by_type[type])})</option>`).join("")}</select><span class="chip">${num(events.length)} visible</span></div>${events.length ? `<div class="career-chronology">${[...groups.entries()].map(([month, monthEvents]: any) => `<section class="chronology-month"><header><h2>${month === "no-date" ? "No date" : new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" }).format(new Date(`${month}-15T12:00:00`))}</h2><span>${num(monthEvents.length)} events</span></header><div class="chronology-line">${monthEvents.map((event: any) => `<article class="chronology-event type-${esc(event.type)} importance-${num(event.importance)}"><div class="chronology-marker">${chronologyIcon(event.type)}</div><div class="chronology-card card"><div class="chronology-meta"><time>${dateText(event.date)}</time>${statusBadge(event.type)}${event.precision === "estimated" ? statusBadge("estimated", "warn") : event.precision === "snapshot" ? statusBadge("Snapshot", "") : event.precision === "manual" ? statusBadge("manual", "good") : statusBadge("exact", "good")}</div><h3>${esc(event.title)}</h3><p>${esc(event.description)}</p><footer><span class="source-note">Source: ${esc(event.source)}</span>${chronologyEntityLink(event)}</footer></div></article>`).join("")}</div></section>`).join("")}</div>` : emptyState("No matching events", "Adjust the filters or search term.")}</div>`; const q = $("#chronologyQuery", content), type = $("#chronologyType", content); q.oninput = () => { state.chronologyQuery = q.value; void render(false); }; type.onchange = () => { state.chronologyType = type.value; void render(false); }; }
-async function renderSnapshots(isCurrent: () => boolean) { const coverage = await api(`/api/snapshots/${state.snapshotId}/coverage`);
+async function renderSnapshots(isCurrent: () => boolean) { const careerId = Number(state.careerId), snapshotId = Number(state.snapshotId); const coverage = await api(`/api/snapshots/${snapshotId}/coverage`);
     if (!isCurrent()) return;
-    content.innerHTML = `<div class="content-inner">${pageHead("Snapshot timeline", "Immutable career states", `<button class="button primary" data-route="compare">Compare snapshots</button>`)}<div class="grid split-65"><section class="card"><header class="card-header"><h2>Career history</h2></header><div class="card-body timeline">${state.snapshots.slice().sort((a: any, b: any) => a.import_sequence - b.import_sequence).map((s: any) => `<div class="timeline-item ${Number(s.id) === Number(state.snapshotId) ? "current" : ""}"><h3><button class="entity-link" data-snapshot="${s.id}">${dateText(s.career_date)}</button></h3><p>Season ${Number(s.season_index) + 1} · Sequence ${num(s.import_sequence)} · ${esc(s.exporter_version || "")}</p></div>`).join("")}</div></section><aside class="grid"><section class="card pad"><h3 class="card-title">Data coverage for the selected snapshot</h3><div class="grid coverage-grid">${Object.entries(coverage.counts).map(([k, v]: any) => `<div class="coverage-card card"><strong>${num(v)}</strong><small>${esc(k.replaceAll("_", " "))}</small></div>`).join("")}</div></section><section class="card"><header class="card-header"><h2>Imported files</h2></header>${table([{ label: "File" }, { label: "Rows", cls: "num" }, { label: "Size", cls: "num" }, { label: "Status" }], coverage.files.map((f: any) => `<tr><td class="mono">${esc(f.file_name)}</td><td class="num">${num(f.row_count)}</td><td class="num">${compact(f.byte_size)}B</td><td>${statusBadge(f.status || "–", f.status === "ok" ? "good" : "")}</td></tr>`))}</section></aside></div></div>`; const panel = content.querySelector(".coverage-grid")?.parentElement; panel?.insertAdjacentHTML("beforeend", snapshotMatchEvidenceMarkup(coverage.matchEvidence || [])); }
+    content.innerHTML = `<div class="content-inner">${pageHead("Snapshot timeline", "Immutable career states", `<button class="button primary" data-route="compare">Compare snapshots</button>`)}<div class="grid split-65"><section class="card"><header class="card-header"><h2>Career history</h2></header><div class="card-body timeline">${state.snapshots.slice().sort((a: any, b: any) => a.import_sequence - b.import_sequence).map((s: any) => `<div class="timeline-item ${Number(s.id) === Number(state.snapshotId) ? "current" : ""}"><h3><button class="entity-link" data-snapshot="${s.id}">${dateText(s.career_date)}</button></h3><p>Season ${Number(s.season_index) + 1} · Sequence ${num(s.import_sequence)} · ${esc(s.exporter_version || "")}</p></div>`).join("")}</div></section><aside class="grid"><section class="card pad"><h3 class="card-title">Data coverage for the selected snapshot</h3><div class="grid coverage-grid">${Object.entries(coverage.counts).map(([k, v]: any) => `<div class="coverage-card card"><strong>${num(v)}</strong><small>${esc(k.replaceAll("_", " "))}</small></div>`).join("")}</div></section><section class="card"><header class="card-header"><h2>Imported files</h2></header>${table([{ label: "File" }, { label: "Rows", cls: "num" }, { label: "Size", cls: "num" }, { label: "Status" }], coverage.files.map((f: any) => `<tr><td class="mono">${esc(f.file_name)}</td><td class="num">${num(f.row_count)}</td><td class="num">${compact(f.byte_size)}B</td><td>${statusBadge(f.status || "–", f.status === "ok" ? "good" : "")}</td></tr>`))}</section></aside></div></div>`; const panel = content.querySelector(".coverage-grid")?.parentElement; panel?.insertAdjacentHTML("beforeend", snapshotMatchEvidenceMarkup(coverage.matchEvidence || [])); if (panel) bindSnapshotCoverageAudit(panel, isCurrent, careerId, snapshotId); }
 async function renderImports(isCurrent: () => boolean) {
     const [rows, clock] = await Promise.all([
         api<JsonRecord[]>("/api/imports"),
@@ -69,4 +69,74 @@ function snapshotMatchEvidenceMarkup(rows: any[]) {
     rows.forEach((row: any) => { if (row.evidence.state in counts) counts[row.evidence.state as keyof typeof counts]++; });
     const items = rows.map((row: any) => `<details class="data-note"><summary>${dateText(row.date)} · ${matchLink(row.fixtureId, `${esc(row.homeTeamName)} × ${esc(row.awayTeamName)}`)} · ${statusBadge(row.evidence.state, row.evidence.state === "complete" ? "good" : "warn")}</summary>${matchEvidenceMarkup(row.evidence)}</details>`).join("");
     return `<div class="data-note"><h4>MatchStats by fixture and indicator</h4><p>${num(counts.complete)} complete · ${num(counts.partial)} partial · ${num(counts.unlinked)} unlinked · ${num(counts.absent)} absent. Coverage is limited to the selected snapshot and its eligible imports.</p>${items || "No completed managed fixtures in this snapshot."}</div>`;
+}
+
+const snapshotAuditLabels = {
+    run: ["Conferir cobertura entre telas", "Check coverage across views", "Comprobar cobertura entre vistas"],
+    loading: ["Conferindo Partida, Comissão, Rotação e Relatórios…", "Checking Match, Commission, Rotation and Reports…", "Comprobando Partido, Comisión, Rotación e Informes…"],
+    aligned: ["Amostras comparáveis coincidem", "Comparable samples agree", "Las muestras comparables coinciden"],
+    empty: ["Nenhuma partida concluída no recorte", "No completed fixtures at this cutoff", "No hay partidos completados en este corte"],
+    differences: ["Diferenças de amostra ou valor", "Sample or value differences", "Diferencias de muestra o valor"],
+    scope: ["Export completo não garante todos os campos. Zero registrado e ausência são distintos; cada indicador mantém seu denominador. O JSON inclui fontes, fixtures e denominadores mensais.", "A complete export does not guarantee every field. Recorded zero and missing data differ; each indicator keeps its denominator. JSON includes sources, fixtures and monthly denominators.", "Una exportación completa no garantiza todos los campos. Cero registrado y ausencia son distintos; cada indicador conserva su denominador. El JSON incluye fuentes, partidos y denominadores mensuales."],
+    metric: ["Indicador", "Indicator", "Indicador"],
+    coverage: ["Cobertura", "Coverage", "Cobertura"],
+    zeros: ["Zeros registrados", "Recorded zeros", "Ceros registrados"],
+    denominator: ["Denominador", "Denominator", "Denominador"],
+    download: ["Baixar conferência JSON", "Download coverage JSON", "Descargar cobertura JSON"],
+    error: ["Não foi possível conferir a cobertura", "Coverage check failed", "No se pudo comprobar la cobertura"],
+    cutoff: ["Resposta de outro corte descartada", "Response from another cutoff discarded", "Respuesta de otro corte descartada"],
+    disabled: ["Fonte opcional desligada", "Optional source disabled", "Fuente opcional desactivada"],
+    results: ["Resultados", "Results", "Resultados"],
+    unassigned: ["Exportações sem fixture identificada", "Exports without an identified fixture", "Exportaciones sin partido identificado"],
+    match: ["Partida", "Match", "Partido"], commission: ["Comissão", "Commission", "Comisión"],
+    rotation: ["Rotação", "Rotation", "Rotación"], temporal: ["Relatórios", "Reports", "Informes"],
+    complete: ["completos", "complete", "completos"], partial: ["parciais", "partial", "parciales"],
+    unlinked: ["sem vínculo", "unlinked", "sin vínculo"], absent: ["ausentes", "absent", "ausentes"],
+} as const;
+function snapshotAuditText(key: keyof typeof snapshotAuditLabels): string {
+    return snapshotAuditLabels[key][atlasLanguage() === "en-GB" ? 1 : atlasLanguage() === "es-ES" ? 2 : 0];
+}
+function snapshotCoverageAuditMarkup(audit: any): string {
+    const states = Object.entries(audit.evidenceStates).map(([key, value]) =>
+        `${num(value)} ${snapshotAuditText(key as keyof typeof snapshotAuditLabels)}`).join(" · ");
+    const consumers = Object.entries(audit.consumers).map(([name, consumer]: [string, any]) =>
+        `<details class="data-note"><summary>${snapshotAuditText(name as keyof typeof snapshotAuditLabels)} · ${num(consumer.fixtureIds.length)} fixtures</summary>` +
+        table([{label: snapshotAuditText("metric")}, {label: snapshotAuditText("coverage")},
+            {label: snapshotAuditText("zeros")}, {label: snapshotAuditText("denominator")}],
+            consumer.metrics.map((metric: any) => {
+                const field = metric.indicatorId.split(".").slice(1).join(".");
+                const label = detailedStatLabels[field] || field;
+                const source = metric.source === "save" ? "Save" : metric.source === "matchstats" ? "MatchStats" : metric.source === "appearances" ? snapshotAuditText("results") : metric.source;
+                return `<tr><td title="${esc(metric.indicatorId)}">${esc(label)} <small>${esc(source)}</small></td>` +
+                    `<td>${metric.eligibility === "disabled_by_flag" ? snapshotAuditText("disabled") : `${num(metric.coveredMatches)}/${num(metric.totalMatches)}`}</td><td>${num(metric.zeroMatches ?? metric.zeroFixtureIds?.length ?? 0)}</td>` +
+                    `<td>${num(metric.denominator.value)}${metric.denominator.kind === "passes" ? " passes" : " fixtures"}</td></tr>`;
+            })) + `</details>`).join("");
+    return `<p><strong>${snapshotAuditText(audit.status === "empty" ? "empty" : audit.differences.length ? "differences" : "aligned")}</strong> · ${num(audit.differences.length)}</p>` +
+        `<p>${dateText(audit.careerDate)} · Snapshot #${num(audit.snapshotId)} · ${num(audit.fixtureCount)} fixtures</p><p>${states}</p>` +
+        `<p>${snapshotAuditText("unassigned")}: ${num(audit.unassignedExports?.length ?? 0)}</p>` +
+        `<p class="chart-note">${snapshotAuditText("scope")}</p>${consumers}` +
+        (audit.differences.length ? `<details class="data-note"><summary>${snapshotAuditText("differences")}</summary><pre>${esc(JSON.stringify(audit.differences, null, 2))}</pre></details>` : "") +
+        `<button class="button" data-coverage-audit-download>${snapshotAuditText("download")}</button>`;
+}
+function bindSnapshotCoverageAudit(panel: Element, isCurrent: () => boolean, careerId: number, snapshotId: number) {
+    panel.insertAdjacentHTML("beforeend", `<div class="data-note"><button class="button" data-coverage-audit>${snapshotAuditText("run")}</button><div data-coverage-audit-result role="status"></div></div>`);
+    const button = panel.querySelector<HTMLButtonElement>("[data-coverage-audit]");
+    const output = panel.querySelector<HTMLElement>("[data-coverage-audit-result]");
+    if (!button || !output) return;
+    button.onclick = async () => {
+        button.disabled = true;
+        output.textContent = snapshotAuditText("loading");
+        try {
+            const audit = await api(`/api/careers/${careerId}/coverage-audit?snapshot_id=${snapshotId}`);
+            if (!isCurrent() || !output.isConnected) return;
+            if (Number(audit.careerId) !== careerId || Number(audit.snapshotId) !== snapshotId) throw new Error(snapshotAuditText("cutoff"));
+            output.innerHTML = snapshotCoverageAuditMarkup(audit);
+            const download = output.querySelector<HTMLButtonElement>("[data-coverage-audit-download]");
+            if (download) download.onclick = () => {
+                if (isCurrent() && output.isConnected) downloadText(`atlas-cobertura-${careerId}-snapshot-${snapshotId}.json`, JSON.stringify(audit, null, 2), "application/json;charset=utf-8");
+            };
+        } catch (error) {
+            if (isCurrent() && output.isConnected) output.innerHTML = `<p>${snapshotAuditText("error")}: ${esc(error.message)}</p>`;
+        } finally { button.disabled = false; }
+    };
 }

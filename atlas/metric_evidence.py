@@ -9,7 +9,10 @@ from __future__ import annotations
 import json
 from typing import Any, Iterable, Mapping
 
-from .fc26_save_comparison import SHOOTING_DEFENDING_FALLBACK_METRICS
+from .fc26_save_comparison import (
+    SHOOTING_DEFENDING_FALLBACK_METRICS, fixture_save_stat_sources,
+    save_shooting_defending_fallback_enabled,
+)
 from .fc26_save_possession import (
     PASS_METRICS, PASS_RATE_METRICS, SOURCE as POSSESSION_SOURCE,
     snapshot_save_passes, snapshot_save_possession,
@@ -105,9 +108,10 @@ def fixture_evidence(snapshot: Mapping[str, Any], fixture_id: int,
             })
         teams.append({"teamIndex": team.get("teamIndex"), "teamEaId": team.get("teamEaId"),
                       "indicators": indicators})
-    save_match = save_possession or save_passes
+    save_match = save_possession or save_passes or save_shooting_defending
     if save_match:
-        save_source = {key: save_match[key] for key in ("kind", "sourceSnapshotId", "mxifSha256")}
+        save_source = (save_match.get("source") or
+                       {key: save_match[key] for key in ("kind", "sourceSnapshotId", "mxifSha256")})
         passing_source = {**save_source, "readerRevision": save_passes["readerRevision"]} if save_passes else None
         teams_by_id = {team["teamEaId"]: team for team in teams}
         for index, side in enumerate(("home", "away")):
@@ -220,6 +224,7 @@ def snapshot_fixture_evidence(conn: Any, snapshot: Mapping[str, Any]) -> list[di
     result = []
     save_possession = snapshot_save_possession(conn, snapshot)
     save_passes = snapshot_save_passes(conn, snapshot)
+    include_fallback = save_shooting_defending_fallback_enabled()
     for item in by_fixture.values():
         candidate = item.pop("candidate")
         teams = item.pop("teams")
@@ -234,9 +239,13 @@ def snapshot_fixture_evidence(conn: Any, snapshot: Mapping[str, Any]) -> list[di
                         "teams": teams}
         else:
             detailed = None
+        # Use the same two-team availability gate as detailed_match_teams.
+        fallback = (fixture_save_stat_sources(conn, snapshot, item["fixtureId"], detailed)
+                    .get("saveShootingDefendingFallback")) if include_fallback else None
         item["evidence"] = fixture_evidence(snapshot, item["fixtureId"], detailed, candidate=candidate,
                                             event_date=item["date"],
                                             save_possession=save_possession.get(item["fixtureId"]),
-                                            save_passes=save_passes.get(item["fixtureId"]))
+                                            save_passes=save_passes.get(item["fixtureId"]),
+                                            save_shooting_defending=fallback)
         result.append(item)
     return result

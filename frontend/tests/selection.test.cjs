@@ -630,3 +630,59 @@ test("back and forward recover the report, match team, open appearance and point
     assert.equal(run("state.snapshotId"), 113);
     assert.equal(run("state.routeData.id"), 23);
 });
+
+
+function coverageAuditFixture() {
+    return {careerId:1,snapshotId:113,careerDate:"2026-04-13",fixtureCount:2,
+        evidenceStates:{complete:1,partial:0,unlinked:0,absent:1},differences:[],
+        consumers:{match:{fixtureIds:[4,5],metrics:[{indicatorId:"detail.shots",source:"matchstats",
+            coveredMatches:1,totalMatches:2,zeroFixtureIds:[4],denominator:{kind:"covered_fixtures",value:1}}]}}};
+}
+function coverageAuditHarness() {
+    const harness=app();
+    const download={};
+    const button={disabled:false};
+    const output={innerHTML:"",textContent:"",isConnected:true,querySelector:()=>download};
+    harness.page.insertAdjacentHTML=()=>{};
+    harness.page.querySelector=selector=>selector==="[data-coverage-audit]"?button:output;
+    harness.run('let auditIsCurrent=true; downloadText=(...args)=>globalThis.auditDownloaded=args; bindSnapshotCoverageAudit(content,()=>auditIsCurrent,1,113);');
+    return {...harness,button,output,download};
+}
+test("coverage audit is on demand, keeps its cutoff, zero sample and JSON download", async () => {
+    const h=coverageAuditHarness();
+    assert.equal(h.requests.length,0);
+    const pending=h.button.onclick();
+    assert.equal(h.button.disabled,true);
+    assert.equal(h.requests[0].path,"/api/careers/1/coverage-audit?snapshot_id=113");
+    h.requests[0].resolve(coverageAuditFixture());
+    await pending;
+    assert.equal(h.button.disabled,false);
+    assert.match(h.output.innerHTML,/Amostras comparáveis coincidem/);
+    assert.match(h.output.innerHTML,/<td>1\/2<\/td><td>1<\/td>/);
+    h.download.onclick();
+    const [file,content]=h.run('auditDownloaded');
+    assert.equal(file,"atlas-cobertura-1-snapshot-113.json");
+    assert.deepEqual(JSON.parse(content).consumers.match.metrics[0].zeroFixtureIds,[4]);
+});
+for (const failure of [false,true]) {
+    test(`coverage audit ignores a late ${failure?"error":"response"} after navigation`, async () => {
+        const h=coverageAuditHarness();
+        const pending=h.button.onclick();
+        h.run('auditIsCurrent=false; state.snapshotId=119;');
+        h.output.innerHTML="new view";
+        if(failure) h.requests[0].reject(new Error("late")); else h.requests[0].resolve(coverageAuditFixture());
+        await pending;
+        assert.equal(h.output.innerHTML,"new view");
+    });
+}
+test("coverage audit rejects another cutoff and allows retry after failure", async () => {
+    const h=coverageAuditHarness();
+    let pending=h.button.onclick();
+    h.requests[0].resolve({...coverageAuditFixture(),snapshotId:119});
+    await pending;
+    assert.match(h.output.innerHTML,/Resposta de outro corte descartada/);
+    pending=h.button.onclick();
+    h.requests[1].resolve(coverageAuditFixture());
+    await pending;
+    assert.match(h.output.innerHTML,/Amostras comparáveis coincidem/);
+});

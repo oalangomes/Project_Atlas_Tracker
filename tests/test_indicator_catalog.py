@@ -151,15 +151,14 @@ class IndicatorCatalogTests(unittest.TestCase):
         self.assertEqual(form["recent_rating"], 7.5)
         self.assertIn("minute-weighted", self.by_id["commission-player.recent_rating"]["formula"])
 
-    def test_snapshot_evidence_does_not_project_optional_saved_shooting(self):
-        # CAT-03: the lower-level builder supports it, but the snapshot caller
-        # does not pass this source. Keep the recorded limitation falsifiable.
+    def test_snapshot_evidence_projects_optional_saved_shooting(self):
+        # DAD-05 closes CAT-03; functional flag/cutoff tests cover the projection.
         from atlas.metric_evidence import fixture_evidence
         tree = ast.parse((ROOT / "atlas/metric_evidence.py").read_text(encoding="utf-8"))
         fn = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "snapshot_fixture_evidence")
         calls = [node for node in ast.walk(fn) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "fixture_evidence"]
         self.assertTrue(calls)
-        self.assertNotIn("save_shooting_defending", {kw.arg for call in calls for kw in call.keywords})
+        self.assertIn("save_shooting_defending", {kw.arg for call in calls for kw in call.keywords})
         save = {"kind": "fc26_save_mxif", "sourceSnapshotId": 1, "mxifSha256": "synthetic",
                 "homeTeamEaId": 10, "awayTeamEaId": 20, "homePct": 50, "awayPct": 50}
         stats = {"home": {"shots": 0}, "away": {"shots": 3}, "source": {"kind": "fc26_save_mxif"}}

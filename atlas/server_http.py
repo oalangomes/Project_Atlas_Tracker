@@ -435,6 +435,20 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         if match:
             self._json(self._dashboard(int(match.group(1))))
             return
+        match = re.fullmatch(r"/api/careers/(\d+)/coverage-audit", path)
+        if match:
+            if set(query) != {"snapshot_id"} or len(query["snapshot_id"]) != 1:
+                raise ValueError("Coverage audit requires exactly one explicit snapshot_id")
+            raw_snapshot_id = query["snapshot_id"][0]
+            if not re.fullmatch(r"[0-9]+", raw_snapshot_id):
+                raise ValueError("Coverage audit requires a positive integer snapshot_id")
+            snapshot_id = int(raw_snapshot_id)
+            if not 0 < snapshot_id <= 9223372036854775807:
+                raise ValueError("Coverage audit requires a positive snapshot_id")
+            from .coverage_audit import audit_career_coverage
+            with closing(sqlite3.connect(self.state.database.path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+                self._json(audit_career_coverage(conn, int(match.group(1)), snapshot_id), apply_presentation=False)
+            return
         match = re.fullmatch(r"/api/snapshots/(\d+)/coverage", path)
         if match:
             self._json(self._coverage(int(match.group(1))))

@@ -159,7 +159,9 @@ def _save_source(row: sqlite3.Row) -> dict[str, Any]:
 
 
 def _fallback_stats(saved: Mapping[str, Any], row: sqlite3.Row) -> dict[str, Any]:
-    result: dict[str, Any] = {"source": _save_source(row), "players": {}}
+    result: dict[str, Any] = {"source": _save_source(row), "players": {},
+                              "homeTeamEaId": row["home_team_ea_id"],
+                              "awayTeamEaId": row["away_team_ea_id"]}
     for side in ("home", "away"):
         team = saved[side]["team"]
         players = saved[side]["players"]
