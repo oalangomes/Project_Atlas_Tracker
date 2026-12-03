@@ -10,13 +10,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sqlite3
+import sys
 from collections import Counter
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
-from atlas.commission import (REPORT_VERSION, _briefing_facts, _deterministic_report_summary,
+from atlas.commission import (PLAYER_REPORT_MODES, REPORT_VERSION, _briefing_facts, _deterministic_report_summary,
                               _report_cache_eligible,
                               _report_recommendation_target_conflict, _validate_report_item)
 from atlas.commission_prompt_policy import claim_signature, is_generic_claim
@@ -24,6 +26,8 @@ from atlas.commission_prompt_policy import claim_signature, is_generic_claim
 
 _SECTIONS = ("observations", "recommendations", "strengths",
              "development_areas", "training_suggestions")
+_QUALITY_MODES = PLAYER_REPORT_MODES | {"match", "match_player", "next_match", "team_identity"}
+_QUALITY_VERDICTS = {"adds_context", "repeats_data", "generic", "unsupported", "requires_review"}
 
 # Persisted v37 evidence, explicitly pinned by report hash. Reprocessing cache
 # entries does not silently replace the sample.
@@ -249,18 +253,170 @@ def audit_cache_eligibility(db_path: Path, career_id: int | None = None,
         con.close()
 
 
+def _json_sha256(value: Any) -> str:
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def review_saved_claims(payload: dict[str, Any], reviews: dict[str, Any]) -> dict[str, Any]:
+    """Keep rule validation, specificity and the recorded qualitative review separate."""
+    facts, report = payload.get("fact_catalog"), payload.get("report")
+    if (not isinstance(facts, list) or not isinstance(report, dict)
+            or any(not isinstance(f, dict) or not isinstance(f.get("id"), str) or "value" not in f for f in facts)):
+        return {"status": "invalid_report_structure", "claims": []}
+    facts_by_id = {f["id"]: f for f in facts}
+    if len(facts_by_id) != len(facts):
+        return {"status": "duplicate_fact_ids", "claims": []}
+    match = facts_by_id.get("match", {}).get("value")
+    context = {"mode": payload.get("mode"), "facts": facts,
+               "managed_team": match.get(match.get("managed_team_side")) if isinstance(match, dict) else None}
+    entries = [("summary", 0, report.get("summary"))]
+    for section in _SECTIONS:
+        items = report.get(section) or []
+        if not isinstance(items, list):
+            return {"status": "invalid_report_structure", "claims": []}
+        entries.extend((section, index, item) for index, item in enumerate(items))
+    claims, seen, deterministic = [], set(), 0
+    counts: Counter[str] = Counter()
+    for section, index, item in entries:
+        if item is None:
+            continue
+        if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+            return {"status": "invalid_report_structure", "claims": []}
+        if item.get("model_generated") is False:
+            deterministic += 1
+            continue
+        digest = _json_sha256({"section": section, "index": index, "claim": item})
+        reasons: list[str] = []
+        try:
+            supported = _validate_report_item(context, payload.get("mode"), deepcopy(item),
+                                               set(facts_by_id), section, reasons)
+        except (TypeError, ValueError, AttributeError, KeyError):
+            supported = False
+            reasons.append("invalid_claim_or_fact_structure")
+        refs = item.get("fact_refs")
+        refs = refs if isinstance(refs, list) else []
+        signature = claim_signature(item["text"])
+        duplicate = signature in seen
+        seen.add(signature)
+        qualitative = deepcopy(reviews.get(digest))
+        counts["supported" if supported else "rejected"] += 1
+        counts["reviewed" if qualitative else "pending_review"] += 1
+        claims.append({"sha256": digest, "section": section, "index": index,
+                       "text": item["text"], "kind": item.get("kind"),
+                       "rule_validation": {"accepted": bool(supported), "reasons": reasons},
+                       "specificity": {"generic": is_generic_claim(item["text"], section), "duplicate": duplicate},
+                       "references": [{"id": ref, "value_sha256": _json_sha256(facts_by_id[ref]["value"])
+                                       if isinstance(ref, str) and ref in facts_by_id else None} for ref in refs],
+                       "qualitative_review": qualitative})
+    unmatched = sorted(set(reviews) - {claim["sha256"] for claim in claims})
+    return {"status": "unmatched_review_hashes" if unmatched else "reviewed" if not counts["pending_review"] else "pending_review",
+            "counts": dict(counts), "deterministic_items": deterministic,
+            "unmatched_review_hashes": unmatched, "claims": claims}
+
+
+def audit_quality_sample(db_path: Path, manifest: dict[str, Any], career_id: int | None = None,
+                         *, immutable: bool = False) -> dict[str, Any]:
+    """Replay exact saved payloads; missing or replaced cases never select a substitute."""
+    if not isinstance(manifest, dict) or manifest.get("version") != 1 or not isinstance(manifest.get("cases"), list):
+        raise ValueError("Quality sample requires version 1 and a cases list")
+    labels = set()
+    for case in manifest["cases"]:
+        if (not isinstance(case, dict) or not isinstance(case.get("case_id"), str)
+                or not case["case_id"] or case["case_id"] in labels
+                or not isinstance(case.get("mode"), str) or case["mode"] not in _QUALITY_MODES
+                or any(type(case.get(key)) is not int or case[key] < 1 for key in ("career_id", "snapshot_id"))
+                or any(not isinstance(case.get(key), str) or not case[key] for key in ("scope_key", "model", "source_hash"))
+                or not re.fullmatch(r"[0-9a-f]{64}", str(case.get("payload_sha256", "")))
+                or not isinstance(case.get("reviews", {}), dict)):
+            raise ValueError("Invalid or duplicate pinned quality case")
+        if career_id is not None and case["career_id"] != career_id:
+            raise ValueError("Pinned case belongs to a different career")
+        for digest, review in case.get("reviews", {}).items():
+            if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest) or not isinstance(review, dict)
+                    or review.get("verdict") not in _QUALITY_VERDICTS
+                    or not isinstance(review.get("rationale"), str) or not review["rationale"].strip()):
+                raise ValueError("Invalid qualitative review; require a claim hash, verdict and rationale")
+        labels.add(case["case_id"])
+    con = _open_read_only(db_path, immutable)
+    try:
+        con.execute("PRAGMA query_only=ON")
+        con.execute("BEGIN")
+        where, args = (" WHERE career_id=?", [career_id]) if career_id is not None else ("", [])
+        inventory: dict[str, Counter] = {mode: Counter() for mode in sorted(_QUALITY_MODES)}
+        digest, total = hashlib.sha256(), 0
+        exists = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='technical_commission_report_cache'").fetchone()
+        rows = con.execute("SELECT * FROM technical_commission_report_cache" + where
+                           + " ORDER BY career_id,snapshot_id,mode,scope_key,rowid", args) if exists else []
+        for row in rows:
+            digest.update(json.dumps(tuple(row), ensure_ascii=False, default=str).encode("utf-8") + b"\n")
+            total += 1
+            counts = inventory.setdefault(row["mode"], Counter())
+            counts["total"] += 1
+            try:
+                payload = json.loads(row["payload_json"])
+            except (ValueError, TypeError):
+                payload = None
+            if isinstance(payload, dict) and payload.get("report_version") == REPORT_VERSION:
+                counts["current_version"] += 1
+        cases = []
+        for case in manifest["cases"]:
+            info = {key: case[key] for key in ("case_id", "career_id", "snapshot_id", "mode", "scope_key", "model", "source_hash", "payload_sha256")}
+            info["tags"] = case.get("tags", [])
+            rows = con.execute("""SELECT payload_json FROM technical_commission_report_cache
+                WHERE career_id=? AND snapshot_id=? AND mode=? AND scope_key=? AND model=? AND source_hash=?""",
+                tuple(case[key] for key in ("career_id", "snapshot_id", "mode", "scope_key", "model", "source_hash"))).fetchall() if exists else []
+            if len(rows) != 1:
+                cases.append({**info, "status": "pinned_report_missing" if not rows else "ambiguous_pinned_report"})
+                continue
+            raw = rows[0]["payload_json"]
+            if not isinstance(raw, str):
+                cases.append({**info, "status": "invalid_payload"})
+                continue
+            actual = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+            if actual != case["payload_sha256"]:
+                cases.append({**info, "status": "payload_changed", "actual_payload_sha256": actual})
+                continue
+            try:
+                payload = json.loads(raw)
+            except (TypeError, ValueError):
+                payload = None
+            if not isinstance(payload, dict) or payload.get("mode") != case["mode"]:
+                cases.append({**info, "status": "invalid_payload"})
+                continue
+            eligible = _report_cache_eligible(raw, ":coach:" in case["scope_key"], expected_mode=case["mode"])
+            reviewed = review_saved_claims(payload, case.get("reviews", {}))
+            cases.append({**info, "report_version": payload.get("report_version"), "cache_eligible": eligible,
+                          **reviewed})
+            if payload.get("report_version") == REPORT_VERSION:
+                inventory[case["mode"]]["matched_current_cases"] += 1
+        return {"version": 1, "report_version": REPORT_VERSION, "sample_sha256": _json_sha256(manifest),
+                "reviewer": manifest.get("reviewer"), "scanned_rows": total, "scanned_rows_sha256": digest.hexdigest(),
+                "inventory_by_mode": {mode: dict(counts) for mode, counts in inventory.items()}, "cases": cases,
+                "missing_current_sample_modes": sorted(mode for mode in _QUALITY_MODES if not inventory[mode]["matched_current_cases"]),
+                "caveat": "Rule validation is not sporting quality. Qualitative verdicts are recorded reviews, not automatic scores. "
+                          "No provider calls, cache writes, replacement samples or replay authorization."}
+    finally:
+        con.close()
+
+
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", type=Path, required=True, help="SQLite file (opened read-only)")
     parser.add_argument("--career-id", type=int, default=None)
     parser.add_argument("--limit", type=int, default=5000)
-    parser.add_argument("--plymouth-sample", action="store_true", help="Replay the pinned Plymouth v37 sample.")
-    parser.add_argument("--cache-eligibility", action="store_true", help="Audit the current cache reuse gate without replay or generation.")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--plymouth-sample", action="store_true", help="Replay the pinned Plymouth v37 sample.")
+    selection.add_argument("--cache-eligibility", action="store_true", help="Audit the current cache reuse gate without replay or generation.")
+    selection.add_argument("--quality-sample", type=Path, help="Review a fixed JSON sample with exact payload hashes; --limit does not apply.")
     parser.add_argument("--immutable", action="store_true", help="Open a checkpointed database with no WAL writes.")
     args = parser.parse_args()
-    if args.plymouth_sample and args.cache_eligibility:
-        parser.error("Choose either --plymouth-sample or --cache-eligibility")
-    if args.cache_eligibility:
+    if args.quality_sample:
+        result = audit_quality_sample(args.db, json.loads(args.quality_sample.read_text(encoding="utf-8")),
+                                      args.career_id, immutable=args.immutable)
+    elif args.cache_eligibility:
         result = audit_cache_eligibility(args.db, args.career_id, max(1, args.limit), immutable=args.immutable)
     elif args.plymouth_sample:
         from contextlib import closing
