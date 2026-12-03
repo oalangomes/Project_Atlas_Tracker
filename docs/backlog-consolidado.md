@@ -28,7 +28,7 @@ O objetivo é acompanhar a carreira com dados automáticos, explicar partidas e 
 
 Cada item abaixo representa a **diferença restante**, não toda a funcionalidade. O responsável indicado é o componente que deve conduzir o trabalho, sem atribuição presumida a uma pessoa. Não há prazo ou estimativa de horas: dependem da medição e do tamanho efetivo do corte.
 
-**Fila consolidada: 28 itens em nove frentes** — oito planejados, 13 de homologação e sete de pesquisa condicionada. São dois P0, 13 P1, 10 P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
+**Fila consolidada: 28 itens em nove frentes** — sete planejados, 14 de homologação e sete de pesquisa condicionada. São dois P0, 13 P1, 10 P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
 
 ## Base da revisão e limites
 
@@ -208,7 +208,7 @@ PERF-02 mantém geração pendente e PERF-05 registra o gargalo medido de Rotaç
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |
 | OPS-02 · P1 · Homologar | Verificar restauração e isolamento operacional com importação concorrente e reset. **Workspaces/SQLite/operação**. | Backup consistente e writer guard existentes; ambiente descartável. | Workspace correto, cópia com WAL consistente, restore, reset e falha de importação em cópia. Preservar origem/arquivos e confirmar integridade. Não usar banco ativo como bancada nem tratar reset como limpeza de performance. |
-| OPS-03 · P1 · Planejado | Alinhar versão distribuída, nome de arquivo, instalação e documentação do AutoCapture. **Distribuição/docs/exportador**. | EXT-01 para alegação operacional; atualização documental pode avançar antes. | O arquivo ainda se chama `FC26_AutoCapture_v1.1.1.lua`, mas seu cabeçalho e `VERSION` declaram 1.1.9; o MatchStats embutido declara 1.1.2. Conferir a cópia instalada e atualizar orientação/vínculos sem renomear o contrato por suposição. Esclarecer snapshot completo versus recibo pós-jogo; pacote/script existente não é instalação validada. |
+| OPS-03 · P1 · Homologar | Aplicar e conferir a atualização na instalação/sessão do Live Editor. **Distribuição/docs/exportador**. | [Inventário e operação entregues](exporter-operations.md); sessão encerrada para troca, EXT-01 para alegação operacional. | Inventário somente leitura com SHA, versões internas/incorporadas, log histórico separado e cinco regressões. Origem: AutoCapture 1.1.10, Snapshot 1.1.1, MatchStats independente 1.1.1/incorporado 1.1.2; nomes preservados e cabeçalho independente corrigido. Instalação real ainda em AutoCapture 1.1.9/Snapshot 1.1.0; FC26 aberto, arquivos preservados. Falta copiar em sessão encerrada, obter igualdade e conferir novo monitor; recibo não atualiza todos os fatos do snapshot. |
 
 ## Ordem de execução e dependências
 

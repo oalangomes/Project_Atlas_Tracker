@@ -190,11 +190,18 @@ You normally do not need to configure an export path. Tracker performs a complet
 
 ### `FC26_AutoCapture_v1.1.1.lua` — recommended
 
+The filename is retained for existing installations. The distributed monitor is
+**1.1.10**, with Snapshot **1.1.1** and MatchStats **1.1.2** embedded. The standalone
+Snapshot is **1.1.1** and standalone MatchStats **1.1.1**, also with their historical
+filenames retained. Use the [exporter inventory and update guide](docs/exporter-operations.md)
+to compare installed bytes and metadata without executing Lua. File equality and
+historical logs do not prove which version is currently loaded in the game.
+
 Run it once in the loaded Manager Career Hub **before entering a match**. It creates a full startup snapshot and arms detailed MatchStats capture. On return to the Hub after a normally played match, AutoCapture publishes a small result receipt using the completed fixture already observed by the monitor and rearms MatchStats for the next game. Keep Atlas open so its watcher can pair the receipt and MatchStats automatically using the exact fixture key, capture ID, career fingerprint and score. The result and detailed stats appear on the live match screens when both artifacts have been verified.
 
 Check `auto_capture_monitor.csv` for `hub_result_ready` and `matchstats_armed` with `reason=post_match_hub_rearm`. If a receipt cannot be verified, the MatchStats package remains pending until a paired full snapshot provides a confirmed fixture. Standalone exports without an ID still use roster and score evidence.
 
-A Hub receipt updates match results and details. Other career data keeps the date of the last full snapshot. Run AutoCapture again in the stable Hub or use `FC26_Snapshot_v1.1.0.lua` when you want a full career refresh. The original snapshot remains immutable, and the next full snapshot with the same confirmed result takes over as the source.
+A Hub receipt updates match results and details. Other career data keeps the date of the last full snapshot. Use `FC26_Snapshot_v1.1.0.lua` in the stable Hub for a full career refresh. Rerunning the same active AutoCapture version without a newly completed match may reuse the monitor without creating another snapshot; verify `snapshot_created` after a rerun. The original snapshot remains immutable, and the next full snapshot with the same confirmed result takes over as the source.
 
 Starting AutoCapture near the end of a match can miss the match-start and final-candidate events. A later career snapshot can still contain the score, player ratings, and minutes, but it cannot reconstruct the detailed MatchStats package for that match.
 

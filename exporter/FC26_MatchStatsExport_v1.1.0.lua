@@ -1,4 +1,4 @@
--- FC26 MatchStatsExport v1.1.0
+-- FC26 MatchStatsExport v1.1.1
 -- Production community exporter for Project Atlas Tracker.
 -- Run once in a loaded Manager Career Hub before a normally played match.
 -- The exporter is read-only and writes only the canonical Tracker match package
