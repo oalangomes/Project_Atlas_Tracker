@@ -176,15 +176,19 @@ class ManualDataService:
             if not career:
                 raise ValueError("Career not found.")
             recent_players = [dict(row) for row in conn.execute(
+                # Rank keys using the covering snapshot/player index. Fetch display
+                # fields only for the latest observation, not every historical row.
                 """WITH ranked AS (
-                       SELECT p.ea_player_id,p.display_name,p.primary_position,p.team_name,p.overall,
+                       SELECT p.snapshot_id,p.ea_player_id,
                               ROW_NUMBER() OVER (PARTITION BY p.ea_player_id ORDER BY s.import_sequence DESC) rn
                        FROM player_states p JOIN snapshots s ON s.id=p.snapshot_id
                        WHERE s.career_id=?
                    )
-                   SELECT ea_player_id,display_name,primary_position,team_name,overall
-                   FROM ranked WHERE rn=1
-                   ORDER BY display_name LIMIT 250""",
+                   SELECT p.ea_player_id,p.display_name,p.primary_position,p.team_name,p.overall
+                   FROM ranked r JOIN player_states p
+                     ON p.snapshot_id=r.snapshot_id AND p.ea_player_id=r.ea_player_id
+                   WHERE r.rn=1
+                   ORDER BY p.display_name LIMIT 250""",
                 (career_id,),
             ).fetchall()]
             teams = [dict(row) for row in conn.execute(

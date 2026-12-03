@@ -418,3 +418,61 @@ O ganho foi entregue, mas a meta de **4 s** de Rotação continua não atingida.
 PERF-05 permanece na fila para o custo restante de consulta/apresentação,
 mantendo a mesma exigência de paridade. Não declarar o item encerrado nem
 ampliar cache sem a invalidação de PERF-04.
+
+## PERF-03 — movimentos e referências administrativas
+
+A conferência real de UX-03 reproduziu as esperas em 03/12/2026 na cópia
+isolada, corte 120, carreira 1, backend `6f6ce6e`, PID 27876. Não houve nova
+requisição enquanto a anterior estava pendente. Resultados do coletor:
+
+| Jornada | Primeiro DOM / completo | GET / payload |
+| --- | ---: | --- |
+| Transferências | 110.028,0 ms | 110.015,3 ms; HTTP 200; 632.907 bytes |
+| Empréstimos | 57.146,2 ms | 56.825,0 ms; HTTP 200; 1.536.309 bytes |
+| Dados históricos | 184.330,2 ms | Esta rota administrativa é excluída do registro de requests do coletor; não atribuir esse DOM a um GET medido |
+
+Transferências mostrou 13 entradas e três saídas do clube; Empréstimos, três
+entradas, cinco saídas e 1.775 observações importadas globais. Console sem erros,
+`ready` e `hidden=false`. São amostras de primeira visita em processo já usado,
+sem controle do cache do sistema; não são percentis ou prova de regressão entre
+versões. Artefato: `isolated/ux03-browser-before-reference-fix.json`.
+
+O painel histórico chamou `ManualDataService.references`. A consulta antiga
+ranqueava nome, posição, clube e GER de todas as observações antes de escolher
+a mais recente de cada ID. O plano real usava `idx_player_states_team` e
+precisava ler a tabela histórica. A consulta ajustada ranqueia apenas
+`snapshot_id` e ID EA pelo índice de cobertura existente e busca os campos de
+exibição somente depois de `rn=1`. Permanecem carreira, ordem cronológica,
+campos e limite de 250 nomes; inclui jogador que saiu do snapshot mais novo.
+Não cria índice, cache ou migração e não refaz o lote de movimentos anterior.
+Planos reais: `isolated/perf03-reference-query-plans.json`.
+
+Uma regressão integrada compara com a consulta anterior, usando mais de 250
+jogadores, nomes antigos que não devem ordenar a lista, jogador que saiu,
+snapshot de ID maior porém mais antigo e o mesmo ID EA em outra carreira.
+Passaram **389 testes Windows**, **383 Linux e seis skips esperados**.
+
+Na cópia real, três leituras diretas da função ajustada levaram 4,091 / 2,845 /
+2,632 s. JSON canônico idêntico: 73.183 bytes, 250 jogadores, 817 clubes,
+30 competições e 48 ligas. Três GETs completos de `/api/careers/1/manual-data`
+retornaram 200 em 3,540 / 3,251 / 3,345 s, 74.927 bytes e JSON canônico estável.
+O banco foi aberto em modo somente leitura no ensaio direto. Não foi guardado
+o corpo do GET antigo, portanto não se alega paridade integral antes/depois da
+carreira real; a equivalência com a consulta anterior foi executada na regressão.
+
+Após reinício gracioso apenas da cópia (PID 21476, `6f6ce6e` com este patch),
+Dados históricos ficou pronto no navegador em **3.478,0 ms**, seguido por
+reaberturas de 3.164,3 / 3.323,1 / 3.722,3 ms durante a troca de aba, abertura
+e cancelamento do formulário. Mesmo corte 120 e console sem erros. A diferença
+observada de 184,330 s para 3,478 s não isola efeito de cache, processo ou disco;
+o plano SQL e a paridade funcional sustentam o ajuste de leitura.
+
+Artefatos privados em `artifacts/perf01-2026-12-03/isolated/`:
+`perf03-references-after.json`, `perf03-references-payload.json`,
+`perf03-manual-api-after.json`, `perf03-manual-api-payload.json` e
+`ux03-browser-after-reference-fix.json`.
+
+PERF-03 permanece aberto para Transferências/Empréstimos e o restante do
+Histórico legado: perfil por etapa/SQL, recorte necessário aos consumidores,
+paridade dos resultados e repetições antes/depois. As duas consultas de
+movimentos não foram otimizadas por esta alteração nas referências.
