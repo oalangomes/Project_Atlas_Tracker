@@ -312,7 +312,57 @@ vezes e concentrou 3,113 s cumulativos; isso aponta uma hipótese de leitura e
 decodificação repetida de `last_match_players.csv`, ainda sem alteração de
 produção ou ganho alegado. Perfis completos e respostas estão em `isolated/`.
 
-PERF-01 continua aberto para primeira passagem após reinício isolado, repetição
-controlada, confirmação do estado anterior do corte e metas proporcionais à
-base. PERF-02 mantém seus cenários de um/vários cortes pendentes; estes tempos
-não substituem essa validação.
+### Primeira passagem após reinício isolado
+
+O PID 24156 foi encerrado pelo endpoint de shutdown e o mesmo servidor foi
+iniciado como PID 31324, checkout `2ce7e84`, sem mudar banco ou configuração.
+Uma aba nova, sem o cache de objetos da aba anterior, repetiu as oito jornadas.
+O bootstrap abriu Início no corte 127 antes da seleção explícita de 120.
+Portanto, “primeira passagem” significa primeira visita a cada jornada no
+processo novo, na sequência abaixo; não reinício de processo por rota nem
+cache frio do sistema operacional. A ordem difere da primeira matriz: Clube
+precedeu Elenco. Não atribuir a diferença entre amostras somente ao reinício.
+
+| Jornada no corte 120 | Primeiro DOM / completo (ms) | GET (ms) |
+| --- | ---: | ---: |
+| Início | 1.055,4 / 1.055,4 | 1.048,3 |
+| Clube | 2.745,2 / 2.745,2 | 2.713,4 |
+| Pré-jogo | 1.573,6 / 1.573,6 | 1.539,0 |
+| Partida | 2.112,9 / 2.112,9 | 1.969,8 |
+| Elenco | 1.345,0 / 1.923,8 | prévia 1.031,0; completo 1.907,2 |
+| Comparação: resultado | 762,3 / 762,4 | 697,8 |
+| Relatório temporal | 5.206,7 / 5.206,8 | 5.087,0 |
+| Rotação | 6.237,5 / 6.237,5 | 6.206,8 |
+
+Comparação: controles em 572,8 ms. Bootstrap do documento no corte 127:
+889,2 + 1.198,8 = 2.088,0 ms até primeiro DOM. Novamente, GETs 200, jornadas
+`ready`, página `hidden=false` e console sem erros. Payloads têm os mesmos
+tamanhos da matriz anterior. Arquivo baixado:
+`isolated/browser-eight-journeys-fresh-process.json`.
+
+Antes do reinício foram registrados 21.359 estados de dinâmica v12 e simulação
+mundial v6 (603 linhas de liga, 15.646 de jogador) no corte 120. Contagens,
+versões e metadados do registro mundial permaneceram iguais depois; isso não
+é hash de todo o banco. Evidência: `isolated/state-before-cold-process-120.json`.
+O Atlas principal continuou com watcher ativo. A cópia passou anteriormente no
+`PRAGMA quick_check`, em 615 s, e manteve os 126 snapshots do backup de 22,26 GB.
+
+### Metas para os próximos ajustes
+
+Metas locais, definidas após a base, para o mesmo corte, filtro, payload e
+ambiente com derivados persistidos: Início até 1,5 s; Elenco até 1,5 s para
+prévia e 3 s completo; Clube até 3 s na primeira consulta e 0,7 s com cache;
+Pré-jogo até 2 s e Partida até 2,5 s na rede; Comparação até 0,7 s nos
+controles e 1 s no resultado; Relatório temporal e Rotação até **4 s**.
+São objetivos de engenharia para três execuções consecutivas após cada ajuste,
+com payload canônico preservado, não SLA, percentis ou resultados já atingidos.
+Conservar a medição da montagem DOM; cache e rede continuam discriminados.
+
+PERF-01 entrega essa linha de base no recorte documentado. O custo dominante
+observado está nas consultas de Relatórios/Rotação, não na montagem DOM.
+PERF-05 acompanha a releitura de histórico de escalação identificada no perfil
+de Rotação, com paridade integral de resultado como gate. PERF-02 mantém
+separadamente os cenários de um/vários cortes de dinâmica pendentes; PERF-03
+mantém Histórico/Transferências/Empréstimos. Outros tamanhos de carreira,
+mídia populada e cache frio do sistema exigem novas medições quando pertinentes;
+nenhum desses cenários foi presumido por esta base.

@@ -42,6 +42,7 @@ O snapshot **126** é o corte da auditoria de comparação de 01/12; **113/119**
 
 | Capacidade existente | Evidência e alcance | O que continua na fila |
 | --- | --- | --- |
+| PERF-01 · Linha de base das oito jornadas | [Matriz de navegador, primeira passagem após reinício e metas de 03/12](atlas-read-performance.md#oito-jornadas-no-navegador--03122026). Carreira 1, corte 120, cópia consistente de 22,26 GB; Início, Elenco, Clube, Pré-jogo, Partida, Comparação, Relatórios e Rotação com DOM, frame, rede/cache e payload discriminados. Repetições reais e calibração SQL separada. | Derivados já persistidos, sem mídia populada, cache do sistema sem controle e reinício por sequência, não por rota. PERF-02 cobre geração pendente; PERF-03 cobre jornadas legadas; PERF-05 trata o gargalo de histórico da Rotação medido. Metas locais não são SLA nem ganhos implementados. |
 | EXT-02 · Diagnóstico de capturas | [Contrato e aceite real de 03/12](plano-evolucao-2026-11-10/p03-contrato-evidencias.md#diagnóstico-de-capturas--ext-02). Consulta sob demanda em Importações e JSON baixado: carreira 1, corte 127, 69 fixtures (63 completas, uma parcial e cinco ausentes), quatro pacotes sem carreira, um substituído. Cobertura histórica separada da operação atual; placar, registros com minutos/nota e valores disponíveis conservam sua fonte. Duas revarreduras reais na cópia mantiveram os vínculos, sem notificações novas. 377 testes Windows, 371 Linux + seis skips, 46 frontend e build/paridade aprovados. | Cinco ausências e uma parcial continuam explícitas; não foram gerados detalhes faltantes. EXT-01/03 e DAD-02 mantêm os próprios gates. Reinício normal preservou configuração, watcher e snapshots; não equivale a novos ciclos nativos no FC26. |
 | DAD-01 · Catálogo de indicadores e fontes | [Contrato e homologação de 02/12](indicator-catalog.md); [matriz gerada](indicator-catalog-matrix.md). Commit `39c8b96`: [frontend #29](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586996) e [backend #33](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586975) com sucesso. 13 regressões novas; Windows 312 aprovados, Linux 306 + seis skips esperados, frontend 28. Campos, fórmulas, unidades, universos, cortes e consumidores com registros existentes reutilizados. | DAD-06 homologou a separação visual; DAD-03 corrigiu famílias posicionais; DAD-05 conferiu cobertura real no corte 127. Catálogo v4 com 483 definições e 14 consumidores reconferidos. Não prova presença de valores em outras carreiras nem calibração de modelos. |
 | DAD-06 · Proveniência dos atributos na Comparação | [Contrato, CI e homologação visual de 02/12](player-comparison.md). Atributos atuais usam somente `player_states.raw_json`; `growthAttributes` mantém referência separada. No corte 127, Oseni/Pepple exibem finalização atual 67/70 e referência 62/64. Avisos de separação, ausência e data-base desconhecida conferidos na janela real. | UX-01/02 ampliam jornadas e idiomas; a referência não preenche atributos atuais nem comprova sua data-base. |
@@ -145,18 +146,19 @@ de mídia e ausência da configuração de provedor. A validação não é um te
 abertura da aplicação. A instância isolada usa a porta 8876; a origem continuou
 na 8765, com watcher ativo e hashes de configuração preservados.
 
-**Matriz de PERF-01 em 03/12:** oito jornadas conferidas no navegador, com duas
+**Entrega de PERF-01 em 03/12:** oito jornadas conferidas no navegador, com duas
 passagens e JSON baixado, no corte efetivo **120** (29/03, opção `#2`). Elenco:
 prévia em 1,210 s e conclusão em 5,135 s; Relatórios em 6,995 s e Rotação em
 10,585 s na primeira passagem. Repetições distinguem rede de memória do
 frontend. [Tabela, calibração SQL e limites](atlas-read-performance.md#oito-jornadas-no-navegador--03122026).
-Processo já existente, estados persistidos e mídia vazia: primeira abertura
-após reinício e cenários de geração permanecem separados, sem alegação de
-baseline fria ou otimização concluída.
+Uma terceira passagem após reinício isolado confirmou as oito jornadas com
+estados persistidos e mídia vazia; cache do sistema sem controle, sequência
+documentada e metas locais definidas. O item saiu da fila nesse recorte;
+PERF-02 mantém geração pendente e PERF-05 registra o gargalo medido de Rotação.
 
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |
-| PERF-01 · P1 · Planejado | Atualizar a linha de base das jornadas atuais. **API/frontend**. | Identificar checkout, workspace e corte da medição; base isolada se houver geração de estados. | Medir primeiro dado esportivo e conclusão em abertura fria e aquecida de Início, Elenco, Clube, Pré-jogo, Partida, Comparação, Relatórios e Rotação. Registrar SQL, payload, mídia e renderização separadamente quando úteis; repetir e comparar resultados, sem inventar percentis de logs que só retêm requisições lentas. Definir metas após a base. |
+| PERF-05 · P1 · Planejado | Reduzir a releitura e decodificação de histórico de escalação em Rotação. **Consultas/escalação**. | Linha de base PERF-01 entregue; reutilizar `match_lineup_phases`, sem ampliar cache entre requisições ou alterar evidência esportiva. | Perfil no corte 120: 100 chamadas a `history_at`, 3,113 s cumulativos. Evitar carregar times não participantes, mantendo guarda de fixture, corte, XI e registro novo do rival. Comparar JSON integral de Rotação e Partida antes/depois, três amostras e interface real; meta local de Rotação 4 s. |
 | PERF-02 · P1 · Planejado | Medir e reduzir a espera com vários snapshots de dinâmica/simulação pendentes. **Dinâmica/simulação/UI**. | PERF-01; preservar dependência do snapshot anterior e sementes. | Cenários de um e vários cortes pendentes em cópia isolada; a prévia mantém consulta/filtro e recuperação de erro. Medir tempo até lista e completo; qualquer mudança conserva os resultados históricos. Não confundir 14,097 s do ensaio antigo com tempo atual. |
 | PERF-03 · P1 · Planejado | Reavaliar Histórico legado, Transferências e Empréstimos após as otimizações existentes. **Consultas de histórico/gestão**. | PERF-01; guardas de navegação já existem. | Reproduzir no corte controlado, localizar SQL/CPU/I/O dominante e comparar JSON antes/depois. A observação antiga de 115,7 s não é regressão atual comprovada. Evitar refazer o lote de movimentos já implementado. |
 | PERF-04 · P2 · Pesquisa condicionada | Definir invalidação antes de ampliar cache entre requisições ou reaproveitar derivados. **Dados/simulação/cache**. | PERF-01 demonstrar benefício; ARM-02 para deduplicação. | Chave inclui entradas, configuração, versão e dependência temporal. Cobrir importação fora de ordem, correção de MatchStats e mudança de visibilidade. Auditar o risco documentado de simulação recalculada com dinâmica antiga; não presumir impacto funcional sem reproduzir. |
@@ -213,8 +215,8 @@ baseline fria ou otimização concluída.
 | Onda | Foco e itens | Saída / limite |
 | --- | --- | --- |
 | 0 · Confiança operacional | SEG-01 e EXT-01 como homologações específicas; OPS-03 alinha operação. | Evidência do cenário real ou gate nomeado como pendente. Não bloquear análise determinística já disponível por falta do jogo/provedor. |
-| 1 · Fechar o uso diário | PERF-01. Diagnóstico EXT-02, DAD-01/03/04/05/06 e OPS-01 entregues nos recortes registrados. | Catálogo/cobertura verificáveis, CI rastreável, linha de base e família posicional clara. Cada corte pode ser entregue independentemente quando não alterar contrato alheio. |
-| 2 · Homologações dirigidas e latência | UX-01/02, FUT-01/02, IA-01/02, EXT-03, PERF-02/03 e OPS-02. | Jornadas e amostras além dos recortes antigos; otimizações apenas onde a medição justificar. Casos com pênalti alimentam DAD-02. |
+| 1 · Fechar o uso diário | PERF-01, diagnóstico EXT-02, DAD-01/03/04/05/06 e OPS-01 entregues nos recortes registrados. | Catálogo/cobertura verificáveis, CI rastreável, linha de base e família posicional clara. Cada corte pode ser entregue independentemente quando não alterar contrato alheio. |
+| 2 · Homologações dirigidas e latência | UX-01/02, FUT-01/02, IA-01/02, EXT-03, PERF-02/03/05 e OPS-02. | Jornadas e amostras além dos recortes antigos; otimizações apenas onde a medição justificar. Casos com pênalti alimentam DAD-02. |
 | 3 · Expansão com evidência | FUT-03/04, EXT-04, UX-03, ARM-03; avaliar ARM-01 e PERF-04. | Gestão/história mais amplas e decisão medida sobre codec/cache. IA-03 e SEG-02 continuam sujeitos aos gates próprios. |
 | 4 · Pesquisa opcional | EXT-05/06/07 e ARM-02. | Primeiro um relatório de viabilidade/paridade; não há promessa de substituir Lua, capturar base ou comprimir produção. |
 
