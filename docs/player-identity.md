@@ -199,3 +199,34 @@ transição de temporada foi validada em fixture integrada, não em uma virada
 real do FC26 nesta sessão. Não se afirma recuperação de um evento que o jogo
 não exportou. Se empréstimos não estiverem registrados nos dois checkpoints,
 a mudança de clube mantém a origem derivada e não comprova preço ou motivo.
+
+### Ampliação para a Comparação — DAD-04
+
+A auditoria posterior encontrou um consumidor ainda fora da proteção: a
+Comparação consultava evolução e atuações somente por ID EA. Em fixture com
+um ocupante anterior de GER 40 e a pessoa atual de GER 70, publicava duas
+observações de evolução; o ganho de 30 pontos não pertencia à pessoa atual.
+
+`player_comparison` agora resolve as duas identidades em lote. O perfil aplica
+`identity.includes` antes de calcular deltas. As atuações carregadas de outro
+ocupante são excluídas pela identidade do snapshot, data da partida e
+compatibilidade dos campos de identidade disponíveis; a consulta de MatchStats
+reutiliza o filtro `identity` já existente em `detailed_player_matches`.
+`profile.identity` explica o limite. Não há alteração nos atributos atuais ou
+na referência de crescimento; suas fontes continuam separadas conforme DAD-06.
+A resolução também aceita bases reduzidas sem tabela opcional de jovens, sem
+inventar observações de academia.
+
+A regressão integrada inclui um MatchStats antigo com 99 gols e o registro
+atual com um: a Comparação conserva somente a atuação atual, uma observação
+para a nova pessoa e delta indisponível. Não transforma esse histórico em
+crescimento de um único jogador. A suíte completa passou **365 testes Windows**
+e **359 Linux + seis skips esperados**; o cenário ampliado de MatchStats também
+passou em execução dirigida.
+
+No corte real 127 foram identificados dois profissionais com ID reciclado:
+**Issa Mane (460005)** e **Alisson Bueno (460038)**. As consultas da Comparação
+foram executadas somente para leitura, com a mesma identidade do resolvedor.
+Issa mantém a primeira observação no snapshot 66, em 02/12/2025, e ganho de
+GER 59 → 61; o ocupante anterior não participa da evolução ou da amostra.
+Evidência: `artifacts/dad-final/comparison-and-catalog.json`.

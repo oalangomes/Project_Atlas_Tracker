@@ -80,8 +80,11 @@ def player_identities(conn: sqlite3.Connection, snapshot: Any,
     params = (snapshot["career_id"], json.dumps(ids), snapshot["import_sequence"],
               snapshot["import_sequence"], snapshot["id"])
     observations: dict[tuple[int, int], dict] = {}
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     for table, column, kind in (("player_states", "ea_player_id", "player"),
                                  ("youth_player_states", "player_ea_id", "youth")):
+        if table not in tables:
+            continue
         for row in conn.execute(
             f"""SELECT p.* FROM {table} p JOIN snapshots s ON s.id=p.snapshot_id
                 WHERE s.career_id=? AND p.{column} IN (SELECT value FROM json_each(?))

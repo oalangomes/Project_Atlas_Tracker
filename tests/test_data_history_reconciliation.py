@@ -10,6 +10,7 @@ from atlas.db import Database
 from atlas.manual_data import ManualDataService
 from atlas.player_attribute_reports import build_attribute_report
 from atlas.player_identity import player_identities
+from atlas.player_comparison import compare_players
 from atlas.server_queries import QueryApiMixin
 
 
@@ -95,6 +96,31 @@ class HistoryReconciliationTests(unittest.TestCase):
                 conn.execute("INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,team_ea_id,raw_json) VALUES(?,2,8,?,?,'{}')",(sid,name,club))
         with self.db.connect() as conn:
             self.assertEqual(self.api._snapshot_transfer_events(conn,1,1,player_id=8,as_of_sequence=2),[])
+
+    def test_comparison_does_not_inherit_previous_persons_evolution_or_carried_appearance(self):
+        with self.db.transaction() as conn:
+            conn.execute("INSERT INTO entities(id,career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id) VALUES(2,1,'player','8',2,4)")
+            for sid,name,overall in ((2,"Previous person",40),(4,"Current person",70)):
+                conn.execute("INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,team_ea_id,overall,potential,primary_position,raw_json) VALUES(?,2,8,?,10,?,80,'ST','{}')",(sid,name,overall))
+            conn.execute("INSERT INTO roster_states(snapshot_id,player_entity_id,team_entity_id,player_ea_id,team_ea_id,raw_json) VALUES(4,2,10,8,10,'{}')")
+            for fid,day,name in ((21,"2025-07-01","Previous person"),(22,"2026-06-28","Current person")):
+                conn.execute("INSERT INTO fixtures(id,career_id,fixture_key,home_team_ea_id,away_team_ea_id) VALUES(?,1,?,10,20)",(fid,str(fid)))
+                conn.execute("INSERT INTO fixture_observations(snapshot_id,fixture_id,fixture_key,date,is_completed,managed_team_involved,raw_json) VALUES(4,?,?,?,1,1,'{}')",(fid,str(fid),day))
+                conn.execute("INSERT INTO player_match_performances(snapshot_id,artificial_key,fixture_key,player_ea_id,display_name,date,minutes_played,rating,join_status,raw_json) VALUES(4,?,?,8,?,?,30,7,'joined_by_date','{\"managed_team_id\":10}')",(str(fid),str(fid),name,day))
+                sid=2 if fid==21 else 4
+                if sid==2:
+                    conn.execute("INSERT INTO fixture_observations(snapshot_id,fixture_id,fixture_key,date,is_completed,managed_team_involved,raw_json) VALUES(2,?,?,?,1,1,'{}')",(fid,str(fid),day))
+                conn.execute("INSERT INTO match_stat_exports(id,external_export_id,content_hash,career_id,fixture_id,snapshot_id,export_status,linkage_status,imported_at) VALUES(?,?,?,1,?,?,'complete_participant_export','linked','')",(fid,str(fid),str(fid),fid,sid))
+                conn.execute("INSERT INTO match_team_detailed_stats VALUES(?,0,10,'{}')",(fid,))
+                conn.execute("INSERT INTO match_player_detailed_stats(export_id,player_ea_id,team_index,stats_json) VALUES(?,8,0,?)",(fid,json.dumps({"minutes_played":30,"goals_derived":99 if fid==21 else 1})))
+        with self.db.connect() as conn:
+            snapshot=conn.execute("SELECT * FROM snapshots WHERE id=4").fetchone()
+            player=compare_players(conn,snapshot,8,7)["players"][0]
+        self.assertEqual(player["profile"]["evolution"]["observations"],1)
+        self.assertIsNone(player["profile"]["evolution"]["overallDelta"])
+        self.assertEqual([row["fixture_id"] for row in player["appearances"]],[22])
+        self.assertEqual(player["production"]["goals_derived"],{"total":1,"games":1})
+        self.assertEqual(player["detailGames"],1)
 
 
 if __name__ == "__main__":

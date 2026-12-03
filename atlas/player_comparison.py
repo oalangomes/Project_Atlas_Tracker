@@ -12,6 +12,7 @@ from .match_stats import detailed_player_matches
 from .positions import CANONICAL_POSITIONS, detailed_position_group, trusted_actual_position
 from .pre_match_selection import fixture_calendar_source
 from .player_attributes import recorded_attributes
+from .player_identity import compatible_player_record, player_identities
 from .server_utils import age_on_date, as_int, parse_raw
 
 OUTFIELD_METRICS = ("goals_derived", "assists", "npk_expected_goals", "expected_assists",
@@ -88,9 +89,11 @@ def _tables(conn: Any) -> set[str]:
     return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 
 
-def _profile(conn: Any, snapshot: Any, pid: int, month: str, tables: set[str], finance: dict[str, Any]) -> dict[str, Any]:
+def _profile(conn: Any, snapshot: Any, pid: int, month: str, tables: set[str], finance: dict[str, Any],
+             identity: Any = None) -> dict[str, Any]:
     row = dict(conn.execute("SELECT * FROM player_states WHERE snapshot_id=? AND ea_player_id=?",
                             (snapshot["id"], pid)).fetchone() or {})
+    identity = identity or player_identities(conn, snapshot, [pid]).get(pid)
     raw = parse_raw(row.get("raw_json"))
     growth = conn.execute("SELECT raw_json FROM player_growth_states WHERE snapshot_id=? AND player_ea_id=?",
                           (snapshot["id"], pid)).fetchone() if "player_growth_states" in tables else None
@@ -114,6 +117,8 @@ def _profile(conn: Any, snapshot: Any, pid: int, month: str, tables: set[str], f
               AND p.ea_player_id=? AND (?='' OR substr(s.career_date,1,7)=?)
             ORDER BY s.career_date,s.import_sequence,s.id""",
         (snapshot["career_id"], snapshot["season_index"], snapshot["import_sequence"], snapshot["career_date"], pid, month, month))]
+    if identity:
+        history = [point for point in history if identity.includes(point["snapshotId"])]
     evolution = {"observations": len(history), "first": history[0] if history else None,
                  "last": history[-1] if history else None}
     for field in ("overall", "potential"):
@@ -125,6 +130,7 @@ def _profile(conn: Any, snapshot: Any, pid: int, month: str, tables: set[str], f
                  "wageSource": "snapshot_contract" if as_int(contract.get("wage")) is not None else None,
                  "reason": "model_state_unavailable", **finance}
     return {"snapshotId": snapshot["id"], "careerDate": snapshot["career_date"],
+            "identity": identity.public() if identity else None,
             "age": age_on_date(raw.get("birthdate_raw"), snapshot["career_date"]),
             "positions": list(dict.fromkeys(value for key in ("primary_position", "position_2", "position_3", "position_4")
                                              if (value := raw.get(key) or (row.get("primary_position") if key == "primary_position" else None)) in CANONICAL_POSITIONS)),
@@ -198,12 +204,16 @@ def compare_players(conn: Any, snapshot: Any, first: int, second: int,
     if len(roster) != 2:
         raise ValueError("Selecione dois jogadores do elenco profissional deste corte.")
     tables = _tables(conn)
+    identities = player_identities(conn, snapshot, selected_ids)
+    current_records = {row["ea_player_id"]: dict(row) for row in conn.execute(
+        "SELECT * FROM player_states WHERE snapshot_id=? AND ea_player_id IN (?,?)",
+        (snapshot["id"], *selected_ids))}
     fixtures = {row["fixture_id"]: row for row in _fixtures(conn, snapshot, month, competition)}
     eligible_keys = {row["fixture_key"]: fid for fid, row in fixtures.items()}
     histories: dict[int, dict[int, dict[str, Any]]] = defaultdict(dict)
     position_records: dict[tuple[int, int], set[str]] = defaultdict(set)
     for row in conn.execute(
-        """SELECT p.player_ea_id,p.fixture_key,p.minutes_played,p.rating,p.actual_position,p.actual_position_source,
+        """SELECT p.*,
                   s.id source_snapshot_id
              FROM snapshots s CROSS JOIN player_match_performances p ON p.snapshot_id=s.id
             WHERE s.career_id=? AND s.season_index=? AND s.import_sequence<=? AND s.career_date<=?
@@ -214,6 +224,12 @@ def compare_players(conn: Any, snapshot: Any, first: int, second: int,
         fid = eligible_keys.get(row["fixture_key"])
         if fid is not None:
             pid = row["player_ea_id"]
+            identity = identities.get(pid)
+            if identity and identity.reused and (
+                    not identity.includes(row["source_snapshot_id"])
+                    or fixtures[fid]["date"] < identity.start_date
+                    or not compatible_player_record(dict(row), current_records.get(pid, {}))):
+                continue
             histories[pid].setdefault(fid, dict(row))
             role = trusted_actual_position(row["actual_position"], row["actual_position_source"])
             if role:
@@ -226,7 +242,9 @@ def compare_players(conn: Any, snapshot: Any, first: int, second: int,
                                  if {"team_states", "league_states"} <= tables else {"division": None, "reason": "missing_division_tables"})
     players, samples, usage_cache = [], [], {}
     for pid in selected_ids:
-        all_details = detailed_player_matches(conn, career, pid, season_indices=[season], as_of_import_sequence=sequence)
+        identity = identities.get(pid)
+        all_details = detailed_player_matches(conn, career, pid, season_indices=[season],
+                                              as_of_import_sequence=sequence, identity=identity)
         details = {}
         for row in all_details:
             fid = row["fixtureId"]
@@ -283,7 +301,7 @@ def compare_players(conn: Any, snapshot: Any, first: int, second: int,
                                           "opponentDivision": sum(row["opponentDivision"] is None for row in appearances)},
                         "production": _production({fid: value["stats"] for fid, value in details.items()}, roster[pid]["registered_position"] == "GK"),
                         "observed": sorted(observed.values(), key=lambda item: (-item["minutes"], item["position"])),
-                        "profile": _profile(conn, snapshot, pid, month, tables, (finances or {}).get(pid, {}))})
+                        "profile": _profile(conn, snapshot, pid, month, tables, (finances or {}).get(pid, {}), identity)})
     positions = sorted({item["position"] for player in players for item in player["observed"]})
     metrics = comparison_metrics(samples, keeper=any(player["registered_position"] == "GK" for player in players) or position == "GK")
     # Preserve the legacy array of shared fixtures for the unfiltered summary.
