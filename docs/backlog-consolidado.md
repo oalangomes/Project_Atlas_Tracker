@@ -145,6 +145,15 @@ de mídia e ausência da configuração de provedor. A validação não é um te
 abertura da aplicação. A instância isolada usa a porta 8876; a origem continuou
 na 8765, com watcher ativo e hashes de configuração preservados.
 
+**Matriz de PERF-01 em 03/12:** oito jornadas conferidas no navegador, com duas
+passagens e JSON baixado, no corte efetivo **120** (29/03, opção `#2`). Elenco:
+prévia em 1,210 s e conclusão em 5,135 s; Relatórios em 6,995 s e Rotação em
+10,585 s na primeira passagem. Repetições distinguem rede de memória do
+frontend. [Tabela, calibração SQL e limites](atlas-read-performance.md#oito-jornadas-no-navegador--03122026).
+Processo já existente, estados persistidos e mídia vazia: primeira abertura
+após reinício e cenários de geração permanecem separados, sem alegação de
+baseline fria ou otimização concluída.
+
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |
 | PERF-01 · P1 · Planejado | Atualizar a linha de base das jornadas atuais. **API/frontend**. | Identificar checkout, workspace e corte da medição; base isolada se houver geração de estados. | Medir primeiro dado esportivo e conclusão em abertura fria e aquecida de Início, Elenco, Clube, Pré-jogo, Partida, Comparação, Relatórios e Rotação. Registrar SQL, payload, mídia e renderização separadamente quando úteis; repetir e comparar resultados, sem inventar percentis de logs que só retêm requisições lentas. Definir metas após a base. |

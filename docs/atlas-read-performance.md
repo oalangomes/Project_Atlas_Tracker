@@ -253,3 +253,66 @@ shutdown. Passaram no Windows e no Linux/WSL. A suíte Windows completa passou
 370 testes antes da extensão de calibração; os cinco testes direcionados foram
 reexecutados e passaram depois dessa extensão. O módulo não altera o servidor
 ou a instalação normais.
+
+## Oito jornadas no navegador — 03/12/2026
+
+Coleta real no navegador integrado, pelo botão do coletor, em duas passagens
+na mesma instância isolada (`ws_706572663031`, PID 24156, backend `014151d`,
+bundle `4d10de6`). O corte efetivamente exportado foi **120**, carreira 1,
+29/03/2026, opção `#2`; o corte 119 mencionado na preparação não foi usado
+nesta matriz. Os exemplos são Plymouth (1929), pré-jogo Bolton (398505),
+Bradford 0–1 Plymouth (1723), Oseni/Pepple e relatório janeiro–junho com
+corte em março. Não há dados futuros incluídos por escolher junho como fim.
+
+Tempos em milissegundos, medidos dentro da página desde o início da renderização
+ou da ação Comparar. Cada célula representa uma amostra, sem percentis.
+
+| Jornada | Primeira passagem: primeiro DOM / completo | Repetição: primeiro DOM / completo | GET inicial: ms / bytes | Origem na repetição |
+| --- | ---: | ---: | ---: | --- |
+| Início | 3.572,0 / 3.572,1 | 1.137,0 / 1.137,0 | 3.561,2 / 77.232 | rede |
+| Elenco | 1.210,1 / 5.135,0 | 1.506,5 / 1.506,5 | prévia 890,1 / 23.313; completo 5.122,2 / 250.665 | rede, duas consultas |
+| Clube | 3.593,7 / 3.593,8 | 602,9 / 602,9 | 3.560,4 / 460.915 | memória do frontend |
+| Pré-jogo | 3.507,9 / 3.507,9 | 8,1 / 8,1 | 3.477,1 / 21.563 | memória do frontend |
+| Partida | 2.543,0 / 2.543,0 | 83,7 / 83,8 | 2.417,1 / 325.603 | memória do frontend |
+| Comparação: resultado | 984,7 / 984,7 | 745,4 / 745,4 | 919,3 / 179.751 | rede |
+| Relatório temporal | 6.994,6 / 6.994,6 | 4.936,4 / 4.936,5 | 6.875,6 / 1.222.180 | rede |
+| Rotação | 10.585,2 / 10.585,2 | 6.595,2 / 6.595,3 | 10.557,4 / 60.930 | rede |
+
+Os controles da Comparação ficaram prontos em 636,8 ms e 517,6 ms; isso não é
+primeiro dado esportivo. Não se soma o tempo humano de seleção ao resultado.
+Houve outra abertura de Elenco em 1.266,5 ms e de Rotação em 6.483,9 ms,
+mantidas no arquivo bruto. O roteiro não foi uma sequência sem pausas: as
+pausas do operador não entram nas durações internas de cada jornada.
+
+Todas as jornadas terminaram `ready`, os controles `controls_ready`, os GETs
+de rede retornaram 200 e nenhum erro apareceu no console. A página informou
+`hidden=false`; oportunidades de frame completas ficaram entre 8 e 69 ms
+depois do DOM na repetição. Isso não mede pintura física nem carregamento de
+imagens. Não havia assets de mídia na cópia. Cache de memória é resultado
+legítimo da navegação repetida, mas não pode ser apresentado como tempo da API.
+
+A instância já estava iniciada e havia recebido consultas; os estados derivados
+estavam persistidos. Portanto, esta é a linha de base das jornadas em processo
+existente, **não abertura fria de processo, sistema ou geração de modelos**.
+O início do documento no corte 127 também foi registrado separadamente:
+855,2 ms de bootstrap + 1.141,6 ms até primeiro DOM. Não representa o corte
+120 nem deve ser somado a suas navegações posteriores.
+
+Arquivos locais baixados e conferidos:
+`artifacts/perf01-2026-12-03/isolated/browser-eight-journeys-first.json` e
+`browser-eight-journeys-repeated.json` (o segundo conserva as duas passagens).
+Permanecem privados e ignorados pelo Git, junto da cópia do banco.
+
+Calibração posterior, fora da matriz, com `X-Atlas-Profile: 1`:
+Rotação levou 8,342 s, com 1.823 chamadas de builtins SQLite e 0,856 s de tempo
+próprio nesses builtins; Relatórios, 6,885 s, 1.429 chamadas e 1,999 s.
+São chamadas `execute`/`fetch`, não contagem de statements nem todo o tempo de
+SQL. O profiler acrescenta custo. Em Rotação, `history_at` foi chamada 100
+vezes e concentrou 3,113 s cumulativos; isso aponta uma hipótese de leitura e
+decodificação repetida de `last_match_players.csv`, ainda sem alteração de
+produção ou ganho alegado. Perfis completos e respostas estão em `isolated/`.
+
+PERF-01 continua aberto para primeira passagem após reinício isolado, repetição
+controlada, confirmação do estado anterior do corte e metas proporcionais à
+base. PERF-02 mantém seus cenários de um/vários cortes pendentes; estes tempos
+não substituem essa validação.
