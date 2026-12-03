@@ -990,6 +990,34 @@ class AnalysisQueryMixin:
             "snapshotId": latest["id"] if latest is not None else None,
         }
 
+    def _analysis_fixture_rows(
+        self, conn: Any, career_id: int, season_indices: Iterable[int], as_of_sequence: int,
+    ) -> list[Any]:
+        clause, values = self._indices_clause(season_indices)
+        if not values:
+            return []
+        # Candidate IDs reduce the calendar window; rank every observation
+        # of those IDs before applying final completion and club flags.
+        return conn.execute(
+            f"""WITH scoped_snapshots AS (
+                   SELECT id,managed_team_ea_id,season_index,import_sequence FROM snapshots
+                   WHERE career_id=? AND season_index IN ({clause}) AND import_sequence<=?
+               ), managed_candidates AS (
+                   SELECT DISTINCT fo.fixture_id FROM fixture_observations fo
+                   JOIN scoped_snapshots s ON s.id=fo.snapshot_id
+                   WHERE fo.managed_team_involved=1
+               ), ranked AS (
+                   SELECT fo.*,f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,s.managed_team_ea_id,
+                          s.season_index,s.import_sequence,
+                          ROW_NUMBER() OVER (PARTITION BY fo.fixture_id ORDER BY s.import_sequence DESC) rn
+                   FROM fixture_observations fo
+                   JOIN scoped_snapshots s ON s.id=fo.snapshot_id
+                   JOIN fixtures f ON f.id=fo.fixture_id
+                   WHERE fo.fixture_id IN (SELECT fixture_id FROM managed_candidates)
+               ) SELECT * FROM ranked WHERE rn=1 AND is_completed=1 AND managed_team_involved=1""",
+            (career_id, *values, as_of_sequence),
+        ).fetchall()
+
     def _season_comparison(
         self, conn: Any, career_id: int, options: list[dict[str, Any]], league_history: list[dict[str, Any]],
         movements_by_season: dict[int, tuple[list[dict[str, Any]], list[dict[str, Any]]]],
@@ -1004,17 +1032,7 @@ class AnalysisQueryMixin:
                 (career_id, index, sequence),
             ).fetchall()
             latest = season_snapshots[-1] if season_snapshots else None
-            match_rows = conn.execute(
-                """WITH ranked AS (
-                       SELECT fo.*,f.home_team_ea_id,f.away_team_ea_id,s.managed_team_ea_id,s.import_sequence,
-                              ROW_NUMBER() OVER (PARTITION BY fo.fixture_id ORDER BY s.import_sequence DESC) rn
-                       FROM fixture_observations fo
-                       JOIN snapshots s ON s.id=fo.snapshot_id
-                       JOIN fixtures f ON f.id=fo.fixture_id
-                       WHERE s.career_id=? AND s.season_index=? AND s.import_sequence<=?
-                   ) SELECT * FROM ranked WHERE rn=1 AND is_completed=1 AND managed_team_involved=1""",
-                (career_id, index, sequence),
-            ).fetchall()
+            match_rows = self._analysis_fixture_rows(conn, career_id, [index], sequence)
             wins = draws = losses = goals_for = goals_against = 0
             for row in match_rows:
                 code = str(row["managed_team_result"] or "")
@@ -1449,18 +1467,7 @@ class AnalysisQueryMixin:
                 return {**scope, "matchIntelligence": match_intelligence,
                         "seasonComparison": self._season_comparison(conn, career_id, options, league_history, {})}
 
-            match_rows = conn.execute(
-                f"""WITH ranked AS (
-                       SELECT fo.*,f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,s.managed_team_ea_id,
-                              s.season_index,s.import_sequence,
-                              ROW_NUMBER() OVER (PARTITION BY fo.fixture_id ORDER BY s.import_sequence DESC) rn
-                       FROM fixture_observations fo
-                       JOIN snapshots s ON s.id=fo.snapshot_id
-                       JOIN fixtures f ON f.id=fo.fixture_id
-                       WHERE s.career_id=? AND s.season_index IN ({clause}) AND s.import_sequence<=?
-                   ) SELECT * FROM ranked WHERE rn=1 AND is_completed=1 AND managed_team_involved=1""",
-                (career_id, *values, sequence),
-            ).fetchall() if values else []
+            match_rows = self._analysis_fixture_rows(conn, career_id, selected_indices, sequence)
             if view in {None, "season-report"}:
                 possession = season_save_possession(conn, snapshot, selected_indices)
                 scope["possessionShare"] = possession_summary(

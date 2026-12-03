@@ -885,8 +885,103 @@ paridade do bundle e sintaxe JavaScript.
 
 Artefatos adicionais na mesma pasta privada: `chronology-after-http.json`,
 `timeline-extra-cutoffs-parity.json`, `tests-timeline-{windows,linux,frontend}.log`.
-PERF-03 permanece aberto para medir o custo residual da Visão geral de Análise,
-o contrato agregado sem `view` e a abrangência que faltar nesses percursos.
+O ensaio seguinte abaixo mede o custo residual da Visão geral de Análise,
+o contrato agregado sem `view` e a abrangência desses percursos.
 A visita anterior de Visão geral (5,555 s até DOM) não é nova medição deste
 patch. Outras carreiras/temporadas não foram presumidas homologadas. Instância
 isolada encerrada e aba temporária fechada após a conferência; origem preservada.
+
+## PERF-03 — candidatos de partidas em Análise e comparação de temporadas · 03/12/2026
+
+A leitura das partidas em Análise repetia o custo já identificado em Rotação:
+ordenava o calendário global antes de escolher os jogos do clube. O mesmo SQL
+era executado novamente pela comparação de temporadas na resposta agregada.
+A leitura foi centralizada em `_analysis_fixture_rows`, usando o padrão de
+candidatos de PERF-05 e os índices existentes. Visão geral, recordes, relatório
+legado, resposta agregada e comparação de temporadas reutilizam esse leitor.
+As projeções `performance` e `squad` mantêm seus caminhos específicos.
+
+Primeiro são definidos carreira, temporadas e sequência máxima. Os candidatos
+são fixtures com alguma observação vinculada ao clube nesse universo. A janela
+continua considerando **todas** as observações desses candidatos: conclusão e
+vínculo são filtrados somente depois de selecionar a última observação. Uma
+correção que retire conclusão ou vínculo não recupera o estado antigo; uma
+restauração posterior volta a valer. Foram mantidos ordenação e critério de
+desempate originais desse contrato. Não se acrescentou índice, migração,
+persistência ou cache entre requisições, nem se mudou fórmula esportiva.
+
+Na cópia consistente de 22,26 GB já existente, carreira 1/corte 120/sequência
+119, a janela passou de **437.170 observações** para **6.967**, de **80 fixtures
+candidatos**, retornando as mesmas **58 partidas**. SQL anterior e candidato
+foram extraídos dos fontes e executados alternadamente, três vezes por versão,
+na mesma transação somente leitura. Mediana direta: **2,519 → 0,362 s**.
+Todas as colunas, valores e a ordem das linhas coincidiram, incluindo os campos
+JSON e a posição dos campos; não foi apenas comparação dos totais. A paridade
+das linhas também foi conferida nos cortes 7 e 127.
+
+Para reproduzir, iniciar o [ambiente isolado](#ambiente-isolado-para-perf-01-e-perf-02)
+e comparar `/api/careers/1/analysis?snapshot_id=120&season_index=1&view=overview`
+com a versão anterior. Omitir `view` para conferir o contrato agregado;
+`view=seasons|records|performance`, `season_index=-1` e os cortes 7/127 são
+controles adicionais. Guardar e comparar o JSON canônico **integral** de cada
+resposta, sem excluir campos. Tempos com `X-Atlas-Profile: 1` são calibração
+separada; não entram nas medianas nem devem ter cumulativos somados.
+
+Artefatos privados em `artifacts/perf03-analysis-2026-12-03/`:
+`before-http.json`, `after-http.json`, `final-http.json`, corpos
+`*-baseline.json`, `window-parity-and-times.json`, `compare_window.py` e
+`measure_routes.py`. A etapa intermediária estreitava a consulta principal;
+a final compartilha o leitor também com a comparação de temporadas. Não
+misturar os tempos das duas etapas como se fossem repetições da mesma versão.
+
+### HTTP completo, interface e custo ainda aberto
+
+Três execuções sequenciais por caso, antes e depois, na mesma cópia/porta 8877,
+com reinício entre versões e sem profiler. As baterias completas rodaram após
+as amostras finais. Cache do sistema, disco e demais atividades da máquina não
+foram controlados; regressões pontuais acompanharam o desenvolvimento. Os
+resultados são medianas locais, não percentis, SLA ou abertura fria.
+
+| Resposta HTTP | Antes, três amostras (s) | Final, três amostras (s) | Mediana antes → final |
+| --- | --- | --- | --- |
+| `view=overview`, corte 120/temporada 1 | 6,932; 4,592; 4,750 | 1,927; 1,818; 1,783 | **4,750 → 1,818 s**, −61,7% observado |
+| Sem `view`, mesmo corte/temporada | 40,384; 62,300; 44,568 | 34,293; 36,751; 36,376 | **44,568 → 36,376 s**, −18,4% observado |
+
+Foram verificadas **35 respostas completas em nove casos**, entre referência,
+etapa intermediária e final: Visão geral, agregado, Visão geral nos cortes 7 e
+127, todas as temporadas nas duas formas, recordes, comparação de temporadas
+e desempenho. Cada resposta preservou integralmente seu JSON de referência.
+Na forma `season_index=-1`, a cópia real tem uma temporada; duas temporadas e
+outra carreira foram exercitadas nas regressões integradas, sem confundir os
+dois tipos de evidência.
+
+Visão geral conservou 359.768 bytes e SHA canônico
+`3064c9198051471672e6b98efde66e1779a7dbcc583b8546a8da728bd272aa08`;
+o agregado conservou 1.903.824 bytes e
+`bce4333e15a40316d9e0658cbc420c85c8994b7d0789658bae01a59b53c12863`.
+Nenhum campo foi removido para obter paridade. A comparação de temporadas final
+também preservou a resposta inteira após passar a usar o leitor compartilhado.
+
+No navegador real, Desempenho → Resumo, carreira 1/corte 120, mostrou **58 jogos,
+51 vitórias, sete empates, zero derrotas e 172:38 gols**, um título, 36 jogadores
+com atuação e 16/8 transferências/empréstimos. Selecionar `All seasons` manteve
+os totais e a distinção entre posição atual e nível mais alto alcançado.
+A aba Temporada manteve a mesma linha esportiva e os indicadores detalhados,
+com 53 partidas na amostra própria. Console sem erros. Foi validação funcional;
+não se atribui tempo DOM/frame a essa visita. Aba fechada e instância isolada
+encerrada; configuração e banco de produção preservados.
+
+Duas regressões novas, com schema real, cobrem correção/remoção/restauração de
+conclusão e vínculo, entrada tardia de evidência, IDs fora da ordem temporal,
+outra carreira, outra temporada, importação futura com a mesma data da carreira,
+recorte vazio, visão geral, recordes e comparação entre temporadas. Passaram
+**457 testes Windows**, **451 Linux com seis skips esperados**, **57 frontend**,
+compilação Python, build TypeScript estrito, paridade do bundle e sintaxe JS.
+Os logs e `http-summary.json` ficam na pasta privada indicada acima.
+
+**PERF-03 continua aberto para o agregado legado sem `view`**, cuja mediana
+ainda é 36,376 s. Sua resposta ampla e os movimentos globais foram preservados;
+as projeções usadas pela interface não justificam retirar campos desse contrato.
+A próxima redução precisa isolar o custo restante e preservar a mesma paridade,
+sem ampliar cache antes de PERF-04. Este avanço conclui o recorte de partidas
+da Visão geral/comparação de temporadas; não declara toda a frente concluída.
