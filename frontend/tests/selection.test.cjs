@@ -178,6 +178,67 @@ test("attribute report preserves zero wages and attributes, null bonus and year-
     assert.match(run(`attributeContractMarkup(${JSON.stringify(report)},${JSON.stringify(report.players[0])})`),/Imported weekly wage/);
 });
 
+test("attribute report separates PlayStyles plus, missing captures, observed none and partial data", () => {
+    const {run} = app(), report = attributeFixture();
+    Object.assign(report.labels, {
+        psMissing:["Não capturado neste snapshot","Not captured","No capturado"],
+        psNone:["Nenhum registrado","None recorded","Ninguno registrado"],
+        psPartial:["Captura parcial","Partial capture","Captura parcial"],
+        psTitle:["PlayStyles e PlayStyles+","PlayStyles and PlayStyles+","PlayStyles y PlayStyles+"]
+    });
+    report.players[0].comparison.playStyles = {
+        regular:{initial:{state:"absent",items:[]},current:{state:"recorded",items:[]},added:null,removed:null},
+        plus:{initial:{state:"partial",items:["Finesse Shot+"]},
+            current:{state:"recorded",items:["Low Driven Shot+","<unsafe>"]},added:null,removed:null}
+    };
+    const markup=run(`attributePlayStylesMarkup(${JSON.stringify(report)},${JSON.stringify(report.players[0].comparison)},true)`);
+    assert.doesNotMatch(markup,/Não capturado neste snapshot/);
+    assert.match(markup,/Nenhum registrado/);
+    assert.match(markup,/Finesse Shot\+.*Captura parcial/);
+    assert.match(markup,/Low Driven Shot\+/);
+    assert.match(markup,/&lt;unsafe&gt;/);
+    assert.doesNotMatch(markup,/<unsafe>/);
+    run('state.status={settings:{language:"en-GB"}}');
+    const english=run(`attributePlayStylesMarkup(${JSON.stringify(report)},${JSON.stringify(report.players[0].comparison)},true)`);
+    assert.doesNotMatch(english,/Not captured/);
+    assert.match(english,/None recorded/);
+    assert.match(english,/Partial capture/);
+    assert.match(english,/PlayStyles and PlayStyles\+/);
+});
+
+test("player PlayStyles are unified, prefer verified live values and never enter historical comparisons", () => {
+    const {run} = app(), report = attributeFixture();
+    Object.assign(report.labels, {
+        psSaveTitle:["PlayStyles — leitura automática do save","PlayStyles — automatic save reading","PlayStyles — lectura automática del save"],
+        psSaveNote:["Sem vínculo temporal com o corte","Without temporal link to cutoff","Sin vínculo temporal con el corte"],
+        psSavePlayerAbsent:["Jogador não encontrado no save","Player not found in save","Jugador no encontrado en el save"],
+        psSaveReason_save_changing:["Arquivo em gravação","File being written","Archivo guardándose"],
+        psNone:["Nenhum registrado","None recorded","Ninguno registrado"]
+    });
+    report.savePlayStyles={state:"available",reason:null,candidateCount:1,skippedFiles:0,
+        source:{fileName:"CmMgr<source>",fileModifiedAt:"2026-12-02T17:03:17+00:00",
+            readAt:"2026-12-02T22:30:00+00:00",managerDisplayName:"Coach"}};
+    report.players[0].savePlayStyles={state:"recorded",regular:{state:"recorded",items:["Quick Step"]},plus:{state:"recorded",items:[]}};
+    report.players[0].comparison.playStyles={regular:{initial:{state:"absent",items:[]},current:{state:"recorded",items:["Finesse Shot"]},added:null,removed:null}};
+    const historical=JSON.stringify(report.players[0].comparison);
+    const player=run(`attributePlayerMarkup(${JSON.stringify(report)},${JSON.stringify(report.players[0])})`);
+    assert.equal((player.match(/class="attribute-report-playstyles"/g)||[]).length,1);
+    assert.doesNotMatch(player,/CmMgr|Fonte: save|leitura automática|PlayStyles dos snapshots|Finesse Shot/);
+    assert.match(player,/Quick Step/);
+    assert.match(player,/Nenhum registrado/);
+    const monthly=run(`attributeComparisonMarkup(${JSON.stringify(report)},${historical},true)`);
+    assert.doesNotMatch(monthly,/Quick Step|CmMgr/);
+    assert.equal(JSON.stringify(report.players[0].comparison),historical);
+    report.players[0].savePlayStyles.state="player_absent";
+    assert.match(run(`attributePlayerPlayStylesMarkup(${JSON.stringify(report)},${JSON.stringify(report.players[0])})`),/Finesse Shot/);
+    report.players[0].savePlayStyles.state="identity_mismatch";
+    assert.doesNotMatch(run(`attributePlayerPlayStylesMarkup(${JSON.stringify(report)},${JSON.stringify(report.players[0])})`),/Quick Step/);
+    report.savePlayStyles={state:"unavailable",reason:"save_changing",source:null,candidateCount:0,skippedFiles:1};
+    assert.match(run(`attributePlayerPlayStylesMarkup(${JSON.stringify(report)},${JSON.stringify(report.players[0])})`),/Finesse Shot/);
+    report.players[0].comparison.playStyles=undefined;
+    assert.equal(run(`attributePlayStylesMarkup(${JSON.stringify(report)},${JSON.stringify(report.players[0].comparison)},true)`),"");
+});
+
 test("attribute report defaults to the selected first-team cutoff and exports the current search", async () => {
     const {run,requests,search,download,card}=attributeUI();
     const render=run('renderSeasonReport(()=>true)');

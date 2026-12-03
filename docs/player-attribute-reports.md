@@ -12,6 +12,251 @@ detalhados do perfil, o contrato e o histórico mensal. O link para o perfil usa
 a navegação existente; voltar recupera corte, grupo, busca, período, painéis,
 foco e rolagem. Não há geração de IA ao abrir o relatório.
 
+## PlayStyles e PlayStyles+
+
+O relatório JSON **v3** inclui PlayStyles e PlayStyles+ com listas inicial/atual
+e aquisições/remoções na temporada e em cada detalhe mensal. As datas e
+snapshots são os mesmos da comparação de atributos; o filtro mensal não
+altera o resumo do corte. A tela e o Markdown apresentam os valores em uma
+única seção por jogador, conforme as regras de apresentação abaixo.
+
+Os exportadores Snapshot e o Snapshot incorporado no AutoCapture passam a
+capturar as quatro colunas opcionais `trait1`, `trait2`, `icontrait1` e
+`icontrait2` em `players.csv`, com metadado do exportador Snapshot **1.1.1**.
+O monitor AutoCapture passa a **1.1.10** para substituir uma instância antiga
+ao executar novamente o script, sem reutilizar o exportador incorporado antigo.
+Os nomes de arquivo existentes foram preservados. O importador já conserva
+colunas adicionais em `player_states.raw_json`, sem migração ou reimportação.
+Execute a cópia atualizada do exportador em uma carreira carregada para gerar
+um novo snapshot com esses campos. Não há jogo/Live Editor em execução para
+homologar uma nova captura nesta rodada.
+
+`trait1`/`trait2` são máscaras de PlayStyles; `icontrait1`/`icontrait2` são
+máscaras de PlayStyles+. O banco 1 usa os 30 estilos de linha do FC26; apenas
+os seis primeiros bits do banco 2 são estilos de goleiro. Traits ocultos e de
+CPU do segundo banco ficam excluídos das listas e dos deltas. A API conserva
+as máscaras e os bits excluídos para auditoria. A referência semântica é o
+`playstyles_enum.lua` do Live Editor v26.3.5 instalado e o
+[script oficial do Live Editor](https://github.com/xAranaktu/FC-26-Live-Editor/blob/main/lua/pap_all_playstyles.lua).
+Os nomes permanecem na grafia inglesa da referência; os rótulos do relatório
+seguem o idioma escolhido. Não são traduções presumidas dos nomes no jogo.
+
+- Dois bancos válidos com zero significam **Nenhum registrado**.
+- Campos ausentes/inválidos significam **Não capturado neste snapshot**.
+- Um único banco válido produz **Captura parcial**, preservando os estilos
+  comprovados; não recebe lista vazia como se a captura fosse completa.
+- Aquisições e remoções exigem dois snapshots distintos e completos para o
+  nível em questão. Um único registro, lacuna ou campo parcial não comprova
+  mudança. Sem observação no corte, não se reaproveita uma lista antiga.
+
+### Leitura automática do save, separada do histórico
+
+Ao abrir/recarregar o relatório ou baixar seu Markdown, a API também consulta
+os arquivos `CmMgr*` de `%LOCALAPPDATA%\EA SPORTS FC 26\settings`. A observação de
+PlayStyles do save é independente do corte: pode compor a seção unificada
+mesmo em um corte antigo e nunca preenche a comparação dos snapshots, os
+contratos, aquisições/remoções ou os detalhes mensais. O grupo/busca do
+relatório determina os jogadores apresentados nas duas fontes.
+
+No front, a apresentação é uma única seção **PlayStyles e PlayStyles+** por
+jogador, sem divisão por arquivo/snapshot, tabela vazia duplicada, metadados,
+avisos de fonte ou tooltips técnicos. Cada nível usa a leitura válida do save
+quando disponível e com identidade compatível; faltando essa leitura, usa o
+valor registrado no corte. Valor ausente mostra **Sem registro**; zero
+observado mostra **Nenhum registrado**. A seleção visual não modifica os
+dados históricos nem calcula deltas com o save. Nos detalhes mensais, a tabela
+de estilos só aparece quando há registros históricos, com título genérico.
+O Markdown também tem uma única seção **PlayStyles e PlayStyles+** por jogador,
+com a mesma escolha de valores do front, sem tabelas por fonte, metadados,
+avisos técnicos ou repetição nos meses. A API conserva a origem completa,
+a separação temporal e o SHA-256; não se publica o mapa global de jogadores
+do save. A unificação da apresentação não altera as comparações do JSON.
+
+Verificação da unificação do Markdown em 02/12/2026: 21 testes específicos
+aprovados (13 do relatório e 8 da integração). Após recarregar o servidor no
+workspace ARGILA, o download HTTP do corte 127 trouxe exatamente 33 seções
+de PlayStyles para 33 jogadores, sem cabeçalhos por fonte, nome do save,
+SHA-256 ou notas técnicas. O filtro Velupillay trouxe uma única seção, com
+**Low Driven Shot, Quick Step** e **Nenhum registrado** para PlayStyles+.
+Evidências locais: `artifacts/playstyles/unified-markdown-verification.json`
+e `artifacts/playstyles/unified-markdown-velupillay.md`.
+
+Para não atribuir estilos de um ID reciclado à pessoa errada, a integração
+confronta nascimento (`WVIU`, 20 bits) e nacionalidade (`enmm`, 12 bits) da
+tabela `CZUM` com o último estado elegível da pessoa no relatório. Os campos
+foram confrontados com os presets locais do Live Editor: respectivamente
+17.975 e 18.060 valores iguais entre 18.327 IDs comuns. Atualizações de base
+e mudanças da carreira impedem exigir igualdade de todos os IDs do catálogo.
+Uma contradição explícita suprime as listas e mostra identidade incompatível;
+campos ausentes não viram contradição. A API distingue conferência dos dois
+campos, conferência parcial e correspondência apenas por ID. Neste último
+caso, o JSON preserva a limitação da conferência de identidade. Nenhuma
+dessas verificações cria um vínculo temporal com o corte.
+
+A seleção lê os campos de treinador/clube da tabela `mPrV` e exige nome de
+treinador e clube gerenciado compatíveis com a carreira e o clube selecionados
+no Atlas. Entre esses candidatos, usa a maior data de modificação do arquivo.
+Essa correspondência é **candidata, não um GUID de carreira**: duas carreiras
+com mesmo treinador/clube ainda podem coincidir. A API preserva
+essa limitação e o arquivo escolhido. Uma troca de clube pode deixar cortes do
+clube anterior sem save compatível; não se presume que o clube novo era o
+clube daquele corte.
+
+Datas do arquivo não viram datas da carreira. No JSON, a origem é
+`savePlayStyles.source.kind=fc26_save_players`, com `snapshotId=null` e
+`careerDate=null`, `identityMatch=manager_and_managed_team_candidate` e a regra
+de seleção registrada. Cada `players[].savePlayStyles` é separado de
+`players[].comparison.playStyles` e `players[].months[].comparison.playStyles`.
+O enriquecimento ocorre após fechar a transação SQLite somente leitura.
+
+Arquivos instáveis ou em gravação, erros de leitura, estrutura não suportada,
+identidade incompatível e empate na data dos candidatos geram estado explícito
+de indisponibilidade. Um candidato mais recente com máscaras ilegíveis não
+é silenciosamente substituído por um candidato antigo. Arquivos não
+utilizáveis são contados na origem. O relatório de atributos/contratos continua
+disponível quando a leitura do save falha.
+
+O serviço [save_playstyles_report.py](../atlas/save_playstyles_report.py)
+mantém cache somente em memória, limitado a 16 arquivos e invalidado por
+tamanho/mtime/ctime. Somente o candidato selecionado tem as máscaras dos
+jogadores decodificadas. O arquivo precisa estar estável por pelo menos um
+segundo, e seus metadados são conferidos antes/depois da leitura. Uma
+atualização da página reconsulta os metadados; o instante de leitura exibido
+permanece o da leitura dos bytes quando o cache é reutilizado. Não há nova
+tabela, migração, serviço de fundo ou escrita no save/banco.
+
+Os [testes da integração](../tests/test_save_playstyles_report.py) cobrem
+seleção entre carreiras/clubes, invalidação de cache, remoção do arquivo,
+gravação em curso, empate, candidato inválido sem fallback, jogador ausente,
+histórico intacto e paridade JSON/Markdown após filtros de visibilidade.
+
+**Validação da integração automática — 02/12/2026:** 328 testes Python e
+32 testes frontend aprovados; TypeScript estrito, equivalência do bundle,
+sintaxe JavaScript e `git diff --check` aprovados. A leitura real do diretório
+de saves selecionou um candidato compatível, `CmMgrC20261202140316963`, em
+1,060 s na primeira consulta e 0,002 s na consulta com cache, nesta execução.
+Esses tempos medem apenas o leitor de saves, sem a consulta/renderização do
+relatório.
+
+O servidor foi reiniciado controladamente no workspace **ARGILA**, mantendo
+watcher ativo e o banco desse workspace. A API HTTP em execução entregou
+relatório v3 no corte 127: 33 profissionais, 32 IDs encontrados no save,
+14 com PlayStyles, nenhum dos 32 com PlayStyles+, um jogador ausente no save.
+Os 33 continuaram sem captura de estilos na origem snapshot. A invariância
+de comparações, meses e contratos foi conferida antes/depois do enriquecimento
+na mesma execução do serviço, usando o banco ativo somente leitura. Isso não
+compara versões diferentes do relatório: havia alterações paralelas na
+resolução de identidades por ID, que foram preservadas.
+
+Na janela real do Chrome, o percurso Temporada → Evolução de atributos →
+busca **Velupillay** mostrou os dados de origem no cabeçalho e as listas
+**Low Driven Shot, Quick Step** / **Nenhum registrado** em um bloco próprio.
+A tabela histórica permaneceu com **Não capturado neste snapshot** e sem
+aquisições/remoções. O download real filtrado, de **25.777 bytes**, foi
+encontrado em Downloads e seu conteúdo foi idêntico ao Markdown da API,
+incluindo arquivo, horários, SHA-256 e aviso de separação. A espera automática
+pelo evento de download expirou na ferramenta; o arquivo efetivamente salvo
+e a equivalência foram conferidos no disco, sem presumir falha do produto.
+
+Evidências locais ignoradas pelo Git:
+`artifacts/playstyles/live-http-verification.json`,
+`live-http-report.json`, `live-http-velupillay.md` e
+`browser-download-velupillay.md`. Esta rodada valida uma carreira e o percurso
+em português; não amplia a homologação a todos os idiomas/navegadores nem
+converte a seleção candidata por treinador/clube em identidade única de save.
+
+Após a proteção contra IDs reciclados: **26 testes Python específicos**
+(13 de máscaras/integração e 13 do relatório) e **32 testes frontend**
+aprovados. A API ativa confirmou nascimento/nacionalidade compatíveis nos
+32 IDs encontrados, nenhuma contradição e um ID ausente. A suíte geral
+naquele checkout executou **337 testes, com duas falhas fora desta alteração**:
+`test_snapshot_evidence_does_not_project_optional_saved_shooting` e
+`test_team_profile_uses_paired_passes_and_reports_field_sample`, em mudanças
+paralelas de `metric_evidence.py`/`commission.py`. Portanto, não se apresenta
+a suíte geral final como aprovada. A equivalência JSON/Markdown e a compilação
+foram novamente conferidas após a proteção. Evidência HTTP final:
+`artifacts/playstyles/final-live-http-verification.json`.
+
+**Estado operacional durante o recálculo de 02/12:** depois das validações HTTP e
+da interface, uma operação paralela iniciou
+`scripts/recalculate_reused_estimates.py`, que exige o Atlas parado e mantém
+uma transação de reparo no banco. As tentativas normais de reinício encontraram
+`database is locked`; não houve encerramento forçado dessa operação, remoção
+de WAL/SHM ou alteração do banco por esta integração. A reabertura do Atlas
+fica condicionada ao término desse recálculo. A validação bem-sucedida acima
+é anterior a essa manutenção, não uma afirmação de disponibilidade durante ela.
+
+**Verificação após o recálculo — 02/12/2026:** o arquivo
+`reused-estimates-20261202T225815547352Z-result.json` confirmou `applied=true`,
+522 registros em 68 snapshots, 57 registros com mudança numérica e duração
+de 612,413 s. O arquivo foi concluído às **20h08**, horário de São Paulo.
+O processo terminou e o servidor já havia sido restabelecido por outra
+operação; ele foi reutilizado, sem iniciar instância duplicada. O status
+confirmou **ARGILA**, banco desse workspace e watcher ativo.
+
+Na API após o reparo: relatório v3/corte 127, 33 profissionais, 32 IDs do save
+com nascimento/nacionalidade compatíveis, um ausente, 14 com PlayStyles e
+nenhum dos 32 com PlayStyles+. JSON e Markdown continuaram equivalentes.
+Na interface real reaberta no Chrome, Velupillay mostrou **Low Driven Shot,
+Quick Step** na seção do save e **Nenhum registrado** em PlayStyles+; a seção
+dos snapshots permaneceu **Não capturado neste snapshot**, sem deltas de
+estilos. Arquivo, gravação/leitura UTC e aviso de separação estavam visíveis.
+A aba ficou aberta com esse jogador expandido.
+
+Evidências locais desta confirmação:
+`artifacts/playstyles/post-recalculation-verification.json` e
+`artifacts/playstyles/post-recalculation-velupillay.md`.
+Esta checagem operacional substitui a pendência de reabertura registrada acima.
+
+### Verificação do save e dos exports — 02/12/2026
+
+Foram lidos os cabeçalhos de **143 arquivos `players.csv`** locais; nenhum
+continha os quatro campos. O estado importado do corte **127**, de
+**28/06/2026**, também não os contém. A versão ampliada do relatório sinaliza
+essa ausência; não há preenchimento retroativo nem modificação desses dados.
+
+A leitura binária, sem escrita, do save `CmMgrC20261202140316963` encontrou
+**21.577 jogadores**, dos quais **8.812** têm PlayStyles e **285** têm
+PlayStyles+. São contagens globais do save, não do elenco do Plymouth.
+O leitor encontra a tabela `CZUM` pela estrutura da DB e usa seus descritores
+de campo, sem offsets fixos de registros: `ykFq` é o ID direto; `juxV`, `inAr`,
+`OjQY` e `PqtG` correspondem às quatro máscaras. A associação foi confrontada
+com os presets locais do Live Editor e exemplos conhecidos, incluindo os
+quatro campos; não se subtrai 1 dos IDs/máscaras dos jogadores.
+
+Dos 33 IDs do elenco do corte 127, **32** foram encontrados nesse save:
+**14** tinham PlayStyles e **nenhum dos 32** tinha PlayStyles+. O ID ausente
+permanece sem registro, sem ser convertido em ausência de estilos. A tabela
+local `artifacts/playstyles/plymouth-save-playstyles.md` conserva nomes/IDs e
+listas, com o aviso de que os valores pertencem ao save consultado.
+
+**Limite:** o estado atual desse save não possui vínculo temporal comprovado
+com o snapshot 127. Data do arquivo e data da última partida não datam o
+estado dos jogadores. Por isso, o leitor de auditoria não injeta esses dados
+em snapshots históricos. Uma nova captura com o exportador ampliado fornece
+o vínculo de carreira/data/corte necessário ao histórico. Academia sem
+registro correspondente em `players.csv` continua com cobertura ausente.
+
+Reprodução da leitura, com fonte e SHA-256 no JSON de saída:
+
+```powershell
+python -B scripts/audit_save_playstyles.py CAMINHO_DO_SAVE --output artifacts/playstyles/save-audit.json
+```
+
+Componentes: [máscaras](../atlas/player_playstyles.py),
+[leitor binário](../atlas/fc26_save_playstyles.py),
+[auditoria](../scripts/audit_save_playstyles.py) e
+[regressões](../tests/test_player_playstyles.py). A auditoria é independente
+do relatório e não altera o save, os exports ou o banco ativo.
+
+Verificação da ampliação: **321 testes Python e 31 testes frontend aprovados**;
+TypeScript estrito, equivalência com o bundle e sintaxe JavaScript aprovados.
+Após o incremento da versão do monitor, suas seis regressões também passaram.
+Os testes de interface usam o ambiente simulado existente. A leitura real do
+relatório v2 no corte 127 encontrou 33/33 profissionais sem captura dos dois
+níveis, com tamanho/mtime do banco preservados. Não houve nova homologação
+visual ou execução do Lua no jogo nesta ampliação.
+
 ## Valores atuais e evolução
 
 O extrator de atributos e seus 34 campos são compartilhados com a Comparação

@@ -1,4 +1,4 @@
--- FC26 Snapshot v1.1.0
+-- FC26 Snapshot v1.1.1
 -- Production community snapshot exporter for Project Atlas Tracker.
 -- Read-only; writes one atomic career snapshot to Documents\FC26 Export\Snapshots.
 
@@ -10,7 +10,7 @@ require 'imports/career_mode/helpers'
 
 assert(IsInCM(), "FC26 Snapshot Exporter must be executed while a career is loaded")
 
-local EXPORTER_VERSION = "1.1.0"
+local EXPORTER_VERSION = "1.1.1"
 local SCHEMA_VERSION = "1.2.0"
 local CSV_BOM = "\239\187\191"
 local LOG_LINES = {}
@@ -1025,7 +1025,8 @@ local function run_export()
             "curve", "interceptions", "heading_accuracy", "defensive_awareness",
             "standing_tackle", "sliding_tackle", "jumping", "stamina", "strength",
             "aggression", "composure", "gk_diving", "gk_handling", "gk_kicking",
-            "gk_reflexes", "gk_positioning"
+            "gk_reflexes", "gk_positioning",
+            "trait1", "trait2", "icontrait1", "icontrait2"
         })
 
         local written = 0
@@ -1120,7 +1121,11 @@ local function run_export()
                     get_field("players", tbl, record, "gkhandling", ""),
                     get_field("players", tbl, record, "gkkicking", ""),
                     get_field("players", tbl, record, "gkreflexes", ""),
-                    get_field("players", tbl, record, "gkpositioning", "")
+                    get_field("players", tbl, record, "gkpositioning", ""),
+                    get_field("players", tbl, record, "trait1", ""),
+                    get_field("players", tbl, record, "trait2", ""),
+                    get_field("players", tbl, record, "icontrait1", ""),
+                    get_field("players", tbl, record, "icontrait2", "")
                 })
 
                 written = written + 1

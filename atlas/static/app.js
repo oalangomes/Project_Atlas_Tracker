@@ -2147,6 +2147,33 @@ function attributeSummaryChange(c, key) {
     const value = c.values[key];
     return `${attributeValue(value.current)} <small>(${attributeChange(value.delta)})</small>`;
 }
+function attributePlayStylesMarkup(report, c, monthly) {
+    if (!Object.values(c.playStyles || {}).some(value => value.initial.state !== "absent" || value.current.state !== "absent"))
+        return "";
+    const t = (key) => esc(attributeLabel(report, key));
+    const list = (value) => !value || value.state === "absent" ? "—"
+        : value.state === "partial" ? `${value.items.map(esc).join(", ") || "—"} (${t("psPartial")})`
+            : value.items.map(esc).join(", ") || t("psNone");
+    const changes = (items) => items == null ? "—" : items.map(esc).join(", ") || "—";
+    const columns = ["psTitle", "initial", monthly ? "final" : "current", "psAdded", "psRemoved"]
+        .map(key => ({ label: t(key), sortable: false }));
+    return `<section class="attribute-report-playstyles-history"><h4>${t("psTitle")}</h4>${table(columns, ["regular", "plus"].map(level => {
+        const value = c.playStyles?.[level];
+        return `<tr><td>${t(level === "regular" ? "psRegular" : "psPlus")}</td><td>${list(value?.initial)}</td><td>${list(value?.current)}</td><td>${changes(value?.added)}</td><td>${changes(value?.removed)}</td></tr>`;
+    }))}</section>`;
+}
+function attributePlayerPlayStylesMarkup(report, player) {
+    const t = (key) => esc(attributeLabel(report, key)), saved = player.savePlayStyles;
+    const liveAvailable = report.savePlayStyles?.state === "available" && saved?.state === "recorded";
+    const fields = ["regular", "plus"].map(level => {
+        const live = liveAvailable ? saved?.[level] : undefined;
+        const value = live && live.state !== "absent" ? live : player.comparison.playStyles?.[level]?.current;
+        const text = !value || value.state === "absent" ? t("missing")
+            : value.items.map(esc).join(", ") || (value.state === "recorded" ? t("psNone") : t("missing"));
+        return `<div><dt>${t(level === "regular" ? "psRegular" : "psPlus")}</dt><dd>${text}</dd></div>`;
+    }).join("");
+    return `<section class="attribute-report-playstyles"><h3>${t("psTitle")}</h3><dl class="attribute-contract-grid">${fields}</dl></section>`;
+}
 function attributeComparisonMarkup(report, c, monthly = false) {
     const t = (key) => esc(attributeLabel(report, key));
     const columns = [{ label: t("attribute") }, { label: t("initial"), cls: "num" },
@@ -2156,7 +2183,7 @@ function attributeComparisonMarkup(report, c, monthly = false) {
         return `<tr><td>${t(key)}</td><td class="num">${attributeValue(v.initial)}</td><td class="num">${attributeValue(v.current)}</td><td class="num">${attributeChange(v.delta)}</td></tr>`;
     }))}</section>`;
     return `<p class="muted">${t("initial")}: ${attributePoint(c.initial)} · ${t(monthly ? "final" : "current")}: ${attributePoint(c.current)}</p>
-        <div class="attribute-report-groups">${group(monthly ? "overallPotential" : "seasonDelta", ["overall", "potential"])}${Object.entries(report.groups).map(([name, fields]) => group(name, fields)).join("")}</div>`;
+        <div class="attribute-report-groups">${group(monthly ? "overallPotential" : "seasonDelta", ["overall", "potential"])}${Object.entries(report.groups).map(([name, fields]) => group(name, fields)).join("")}</div>${monthly ? attributePlayStylesMarkup(report, c, true) : ""}`;
 }
 function attributeContractMarkup(report, player) {
     const t = (key) => esc(attributeLabel(report, key)), c = player.contract, r = c.remaining;
@@ -2192,7 +2219,7 @@ function attributePlayerMarkup(report, player) {
             ${player.includesBeforeClub ? `<p class="muted">${t("beforeClub")}</p>` : ""}
             ${!player.currentRecorded ? `<p class="muted">${t("noCurrent")}. ${t("lastObserved")}: ${attributePoint(player.lastObserved)}</p>` : ""}
             <p>${c.comparableAttributes ? `${num(c.increased)} ${t("increased")} · ${num(c.decreased)} ${t("decreased")}` : t("incomparable")}</p>
-            ${attributeComparisonMarkup(report, c)}${attributeContractMarkup(report, player)}
+            ${attributeComparisonMarkup(report, c)}${attributePlayerPlayStylesMarkup(report, player)}${attributeContractMarkup(report, player)}
             <section><h3>${t("monthDetail")}</h3><p class="muted">${report.period.startMonth} → ${report.period.endMonth}</p>
                 ${player.months.map(m => `<details class="attribute-report-month" data-history-detail="attribute-month-${player.playerEaId}-${m.month}" data-attribute-month="${player.playerEaId}:${m.month}">
                     <summary>${esc(temporalMonthLabel(m.month))} <span>${m.state === "absent" ? t("missing") : `${t("overall")}: ${attributeSummaryChange(m.comparison, "overall")} · ↑ ${m.comparison.increased} ↓ ${m.comparison.decreased}`}</span></summary>

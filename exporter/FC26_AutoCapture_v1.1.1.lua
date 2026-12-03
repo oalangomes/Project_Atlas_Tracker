@@ -1,4 +1,4 @@
--- FC26 AutoCapture v1.1.9
+-- FC26 AutoCapture v1.1.10
 -- Single-file career monitor with full snapshot + detailed MatchStats exporters embedded.
 -- Run once after loading a career. It creates a startup snapshot and arms
 -- MatchStats. After a completed match it publishes MatchStats and rearms when
@@ -21,8 +21,8 @@ require 'imports/career_mode/enums'
 
 assert(IsInCM(), "FC26 AutoCapture must be executed while a career is loaded")
 
-local VERSION = "1.1.9"
-local EMBEDDED_EXPORTER_VERSION = "1.1.0"
+local VERSION = "1.1.10"
+local EMBEDDED_EXPORTER_VERSION = "1.1.1"
 local EMBEDDED_MATCH_STATS_VERSION = "1.1.2"
 local STATE_KEY = "FC26_EXPORT_AUTO_CAPTURE_STATE"
 local CHECK_INTERVAL_SECONDS = 2
@@ -44,7 +44,7 @@ local NEXT_MATCH_EVENTS = {
 local CSV_BOM = "\239\187\191"
 
 local EMBEDDED_EXPORTER_SOURCE = [====[
--- FC26 Snapshot v1.1.0
+-- FC26 Snapshot v1.1.1
 -- Production community snapshot exporter for Project Atlas Tracker.
 -- Read-only; writes one atomic career snapshot to Documents\FC26 Export\Snapshots.
 
@@ -55,7 +55,7 @@ require 'imports/services/enums'
 
 assert(IsInCM(), "FC26 Snapshot Exporter must be executed while a career is loaded")
 
-local EXPORTER_VERSION = "1.1.0"
+local EXPORTER_VERSION = "1.1.1"
 local SCHEMA_VERSION = "1.2.0"
 local CSV_BOM = "\239\187\191"
 local LOG_LINES = {}
@@ -1070,7 +1070,8 @@ local function run_export()
             "curve", "interceptions", "heading_accuracy", "defensive_awareness",
             "standing_tackle", "sliding_tackle", "jumping", "stamina", "strength",
             "aggression", "composure", "gk_diving", "gk_handling", "gk_kicking",
-            "gk_reflexes", "gk_positioning"
+            "gk_reflexes", "gk_positioning",
+            "trait1", "trait2", "icontrait1", "icontrait2"
         })
 
         local written = 0
@@ -1165,7 +1166,11 @@ local function run_export()
                     get_field("players", tbl, record, "gkhandling", ""),
                     get_field("players", tbl, record, "gkkicking", ""),
                     get_field("players", tbl, record, "gkreflexes", ""),
-                    get_field("players", tbl, record, "gkpositioning", "")
+                    get_field("players", tbl, record, "gkpositioning", ""),
+                    get_field("players", tbl, record, "trait1", ""),
+                    get_field("players", tbl, record, "trait2", ""),
+                    get_field("players", tbl, record, "icontrait1", ""),
+                    get_field("players", tbl, record, "icontrait2", "")
                 })
 
                 written = written + 1

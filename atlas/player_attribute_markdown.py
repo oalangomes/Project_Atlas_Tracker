@@ -29,6 +29,19 @@ def attribute_markdown_download(report: dict[str, Any], language: str = "pt-BR")
             delta = f"{v['delta']:+d}" if v["delta"] is not None else "—"
             rows.append(f"| {t(key)} | {text(v['initial'])} | {text(v['current'])} | {delta} |")
         return rows
+    def player_styles(player: dict[str, Any]) -> list[str]:
+        saved = player.get("savePlayStyles") or {}
+        live_available = (report.get("savePlayStyles") or {}).get("state") == "available" and saved.get("state") == "recorded"
+        rows = [f"### {t('psTitle')}", ""]
+        for level, label in (("regular", "psRegular"), ("plus", "psPlus")):
+            live = saved.get(level) if live_available else None
+            value = live if live and live.get("state") != "absent" else (player["comparison"].get("playStyles") or {}).get(level, {}).get("current")
+            if not value or value["state"] == "absent":
+                names = t("missing")
+            else:
+                names = ", ".join(value["items"]) or t("psNone" if value["state"] == "recorded" else "missing")
+            rows.append(f"- {t(label)}: {text(names)}")
+        return rows + [""]
     lines = [f"# {t('title')} — {text(report['teamName'])}", "",
              f"{t('cutoff')}: {report['snapshotCareerDate']} · #{report['snapshotId']} · {t(report['scope'])}",
              f"{t('period')}: {report['period']['startMonth']} → {report['period']['endMonth']}",
@@ -45,7 +58,9 @@ def attribute_markdown_download(report: dict[str, Any], language: str = "pt-BR")
             lines += [t("beforeClub"), ""]
         if not player["currentRecorded"]:
             lines += [f"{t('noCurrent')}. {t('lastObserved')}: {point(player['lastObserved'])}", ""]
-        lines += comparison(player["comparison"]) + ["", f"### {t('contract')}", ""]
+        lines += comparison(player["comparison"]) + [""]
+        lines += player_styles(player)
+        lines += [f"### {t('contract')}", ""]
         if c["state"] != "recorded":
             lines += [t("noContract" if c["state"] == "absent" else "partialContract"), ""]
         remaining = c["remaining"]

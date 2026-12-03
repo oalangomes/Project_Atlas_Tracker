@@ -9,12 +9,13 @@ from typing import Any
 
 from .monthly_report_api import validate_report_period
 from .player_attribute_labels import LABELS
+from .player_playstyles import compare_playstyles
 from .player_attributes import ATTRIBUTE_GROUPS, ATTRIBUTE_KEYS, VALUE_KEYS, nonnegative_integer as _number, recorded_attributes
 from .server_utils import age_on_date, as_int, parse_fc_date, parse_raw
 
 
 SCOPES = ("professional", "youth", "loans", "season")
-REPORT_VERSION = 1
+REPORT_VERSION = 3
 
 
 def _normalized(text: str) -> str:
@@ -37,7 +38,10 @@ def _comparison(initial: dict[str, Any] | None, current: dict[str, Any] | None) 
             "current": current and {k: current[k] for k in ("snapshotId", "date")}, "values": values,
             "increased": sum(values[k]["delta"] is not None and values[k]["delta"] > 0 for k in ATTRIBUTE_KEYS),
             "decreased": sum(values[k]["delta"] is not None and values[k]["delta"] < 0 for k in ATTRIBUTE_KEYS),
-            "comparableAttributes": sum(values[k]["delta"] is not None for k in ATTRIBUTE_KEYS)}
+            "comparableAttributes": sum(values[k]["delta"] is not None for k in ATTRIBUTE_KEYS),
+            "playStyles": compare_playstyles(initial.get("raw") if initial else None,
+                                               current.get("raw") if current else None,
+                                               bool(initial and current and initial["snapshotId"] != current["snapshotId"]))}
 
 
 def _months(start: str, end: str) -> list[str]:
@@ -164,7 +168,8 @@ def build_attribute_report(conn: sqlite3.Connection, career_id: int, season_inde
             values = recorded_attributes(raw)
             basic = academy or player or {}
             values.update({k: _number(basic.get(k), 99) for k in ("overall", "potential")})
-            observations.append({"snapshotId": s["id"], "date": s["career_date"], "values": values})
+            observations.append({"snapshotId": s["id"], "date": s["career_date"], "values": values,
+                                 "raw": {key: raw.get(key) for key in ("trait1", "trait2", "icontrait1", "icontrait2")}})
         player, academy = states.get((snapshot_id, pid)), academies.get((snapshot_id, pid))
         last_state = player or next((states[(s["id"], pid)] for s in reversed(snapshots) if (s["id"], pid) in states), None)
         last_youth = academy or next((academies[(s["id"], pid)] for s in reversed(snapshots) if (s["id"], pid) in academies), None)

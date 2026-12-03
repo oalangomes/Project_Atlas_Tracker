@@ -67,6 +67,35 @@ class AttributeReportTests(unittest.TestCase):
     def report(self, **kwargs):
         return build_attribute_report(self.conn, 1, 1, 3, **kwargs)
 
+    def test_playstyles_respect_cutoff_monthly_evidence_and_markdown(self):
+        for sid, masks in ((1, (1, 0)), (2, (1, 0)), (3, (64, 1)), (4, (128, 2))):
+            row = self.conn.execute('SELECT raw_json FROM player_states WHERE snapshot_id=? AND ea_player_id=7', (sid,)).fetchone()
+            raw = json.loads(row[0])
+            raw.update(trait1=masks[0], trait2=0, icontrait1=masks[1], icontrait2=0)
+            self.conn.execute('UPDATE player_states SET raw_json=? WHERE snapshot_id=? AND ea_player_id=7', (json.dumps(raw), sid))
+        self.conn.execute('PRAGMA query_only=ON')
+        full = self.report()
+        p = full['players'][0]
+        regular, plus = (p['comparison']['playStyles'][k] for k in ('regular', 'plus'))
+        self.assertEqual(regular['initial']['items'], ['Finesse Shot'])
+        self.assertEqual(regular['current']['items'], ['Low Driven Shot'])
+        self.assertEqual(regular['removed'], ['Finesse Shot'])
+        self.assertEqual(plus['added'], ['Finesse Shot+'])
+        self.assertEqual(p['months'][-1]['comparison']['playStyles']['plus']['added'], ['Finesse Shot+'])
+        old = build_attribute_report(self.conn, 1, 1, 2)['players'][0]['comparison']['playStyles']
+        self.assertEqual(old['plus']['current']['items'], [])
+        self.assertEqual(old['regular']['current']['items'], ['Finesse Shot'])
+        self.assertEqual(self.report(month='2025-08')['players'][0]['comparison']['playStyles'], p['comparison']['playStyles'])
+        missing = next(x for x in self.report(scope='season')['players'] if x['playerEaId'] == 11)
+        self.assertEqual(missing['comparison']['playStyles']['regular']['current']['state'], 'absent')
+        markdown = attribute_markdown_download(full)['content']
+        self.assertIn('Finesse Shot+', markdown)
+        self.assertIn('Low Driven Shot', markdown)
+        self.assertIn('Sem registro', markdown)
+        self.assertEqual(markdown.count('### PlayStyles e PlayStyles+'), full['playerCount'])
+        self.assertNotIn('PlayStyles dos snapshots', markdown)
+        self.assertNotIn('Game Changer', markdown)
+
     def test_attributes_are_observed_changes_and_not_growth_or_future_values(self):
         self.conn.execute('PRAGMA query_only=ON')
         report = self.report()

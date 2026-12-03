@@ -294,6 +294,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         if match:
             from .player_attribute_reports import build_attribute_report
             from .player_attribute_markdown import attribute_markdown_download
+            from .save_playstyles_report import attach_save_playstyles, snapshot_player_identity_evidence
             raw_season = (query.get("season_index") or [None])[0]
             raw_snapshot = (query.get("snapshot_id") or [None])[0]
             if not all(raw is not None and re.fullmatch(r"\d+", str(raw)) for raw in (raw_season, raw_snapshot)) or int(raw_snapshot) == 0:
@@ -310,6 +311,10 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                     scope=(query.get("scope") or ["professional"])[0], search=(query.get("q") or [""])[0],
                     month=(query.get("month") or [None])[0], start_month=(query.get("start_month") or [None])[0],
                     end_month=(query.get("end_month") or [None])[0], finance=self.state.player_finance)
+                save_reader = getattr(self.state, "save_playstyles_reader", None)
+                career_manager = conn.execute("SELECT manager_name FROM careers WHERE id=?", (int(match.group(1)),)).fetchone() if save_reader else None
+                save_player_identities = snapshot_player_identity_evidence(report, conn) if save_reader else {}
+            attach_save_playstyles(report, career_manager[0] if career_manager else "", save_reader, save_player_identities)
             # Apply the same aliases/visibility before either rendering path;
             # filtering only the JSON would leak hidden players into Markdown.
             report = self._presentation_payload(report)

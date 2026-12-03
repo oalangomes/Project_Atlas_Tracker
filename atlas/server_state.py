@@ -24,6 +24,7 @@ from .match_stats_importer import MatchStatsImporter
 from .workspaces import WorkspaceManager
 from .career_reset import CareerResetService
 from .llm_credentials import load_config
+from .save_playstyles_report import SavePlayStylesReader
 
 @dataclass
 class AppState:
@@ -45,8 +46,11 @@ class AppState:
     match_stats: MatchStatsImporter | None = None
     workspaces: WorkspaceManager | None = None
     career_reset: CareerResetService | None = None
+    save_playstyles_reader: SavePlayStylesReader | None = None
 
     def __post_init__(self) -> None:
+        if self.save_playstyles_reader is None:
+            self.save_playstyles_reader = SavePlayStylesReader()
         with self.database.connect() as conn:
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)"

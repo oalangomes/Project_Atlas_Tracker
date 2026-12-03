@@ -206,6 +206,20 @@ Use this when you only want detailed statistics for one match. Run it once in th
 
 Use this when you only want a single full career snapshot. Load the career and run the script once. The completed package is written to `Snapshots\ready`.
 
+The Snapshot exporter metadata is now **1.1.1**, including the copy embedded in
+AutoCapture; filenames are preserved. It adds optional `trait1`, `trait2`,
+`icontrait1` and `icontrait2` masks to `players.csv`. The
+[attribute and contract report](docs/player-attribute-reports.md#playstyles-e-playstyles)
+shows PlayStyles and PlayStyles+ together in one section per player.
+Older snapshots retain their missing-field status; run the updated script to
+capture these fields.
+
+The same report also reads compatible local career saves automatically. The
+screen and Markdown use valid save values when available, falling back to
+the selected snapshot. The JSON retains provenance and keeps save values
+outside snapshot history; selection and identity limitations are documented
+in the report guide above.
+
 All three scripts are read-only: they read FC26 career data and do not modify the game database or memory.
 
 A normal v1.1.0 MatchStats package is intentionally compact:
