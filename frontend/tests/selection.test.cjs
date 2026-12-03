@@ -674,6 +674,23 @@ for (const route of ['transfers','loans']) {
     });
 }
 
+for (const [language,scope] of [['pt-BR','histórico global visível neste corte'],
+    ['en-GB','visible global history at this cutoff'],['es-ES','historial global visible en este corte']]) {
+    test(`UX-02 loan totals explain visible scope in ${language}`, async () => {
+        const {page,requests,run}=app();
+        run(`state.route="loans";state.loanScope="all";state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const pending=run('render()');
+        requests[0].resolve({seasonOptions:[],seasonIndex:0,incoming:[],outgoing:[],
+            all:[{display_name:'Visible player',source:'snapshot'}],
+            summary:{incoming:0,outgoing:0,imported:1,manual:0},
+            sourceSummary:{imported:2},summaryScope:'visible_records'});
+        await pending;
+        assert.ok(page.innerHTML.includes(scope));
+        assert.match(page.innerHTML,/Visible player/);
+        assert.doesNotMatch(page.innerHTML,/sourceSummary|visible_records/);
+    });
+}
+
 test('UX-03 historical maintenance remains available under Data with the existing editor', async () => {
     const {page,requests,run}=app();
     run('state.route="manual-data";state.manualTab="transactions";bindManualData=()=>{}');

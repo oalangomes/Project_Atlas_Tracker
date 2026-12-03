@@ -17,6 +17,31 @@ from .server_utils import (
     parse_raw, player_age_data, rows_to_dicts, subtract_months,
 )
 
+def loan_event_summary(payload: dict[str, Any]) -> dict[str, Any]:
+    items = payload["all"]
+    return {
+        "incoming": len(payload["incoming"]), "outgoing": len(payload["outgoing"]),
+        "global": len(items),
+        "manual": sum(item.get("source") == "manual" for item in items),
+        "imported": sum(item.get("source") == "snapshot" for item in items),
+    }
+
+
+def transfer_event_summary(payload: dict[str, Any], has_comparison_basis: bool) -> dict[str, Any]:
+    events, own = payload["all"], payload["own"]
+    return {
+        "own": len(own),
+        "incoming": sum(item["direction"] == "Incoming" for item in own),
+        "outgoing": sum(item["direction"] == "Outgoing" for item in own),
+        "global": len(events),
+        "manual": sum(item.get("source") == "manual" for item in events),
+        "observed": sum("presigned" in str(item.get("source")) for item in events),
+        "hasComparisonBasis": has_comparison_basis,
+        "knownFees": sum(item.get("fee") is not None for item in own),
+        "unknownFees": sum(item.get("fee") is None for item in own),
+    }
+
+
 class ManagementQueryMixin:
     def _contracts(self, snapshot_id: int) -> dict[str, Any]:
         with self.state.database.connect() as conn:
@@ -190,13 +215,7 @@ class ManagementQueryMixin:
             "incoming": incoming,
             "outgoing": outgoing,
             "all": items,
-            "summary": {
-                "incoming": len(incoming),
-                "outgoing": len(outgoing),
-                "global": len(items),
-                "manual": sum(item.get("source") == "manual" for item in items),
-                "imported": sum(item.get("source") == "snapshot" for item in items),
-            },
+            "summary": loan_event_summary({"all": items, "incoming": incoming, "outgoing": outgoing}),
         }
 
     def _transfers(self, snapshot_id: int, season_index: int | None = None) -> dict[str, Any]:
@@ -234,17 +253,7 @@ class ManagementQueryMixin:
             "seasonOptions": options,
             "own": own,
             "all": events,
-            "summary": {
-                "own": len(own),
-                "incoming": sum(1 for item in own if item["direction"] == "Incoming"),
-                "outgoing": sum(1 for item in own if item["direction"] == "Outgoing"),
-                "global": len(events),
-                "manual": sum(item.get("source") == "manual" for item in events),
-                "observed": sum("presigned" in str(item.get("source")) for item in events),
-                "hasComparisonBasis": int(snapshot_count or 0) >= 1,
-                "knownFees": sum(item.get("fee") is not None for item in own),
-                "unknownFees": sum(item.get("fee") is None for item in own),
-            },
+            "summary": transfer_event_summary({"all": events, "own": own}, int(snapshot_count or 0) >= 1),
             "note": "Transfer history combines snapshot differences, observed agreements and manual records. Unknown fees remain blank.",
         }
 

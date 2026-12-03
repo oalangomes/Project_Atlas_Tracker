@@ -18,6 +18,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .server_queries import QueryApiMixin
+from .server_query_management import loan_event_summary, transfer_event_summary
 from .server_state import AppState
 from .media_utils import season_start_from_date
 from .server_utils import as_int, career_clock, input_bool, latest_snapshot, parse_raw, rows_to_dicts
@@ -1088,6 +1089,10 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
 
     def _presentation_payload(self, payload: Any) -> Any:
+        movement = re.fullmatch(r"/api/snapshots/\d+/(loans|transfers)", urlparse(self.path).path)
+        source_summary = None
+        if movement and isinstance(payload, dict) and isinstance(payload.get("summary"), dict):
+            source_summary = dict(payload.get("sourceSummary", payload["summary"]))
         career_id = None
         career_match = re.search(r"/api/careers/(\d+)", self.path)
         if career_match:
@@ -1106,7 +1111,17 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             query = parse_qs(urlparse(self.path).query)
             snapshot_id = as_int((query.get("snapshot_id") or query.get("snapshotId") or [None])[0])
         payload = self.state.club_names.apply_payload(payload, career_id)
-        return self.state.settings.apply_payload(payload, career_id=career_id, snapshot_id=snapshot_id)
+        payload = self.state.settings.apply_payload(payload, career_id=career_id, snapshot_id=snapshot_id)
+        if source_summary is not None:
+            # Filtering mutates lists in place. Keep source counts separate from
+            # the presentation counts; visibility never changes imported facts.
+            if movement.group(1) == "loans":
+                payload["summary"] = loan_event_summary(payload)
+            else:
+                payload["summary"] = transfer_event_summary(payload, source_summary["hasComparisonBasis"])
+            payload["sourceSummary"] = source_summary
+            payload["summaryScope"] = "visible_records"
+        return payload
 
     def _json(self, payload: Any, status: int | HTTPStatus = 200, *, apply_presentation: bool = True) -> None:
         if apply_presentation:

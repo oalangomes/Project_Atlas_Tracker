@@ -189,12 +189,14 @@ limpeza ou retenção foi aplicada.
 | UX-02 · P1 · Homologar | Uniformizar estados e rótulos de fonte/provedor nas superfícies restantes. **Frontend/dados/IA**. | Catálogo DAD-01 entregue; DAD-05; conservar leitura sob demanda. | Diferenciar resultado recebido, detalhe vinculado, parcial, sem registro, calculando, indisponível e cache incompatível. Conferir provedor efetivamente usado, datas da carreira/captura e equivalência entre cartão salvo e atualizado. CAT-04 cataloga taxas de goleiro com denominadores/guardas distintos; não uniformizar fórmulas por rótulo. Provedor offline mantém os fatos e zero geração ao navegar. |
 | UX-03 · P2 · Planejado | Reconciliar manutenção restante no perfil, prêmios/nota e alias do clube com Dados. **Frontend/gestão**. | [Inventário e recorte de movimentos](auditoria-ux-funcional-2026-11-27.md#ux-03--manutenção-de-movimentos-em-dados--03122026); preservar acervo e contratos manuais antigos. | Editor duplicado retirado de Transferências/Empréstimos; leitura e fontes preservadas, manutenção existente em Dados. Três regressões novas, 49 testes frontend e build/paridade; percurso real, abrir/cancelar formulário e voltar no corte 120 conferidos. Concluir acessos remanescentes e manter exclusão manual dos totais esportivos, sem apagar tabelas nem criar formulário no percurso automático. |
 
-**Lacuna real de UX-02 em 03/12:** no corte 120, com ocultar futebol feminino
-ativo, Empréstimos mostra resumo de origem de 1.775 importados e 1.709 linhas
-de dados na lista global apresentada. A diferença foi preservada antes/depois
-do lote de identidades; [evidência](atlas-read-performance.md#identidades-dos-movimentos-em-lote).
-Explicitar ou reconciliar os universos do resumo e da lista após a visibilidade,
-sem tratar a diferença como perda de vínculo ou preencher dados ausentes.
+**Recorte de UX-02 entregue em 03/12:** resumos de Empréstimos e Transferências
+agora acompanham as listas após a visibilidade, preservando `sourceSummary`
+antes do filtro e declarando `summaryScope=visible_records`. Na cópia real,
+carreira 1/corte 120, Empréstimos concilia 1.709 visíveis de 1.775 na origem;
+Transferências, 764 de 813. Entradas/saídas do clube permanecem 3/5 e 13/3.
+O alcance dos cartões de Empréstimos está explicado em PT/EN/ES.
+[Contrato e evidências](auditoria-ux-funcional-2026-11-27.md#ux-02--totais-dos-movimentos-e-visibilidade--03122026).
+UX-02 continua em homologação pelas demais superfícies da linha acima.
 
 ### Análise esportiva, elenco e competições
 

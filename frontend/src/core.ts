@@ -135,6 +135,7 @@ Object.assign(ATLAS_TEXT["en-GB"],{moreContextTitle:"The commission needs more c
 Object.assign(ATLAS_TEXT["es-ES"],{moreContextTitle:"La comisión necesita más contexto",moreContextHelp:"Responde solo lo que sepas. Tu respuesta se envía por separado de las estatísticas importadas.",yourContext:"Tu respuesta",sendContext:"Enviar contexto a la comisión",contextSent:"Contexto enviado a Ollama; atualizando el análisis…"});
 function atlasLanguage(): string { const selected=String(state.status?.settings?.language||"pt-BR");return ATLAS_TEXT[selected]?selected:"pt-BR"; }
 Object.assign(ATLAS_TEXT["pt-BR"], {
+    loanSummaryScope: "Totais de entrada/saída do clube; totais por origem do histórico global visível neste corte.",
     menuHome: "Início", menuMatches: "Partidas", menuSquad: "Elenco", menuPerformance: "Desempenho", menuSeason: "Temporada",
     menuData: "Dados", menuHistory: "Histórico", menuAcademy: "Base", menuMovements: "Movimentações",
     menuCommission: "Comissão técnica", menuComparePlayers: "Comparar jogadores", menuToggle: "Menu", navSchedule: "Agenda",
@@ -146,6 +147,7 @@ Object.assign(ATLAS_TEXT["pt-BR"], {
     playerSeasonStats: "Estatísticas da temporada", playerContractHistory: "Contrato e histórico",
 });
 Object.assign(ATLAS_TEXT["en-GB"], {
+    loanSummaryScope: "Incoming/outgoing totals cover your club; source totals cover the visible global history at this cutoff.",
     menuHome: "Home", menuMatches: "Matches", menuSquad: "Squad", menuPerformance: "Performance", menuSeason: "Season",
     menuData: "Data", menuHistory: "History", menuAcademy: "Academy", menuMovements: "Transfers",
     menuCommission: "Technical staff", menuComparePlayers: "Compare players", menuToggle: "Menu",
@@ -157,6 +159,7 @@ Object.assign(ATLAS_TEXT["en-GB"], {
     playerSeasonStats: "Season statistics", playerContractHistory: "Contract and history",
 });
 Object.assign(ATLAS_TEXT["es-ES"], {
+    loanSummaryScope: "Totales de entradas/salidas del club; totales por origen del historial global visible en este corte.",
     menuHome: "Inicio", menuMatches: "Partidos", menuSquad: "Plantilla", menuPerformance: "Rendimiento", menuSeason: "Temporada",
     menuData: "Datos", menuHistory: "Historial", menuAcademy: "Cantera", menuMovements: "Traspasos",
     menuCommission: "Cuerpo técnico", menuComparePlayers: "Comparar jugadores", menuToggle: "Menú",

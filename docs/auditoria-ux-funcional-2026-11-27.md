@@ -282,3 +282,55 @@ Os arquivos baixados pelo coletor e conferidos estão em
 
 UX-03 continua na fila pelas diferenças do perfil, prêmios/nota e alias do
 clube acima; não reabrir o editor duplicado nos movimentos.
+
+## UX-02 — Totais dos movimentos e visibilidade · 03/12/2026
+
+O filtro de visibilidade já removia registros das listas na apresentação HTTP,
+após a consulta calcular o resumo. Assim, Empréstimos mostrava 1.775 importados
+ao lado de uma lista global com 1.709 registros. O desvio também atingia o total
+global da API de Transferências: 813 na origem e 764 apresentados.
+
+Nas rotas `/api/snapshots/{id}/loans` e `/transfers`, `summary` passa a contar
+as listas efetivamente apresentadas; `sourceSummary` conserva as contagens da
+consulta antes do filtro e `summaryScope` declara `visible_records`. As duas
+etapas reutilizam as mesmas fórmulas em `server_query_management.py`. A captura
+do resumo de origem ocorre antes do filtro existente, que modifica as listas
+em memória; não há uma segunda consulta de visibilidade. Nas demais rotas, o
+contrato de apresentação não muda.
+
+Entrada/saída usa o universo do clube. Totais por origem usam todo o histórico
+global visível da temporada até o corte; a página de Empréstimos explica essa
+diferença em PT/EN/ES, independentemente da aba selecionada. `hasComparisonBasis`
+continua dependendo dos snapshots observados. Taxa zero continua conhecida e
+taxa ausente permanece desconhecida. A alteração não redefine detecção de
+movimentos, importação, vínculos ou exclusão de contexto manual das análises
+esportivas automáticas.
+
+Na cópia real isolada de ARGILA, carreira 1, corte 120, temporada 2025/26:
+
+| Histórico | Total visível com filtro ligado | Total de origem | Entradas/saídas do clube |
+| --- | --- | --- | --- |
+| Empréstimos | 1.709 | 1.775 | 3 / 5 |
+| Transferências | 764 | 813 | 13 / 3 |
+
+As respostas foram comparadas às anteriores: todos os campos fora de `summary`
+e dos dois metadados adicionados permaneceram iguais, incluindo todas as listas
+de eventos. No navegador real, o cartão Imported mostrou 1.709, a explicação de
+alcance apareceu e All loans concluiu com 1.710 linhas DOM incluindo cabeçalho;
+console sem erros. As preferências e o banco de produção não foram alterados.
+Com o filtro desligado apenas na cópia, as APIs retornaram 1.775 empréstimos e
+813 transferências, com `summary` igual a `sourceSummary` e todos os eventos
+antes visíveis preservados. A preferência da cópia foi restaurada byte a byte
+em `finally`; não foi acionado o fluxo de gravação que invalida simulações.
+
+Três regressões Python exercitam o apresentador e o filtro real com IDs
+controlados: ligado/desligado, registro sem ID, equipes parcialmente ocultas,
+taxa zero/ausente, contagem de origem, reapresentação e isolamento de outras
+rotas/erros. Três regressões de renderização conferem PT/EN/ES; essas verificações
+usam fixtures, separadamente da conferência real acima. Passaram 395 testes
+Windows e 395 descobertos no Linux (389 passaram, seis skips esperados), 52
+testes frontend e build TypeScript estrito com paridade do bundle.
+
+As respostas reais estão nos arquivos privados e ignorados pelo Git
+`artifacts/perf01-2026-12-03/isolated/ux02-{loans,transfers}-{visible,unfiltered}.json`.
+UX-02 permanece em homologação pelas demais superfícies do backlog.
