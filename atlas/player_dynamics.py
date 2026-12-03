@@ -10,14 +10,14 @@ from datetime import date
 from typing import Any
 
 from .tracker_context import development_capabilities
-from .match_stats import reconstruct_match_stats
+from .match_stats import linked_match_exports, reconstruct_match_stats
 from .media_utils import season_start_from_date
 from .server_utils import age_on_date, as_int, parse_raw
 from .team_strength import live_squad_strength
 from .world_simulation import WorldSimulationService
 from .player_identity import compatible_player_record, player_identities
 
-MODEL_ID = "atlas-dynamic-performance-v12"
+MODEL_ID = "atlas-dynamic-performance-v13"  # v12 could blend exports imported after the snapshot.
 NOISE_SEED_ID = "atlas-dynamic-performance-v3"  # preserve established career trajectories
 IDENTITY_VERSION = "recycled-player-estimates-v1"
 
@@ -411,7 +411,11 @@ class PlayerDynamicsService:
 
     @staticmethod
     def _detailed_match_evidence(conn: sqlite3.Connection, career_id: int, season_index: int,
-                                 *, identities: dict | None = None) -> dict[int, dict[str, Any]]:
+                                 *, as_of_import_sequence: int,
+                                 identities: dict | None = None) -> dict[int, dict[str, Any]]:
+        exports = linked_match_exports(conn, career_id, season_index, as_of_import_sequence)
+        if not exports:
+            return {}
         rows = conn.execute(
             """SELECT mpds.player_ea_id,mse.fixture_id,mse.snapshot_id,fo.date,
                       mpds.minutes_played,mpds.game_rating,mpds.stats_json
@@ -419,8 +423,8 @@ class PlayerDynamicsService:
                JOIN match_stat_exports mse ON mse.id=mpds.export_id
                JOIN snapshots s ON s.id=mse.snapshot_id
                LEFT JOIN fixture_observations fo ON fo.snapshot_id=mse.snapshot_id AND fo.fixture_id=mse.fixture_id
-               WHERE mse.career_id=? AND s.season_index=? AND mse.superseded_by_export_id IS NULL""",
-            (career_id, season_index),
+               WHERE mse.id IN (SELECT value FROM json_each(?))""",
+            (json.dumps([int(export["id"]) for export in exports.values()]),),
         ).fetchall()
         grouped: dict[int, dict[str, Any]] = {}
         for row in rows:
@@ -756,6 +760,7 @@ class PlayerDynamicsService:
             managed_match_rows = self._managed_match_rows(conn, snapshot_id, reconstructed)
             detailed_evidence = self._detailed_match_evidence(
                 conn, int(snapshot["career_id"]), int(snapshot["season_index"]),
+                as_of_import_sequence=int(snapshot["import_sequence"]),
                 identities=identities,
             )
             target_teams = {as_int(p.get("team_ea_id")) for p in players

@@ -306,3 +306,82 @@ custo histórico de backup são reproduzíveis, sem mudança de esquema ou dados
 ARM-01/02 continuam pesquisas próprias; estes números não autorizam migração,
 compactação, retenção ou alegação de ganho em produção. Restauração operacional
 continua em OPS-02.
+
+
+## 7. Corte de MatchStats no recálculo dinâmico · 03/12/2026
+
+A preparação de PERF-02 encontrou uma dependência de correção: o produtor
+`PlayerDynamicsService._detailed_match_evidence` v12 agregava os exports da
+carreira/temporada sem limitar sua sequência ao snapshot recalculado. Também
+não aplicava a elegibilidade de export completo/vinculado da ficha da partida.
+Essa evidência participa do score de temporada, do peso de mistura e da
+confiança; portanto não era somente um problema de rótulo ou cobertura.
+
+Na cópia real existente, o leitor anterior retornou 52 partidas de Conor Hazard
+mesmo para uma chamada que preparava o corte 1, quando nenhum export estava
+disponível. O estado v12 **já salvo** do corte 1 não continha evidência detalhada.
+O defeito estava no recálculo com imports posteriores presentes; não foi
+concluído que todos os estados históricos salvos estão contaminados.
+
+### Contrato do produtor v13
+
+- O recálculo fornece obrigatoriamente `as_of_import_sequence` do próprio
+  snapshot, preservando carreira e índice da temporada.
+- A seleção em lote `linked_match_exports` compartilha as cláusulas de
+  `linked_match_export`: export vinculado e completo, fonte até o corte e
+  supersessão avaliada naquele corte. Um sucessor futuro não apaga o export
+  anterior que ainda era elegível.
+- Há um export por fixture, escolhido pela maior sequência e depois pelo ID
+  do export. Parcial, pendente e duplicata não elevam a amostra. O lote e a
+  leitura individual escolhem os mesmos IDs; não há consulta por jogador.
+- A guarda de identidade reutilizada permanece aplicada ao agregar os
+  participantes. Modelagem, limiares e semente aleatória permanecem iguais.
+  `MODEL_ID` passa a `atlas-dynamic-performance-v13`; `NOISE_SEED_ID` continua
+  `atlas-dynamic-performance-v3`.
+
+A revisão de modelo é necessária: estados v12 não comprovam que foram
+calculados com o novo corte. A geração normal considera v12 pendente e
+reconstrói os anteriores necessários antes de aplicar a suavização do corte
+solicitado. **Não houve recálculo do acervo real nem abertura de perfil que
+ativasse essa geração nesta etapa.** Leituras que reutilizam estados persistidos
+sem gerar podem conservar a versão antiga até o recálculo; não se deve rotular
+esse acervo como integralmente reparado. O custo dessa passagem para v13 entra
+no ensaio isolado de PERF-02; não aplicar um lote no banco ativo como bancada.
+
+### Evidência real somente leitura
+
+| Corte | Evidência retornada pelo leitor anterior para Hazard | Evidência v13 no corte | Fixtures elegíveis do lote | Evidência já salva v12 de Hazard |
+| --- | ---: | ---: | ---: | ---: |
+| 1 · sequência 1 | 52 | 0 | 0 | 0 |
+| 7 · sequência 7 | 52 | 1 | 1 | 1 |
+| 120 · sequência 119 | 52 | 45 | 53 | 45 |
+| 127 · sequência 126 | 52 | 51 | 63 | 52 |
+
+No corte 127, o export 61 da fixture 423357, snapshot 123/sequência 122, está
+`linked` com status `partial_save_recovery`. O leitor anterior o contava como
+MatchStats completo; v13 o exclui desse indicador. O registro parcial e seus
+valores permanecem preservados em suas fontes; não houve exclusão nem
+promoção de recuperação parcial a export completo.
+
+A conferência abriu a cópia com `mode=ro`, `query_only` e uma transação de
+leitura, comparou o produtor extraído do HEAD anterior com o novo e verificou
+cada ID do lote contra o seletor individual nos quatro cortes. Os estados
+persistidos de Hazard nesses cortes ficaram idênticos; não se mediu latência
+de geração. Artefatos privados:
+`artifacts/perf02-2026-12-03/temporal-source-audit.json` e
+`excluded-legacy-exports.json`.
+
+Cinco regressões novas com schema completo exercitam import/correção futura,
+parcial, pendente, duplicidade, carreira/temporada, invalidação de v12 e uma
+cadeia de dois cortes pendentes aberta em ordens opostas. Todos os campos dos
+estados gerados são iguais entre as ordens, exceto o ID substituto do SQLite
+que muda após reinserção. `previousDelta` usa o estado anterior correto.
+A matriz do catálogo foi regenerada para os IDs v13 e a elegibilidade foi
+atualizada, mantendo 483 definições e o contrato v4 do catálogo.
+
+Essa entrega fecha a dependência de corte do produtor; não encerra PERF-02,
+não mede a rodada real de um/vários cortes pendentes e não resolve sozinha a
+invalidação por mudança de configuração ou simulação tratada em PERF-04.
+
+Validação final: **448 testes Windows aprovados; 442 Linux aprovados e seis skips
+esperados**. A checagem da matriz gerada também passou; o frontend não mudou.

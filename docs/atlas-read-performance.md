@@ -644,3 +644,22 @@ atingida na API e na abertura medida da interface, com paridade integral. Não
 é SLA nem evidência de abertura fria, outra carreira ou geração de derivados
 pendentes. PERF-02/03 conservam seus próprios fluxos, e PERF-04 conserva a
 invalidação antes de eventual ampliação de cache.
+
+
+## PERF-02 — dependência temporal antes do ensaio pendente · 03/12/2026
+
+A preparação do cenário de vários snapshots pendentes encontrou uma consulta
+sem corte nos MatchStats usados pelo score dinâmico. A [correção e a conferência
+real do produtor v13](atlas-storage-optimization.md#7-corte-de-matchstats-no-recálculo-dinâmico--03122026)
+passam a ser a base do ensaio: mesmas sementes e dependências anteriores, com
+fontes efetivamente disponíveis em cada snapshot. Uma comparação que preservasse
+os números de v12 ao incorporar partidas futuras não validaria a correção.
+
+Cinco regressões novas comprovam a cadeia pendente e igualdade de estado ao
+abrir primeiro o corte antigo ou o novo. São fixtures integradas de três
+jogadores e dois snapshots, sem alegar tempo ou abrangência de uma carreira
+real. A consulta somente leitura da cópia real conferiu quatro cortes, sem
+regenerar estados. O próximo passo de PERF-02 continua sendo preparar um
+recorte isolado de dados reais e medir um/vários cortes pendentes, prévia,
+resposta completa e erro/retry. O ensaio histórico de 14,097 s permanece
+histórico e não representa v13 nem vários cortes pendentes.

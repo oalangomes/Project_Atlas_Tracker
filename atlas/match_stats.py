@@ -482,12 +482,10 @@ def _match_events(players: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(events, key=lambda item: (priority.get(str(item.get("type")), 20), str(item.get("displayName") or "")))
 
 
-def linked_match_export(conn: sqlite3.Connection, fixture_id: int, *, career_id: int | None = None,
-                        as_of_import_sequence: int | None = None,
-                        season_index: int | None = None) -> sqlite3.Row | None:
-    clauses = ["mse.fixture_id=?",
-               "mse.linkage_status='linked'", "mse.export_status IN (?,?)"]
-    params: list[Any] = [fixture_id, *sorted(COMPLETE_EXPORT_STATUSES)]
+def _linked_export_scope(career_id: int | None, season_index: int | None,
+                         as_of_import_sequence: int | None) -> tuple[list[str], list[Any]]:
+    clauses = ["mse.linkage_status='linked'", "mse.export_status IN (?,?)"]
+    params: list[Any] = [*sorted(COMPLETE_EXPORT_STATUSES)]
     if as_of_import_sequence is None:
         clauses.append("mse.superseded_by_export_id IS NULL")
     else:
@@ -506,10 +504,32 @@ def linked_match_export(conn: sqlite3.Connection, fixture_id: int, *, career_id:
     if as_of_import_sequence is not None:
         clauses.append("source_snapshot.import_sequence<=?")
         params.append(int(as_of_import_sequence))
+    return clauses, params
+
+
+def linked_match_export(conn: sqlite3.Connection, fixture_id: int, *, career_id: int | None = None,
+                        as_of_import_sequence: int | None = None,
+                        season_index: int | None = None) -> sqlite3.Row | None:
+    clauses, params = _linked_export_scope(career_id, season_index, as_of_import_sequence)
+    clauses.append("mse.fixture_id=?")
+    params.append(fixture_id)
     return conn.execute(
         "SELECT mse.* FROM match_stat_exports mse LEFT JOIN snapshots source_snapshot ON source_snapshot.id=mse.snapshot_id WHERE "
         + " AND ".join(clauses) + " ORDER BY source_snapshot.import_sequence DESC,mse.id DESC LIMIT 1", tuple(params)
     ).fetchone()
+
+
+def linked_match_exports(conn: sqlite3.Connection, career_id: int, season_index: int,
+                         as_of_import_sequence: int) -> dict[int, sqlite3.Row]:
+    """Select one eligible export per fixture with the single-match cutoff rules."""
+    clauses, params = _linked_export_scope(career_id, season_index, as_of_import_sequence)
+    clauses.append("mse.fixture_id IS NOT NULL")
+    rows = conn.execute(
+        "WITH ranked AS (SELECT mse.*,ROW_NUMBER() OVER (PARTITION BY mse.fixture_id "
+        "ORDER BY source_snapshot.import_sequence DESC,mse.id DESC) rn "
+        "FROM match_stat_exports mse JOIN snapshots source_snapshot ON source_snapshot.id=mse.snapshot_id WHERE "
+        + " AND ".join(clauses) + ") SELECT * FROM ranked WHERE rn=1", tuple(params)).fetchall()
+    return {int(row["fixture_id"]): row for row in rows}
 
 
 def detailed_match_teams(conn: sqlite3.Connection, export_id: int) -> list[dict[str, Any]]:
