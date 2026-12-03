@@ -243,6 +243,13 @@ snapshots de cada carreira. Bytes em freelist são páginas livres; `dbstat.unus
 transação SQLite, e podem mudar durante importação concorrente. O tempo de
 coleta não é tempo de abertura do Atlas.
 
+Manifestos e comparação de relatórios usam caminhos resolvidos no ambiente da
+coleta. Para manifesto criado com caminhos Windows, usar o Python Windows;
+uma coleta `dbstat` no WSL pode usar o caminho `/mnt/c/...` separadamente,
+sem fingir igualdade textual entre ambientes. Encerrar a instância da cópia
+antes de consultá-la por outro sistema operacional; não compartilhar uma
+sessão SQLite com writers Windows e leitores WSL sobre os mesmos arquivos WAL.
+
 Se o SQLite usado não oferece `dbstat`, a seção retorna `unavailable` com motivo
 e os demais indicadores continuam disponíveis. Nenhuma dependência é instalada
 automaticamente. Um erro diferente de indisponibilidade não é ocultado.
@@ -272,3 +279,30 @@ Artefatos privados locais: `artifacts/perf01-2026-12-03/storage-inventory-produc
 `isolated/storage-inventory-windows.json` e `isolated/storage-inventory-repeat.json`.
 Os relatórios podem conter caminhos e nomes da carreira; permanecem locais e
 ignorados pelo Git.
+
+A varredura completa com SQLite 3.45.1 no Linux/WSL terminou em **1.115,580 s**
+na cópia offline sobre `/mnt/c`, inventariando **225 objetos**. Não havia
+instância servindo essa cópia durante a leitura. Antes/depois: arquivo principal
+de 22.259.601.408 bytes, WAL de zero bytes e SHM de 32.768 bytes. Página/corte e
+126 snapshots coincidem com o inventário Windows. O tempo inclui as condições
+de I/O desse ambiente; não extrapolar para disco nativo ou outra instalação.
+
+| Maior objeto | Bytes de páginas ocupadas | Folga interna dessas páginas |
+| --- | ---: | ---: |
+| `player_dynamic_states` | 10.788.696.064 | 3.954.698.818 |
+| `player_states` | 5.525.979.136 | 1.600.953.982 |
+| `atlas_simulated_player_stats` | 2.931.769.344 | 610.173.389 |
+| `roster_states` | 867.024.896 | 22.157.356 |
+| `season_stat_states` | 553.414.656 | 29.925.731 |
+
+O total dos 225 objetos é 22.259.597.312 bytes, com 6.382.050.832 bytes de
+folga interna; freelist continua zero. A lista exportada contém os dez maiores
+objetos e sinaliza truncamento, mas os totais incluem todos. O volume tinha
+44.998.684.672 bytes livres ao terminar, uma observação distinta da coleta
+Windows. Evidência: `isolated/storage-inventory-linux.json`.
+
+ARM-03 fica entregue neste recorte: inventário, comparação entre coletas e
+custo histórico de backup são reproduzíveis, sem mudança de esquema ou dados.
+ARM-01/02 continuam pesquisas próprias; estes números não autorizam migração,
+compactação, retenção ou alegação de ganho em produção. Restauração operacional
+continua em OPS-02.

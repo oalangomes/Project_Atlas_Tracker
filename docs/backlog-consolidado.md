@@ -28,7 +28,7 @@ O objetivo é acompanhar a carreira com dados automáticos, explicar partidas e 
 
 Cada item abaixo representa a **diferença restante**, não toda a funcionalidade. O responsável indicado é o componente que deve conduzir o trabalho, sem atribuição presumida a uma pessoa. Não há prazo ou estimativa de horas: dependem da medição e do tamanho efetivo do corte.
 
-**Fila consolidada: 28 itens em nove frentes** — sete planejados, 14 de homologação e sete de pesquisa condicionada. São dois P0, 13 P1, 10 P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
+**Fila consolidada: 27 itens em nove frentes** — seis planejados, 14 de homologação e sete de pesquisa condicionada. São dois P0, 13 P1, nove P2 e três P3. Cancelamentos e entregas comprovadas ficam fora dessa contagem.
 
 ## Base da revisão e limites
 
@@ -42,6 +42,7 @@ O snapshot **126** é o corte da auditoria de comparação de 01/12; **113/119**
 
 | Capacidade existente | Evidência e alcance | O que continua na fila |
 | --- | --- | --- |
+| ARM-03 · Inventário operacional de armazenamento | [Ferramenta, operação e medição real de 03/12](atlas-storage-optimization.md#6-inventário-operacional-de-armazenamento--arm-03). Origem e cópia: 22,26 GB, 126 snapshots; freelist, WAL/SHM, espaço livre, comparação e manifesto de backup existente. `dbstat` real no Linux: 225 objetos em 1.115,580 s, com folga interna separada. 388 testes Windows, 382 Linux + seis skips; nenhuma limpeza ou migração. | Objetos ocupam espaço compartilhado do banco, sem rateio por carreira. Folga não prevê ganho de `VACUUM`; ARM-01/02 mantêm codec/deduplicação e OPS-02 a restauração. Tempo de backup de 261 s é histórico do preparo PERF-01, sem novo backup alegado. |
 | PERF-01 · Linha de base das oito jornadas | [Matriz de navegador, primeira passagem após reinício e metas de 03/12](atlas-read-performance.md#oito-jornadas-no-navegador--03122026). Carreira 1, corte 120, cópia consistente de 22,26 GB; Início, Elenco, Clube, Pré-jogo, Partida, Comparação, Relatórios e Rotação com DOM, frame, rede/cache e payload discriminados. Repetições reais e calibração SQL separada. | Derivados já persistidos, sem mídia populada, cache do sistema sem controle e reinício por sequência, não por rota. PERF-02 cobre geração pendente; PERF-03 cobre jornadas legadas; PERF-05 trata o gargalo de histórico da Rotação medido. Metas locais não são SLA nem ganhos implementados. |
 | EXT-02 · Diagnóstico de capturas | [Contrato e aceite real de 03/12](plano-evolucao-2026-11-10/p03-contrato-evidencias.md#diagnóstico-de-capturas--ext-02). Consulta sob demanda em Importações e JSON baixado: carreira 1, corte 127, 69 fixtures (63 completas, uma parcial e cinco ausentes), quatro pacotes sem carreira, um substituído. Cobertura histórica separada da operação atual; placar, registros com minutos/nota e valores disponíveis conservam sua fonte. Duas revarreduras reais na cópia mantiveram os vínculos, sem notificações novas. 377 testes Windows, 371 Linux + seis skips, 46 frontend e build/paridade aprovados. | Cinco ausências e uma parcial continuam explícitas; não foram gerados detalhes faltantes. EXT-01/03 e DAD-02 mantêm os próprios gates. Reinício normal preservou configuração, watcher e snapshots; não equivale a novos ciclos nativos no FC26. |
 | DAD-01 · Catálogo de indicadores e fontes | [Contrato e homologação de 02/12](indicator-catalog.md); [matriz gerada](indicator-catalog-matrix.md). Commit `39c8b96`: [frontend #29](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586996) e [backend #33](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586975) com sucesso. 13 regressões novas; Windows 312 aprovados, Linux 306 + seis skips esperados, frontend 28. Campos, fórmulas, unidades, universos, cortes e consumidores com registros existentes reutilizados. | DAD-06 homologou a separação visual; DAD-03 corrigiu famílias posicionais; DAD-05 conferiu cobertura real no corte 127. Catálogo v4 com 483 definições e 14 consumidores reconferidos. Não prova presença de valores em outras carreiras nem calibração de modelos. |
@@ -169,16 +170,16 @@ PERF-02 mantém geração pendente e PERF-05 registra o gargalo medido de Rotaç
 | --- | --- | --- | --- |
 | ARM-01 · P2 · Pesquisa condicionada | Avaliar codec versionado dos JSONs dinâmicos em fluxo real. **Persistência/dinâmica**. | Protótipo existente; PERF-01/02; cópia consistente. | Validar leitura antiga/nova, BLOB inválido, round-trip, backup/restore, tamanho e tempo ponta a ponta. O ganho de 63,83% pertence ao protótipo de 64.082 linhas, não ao banco inteiro. Migração de produção exige decisão de compatibilidade e reversão. |
 | ARM-02 · P3 · Pesquisa condicionada | Avaliar deduplicação temporal de fatos e resultados mundiais. **Persistência/consultas**. | ARM-01 comparado como alternativa menor; PERF-04. | Mapear consumidores SQL e reconstruir qualquer snapshot exatamente. Comparar espaço, escrita e leitura com baseline. Não reutilizar dinâmica só porque `player_states` coincide; sem vantagem demonstrada, não mudar esquema. |
-| ARM-03 · P2 · Planejado | Tornar crescimento e custo de manutenção mensuráveis por carreira. **Operação/persistência**. | Reusar inventário da auditoria de armazenamento. | Registrar tamanho, snapshots, maiores tabelas quando `dbstat` estiver disponível, tempo/espaço de backup e capacidade livre. Separar folga em página de freelist; nenhuma limpeza, retenção destrutiva ou `VACUUM` automático. |
 
-**Avanço de ARM-03 em 03/12:** [inventário somente leitura](atlas-storage-optimization.md#6-inventário-operacional-de-armazenamento--arm-03)
+**Entrega de ARM-03 em 03/12:** [inventário somente leitura](atlas-storage-optimization.md#6-inventário-operacional-de-armazenamento--arm-03)
 com páginas, WAL/SHM, snapshots por carreira, capacidade livre, comparação entre
 coletas e vínculo do manifesto de backup existente. Origem real e cópia com
 22.259.601.408 bytes e 126 snapshots; backup anterior de 261 s reutilizado como
 evidência histórica, sem executar outro. 388 testes Windows, 382 Linux + seis
-skips. `dbstat` indisponível no SQLite Windows; a varredura real na cópia offline
-com o SQLite Linux permanece em execução. O item não é encerrado antes desse
-resultado; nenhuma migração, limpeza ou retenção foi aplicada.
+skips. `dbstat` indisponível no SQLite Windows; varredura real na cópia offline
+concluída no Linux em 1.115,580 s: 225 objetos e 6,38 GB de folga interna,
+distinta de freelist zero. O item saiu da fila nesse recorte; nenhuma migração,
+limpeza ou retenção foi aplicada.
 
 ### UX, navegação e legibilidade
 
@@ -226,7 +227,7 @@ resultado; nenhuma migração, limpeza ou retenção foi aplicada.
 | 0 · Confiança operacional | SEG-01 e EXT-01 como homologações específicas; OPS-03 alinha operação. | Evidência do cenário real ou gate nomeado como pendente. Não bloquear análise determinística já disponível por falta do jogo/provedor. |
 | 1 · Fechar o uso diário | PERF-01, diagnóstico EXT-02, DAD-01/03/04/05/06 e OPS-01 entregues nos recortes registrados. | Catálogo/cobertura verificáveis, CI rastreável, linha de base e família posicional clara. Cada corte pode ser entregue independentemente quando não alterar contrato alheio. |
 | 2 · Homologações dirigidas e latência | UX-01/02, FUT-01/02, IA-01/02, EXT-03, PERF-02/03/05 e OPS-02. | Jornadas e amostras além dos recortes antigos; otimizações apenas onde a medição justificar. Casos com pênalti alimentam DAD-02. |
-| 3 · Expansão com evidência | FUT-03/04, EXT-04, UX-03, ARM-03; avaliar ARM-01 e PERF-04. | Gestão/história mais amplas e decisão medida sobre codec/cache. IA-03 e SEG-02 continuam sujeitos aos gates próprios. |
+| 3 · Expansão com evidência | FUT-03/04, EXT-04, UX-03; ARM-03 entregue no recorte, avaliar ARM-01 e PERF-04. | Gestão/história mais amplas e decisão medida sobre codec/cache. IA-03 e SEG-02 continuam sujeitos aos gates próprios. |
 | 4 · Pesquisa opcional | EXT-05/06/07 e ARM-02. | Primeiro um relatório de viabilidade/paridade; não há promessa de substituir Lua, capturar base ou comprimir produção. |
 
 **Próximo corte recomendado:** PERF-01 estabelece a linha de base dos fluxos reais, incluindo a conferência sob demanda de DAD-05, cuja execução pontual levou 15,515 s sem controle de cache. DAD-01/03/04/05/06 estão entregues nos recortes registrados; DAD-02 depende de novos pares reais conforme a matriz de pesquisa. OPS-01 tem homologação remota no recorte documentado. Os P0 continuam sujeitos aos cenários reais próprios, sem autorizar reconfiguração de chaves, novo jogo ou transmissão externa nesta revisão.
