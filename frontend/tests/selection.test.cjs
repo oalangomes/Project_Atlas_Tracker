@@ -314,6 +314,22 @@ test('UX-02 chronology career dates retain their day across browser time zones',
     }
 });
 
+test('UX-02 chronology exposes unknown date counts only when reported and keeps legacy summaries neutral',async()=>{
+    for(const [language,hint] of [['pt-BR','sem data do evento comprovada'],['en-GB','event date unavailable'],['es-ES','sin fecha del evento comprobada']]) {
+        for(const count of [undefined,0,1]) {
+            const {run,page,requests}=app();
+            run(`state.status={settings:{language:${JSON.stringify(language)}}};content.querySelector=()=>({})`);
+            const task=run('renderChronology(()=>true)');
+            requests[0].resolve({summary:{event_count:1,exact:count===0?1:0,snapshot_based:0,estimated:0,unknown:count,by_type:{loan:1}},
+                events:[{type:'loan',title:'Loan',date:count===0?'2025-03-31':null,precision:count===0?'exact':'unknown',source:'loans.csv'}]});
+            await task;
+            assert.equal(page.innerHTML.includes(hint),count===1);
+            assert.doesNotMatch(page.innerHTML,/undefined|NaN/);
+            assert.equal(requests.length,1);assert.equal(run('state.snapshotId'),113);
+        }
+    }
+});
+
 test('UX-02 chronology groups unknown dates safely and retains filter selection and stale-view protection',async()=>{
     const {run,page,requests}=app();
     run('state.status={settings:{language:"pt-BR"}};state.chronologyType="match";state.chronologyQuery="partida"');

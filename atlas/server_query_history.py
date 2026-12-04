@@ -10,11 +10,23 @@ from typing import Any
 
 from .fc26_save_feed import snapshot_save_career_feed
 from .media_utils import competition_name_key, season_start_from_date
+from .player_attributes import nonnegative_integer
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
     competition_format_info, contract_role_label, fixture_group_value, latest_snapshot, parse_fc_date,
     parse_raw, rows_to_dicts, subtract_months, youth_potential_range,
 )
+
+
+def _chronology_date(value: Any) -> str | None:
+    """Accept an actual calendar day without substituting the observation date."""
+    if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            pass
+    return None
+
 
 class HistoryQueryMixin:
     def _compare_squads(self, conn: sqlite3.Connection, career_id: int, old: sqlite3.Row,
@@ -181,13 +193,14 @@ class HistoryQueryMixin:
                     player_id: int | None = None, club_id: int | None = None,
                     competition_id: int | None = None, fixture_id: int | None = None,
                     data: dict[str, Any] | None = None) -> None:
+                known_date = _chronology_date(event_date)
                 events.append({
                     "id": f"{event_type}:{len(events)+1}",
                     "type": event_type,
-                    "date": event_date or selected["career_date"],
+                    "date": known_date,
                     "title": title,
                     "description": description,
-                    "precision": precision,
+                    "precision": precision if known_date is not None else "unknown",
                     "source": source,
                     "importance": importance,
                     "player_id": player_id,
@@ -277,8 +290,14 @@ class HistoryQueryMixin:
             youth_rows = conn.execute("SELECT * FROM youth_player_states WHERE snapshot_id=?", (selected["id"],)).fetchall()
             for row in youth_rows:
                 item = clean_raw(row) or {}
-                months = as_int(item.get("raw", {}).get("months_in_squad"))
-                estimated = subtract_months(selected["career_date"], months or 0)
+                months = nonnegative_integer(item.get("raw", {}).get("months_in_squad"))
+                # Zero months is recorded evidence; missing months cannot date an intake.
+                estimated = None
+                if months is not None and _chronology_date(selected["career_date"]):
+                    try:
+                        estimated = subtract_months(selected["career_date"], months)
+                    except (ValueError, OverflowError):
+                        pass
                 add(
                     "youth", estimated, f"Jugendspieler erfasst: {item.get('display_name')}",
                     f"{item.get('primary_position') or 'Position unknown'} · OVR {item.get('overall') or '–'} · POT {item.get('potential') or '–'}",
@@ -369,6 +388,7 @@ class HistoryQueryMixin:
                 "estimated": sum(1 for event in events if event["precision"] == "estimated"),
                 "snapshot_based": sum(1 for event in events if event["precision"] == "snapshot"),
                 "manual": sum(1 for event in events if event["precision"] == "manual"),
+                "unknown": sum(1 for event in events if event["precision"] == "unknown"),
                 "by_type": dict(counts),
             },
         }

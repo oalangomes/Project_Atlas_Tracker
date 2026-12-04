@@ -614,7 +614,71 @@ Evidências locais em `artifacts/ux02-chronology-2026-12-04/`, especialmente
 HTMLs do ensaio não integram o commit.
 
 A VM não valida layout, teclado ou navegação real; a homologação visual segue
-pendente após o Esc. Os rótulos respeitam a precisão recebida, mas não certificam
-uma data que o backend já tenha preenchido por fallback: auditar a origem dos
-eventos sem data e localizar os títulos/descrições legados são próximos recortes.
-Nenhuma ação de interface, reinício ou alteração do banco ativo foi realizada.
+pendente após o Esc. Os rótulos respeitam a precisão recebida; a correção do
+fallback no backend está registrada no recorte seguinte. A localização dos
+títulos/descrições legados permanece pendente. Nenhuma ação de interface,
+reinício ou alteração do banco ativo foi realizada.
+
+
+### UX-02 · Data ausente na origem da cronologia · 04/12/2026
+
+O produtor `_chronology` substituía qualquer data vazia pelo dia do snapshot
+selecionado, preservando `precision="exact"` em empréstimos, partidas e marcas.
+A estimativa de entrada na base também tratava meses ausentes como zero. A
+correção mantém o evento e seus vínculos, mas não atribui um dia não comprovado.
+
+Contrato implementado em
+[server_query_history.py](../atlas/server_query_history.py):
+
+- `date` contém somente um dia `YYYY-MM-DD` válido ou `null`. Data vazia,
+  impossível, semana ISO ou instante operacional resulta em `null`, sem usar
+  o dia da captura como data do evento.
+- `precision` é `unknown` quando não há dia válido. `exact`, `snapshot` e
+  `estimated` continuam distintos quando há data. `summary.unknown` conta
+  esses eventos; as contagens anteriores permanecem com seus nomes e regras.
+- Estimativa da base exige meses registrados, inteiros e não negativos,
+  reutilizando `nonnegative_integer`. Zero é conhecido; ausência não é zero.
+  Calendário/intervalo impossível mantém data desconhecida, sem exceção que
+  interrompa os demais eventos. O número registrado permanece em `data`.
+- Um contrato sem data de assinatura continua sem gerar evento de assinatura.
+  Uma data de contrato presente, mas inválida, mantém o evento com data
+  desconhecida. Não se infere assinatura a partir da mera presença do contrato.
+- Datas futuras de fim de empréstimo permanecem compromissos registrados,
+  sem serem trocadas pelo dia atual. Carreira, corte e ordem conhecida são
+  preservados; os eventos sem data ficam no grupo final “Data indisponível”.
+
+O frontend anterior já reconhece `unknown` sem selo positivo. Agora o resumo
+mostra a contagem de datas indisponíveis quando `summary.unknown > 0`, em
+PT/EN/ES. Respostas legadas sem o campo permanecem neutras; nenhum zero é
+inferido para elas. A busca e os links não acrescentam requisições ou geração.
+
+As regressões de [test_chronology_dates.py](../tests/test_chronology_dates.py)
+usam o esquema completo: partida/maior vitória/nota sem data, empréstimos com
+data ausente ou inválida, ano bissexto e compromisso futuro, zero/ausência/fração/
+negativo/intervalo impossível na base, contrato inválido e isolamento de corte/
+carreira. A bateria frontend verifica contagem, ausência legada e idiomas.
+
+
+Evidência desta correção na árvore candidata isolada:
+
+- **684 testes backend Windows aprovados; Linux: 678 aprovados e seis skips**.
+  Seis regressões backend novas e nove testes direcionados aprovados antes da
+  bateria completa.
+- **110 testes frontend aprovados**, incluindo o novo caso de contagem de
+  datas desconhecidas e resumo legado nos três idiomas; TypeScript estrito e
+  paridade do bundle aprovados.
+- **Seis respostas HTTP reais**, duas por corte 7/120/127, comparadas com o
+  baseline anterior: os 55/257/279 eventos e todos os campos anteriores são
+  integrais iguais; apenas `summary.unknown=0` foi acrescentado. Esses cortes
+  não têm data ausente, portanto a correção da ausência é comprovada pelas
+  fixtures de regressão, sem alegar ocorrência real desse caso no acervo.
+- **18 renderizações em VM** com as respostas novas, três idiomas/dois fusos,
+  preservam eventos, títulos, fontes, carreira e corte. Não é homologação visual.
+- Origem, 1.695 caches, 24 marcadores, mídia e preferências preservados; conexão
+  `mode=ro`/`query_only`, nenhuma geração e servidor temporário encerrado.
+
+Artefatos locais: `artifacts/chronology-dates-2026-12-04/`, com logs Windows/
+Linux/frontend/build, `real-api-validation.json` e `real-render-validation.json`.
+Não há migração, reparo do banco ou reinício do Atlas. A homologação de layout,
+teclado e navegação após o Esc e a localização dos textos legados de eventos
+continuam no backlog.
