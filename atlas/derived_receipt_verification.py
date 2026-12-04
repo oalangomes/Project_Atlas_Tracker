@@ -10,19 +10,37 @@ from .derived_receipts import VERSION, receipt_storage_available, output_fingerp
 
 def verify_generation_receipts(conn, snapshot_id, *, settings, include_inputs=False):
     """Verify the recorded dependency graph in one read; never generate or backfill."""
+    return _read_receipts(conn, snapshot_id, settings, include_inputs)
+
+
+def verify_generation_receipt_scope(conn, snapshot_ids, *, settings):
+    """Inspect explicit cuts of one career, sharing dependency/input memoization."""
+    ids = list(dict.fromkeys(snapshot_ids))
+    if not ids or any(type(sid) is not int or sid <= 0 for sid in ids):
+        raise ValueError('Receipt scope requires positive snapshot IDs')
+    return _read_receipts(conn, ids[-1], settings, False, scope=ids)
+
+
+def _read_receipts(conn, snapshot_id, settings, include_inputs, scope=None):
     if not isinstance(settings, dict):
         raise ValueError('Receipt verification requires explicit settings')
     factory = conn.row_factory
     conn.row_factory = sqlite3.Row
     conn.execute('SAVEPOINT atlas_verify_generation_receipts')
     try:
-        return _verify(conn, snapshot_id, dict(settings), include_inputs)
+        return _verify(conn, snapshot_id, dict(settings), include_inputs, scope)
     finally:
         conn.execute('RELEASE SAVEPOINT atlas_verify_generation_receipts')
         conn.row_factory = factory
 
 
-def _verify(conn, snapshot_id, settings, include_inputs):
+def _status(statuses):
+    statuses = set(statuses)
+    return next((value for value in ('review', 'stale', 'incompatible') if value in statuses),
+                'verified' if statuses == {'verified'} else 'pending')
+
+
+def _verify(conn, snapshot_id, settings, include_inputs, scope):
     from .derived_inputs import VERSION as INPUT_VERSION, _value, derived_input_fingerprints, world_input_fingerprint
     from .player_dynamics import MODEL_ID as DYNAMIC_MODEL
     from .world_simulation import MODEL_ID as WORLD_MODEL
@@ -30,6 +48,11 @@ def _verify(conn, snapshot_id, settings, include_inputs):
     root = conn.execute('SELECT career_id FROM snapshots WHERE id=?', (snapshot_id,)).fetchone()
     if root is None or snapshot_id <= 0:
         raise ValueError('Receipt verification requires an existing snapshot')
+    if scope is not None:
+        selected = conn.execute('SELECT id,career_id FROM snapshots WHERE id IN '
+                                '(SELECT value FROM json_each(?))', (json.dumps(scope),)).fetchall()
+        if len(selected) != len(scope) or any(row['career_id'] != root['career_id'] for row in selected):
+            raise ValueError('Receipt scope requires existing snapshots of one career')
     context = SettingsService.world_context_from_payload(settings, WORLD_MODEL)
     available = receipt_storage_available(conn)
     cache, nodes, visiting = {}, {}, set()
@@ -146,10 +169,18 @@ def _verify(conn, snapshot_id, settings, include_inputs):
             nodes[key] = result
 
     # Dynamics visits its world and predecessor. Memoization hashes each cut once.
+    if scope is not None:
+        cuts = []
+        for sid in reversed(scope):
+            dynamic, world = visit(sid, 'dynamics'), visit(sid, 'world')
+            cuts.append({'snapshotId': sid, 'status': _status((dynamic['status'], world['status'])),
+                         'world': world, 'dynamics': dynamic})
+        by_id = {cut['snapshotId']: cut for cut in cuts}
+        return {'version': VERSION, 'careerId': root['career_id'], 'status': _status(cut['status'] for cut in cuts),
+                'checkedNodes': len(nodes), 'nodes': [nodes[key] for key in sorted(nodes)],
+                'cuts': [by_id[sid] for sid in scope]}
     dynamic, world = visit(snapshot_id, 'dynamics'), visit(snapshot_id, 'world')
-    statuses = {dynamic['status'], world['status']}
-    status = next((value for value in ('review', 'stale', 'incompatible') if value in statuses),
-                  'verified' if statuses == {'verified'} else 'pending')
+    status = _status((dynamic['status'], world['status']))
     report = {'version': VERSION, 'snapshotId': snapshot_id, 'careerId': root['career_id'], 'status': status,
             'meaning': 'recorded_input_output_and_dependency_concordance_not_model_calibration',
             'world': world, 'dynamics': dynamic, 'checkedNodes': len(nodes),

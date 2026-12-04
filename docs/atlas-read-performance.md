@@ -2422,3 +2422,113 @@ reutilização por corte, os flags obrigatórios e a preservação do arquivo-fo
 PERF-04 mantém a revisão/recuperação controlada do legado, abrangência das demais
 entradas/fallbacks e custo adequado à comparação automática. Não há regeneração
 em lote ou carimbo retroativo autorizado pela presença da nova opção.
+
+## PERF-04 — prévia do impacto da recuperação legada — 04/12/2026
+
+O auditor agora oferece `--recovery-plan`, **somente leitura**, com carreira,
+corte e cópia explícita das preferências. A prévia responde quais gerações
+precisariam ser substituídas e quais caches posteriores seriam invalidados antes
+de implementar uma aplicação recuperável. Não executa geração, backup, migração
+ou restauração e não acrescenta trabalho aos leitores normais da aplicação.
+
+```powershell
+python -B scripts/audit_derived_states.py `
+  --database C:/copia-isolada/atlas_tracker.sqlite3 `
+  --career-id 1 --snapshot-id 4 `
+  --settings C:/copia-isolada/global_settings.json `
+  --recovery-plan --output artifacts/recovery-plan.json `
+  --markdown artifacts/recovery-plan.md
+```
+
+### Contrato e reuso
+
+`atlas.derived_recovery.plan_derived_recovery` mantém um único corte de leitura
+SQLite e preserva a transação/fábrica de linhas do chamador. Usa
+`previous_dynamic_snapshot` para a cadeia de pré-requisitos na temporada
+canônica, sem reconstruir a regra por `season_index`. A nova conferência
+`verify_generation_receipt_scope` reutiliza o verificador existente com a mesma
+memoização de entradas/dependências para todos os pré-requisitos. Assim, um
+comprovante ausente no destino não esconde os antecedentes que precisam de
+conferência; os nós compartilhados são lidos/calculados uma vez nessa operação.
+O contrato anterior de `verify_generation_receipts` permanece.
+
+A prévia v1 apresenta:
+
+- `prerequisites`: cortes em ordem de geração, identidade/hash do snapshot,
+  quantidades observadas de jogadores/times e motivos por família;
+- `generation`: mundos sem evidência verificada e dinâmicas sem evidência
+  verificada ou dependentes de um mundo/predecessor a recuperar;
+- `replacementScope`: os mundos escolhidos e **todo o sufixo de dinâmica**
+  produzido por `dependent_dynamic_cuts`, a mesma função usada na invalidação;
+- `storedRowsToBackUp` e `storedReceiptsToBackUp`: linhas já armazenadas no
+  escopo de substituição, separadas das linhas que ainda seriam geradas;
+- `outsidePrerequisites` e `outsideStoredCuts`: cortes fora da cadeia pedida,
+  distinguindo dependência potencial de cache/comprovante realmente armazenado;
+- `cutsWithoutObservedPlayers`: ausência de observações explicitada, sem tratá-la
+  como corrupção ou conclusão de uma geração;
+- `generationReceipts`: resultado da conferência por corte/nó; ausência da tabela
+  legada continua `missing`, sem assinaturas atuais presumidas como comprovantes.
+
+Um mundo já verificado é preservado quando só a dinâmica precisa de recuperação.
+Dinâmicas posteriores à primeira recuperação na cadeia são incluídas mesmo que
+seus próprios comprovantes ainda coincidam com os valores antigos. Fora da
+cadeia, apenas o escopo da dinâmica é afetado: mundos posteriores não são
+incluídos na substituição por conveniência. A regra de invalidação também cobre
+a dependência por `season_index`; uma temporada canônica diferente com esse
+índice compartilhado não pode desaparecer da prévia. Outras carreiras são
+preservadas pela regra existente.
+
+Os estados são `recovery_required` ou `no_recovery_needed`, sempre com
+`execution=preview_only`. Saída zero significa prévia produzida. A opção exige
+`--career-id`, `--snapshot-id` e `--settings`; não aceita `--apply`, nem combinação
+com os outros modos de conferência, que causaria trabalho duplicado. Reutiliza as
+proteções de banco/journals/preferências e colisão JSON/Markdown do CLI.
+
+`planSha256` identifica o conteúdo lógico da prévia antes da inclusão da
+proveniência do arquivo de preferências pelo CLI. `settingsPayloadSha256`
+identifica o objeto de configuração; `settingsSha256`, acrescentado pelo CLI,
+identifica os bytes do arquivo. **Nenhuma assinatura autoriza aplicar uma prévia
+antiga**. Uma futura aplicação precisa recalcular o escopo sob a trava de
+escrita, verificar capacidade, preservar os derivados substituídos, reutilizar
+os geradores existentes e validar comprovantes e reversão antes de concluir.
+Não há execução em lote entregue neste corte.
+
+### Evidência real e limites
+
+Foram reutilizados a cópia consistente de **22.270.554.112 B** e o prefixo
+existente com oito comprovantes, sem novo clone completo e sem banco ativo.
+Na carreira 1:
+
+| Caso | Pré-requisitos | Nós conferidos | Mundo/dinâmica a recuperar | Cortes posteriores fora da cadeia | Com caches/comprovantes armazenados |
+| --- | ---: | ---: | --- | ---: | ---: |
+| Acervo legado, corte 4 | 4 | 8 | 4 / 4 | 122 | 119 |
+| Acervo legado, corte 127 | 126 | 252 | 126 / 126 | 0 | 0 |
+| Prefixo novo, corte 4 | 4 | 8 | 0 / 0 | 0 | 0 |
+
+No primeiro caso, a substituição de dinâmica atingiria **2.627.196 linhas**,
+apesar de a geração pedida terminar no corte 4. O mundo fica restrito aos quatro
+cortes: 2.412 linhas de liga, 63.290 de jogadores simulados e quatro marcadores.
+No corte 127, o escopo de mundo tem 84.072 linhas de liga, 2.149.385 de jogadores
+e 24 marcadores. Esses números descrevem dados existentes para preservar; não
+estimam o tamanho de um arquivo de backup, espaço livre necessário ou duração
+de recuperação. No prefixo verificado, todas as contagens a preservar são zero
+porque nenhuma substituição é necessária, não porque o cache esteja vazio.
+
+JSON/Markdown e stdout dos três casos foram conferidos. Tamanho/mtime dos
+bancos, configuração explícita, oito comprovantes do prefixo, 24 marcadores e
+1.695 relatórios da origem foram preservados. Artefatos privados, candidata e
+receita: `artifacts/perf04-recovery-plan-2026-12-04/`.
+
+Na candidata final: **657 testes Windows aprovados** e **651 Linux aprovados,
+com seis skips**. O catálogo/matriz permanecem consistentes em v4, 483 definições
+e 14 consumidores; não houve mudança de esquema, fórmula ou frontend. Tempos
+únicos da CLI final: **0,967 s / 4,255 s / 12,285 s**, respectivamente nos casos
+da tabela. Cache do sistema e concorrência das suítes não foram controlados;
+esses tempos não medem geração, restauração ou navegação HTTP.
+
+Onze regressões cobrem legado sem tabela, cadeia verificada, prova ausente em
+uma família/ancestral, reuso dos hashes, temporadas/índices, outra carreira,
+coincidência com a invalidação real, ausência de jogadores, configuração
+explícita, transação e CLI. A aplicação transacional, backup/restauração dos
+derivados substituídos e ensaio de recuperação real permanecem pendentes em
+PERF-04; OPS-02 continua com seu gate próprio de restauração completa em escala.

@@ -12,6 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from atlas.derived_state_audit import audit_derived_states, derived_state_markdown
+from atlas.derived_recovery import plan_derived_recovery, derived_recovery_markdown
 
 
 def main():
@@ -24,11 +25,18 @@ def main():
                         help='Offline current-input digests for one snapshot; requires --snapshot-id and --settings; not generation receipts')
     parser.add_argument('--verify-receipts', action='store_true',
                         help='Offline verification of recorded input/output receipts and dependencies; requires --snapshot-id and --settings')
+    parser.add_argument('--recovery-plan', action='store_true',
+                        help='Read-only recovery impact preview; requires --career-id, --snapshot-id and --settings; never applies changes')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--markdown', type=Path)
     args = parser.parse_args()
     if (args.input_fingerprints or args.verify_receipts) and (args.snapshot_id is None or args.settings is None):
         parser.error('--input-fingerprints / --verify-receipts require --snapshot-id and --settings')
+    if args.recovery_plan:
+        if args.career_id is None or args.snapshot_id is None or args.settings is None:
+            parser.error('--recovery-plan requires --career-id, --snapshot-id and --settings')
+        if args.input_fingerprints or args.verify_receipts:
+            parser.error('--recovery-plan already verifies its scope; use it separately from the other modes')
     source = args.database.resolve()
     protected = [source, *(Path(str(source) + suffix) for suffix in ('-wal', '-shm', '-journal'))]
     if args.settings:
@@ -49,11 +57,13 @@ def main():
             raise ValueError('Settings must be a JSON object')
         with closing(sqlite3.connect(source.as_uri() + '?mode=ro', uri=True)) as conn:
             conn.execute('PRAGMA query_only=ON')
-            report = audit_derived_states(conn, args.career_id, args.snapshot_id, settings=settings,
-                                          include_inputs=args.input_fingerprints, verify_receipts=args.verify_receipts)
+            report = (plan_derived_recovery(conn, args.career_id, args.snapshot_id, settings=settings) if args.recovery_plan else
+                      audit_derived_states(conn, args.career_id, args.snapshot_id, settings=settings,
+                                           include_inputs=args.input_fingerprints, verify_receipts=args.verify_receipts))
         if settings_raw is not None:
-            report['worldContext']['settingsSha256'] = hashlib.sha256(settings_raw).hexdigest()
-        rendered = derived_state_markdown(report)
+            context = report if args.recovery_plan else report['worldContext']
+            context['settingsSha256'] = hashlib.sha256(settings_raw).hexdigest()
+        rendered = derived_recovery_markdown(report) if args.recovery_plan else derived_state_markdown(report)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         if args.markdown:
@@ -61,7 +71,11 @@ def main():
             args.markdown.write_text(rendered, encoding='utf-8')
     except (OSError, ValueError, sqlite3.Error) as exc:
         parser.error(str(exc))
-    summary = {'status': report['status'], 'meaning': report['meaning'], 'counts': report['counts']}
+    summary = {'status': report['status'], 'meaning': report['meaning']}
+    if args.recovery_plan:
+        summary.update(generation=report['generation'], outsideStoredCuts=report['outsideStoredCuts'])
+    else:
+        summary['counts'] = report['counts']
     if args.verify_receipts:
         summary['receiptStatus'] = report['generationReceipts']['status']
     print(json.dumps(summary))
