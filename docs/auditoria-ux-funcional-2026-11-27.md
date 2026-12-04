@@ -567,3 +567,54 @@ homologação:** faltam a inspeção visual pós-ajuste, larguras, foco/teclado,
 ordenação real e percursos de ida/volta nos idiomas. Não contabilizar esses
 HTMLs como nova visita de interface ou validação de layout. Estados/fontes
 nas demais superfícies e diálogos legados continuam no backlog.
+
+
+### UX-02 · Linha do tempo, datas e precisão · 04/12/2026
+
+A Linha do tempo fixava os nomes dos meses em inglês e tratava qualquer precisão
+fora de `estimated`, `snapshot` e `manual` como `exact`, com selo positivo. A
+superfície agora traduz cabeçalho, filtros, tipos, links, fontes derivadas e
+precisão em PT/EN/ES. Os títulos e descrições recebidos permanecem literais;
+nomes de arquivos e fontes desconhecidas são preservados, com o valor original
+no `title`. Não há tradução inferida de conteúdo do jogo.
+
+Em [views_history.ts](../frontend/src/views_history.ts), os dias da carreira
+reutilizam o validador existente `timestampDate` com UTC explícito e formatação
+no mesmo fuso. Só `YYYY-MM-DD` válido gera `<time datetime>` ou grupo mensal;
+data inválida/ausente gera “Data indisponível”, sem normalização de 29/02 em ano
+não bissexto nem transformação de instante operacional em dia da carreira.
+Precisão ausente ou desconhecida permanece “Precisão indisponível”; `exact`
+requer também dia válido para o selo de data registrada. Observação entre
+snapshots, estimativa e legado manual mantêm seus rótulos próprios. O resumo
+continua usando as contagens da API, sem recálculo de fatos no navegador.
+
+A busca aceita também o tipo traduzido. Os códigos dos filtros, o endpoint,
+a ordem dos eventos, os vínculos e a seleção de carreira/corte são mantidos.
+Os controles recebem nome acessível, e uma resposta tardia continua impedida
+de substituir a tela atual.
+
+Validação na árvore candidata isolada:
+
+- **109 testes frontend aprovados**, seis novos cenários: três idiomas,
+  ausências/valores inválidos/escape, três fusos e filtros/resposta tardia.
+- **TypeScript estrito e paridade do bundle aprovados**. O bundle versionado
+  acompanha a fonte, sem dependência nova.
+- **Seis respostas HTTP completas estáveis**: duas leituras em cada corte
+  7/120/127 da cópia consistente, com 55/257/279 eventos. Somente leitura,
+  sem geração; servidor temporário encerrado. Backend e contrato JSON iguais.
+- **18 renderizações em VM**: três cortes × três idiomas × dois fusos
+  (`America/Sao_Paulo` e `Pacific/Kiritimati`), todos os eventos/títulos/fontes
+  presentes, controles vinculados e carreira/corte preservados.
+- Tamanho/mtime do banco original, 1.695 relatórios em cache, 24 marcadores,
+  vínculos de mídia e preferências preservados por hashes.
+
+Evidências locais em `artifacts/ux02-chronology-2026-12-04/`, especialmente
+`real-api-validation.json`, `real-render-validation.json`,
+`candidate-frontend-tests.log` e `candidate-build-check.log`. Dados privados e
+HTMLs do ensaio não integram o commit.
+
+A VM não valida layout, teclado ou navegação real; a homologação visual segue
+pendente após o Esc. Os rótulos respeitam a precisão recebida, mas não certificam
+uma data que o backend já tenha preenchido por fallback: auditar a origem dos
+eventos sem data e localizar os títulos/descrições legados são próximos recortes.
+Nenhuma ação de interface, reinício ou alteração do banco ativo foi realizada.

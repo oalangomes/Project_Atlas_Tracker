@@ -257,6 +257,80 @@ for (const [language, title, events, pending, sourceScope] of [
     });
 }
 
+for (const [language,title,month,observed,sourceLabel,matchLabel] of [
+    ['pt-BR','Linha do tempo da carreira','dezembro de 2025','Observado entre snapshots','Comparação entre snapshots','Abrir partida'],
+    ['en-GB','Career timeline','December 2025','Observed between snapshots','Snapshot comparison','Open match'],
+    ['es-ES','Cronología de la carrera','diciembre de 2025','Observado entre snapshots','Comparación entre snapshots','Abrir partido'],
+]) {
+    test(`UX-02 chronology localizes dates and provenance without rewriting events (${language})`,async()=>{
+        const {run,page,requests}=app();
+        run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const payload={summary:{event_count:2,exact:1,snapshot_based:1,estimated:0,by_type:{squad:1,match:1}},events:[
+            {type:'squad',date:'2025-12-31',precision:'snapshot',source:'snapshot comparison',title:'<Source title>',description:'<original>',player_id:8},
+            {type:'match',date:'2025-12-30',precision:'exact',source:'fixtures.csv',title:'Original match',description:'1:0',fixture_id:9},
+        ]};
+        run('content.querySelector=()=>({})');
+        const before=JSON.stringify(payload),task=run('renderChronology(()=>true)');
+        assert.equal(requests[0].path,'/api/careers/1/chronology?snapshot_id=113');
+        requests[0].resolve(payload);await task;
+        for(const label of [title,month,observed,sourceLabel,matchLabel,'&lt;Source title&gt;','&lt;original&gt;','fixtures.csv']) assert.ok(page.innerHTML.includes(label),label);
+        assert.match(page.innerHTML,/title="snapshot comparison"/);
+        assert.match(page.innerHTML,/<time datetime="2025-12-31">/);
+        assert.match(page.innerHTML,/data-player="8"/);assert.match(page.innerHTML,/data-match="9"/);
+        assert.match(page.innerHTML,/aria-label=/);
+        assert.equal(JSON.stringify(payload),before);assert.equal(requests.length,1);
+        assert.equal(run('state.snapshotId'),113);assert.equal(run('state.careerId'),1);
+    });
+}
+
+test('UX-02 chronology does not turn absent or invalid precision, dates and sources into exact evidence',()=>{
+    const {run}=app();run('state.status={settings:{language:"pt-BR"}}');
+    for(const precision of [undefined,null,'future','<unknown>']) {
+        const markup=run(`chronologyPrecisionMarkup(${JSON.stringify({date:'2025-12-31',precision})})`);
+        assert.match(markup,/Precisão indisponível/);assert.doesNotMatch(markup,/good|Data registrada na fonte/);
+    }
+    for(const date of [undefined,null,'','2025-02-29','2025-13-01','2025-12-31T00:00:00Z','<img src=x onerror="bad()">']) {
+        const markup=run(`chronologyDateMarkup(${JSON.stringify(date)??'undefined'})`);
+        assert.match(markup,/Data indisponível/);assert.doesNotMatch(markup,/<time|<img/);
+        assert.doesNotMatch(run(`chronologyPrecisionMarkup(${JSON.stringify({date,precision:'exact'})})`),/good/);
+    }
+    assert.match(run('chronologyDateMarkup("2024-02-29")'),/datetime="2024-02-29"/);
+    assert.match(run('chronologySourceMarkup(null)'),/Fonte indisponível/);
+    assert.match(run(`chronologySourceMarkup("<img src=x>")`),/&lt;img src=x&gt;/);
+    assert.doesNotMatch(run(`chronologySourceMarkup("<img src=x>")`),/<img/);
+    assert.match(run('chronologyPrecisionMarkup({date:"2025-12-31",precision:"estimated"})'),/Data estimada/);
+    assert.match(run('chronologyPrecisionMarkup({date:"2025-12-31",precision:"manual"})'),/Registro manual/);
+});
+
+test('UX-02 chronology career dates retain their day across browser time zones',()=>{
+    const originalZone=process.env.TZ;
+    try {
+        for(const zone of ['America/Sao_Paulo','UTC','Pacific/Kiritimati']) {
+            process.env.TZ=zone;const {run}=app();run('state.status={settings:{language:"pt-BR"}}');
+            assert.match(run('chronologyDateMarkup("2025-12-31")'),/>31\/12\/2025<\/time>/);
+        }
+    } finally {
+        if(originalZone===undefined) delete process.env.TZ;else process.env.TZ=originalZone;
+    }
+});
+
+test('UX-02 chronology groups unknown dates safely and retains filter selection and stale-view protection',async()=>{
+    const {run,page,requests}=app();
+    run('state.status={settings:{language:"pt-BR"}};state.chronologyType="match";state.chronologyQuery="partida"');
+    const payload={summary:{event_count:2,exact:0,snapshot_based:0,estimated:0,by_type:{match:1,contract:1}},events:[
+        {type:'match',date:'not-a-date',source:null,title:'Unknown day',description:'Original'},
+        {type:'contract',date:'2025-12-31',precision:'exact',title:'Filtered contract'},
+    ]};
+    run('content.querySelector=()=>({})');
+    let task=run('renderChronology(()=>true)');requests[0].resolve(payload);await task;
+    assert.match(page.innerHTML,/<h2>Data indisponível<\/h2>/);
+    assert.match(page.innerHTML,/value="match" selected/);assert.match(page.innerHTML,/value="partida"/);
+    assert.match(page.innerHTML,/Unknown day/);assert.doesNotMatch(page.innerHTML,/Filtered contract/);
+    assert.equal(run('state.chronologyType'),'match');assert.equal(run('state.chronologyQuery'),'partida');
+    task=run('renderChronology(()=>false)');page.innerHTML='Newer view';requests[1].resolve(payload);await task;
+    assert.equal(page.innerHTML,'Newer view');assert.equal(requests.length,2);assert.equal(run('state.snapshotId'),113);
+});
+
 test('UX-02 import counts distinguish unavailable data from recorded zero', async () => {
     for (const known of [false,true]) {
         const {run,page,requests}=app();

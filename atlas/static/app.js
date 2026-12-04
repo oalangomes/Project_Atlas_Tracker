@@ -4224,15 +4224,84 @@ async function renderCompare(isCurrent) {
     f.onchange = () => { state.compareFrom = Number(f.value); void render(false); };
     t.onchange = () => { state.compareTo = Number(t.value); void render(false); };
 }
+const chronologyLabels = {
+    title: ["Linha do tempo da carreira", "Career timeline", "Cronología de la carrera"],
+    subtitle: ["Eventos registrados ou derivados das importações até o corte selecionado", "Events recorded or derived from imports up to the selected snapshot", "Eventos registrados o derivados de las importaciones hasta el corte seleccionado"],
+    compare: ["Comparar snapshots", "Compare snapshots", "Comparar snapshots"],
+    events: ["Eventos", "Events", "Eventos"],
+    scope: ["até o corte selecionado", "up to the selected snapshot", "hasta el corte seleccionado"],
+    exact: ["Data registrada na fonte", "Date recorded in source", "Fecha registrada en la fuente"],
+    exactHint: ["a fonte informa uma data", "source includes a date", "la fuente incluye una fecha"],
+    snapshot: ["Observado entre snapshots", "Observed between snapshots", "Observado entre snapshots"],
+    snapshotHint: ["data da observação, não do evento", "observation date, not event date", "fecha de observación, no del evento"],
+    estimated: ["Data estimada", "Estimated date", "Fecha estimada"],
+    estimatedHint: ["estimativa identificada", "explicitly labelled estimate", "estimación identificada"],
+    manual: ["Registro manual", "Manual record", "Registro manual"],
+    unknownPrecision: ["Precisão indisponível", "Precision unavailable", "Precisión no disponible"],
+    noDate: ["Data indisponível", "Date unavailable", "Fecha no disponible"],
+    noSource: ["Fonte indisponível", "Source unavailable", "Fuente no disponible"],
+    source: ["Fonte", "Source", "Fuente"],
+    comparisonSource: ["Comparação entre snapshots", "Snapshot comparison", "Comparación entre snapshots"],
+    fixtureSource: ["Derivado das partidas", "Derived from fixtures", "Derivado de los partidos"],
+    search: ["Buscar na linha do tempo…", "Search timeline…", "Buscar en la cronología…"],
+    all: ["Todos os eventos", "All events", "Todos los eventos"],
+    visible: ["visíveis", "visible", "visibles"],
+    empty: ["Nenhum evento encontrado", "No matching events", "No se encontraron eventos"],
+    adjust: ["Ajuste os filtros ou o termo de busca.", "Adjust the filters or search term.", "Ajusta los filtros o el término de búsqueda."],
+    matchLink: ["Abrir partida", "Open match", "Abrir partido"],
+    playerLink: ["Perfil do jogador", "Player profile", "Perfil del jugador"],
+    competitionLink: ["Competição", "Competition", "Competición"],
+    clubLink: ["Perfil do clube", "Club profile", "Perfil del club"],
+};
+function chronologyText(key) {
+    return chronologyLabels[key][atlasLanguage() === "en-GB" ? 1 : atlasLanguage() === "es-ES" ? 2 : 0];
+}
+function chronologyTypeText(type) {
+    const labels = {
+        match: ["Partida", "Match", "Partido"], contract: ["Contrato", "Contract", "Contrato"],
+        loan: ["Empréstimo", "Loan", "Cesión"], transfer: ["Transferência", "Transfer", "Traspaso"],
+        season: ["Temporada", "Season", "Temporada"], competition_result: ["Resultado em competição", "Competition result", "Resultado en competición"],
+        youth: ["Base", "Academy", "Cantera"], award: ["Premiação", "Award", "Premio"],
+        squad: ["Elenco", "Squad", "Plantilla"], development: ["Evolução", "Development", "Evolución"],
+        snapshot: ["Snapshot", "Snapshot", "Snapshot"], milestone: ["Marco", "Milestone", "Hito"],
+    };
+    return labels[String(type)]?.[atlasLanguage() === "en-GB" ? 1 : atlasLanguage() === "es-ES" ? 2 : 0] ?? String(type ?? "");
+}
+function chronologyCalendarDate(value) {
+    return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? timestampDate(`${value}T12:00:00Z`) : null;
+}
+function chronologyDateMarkup(value) {
+    const date = chronologyCalendarDate(value);
+    return date ? `<time datetime="${esc(value)}">${new Intl.DateTimeFormat(atlasLanguage(), { timeZone: "UTC" }).format(date)}</time>`
+        : `<span title="${esc(value ?? "")}">${chronologyText("noDate")}</span>`;
+}
+function chronologyPrecisionMarkup(event) {
+    if (event.precision === "exact" && chronologyCalendarDate(event.date))
+        return statusBadge(chronologyText("exact"), "good");
+    if (event.precision === "snapshot")
+        return statusBadge(chronologyText("snapshot"), "");
+    if (event.precision === "estimated")
+        return statusBadge(chronologyText("estimated"), "warn");
+    if (event.precision === "manual")
+        return statusBadge(chronologyText("manual"), "");
+    return statusBadge(chronologyText("unknownPrecision"), "");
+}
+function chronologySourceMarkup(value) {
+    const source = String(value ?? "").trim();
+    const label = source === "snapshot comparison" ? chronologyText("comparisonSource")
+        : source === "derived from fixtures" ? chronologyText("fixtureSource") : source || chronologyText("noSource");
+    return `<span class="source-note" title="${esc(source)}">${chronologyText("source")}: ${esc(label)}</span>`;
+}
 function chronologyEntityLink(event) {
     if (event.fixture_id)
-        return matchLink(event.fixture_id, "Open match");
+        return matchLink(event.fixture_id, chronologyText("matchLink"));
     if (event.player_id)
-        return playerLink(event.player_id, "Player profile");
+        return playerLink(event.player_id, chronologyText("playerLink"));
     if (event.competition_id)
-        return competitionLink(event.competition_id, "Competition");
+        return competitionLink(event.competition_id, chronologyText("competitionLink"));
     if (event.club_id)
-        return clubLink(event.club_id, "Club profile");
+        return clubLink(event.club_id, chronologyText("clubLink"));
     return "";
 }
 function chronologyIcon(type) { const icons = { match: "⚽", contract: "✍", loan: "↔", transfer: "⇄", season: "S", competition_result: "★", youth: "◇", award: "★", squad: "+", development: "↗", snapshot: "●", milestone: "◆" }; return icons[String(type)] || "•"; }
@@ -4260,17 +4329,21 @@ async function renderChronology(isCurrent) {
     const d = await api(`/api/careers/${state.careerId}/chronology?snapshot_id=${state.snapshotId}`);
     if (!isCurrent())
         return;
-    const types = Object.keys(d.summary.by_type || {}).sort();
+    const t = chronologyText, types = Object.keys(d.summary.by_type || {}).sort();
     const query = state.chronologyQuery.toLowerCase();
-    const events = d.events.filter((event) => (state.chronologyType === "all" || event.type === state.chronologyType) && (!query || `${event.title} ${event.description}`.toLowerCase().includes(query)));
+    const events = d.events.filter((event) => (state.chronologyType === "all" || event.type === state.chronologyType)
+        && (!query || `${event.title} ${event.description} ${chronologyTypeText(event.type)}`.toLowerCase().includes(query)));
     const groups = new Map();
-    events.forEach((event) => {
-        const key = event.date ? event.date.slice(0, 7) : "no-date";
+    for (const event of events) {
+        const key = chronologyCalendarDate(event.date) ? event.date.slice(0, 7) : "no-date";
         if (!groups.has(key))
             groups.set(key, []);
         groups.get(key).push(event);
-    });
-    content.innerHTML = `<div class="content-inner">${pageHead("Career timeline", "Events recorded or derived from career imports up to the selected snapshot", `<button class="button" data-route="compare">Compare snapshots</button>`)}<div class="grid metrics">${metric("Events", num(d.summary.event_count), "up to the selected snapshot")}${metric("Exact dates", num(d.summary.exact), "source includes a date", "green")}${metric("Snapshot-based", num(d.summary.snapshot_based), "detected between snapshots", "blue")}${metric("Estimated", num(d.summary.estimated), "clearly labelled", "amber")}</div>${careerFeedMarkup(d.saveCareerFeed)}<div class="filter-row"><input id="chronologyQuery" class="filter-input" value="${esc(state.chronologyQuery)}" placeholder="Search timeline…"><select id="chronologyType" class="filter-select"><option value="all">All events</option>${types.map((type) => `<option value="${esc(type)}" ${type === state.chronologyType ? "selected" : ""}>${esc(type)} (${num(d.summary.by_type[type])})</option>`).join("")}</select><span class="chip">${num(events.length)} visible</span></div>${events.length ? `<div class="career-chronology">${[...groups.entries()].map(([month, monthEvents]) => `<section class="chronology-month"><header><h2>${month === "no-date" ? "No date" : new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric" }).format(new Date(`${month}-15T12:00:00`))}</h2><span>${num(monthEvents.length)} events</span></header><div class="chronology-line">${monthEvents.map((event) => `<article class="chronology-event type-${esc(event.type)} importance-${num(event.importance)}"><div class="chronology-marker">${chronologyIcon(event.type)}</div><div class="chronology-card card"><div class="chronology-meta"><time>${dateText(event.date)}</time>${statusBadge(event.type)}${event.precision === "estimated" ? statusBadge("estimated", "warn") : event.precision === "snapshot" ? statusBadge("Snapshot", "") : event.precision === "manual" ? statusBadge("manual", "good") : statusBadge("exact", "good")}</div><h3>${esc(event.title)}</h3><p>${esc(event.description)}</p><footer><span class="source-note">Source: ${esc(event.source)}</span>${chronologyEntityLink(event)}</footer></div></article>`).join("")}</div></section>`).join("")}</div>` : emptyState("No matching events", "Adjust the filters or search term.")}</div>`;
+    }
+    content.innerHTML = `<div class="content-inner">${pageHead(t("title"), t("subtitle"), `<button class="button" data-route="compare">${t("compare")}</button>`)}
+        <div class="grid metrics">${metric(t("events"), num(d.summary.event_count), t("scope"))}${metric(t("exact"), num(d.summary.exact), t("exactHint"), "green")}${metric(t("snapshot"), num(d.summary.snapshot_based), t("snapshotHint"), "blue")}${metric(t("estimated"), num(d.summary.estimated), t("estimatedHint"), "amber")}</div>
+        ${careerFeedMarkup(d.saveCareerFeed)}<div class="filter-row"><input id="chronologyQuery" class="filter-input" value="${esc(state.chronologyQuery)}" placeholder="${t("search")}" aria-label="${t("search")}"><select id="chronologyType" class="filter-select" aria-label="${t("events")}"><option value="all">${t("all")}</option>${types.map(type => `<option value="${esc(type)}" ${type === state.chronologyType ? "selected" : ""}>${esc(chronologyTypeText(type))} (${num(d.summary.by_type[type])})</option>`).join("")}</select><span class="chip">${num(events.length)} ${t("visible")}</span></div>
+        ${events.length ? `<div class="career-chronology">${[...groups.entries()].map(([month, monthEvents]) => `<section class="chronology-month"><header><h2>${month === "no-date" ? t("noDate") : new Intl.DateTimeFormat(atlasLanguage(), { month: "long", year: "numeric", timeZone: "UTC" }).format(chronologyCalendarDate(`${month}-15`))}</h2><span>${num(monthEvents.length)} ${t("events").toLowerCase()}</span></header><div class="chronology-line">${monthEvents.map(event => `<article class="chronology-event type-${esc(event.type)} importance-${num(event.importance)}"><div class="chronology-marker">${chronologyIcon(event.type)}</div><div class="chronology-card card"><div class="chronology-meta">${chronologyDateMarkup(event.date)}${statusBadge(chronologyTypeText(event.type))}${chronologyPrecisionMarkup(event)}</div><h3>${esc(event.title)}</h3><p>${esc(event.description)}</p><footer>${chronologySourceMarkup(event.source)}${chronologyEntityLink(event)}</footer></div></article>`).join("")}</div></section>`).join("")}</div>` : emptyState(t("empty"), t("adjust"))}</div>`;
     const q = $("#chronologyQuery", content), type = $("#chronologyType", content);
     q.oninput = () => { state.chronologyQuery = q.value; void render(false); };
     type.onchange = () => { state.chronologyType = type.value; void render(false); };
