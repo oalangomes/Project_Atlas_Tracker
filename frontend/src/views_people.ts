@@ -147,9 +147,9 @@ async function renderYouth(isCurrent: () => boolean) {
     if (!isCurrent()) return;
     const rows = d.players || [];
     const pt = atlasLanguage() === "pt-BR", es = atlasLanguage() === "es-ES";
-    const words = pt ? {trajectory:"Trajetória e posição", reading:"Pedir leitura de posição", game:"Primeira atuação profissional registrada", ovr:"GER", potential:"POT"}
-        : es ? {trajectory:"Trayectoria y posición", reading:"Solicitar lectura de posición", game:"Primera actuación profesional registrada", ovr:"GRL", potential:"POT"}
-        : {trajectory:"Development and position", reading:"Request position review", game:"First recorded professional appearance", ovr:"OVR", potential:"POT"};
+    const words = pt ? {trajectory:"Trajetória e posição", reading:"Pedir leitura de posição", game:"Primeira atuação profissional registrada", ovr:"GER", potential:"POT", boundary:"Histórico profissional capturado; não confirma a estreia absoluta nem partidas da base."}
+        : es ? {trajectory:"Trayectoria y posición", reading:"Solicitar lectura de posición", game:"Primera actuación profesional registrada", ovr:"GRL", potential:"POT", boundary:"Historial profesional capturado; no confirma el debut absoluto ni partidos de la cantera."}
+        : {trajectory:"Development and position", reading:"Request position review", game:"First recorded professional appearance", ovr:"OVR", potential:"POT", boundary:"Captured professional history; this does not confirm the absolute debut or academy matches."};
     const report = (p:any) => {
         const checkpoints = (p.academyCheckpoints || []).slice().reverse();
         const debut = p.firstProfessionalAppearance;
@@ -157,7 +157,7 @@ async function renderYouth(isCurrent: () => boolean) {
         return `<details class="youth-development-report" data-history-detail="${slot}"><summary>${words.trajectory}</summary>
             <ul class="youth-checkpoints">${checkpoints.map((row: any) => `<li><time datetime="${esc(row.career_date)}">${dateText(row.career_date)}</time>
                 <span>${words.ovr} ${num(row.overall)} · ${words.potential} ${num(row.potential)}</span></li>`).join("")}</ul>
-            ${debut ? `<p><small>${words.game} · ${dateText(debut.date)}</small> ${matchLink(debut.fixture_id,`${debut.home_team_name} × ${debut.away_team_name}`)}</p>` : ""}
+            ${debut ? `<p><small>${words.game} · ${dateText(debut.date)}${Number(debut.minutes_played)>0 ? ` · ${num(debut.minutes_played)} min` : ""}</small> ${matchLink(debut.fixture_id,`${debut.home_team_name} × ${debut.away_team_name}`)}</p><p class="data-note">${words.boundary}</p>` : ""}
             <button class="button" data-commission-report data-mode="youth_development" data-player-ea-id="${rawId(p.player_ea_id)}"
                 data-snapshot-id="${rawId(state.snapshotId)}" data-report-target="${slot}">${words.reading}</button>
             <div class="commission-report-output" data-commission-report-output data-report-slot="${slot}" aria-live="polite"></div>

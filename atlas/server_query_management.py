@@ -10,7 +10,8 @@ from statistics import median
 from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
-from .player_identity import compatible_player_record, player_identities
+from .player_identity import player_identities
+from .youth_trajectory import professional_appearances
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
     competition_format_info, contract_role_label, fixture_group_value, parse_fc_date,
@@ -280,8 +281,9 @@ class ManagementQueryMixin:
                      and identity.includes(plan["basis_snapshot_id"])]
             plans_by_player = {int(plan["player_ea_id"]): plan for plan in plans}
             history: dict[int, list[dict[str, Any]]] = {}
-            first_professional = {}
             current_players = {row["player_ea_id"]: row for row in rows}
+            appearances = professional_appearances(conn, snap, current_players, identities)
+            first_professional = {player_id: matches[0] for player_id, matches in appearances.items()}
             if rows:
                 ids = list(dict.fromkeys(int(row["player_ea_id"]) for row in rows))
                 placeholders = ",".join("?" for _ in ids)
@@ -298,22 +300,6 @@ class ManagementQueryMixin:
                     if (identity.includes(observation["snapshot_id"]) and len(points) < 2
                             and all(p["career_date"] != observation["career_date"] for p in points)):
                         points.append(dict(observation))
-                for appearance in conn.execute(
-                    f"""SELECT p.player_ea_id,p.display_name,f.id fixture_id,fo.date,fo.home_team_name,fo.away_team_name
-                           FROM player_match_performances p
-                           JOIN fixtures f ON f.career_id=? AND f.fixture_key=p.fixture_key
-                           JOIN fixture_observations fo ON fo.snapshot_id=p.snapshot_id AND fo.fixture_id=f.id
-                          WHERE p.snapshot_id=? AND fo.date<>'' AND fo.date<=?
-                            AND fo.is_completed=1 AND fo.managed_team_involved=1 AND p.minutes_played>0
-                            AND CAST(json_extract(p.raw_json,'$.managed_team_id') AS INTEGER) IN (f.home_team_ea_id,f.away_team_ea_id)
-                            AND p.player_ea_id IN ({placeholders})
-                          ORDER BY fo.date,f.id""",
-                    (snap["career_id"], snapshot_id, snap["career_date"], *ids),
-                ):
-                    identity = identities[appearance["player_ea_id"]]
-                    if (compatible_player_record(appearance, current_players[appearance["player_ea_id"]])
-                            and (not identity.reused or appearance["date"] >= identity.start_date)):
-                        first_professional.setdefault(appearance["player_ea_id"], dict(appearance))
             items = []
             for row in rows:
                 source = dict(row)
@@ -351,7 +337,10 @@ class ManagementQueryMixin:
                 item["market_value"] = financial["market_value"].get("value")
                 item["weekly_wage"] = financial["weekly_wage"].get("value")
                 item["wage_label"] = financial["weekly_wage"].get("label")
-                item["professional_roster_observed"] = source.get("roster_player_ea_id") is not None
+                item["roster_observed"] = source.get("roster_player_ea_id") is not None
+                # roster_states includes academy registrations. Every row in this
+                # list is explicitly present in the selected youth export.
+                item["professional_roster_observed"] = False
                 item["youthPlan"] = plans_by_player.get(int(item["player_ea_id"]))
                 items.append(item)
         return {

@@ -188,6 +188,36 @@ function app() {
     return {page, requests, run, networkApi};
 }
 
+for (const [language,boundary] of Object.entries({
+    'pt-BR':'Histórico profissional capturado; não confirma a estreia absoluta nem partidas da base.',
+    'en-GB':'Captured professional history; this does not confirm the absolute debut or academy matches.',
+    'es-ES':'Historial profesional capturado; no confirma el debut absoluto ni partidos de la cantera.',
+})) {
+    test(`FUT-03 youth trajectory keeps captured minutes and match links separate from academy data (${language})`,async()=>{
+        const {run,page,requests}=app();
+        run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const fixture={snapshot:{id:113,career_date:'2025-09-01'},summary:{count:2,average_overall:60,average_potential:84},
+            players:[{player_ea_id:101,display_name:'<Prospect>',overall:63,potential:84,primary_position:'CM',
+                academyCheckpoints:[{career_date:'2025-09-01',overall:63,potential:84},
+                                    {career_date:'2025-08-01',overall:60,potential:84}],
+                firstProfessionalAppearance:{fixture_id:20,date:'2025-08-20',minutes_played:17,
+                    home_team_name:'Home',away_team_name:'Away'}},
+                {player_ea_id:102,display_name:'First observation',overall:60,potential:80,primary_position:'GK',
+                 academyCheckpoints:[{career_date:'2025-09-01',overall:60,potential:80}]}]};
+        const rendered=run('renderYouth(()=>true)');
+        assert.equal(requests[0].path,'/api/snapshots/113/youth');
+        requests[0].resolve(fixture);await rendered;
+        assert.match(page.innerHTML,/17 min/);
+        assert.ok(page.innerHTML.includes(boundary));
+        assert.match(page.innerHTML,/data-match="20"/);
+        assert.match(page.innerHTML,/data-mode="youth_development"/);
+        assert.match(page.innerHTML,/&lt;Prospect&gt;/);
+        assert.doesNotMatch(page.innerHTML,/0 min|\+0/);
+        const first=page.innerHTML.split('youth-development-102')[1].split('</details>')[0];
+        assert.doesNotMatch(first,/ min|data-match/);
+    });
+}
+
 test("comparison separates current attributes from growth references in all languages", () => {
     const report=comparisonFixture();
     report.players.forEach((p,i)=>Object.assign(p.profile,{

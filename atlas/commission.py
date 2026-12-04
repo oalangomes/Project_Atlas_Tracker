@@ -1367,11 +1367,12 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
             scope = f"fixture:{fixture_id}"
     elif mode == "youth_development":
         from .player_identity import player_identities
+        from .youth_trajectory import professional_appearances
 
         if player_ea_id is None:
             raise ValueError("Select a player from the youth list.")
         youth = conn.execute(
-            """SELECT y.snapshot_id,y.player_ea_id,y.display_name,y.overall,y.potential,y.primary_position,
+            """SELECT y.snapshot_id,y.player_ea_id,y.display_name,y.overall,y.potential,y.primary_position,y.raw_json,
                       s.career_date,s.season_index,s.import_sequence
                  FROM youth_player_states y JOIN snapshots s ON s.id=y.snapshot_id
                 WHERE s.career_id=? AND y.player_ea_id=? AND s.import_sequence<=?
@@ -1400,7 +1401,9 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
             """SELECT p.primary_position,p.overall,p.potential,r.jersey_number
                  FROM roster_states r LEFT JOIN player_states p
                    ON p.snapshot_id=r.snapshot_id AND p.ea_player_id=r.player_ea_id
-                WHERE r.snapshot_id=? AND r.team_ea_id=? AND r.player_ea_id=?""",
+                WHERE r.snapshot_id=? AND r.team_ea_id=? AND r.player_ea_id=?
+                  AND NOT EXISTS (SELECT 1 FROM youth_player_states y
+                                  WHERE y.snapshot_id=r.snapshot_id AND y.player_ea_id=r.player_ea_id)""",
             (snapshot_id, team_id, int(player_ea_id)),
         ).fetchone()
         stats = conn.execute(
@@ -1412,11 +1415,9 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
                  FROM season_stat_states WHERE snapshot_id=? AND player_ea_id=? AND represented_team_ea_id=?""",
             (snapshot_id, int(player_ea_id), team_id),
         ).fetchone()
-        observed_rows = conn.execute(
-            """SELECT actual_position,actual_position_source,date FROM player_match_performances
-                 WHERE snapshot_id=? AND player_ea_id=? ORDER BY date DESC,artificial_key DESC LIMIT 10""",
-            (snapshot_id, int(player_ea_id)),
-        ).fetchall()
+        appearances = professional_appearances(conn, snapshot, {int(player_ea_id): current},
+                                               {int(player_ea_id): identity}).get(int(player_ea_id), [])
+        observed_rows = list(reversed(appearances))[:10]
         observed = [{"position": trusted_actual_position(row["actual_position"], row["actual_position_source"]),
                      "source": row["actual_position_source"], "date": row["date"]}
                     for row in observed_rows
@@ -1426,9 +1427,10 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
             "registered_professional_position": roster["primary_position"] if roster else None,
             "professional_overall": roster["overall"] if roster else None,
             "professional_potential": roster["potential"] if roster else None,
+            "first_captured_professional_appearance": appearances[0] if appearances else None,
             "season_statistics": dict(stats) if stats else None,
             "trusted_observed_positions": observed,
-        }, "selected snapshot professional roster, cumulative statistics and trusted FC position exports when available")
+        }, "selected snapshot senior roster excluding academy registrations; professional cumulative statistics and linked match history with positive minutes when available")
         fact("academy_data_limitations", "Academy coverage boundary", {
             "youth_5v5_match_statistics": "unavailable", "youth_11v11_match_statistics": "unavailable",
             "youth_minutes": "unavailable", "automatic_position_change": "not supported",
