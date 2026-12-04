@@ -89,6 +89,20 @@ class HistoryReconciliationTests(unittest.TestCase):
         self.assertEqual([row['display_name'] for row in actual[:2]], ['Alex','Departed name'])
         self.assertTrue(all(row['display_name'].startswith('Z current') for row in actual[2:]))
         self.assertEqual(actual[1]['overall'],60)
+        # Searching must filter names only after picking the latest observation.
+        # Ranking compact keys must preserve this behavior and full-career scope.
+        with self.db.connect() as conn:
+            for query, limit in [('Departed',40),('Old name',40),('Wrong career',40),
+                                 ('current',7),('100',40),('Z current 10',80)]:
+                expected_search = [dict(row) for row in conn.execute("""WITH ranked AS (
+                    SELECT p.ea_player_id,p.display_name,p.primary_position,p.team_name,p.overall,
+                           ROW_NUMBER() OVER (PARTITION BY p.ea_player_id ORDER BY s.import_sequence DESC) rn
+                    FROM player_states p JOIN snapshots s ON s.id=p.snapshot_id WHERE s.career_id=1)
+                    SELECT ea_player_id,display_name,primary_position,team_name,overall,'snapshot' source
+                    FROM ranked WHERE rn=1 AND (display_name LIKE ? COLLATE NOCASE OR CAST(ea_player_id AS TEXT)=?)
+                    ORDER BY CASE WHEN display_name LIKE ? COLLATE NOCASE THEN 0 ELSE 1 END,display_name COLLATE NOCASE LIMIT ?""",
+                    (f'%{query}%',query,f'{query}%',limit))]
+                self.assertEqual(self.api.state.manual.search_players(1,query,limit),expected_search)
 
     def test_profile_cutoff_excludes_later_same_day_movement_and_season(self):
         current = self.api._player(4,7)

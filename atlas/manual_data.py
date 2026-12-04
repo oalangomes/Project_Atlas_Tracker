@@ -223,19 +223,21 @@ class ManualDataService:
         with self.database.connect() as conn:
             if not conn.execute("SELECT 1 FROM careers WHERE id=?", (career_id,)).fetchone():
                 raise ValueError("Career not found.")
+            # Rank covering keys before reading display fields, as in references().
+            # Filtering names earlier would resurrect a superseded observation.
             rows = conn.execute(
                 """WITH ranked AS (
-                       SELECT p.ea_player_id,p.display_name,p.primary_position,p.team_name,p.overall,
-                              s.import_sequence,
+                       SELECT p.snapshot_id,p.ea_player_id,
                               ROW_NUMBER() OVER (PARTITION BY p.ea_player_id ORDER BY s.import_sequence DESC) rn
                        FROM player_states p JOIN snapshots s ON s.id=p.snapshot_id
                        WHERE s.career_id=?
                    )
-                   SELECT ea_player_id,display_name,primary_position,team_name,overall,'snapshot' source
-                   FROM ranked
-                   WHERE rn=1 AND (display_name LIKE ? COLLATE NOCASE OR CAST(ea_player_id AS TEXT)=?)
-                   ORDER BY CASE WHEN display_name LIKE ? COLLATE NOCASE THEN 0 ELSE 1 END,
-                            display_name COLLATE NOCASE
+                   SELECT p.ea_player_id,p.display_name,p.primary_position,p.team_name,p.overall,'snapshot' source
+                   FROM ranked r JOIN player_states p
+                     ON p.snapshot_id=r.snapshot_id AND p.ea_player_id=r.ea_player_id
+                   WHERE r.rn=1 AND (p.display_name LIKE ? COLLATE NOCASE OR CAST(p.ea_player_id AS TEXT)=?)
+                   ORDER BY CASE WHEN p.display_name LIKE ? COLLATE NOCASE THEN 0 ELSE 1 END,
+                            p.display_name COLLATE NOCASE
                    LIMIT ?""",
                 (career_id, like, text, prefix, limit),
             ).fetchall()

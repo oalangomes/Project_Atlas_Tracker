@@ -1163,3 +1163,21 @@ foram reutilizados. **PERF-03 permanece aberto para o custo residual do
 agregado e abrangência das jornadas:** a leitura ampla agora mede 7,334 s
 nesse cenário, não desempenho universal. Não usar a melhoria para antecipar
 cache de PERF-04 nem retirar os movimentos globais do contrato.
+
+
+## UX-03 — busca administrativa por referências compactas · 03/12/2026
+
+A validação da manutenção histórica em Dados encontrou a busca de jogadores sem resposta HTTP dentro de 30 s. `ManualDataService.search_players` aplicava `ROW_NUMBER` com nome, posição, clube e GER de todas as observações históricas. A consulta agora reutiliza o padrão de `references`: ordena somente snapshot/ID pelo `import_sequence`, escolhe a última observação de cada jogador e lê os campos de apresentação nesse subconjunto. O filtro de nome/ID permanece depois da escolha, para não recuperar nomes antigos só porque correspondem à pesquisa. A consulta continua abrangendo toda a carreira, incluindo atletas que saíram do clube; não foi criado índice nem cache.
+
+A regressão integrada compara a consulta anterior com a nova em seis pesquisas, incluindo nomes antigos, outra carreira, limite e ID. Os quatro cenários abaixo foram executados sequencialmente na cópia real isolada de 22,26 GB, carreira Plymouth, limite 40, usando conexões SQLite somente leitura. Resultados completos idênticos em todos eles:
+
+| Pesquisa | Anterior (s) | Referências compactas (s) | Registros |
+| --- | --- | --- | --- |
+| `Stepan` | 119,607 | 2,236 | 2 |
+| `460006` | 15,515 | 2,216 | 1 |
+| `Tolaj` | 15,721 | 2,252 | 1 |
+| `not-a-player-atlas` | 15,843 | 2,199 | 0 |
+
+É uma amostra por versão/cenário, não mediana nem ensaio frio controlado. A primeira leitura foi muito mais lenta que as seguintes; cache do sistema e atividade da máquina não foram controlados. A comparação preserva nomes, posição, clube, GER, fonte e ordenação. Esse ensaio possui zero pontos manuais de evolução; a preservação e seleção dessas entradas pertence às regressões e à mudança de administração documentada em UX-03.
+
+Artefatos locais privados: `artifacts/ux03-profile-2026-12-03/benchmark_search.py` e `search-benchmark.json`. A ferramenta carrega a implementação anterior de `5a6d9e9` sem trocar o checkout, compara cada resultado integralmente e registra todos os tempos. Esta correção é uma dependência encontrada em UX-03 e não encerra o custo residual do agregado em PERF-03.
