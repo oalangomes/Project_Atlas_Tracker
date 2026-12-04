@@ -2767,3 +2767,88 @@ skips**, com catálogo/matriz consistentes. Código e testes foram conferidos po
 hash contra a candidata, e o commit seletivo mantém os demais trabalhos e o
 índice previamente vazio preservados. Manifestos, logs e conferência de
 preservação estão na pasta privada deste recorte.
+
+## PERF-03 — consolidação de empréstimos sem dicionário por observação — 04/12/2026
+
+Depois da leitura agrupada dos vínculos, uma nova calibração confirmou trabalho
+evitável no histórico de empréstimos: cada observação escalar gerava um
+`sqlite3.Row` e um dicionário antes de atualizar o grupo já existente. No perfil
+instrumentado, `_season_loan_events` consumiu 1,969 s, com 1,123 s de tempo
+próprio. O agregado conservou o SHA canônico conhecido. Esses tempos de profiler
+não foram usados como tempos HTTP nem comparados diretamente a outro perfil.
+
+O método agora usa cursor próprio de tuplas somente para o fluxo das sete
+colunas escalares. A consulta, seus filtros e a ordem por `import_sequence`
+permanecem. Cada tupla atualiza o mesmo dicionário por grupo
+`jogador/clube de origem/clube de empréstimo`; não se cria um dicionário por
+observação repetida. O cursor é fechado explicitamente, e a fábrica de linhas
+da conexão continua disponível para a consulta de metadados e para o chamador.
+
+A consulta dos metadados da **primeira observação**, já otimizada em outro
+recorte, é reutilizada. Não se busca nome/clube/posição em cortes posteriores.
+A última data observada segue a ordem de importação, mesmo quando o calendário
+retrocede. A data de término mantém a última observação com valor verdadeiro,
+sem substituir por vazio/nulo; `is_loan_to_buy` continua vindo da primeira.
+Sobreposição manual legada, filtros e ordenação final são preservados. Não há
+nova consulta, índice, cache, schema ou regra de negócio.
+
+### Evidência da leitura e HTTP
+
+Foi reaplicado em memória apenas `_season_loan_events` de `d34d29f`, mantendo os
+outros leitores/servidor da candidata. A mesma cópia consistente de
+**22.270.554.112 B** foi aberta somente leitura. As versões alternaram ordem em
+três ciclos no corte 120/seq.119, sem profiler ou suíte concorrente. Houve **dez
+chamadas diretas completas iguais**, nos cortes 7/120/127, com 1.656/1.775/1.775
+grupos globais antes do filtro de apresentação. Isso não é o número de
+empréstimos do clube ou de linhas mostradas pela interface filtrada.
+
+| Mediana da primeira rodada | Anterior (s) | Candidata (s) | Redução observada |
+| --- | ---: | ---: | ---: |
+| Leitor direto de empréstimos | 1,071 | 0,719 | 32,8% |
+| HTTP Empréstimos | 1,791 | 1,439 | 19,7% |
+| HTTP Análise, agregado | 9,624 | 9,412 | 2,2% |
+
+As **32 respostas HTTP 200** coincidiram integralmente em 12 cenários: agregado,
+Transferências, todas as temporadas, cortes 7/127, Visão geral, Desempenho,
+Relatório da temporada, Elenco, Temporadas, Recordes e Empréstimos. O agregado
+mantém os 1.929.832 bytes HTTP e SHA
+`f72e362a8e7fb2c82524bf01df6c06b3601435d487524e2858fbaaf7675ae7f2`.
+
+A rodada teve maior dispersão HTTP e tempos superiores à rodada anterior,
+inclusive em rotas que não usam a mudança. Isso impede apresentar o resultado
+como uma nova linha de base comparável ao ensaio de 5,942 s ou extrapolar os
+32,8% do leitor para a página. Cache/atividade da máquina não foram controlados;
+o objetivo de quatro segundos para o agregado permanece aberto.
+
+Uma segunda calibração restrita alternou mais três ciclos das duas rotas e
+acrescentou CPU do processo, com **12 respostas integrais iguais**. Medianas:
+
+| Segunda rodada | Parede anterior/candidata (s) | CPU anterior/candidata (s) |
+| --- | --- | --- |
+| HTTP Empréstimos | 1,629 / 1,332 | 1,531 / 1,281 |
+| HTTP Análise, agregado | 8,080 / 7,976 | 7,188 / 7,188 |
+
+O ganho de Empréstimos se repetiu: **18,2% de parede e 16,3% de CPU**. No
+agregado, a CPU mediana ficou igual e a diferença de parede foi pequena; não se
+alega redução reproduzível de ponta a ponta nessa rota. As duas rodadas somam
+**44 respostas HTTP completas iguais**, e ambas encerraram seus servidores.
+
+Os testes existentes verificam data retroativa em importação posterior,
+metadados ausentes na primeira observação, datas de término vazias/nulas,
+mudança posterior de nome/clube/posição, outra carreira/temporada, escopo vazio,
+1.100 grupos, ordenação e sobreposição manual legada. A regressão agora também
+confere a fábrica de linhas e uma consulta subsequente pela conexão. Doze testes
+direcionados passaram antes da bateria completa; o comportamento esportivo não
+mudou.
+
+Tamanho/mtime da origem, configuração efetiva da cópia, 24 marcadores, mapas de
+mídia e hash integral dos **1.695 relatórios** foram preservados. O servidor
+temporário foi encerrado e sua thread confirmada como terminada. Não houve
+interação nativa ou reinício da aplicação do usuário. Artefatos privados em
+`artifacts/perf03-loan-stream-2026-12-04/`: perfil, candidata, baseline,
+comparação integral, calibração e logs/provas de preservação.
+
+A candidata final passou **675 testes Windows** e **669 Linux com seis skips**;
+catálogo/matriz e destinos documentais conferidos. Código/teste são os mesmos
+da candidata medida, verificados por hash antes do commit seletivo. Os quatro
+arquivos deste recorte são separados dos demais trabalhos preservados.

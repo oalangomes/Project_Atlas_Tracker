@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from contextlib import closing
 from datetime import date
 import re
 import unicodedata
@@ -455,42 +456,46 @@ class AnalysisQueryMixin:
         if player_id is not None:
             filters.append("l.player_ea_id=?")
             args.append(player_id)
-        rows = conn.execute(
-            f"""SELECT l.player_ea_id,l.parent_team_ea_id,l.loan_team_ea_id,
-                      l.loan_end_date,l.is_loan_to_buy,s.id source_snapshot_id,s.career_date
-               FROM loan_states l JOIN snapshots s ON s.id=l.snapshot_id
-               WHERE {' AND '.join(filters)}
-               ORDER BY s.import_sequence""",
-            args,
-        )
         observed: dict[tuple[int, int, int], dict[str, Any]] = {}
-        for row in rows:
-            item = dict(row)
-            key = (int(item["player_ea_id"]), int(item["parent_team_ea_id"]), int(item["loan_team_ea_id"]))
-            event = observed.get(key)
-            if event is None:
-                event = {
-                    "eventKey": f"loan:{season_index}:{key[0]}:{key[1]}:{key[2]}",
-                    "date": item.get("career_date"),
-                    "first_observed_date": item.get("career_date"),
-                    "last_observed_date": item.get("career_date"),
-                    "season_index": season_index,
-                    "sourceSnapshotId": item.get("source_snapshot_id"),
-                    "player_ea_id": key[0],
-                    "parent_team_ea_id": key[1],
-                    "loan_team_ea_id": key[2],
-                    "loan_end_date": item.get("loan_end_date"),
-                    "is_loan_to_buy": item.get("is_loan_to_buy"),
-                    "fee": None,
-                    "source": "snapshot",
-                    "source_label": "Imported",
-                    "event_status": "Observed",
-                }
-                observed[key] = event
-            else:
-                event["last_observed_date"] = item.get("career_date")
-                if item.get("loan_end_date"):
-                    event["loan_end_date"] = item.get("loan_end_date")
+        # Consolidate the scalar stream without allocating a Row and a dict for
+        # every repeated observation. Metadata still uses the caller's factory
+        # below, and only the existing first-observation groups are enriched.
+        with closing(conn.cursor()) as cursor:
+            cursor.row_factory = None
+            rows = cursor.execute(
+                f"""SELECT l.player_ea_id,l.parent_team_ea_id,l.loan_team_ea_id,
+                          l.loan_end_date,l.is_loan_to_buy,s.id source_snapshot_id,s.career_date
+                   FROM loan_states l JOIN snapshots s ON s.id=l.snapshot_id
+                   WHERE {' AND '.join(filters)}
+                   ORDER BY s.import_sequence""",
+                args,
+            )
+            for player, parent, loan, end_date, to_buy, source_snapshot, career_date in rows:
+                key = (int(player), int(parent), int(loan))
+                event = observed.get(key)
+                if event is None:
+                    event = {
+                        "eventKey": f"loan:{season_index}:{key[0]}:{key[1]}:{key[2]}",
+                        "date": career_date,
+                        "first_observed_date": career_date,
+                        "last_observed_date": career_date,
+                        "season_index": season_index,
+                        "sourceSnapshotId": source_snapshot,
+                        "player_ea_id": key[0],
+                        "parent_team_ea_id": key[1],
+                        "loan_team_ea_id": key[2],
+                        "loan_end_date": end_date,
+                        "is_loan_to_buy": to_buy,
+                        "fee": None,
+                        "source": "snapshot",
+                        "source_label": "Imported",
+                        "event_status": "Observed",
+                    }
+                    observed[key] = event
+                else:
+                    event["last_observed_date"] = career_date
+                    if end_date:
+                        event["loan_end_date"] = end_date
         if observed:
             # Only the first observation supplies identity and club metadata. Later
             # observations update dates above; joining their large player JSON would

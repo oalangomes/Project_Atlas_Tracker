@@ -44,6 +44,9 @@ class SeasonLoanEventsTests(unittest.TestCase):
             (3,10,'First parent'),(3,20,'First loan'),(20,10,'Renamed parent'),(20,20,'Renamed loan')])
         early = self.loans(as_of_sequence=2)[0]
         final = self.loans(as_of_sequence=4)[0]
+        self.assertIs(self.conn.row_factory, sqlite3.Row)
+        self.assertEqual(self.conn.execute('SELECT career_date FROM snapshots WHERE id=3').fetchone()['career_date'],
+                         '2025-07-03')
         self.assertEqual((early['date'],early['last_observed_date'],early['loan_end_date']),
                          ('2025-07-03','2025-07-03','2031-06-30'))
         self.assertEqual((final['date'],final['first_observed_date'],final['last_observed_date'],final['loan_end_date']),
