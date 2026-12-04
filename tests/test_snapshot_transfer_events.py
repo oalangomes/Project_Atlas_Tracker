@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 
 from atlas.db import Database
+from atlas.derived_inputs import derived_input_fingerprints
 from atlas.server_query_analysis import AnalysisQueryMixin
 
 
@@ -43,6 +44,15 @@ class SnapshotTransferEventsTests(unittest.TestCase):
                 self.assertEqual([(event['fromSnapshotId'],event['toSnapshotId'],event['player_ea_id'],
                                    event['from_team_ea_id'],event['to_team_ea_id']) for event in actual],
                                  [(40,3,1,10,20),(40,3,2,0,30),(40,3,3,30,0),(3,20,1,20,30)])
+                native_reads = [sql for sql in statements if 'SELECT ea_player_id,team_ea_id FROM player_states' in sql]
+                self.assertEqual(len(native_reads),3)
+                self.assertTrue(all('COVERING INDEX idx_player_states_assignment' in str([
+                    tuple(row) for row in conn.execute('EXPLAIN QUERY PLAN '+sql)]) for sql in native_reads))
+                self.assertFalse(any('json_group_array(rowid)' in sql for sql in statements))
+                # Read-only legacy callers need no migration or index hint.
+                conn.execute('DROP INDEX idx_player_states_assignment')
+                statements.clear()
+                self.assertEqual(query._snapshot_transfer_events(conn,1,1,as_of_sequence=3),actual)
                 covering_reads = [sql for sql in statements if 'json_group_array(rowid)' in sql]
                 self.assertEqual(len(covering_reads),6)
                 self.assertTrue(all('COVERING INDEX' in ' '.join(str(tuple(row)) for row in
@@ -54,6 +64,7 @@ class SnapshotTransferEventsTests(unittest.TestCase):
                 sequence = {40:1,3:2,20:3}
                 indexed.sort(key=lambda event:(sequence[event['toSnapshotId']],event['player_ea_id']))
                 self.assertEqual(actual,indexed)
+                conn.execute('CREATE INDEX idx_player_states_assignment ON player_states(snapshot_id,ea_player_id,team_ea_id)')
                 # A fresh import must not retain physical IDs or old assignments.
                 conn.execute("""INSERT INTO snapshots(id,career_id,external_snapshot_id,schema_version,season_index,
                     career_date,career_date_sort,managed_team_ea_id,managed_team_name,exported_at_utc,
@@ -67,6 +78,48 @@ class SnapshotTransferEventsTests(unittest.TestCase):
                 self.assertEqual((refreshed[-1]['fromSnapshotId'],refreshed[-1]['toSnapshotId']),(20,8))
                 self.assertEqual(query._snapshot_transfer_events(conn,1,1,as_of_sequence=3),actual)
                 self.assertEqual(query._snapshot_transfer_events(conn,1,1,as_of_sequence=2),actual[:3])
+
+    def test_assignment_index_initialization_preserves_facts_and_derived_inputs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = Database(Path(folder) / 'migration.sqlite3')
+            with db.transaction() as conn:
+                conn.execute("INSERT INTO careers(id,public_id,fingerprint_candidate,display_name,created_at,updated_at) VALUES(1,'c','f','Career','x','x')")
+                conn.execute("""INSERT INTO snapshots(id,career_id,external_snapshot_id,schema_version,season_index,
+                    career_date,career_date_sort,managed_team_ea_id,exported_at_utc,content_hash,import_status,
+                    source_path,imported_at,import_sequence) VALUES(1,1,'s','1',1,'2025-07-01',20250701,10,'x','h','valid','x','x',1)""")
+                conn.execute("INSERT INTO entities VALUES(1,1,'player','11',1,1)")
+                conn.execute("""INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,team_ea_id,raw_json)
+                    VALUES(1,1,11,'Player',0,'{}')""")
+                conn.execute('DROP INDEX idx_player_states_assignment')
+                conn.execute('CREATE TABLE preservation_canary(value TEXT)')
+                conn.execute("INSERT INTO preservation_canary VALUES('other work')")
+            with db.connect() as conn:
+                before = [tuple(row) for row in conn.execute('SELECT rowid,* FROM player_states')]
+                inputs = derived_input_fingerprints(conn,1,settings={'hideWomensFootball':False})
+            Database(db.path)
+            Database(db.path)
+            with db.connect() as conn:
+                self.assertEqual([tuple(row) for row in conn.execute('SELECT rowid,* FROM player_states')],before)
+                self.assertEqual(derived_input_fingerprints(conn,1,settings={'hideWomensFootball':False}),inputs)
+                self.assertEqual(conn.execute('SELECT value FROM preservation_canary').fetchone()[0],'other work')
+                indexes = [row for row in conn.execute('PRAGMA index_list(player_states)') if row['name']=='idx_player_states_assignment']
+                self.assertEqual(len(indexes),1)
+                self.assertEqual(indexes[0]['partial'],0)
+                self.assertEqual(conn.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+
+    def test_wrong_or_partial_assignment_index_keeps_legacy_covering_reads(self):
+        with closing(self.database()) as conn:
+            conn.executemany('INSERT INTO snapshots VALUES(?,?,?,?,?)',[(1,1,1,1,'2025-07-01'),(2,1,1,2,'2025-07-02')])
+            conn.executemany("INSERT INTO player_states VALUES(?,11,'Player',?,NULL,60,'CM','{}')",[(1,10),(2,20)])
+            query = AnalysisQueryMixin()
+            expected = query._snapshot_transfer_events(conn,1,1)
+            for definition in ('(snapshot_id,team_ea_id)', '(snapshot_id,ea_player_id,team_ea_id) WHERE team_ea_id<0'):
+                conn.execute('CREATE INDEX idx_player_states_assignment ON player_states'+definition)
+                statements = [];conn.set_trace_callback(statements.append)
+                self.assertEqual(query._snapshot_transfer_events(conn,1,1),expected)
+                self.assertEqual(len([sql for sql in statements if 'json_group_array(rowid)' in sql]),4)
+                self.assertFalse(any('SELECT ea_player_id,team_ea_id FROM player_states' in sql for sql in statements))
+                conn.set_trace_callback(None);conn.execute('DROP INDEX idx_player_states_assignment')
 
     def database(self):
         conn = sqlite3.connect(":memory:")
@@ -219,6 +272,8 @@ class SnapshotTransferEventsTests(unittest.TestCase):
             self.assertEqual(events, [event for pid in players[:2] for event in
                                       query._snapshot_transfer_events(conn,1,1,player_id=pid)])
             self.assertEqual(list(conn.iterdump()), before)
+            conn.execute('CREATE INDEX idx_player_states_assignment ON player_states(snapshot_id,ea_player_id,team_ea_id)')
+            self.assertEqual(query._snapshot_transfer_events(conn,1,1),events)
 
     def test_empty_observations_do_not_bridge_a_snapshot_gap(self):
         with closing(self.database()) as conn:

@@ -208,19 +208,26 @@ class AnalysisQueryMixin:
         player_args = (player_id,) if player_id is not None else ()
         events: list[dict[str, Any]] = []
         previous_teams: dict[int, int | None] | None = None
+        covering_assignments = False
+        if team_id is None and player_id is None:
+            assignment_index = next((row for row in conn.execute('PRAGMA index_list(player_states)').fetchall()
+                                     if row[1] == 'idx_player_states_assignment'), None)
+            covering_assignments = bool(assignment_index is not None and not assignment_index[4] and tuple(
+                row[2] for row in conn.execute('PRAGMA index_info(idx_player_states_assignment)').fetchall()
+            ) == ('snapshot_id', 'ea_player_id', 'team_ea_id'))
 
         def team_assignments(snapshot_id: int) -> dict[int, int | None]:
-            # The existing (snapshot, player) and (snapshot, team) indexes each
-            # cover one half plus rowid. Pair by rowid, never by cursor order:
-            # reading both columns together visits the large raw-JSON table.
-            # These rowids are local to this snapshot read and never persisted.
             cursor = conn.cursor()
-            # Aggregate only integer IDs inside the covering indexes, avoiding
-            # millions of Python/SQLite row crossings. The first two arrays are
-            # produced in the same scan; club groups still pair by physical rowid,
-            # never by independently assumed cursor order. No imported JSON is read.
             cursor.row_factory = None
             try:
+                if covering_assignments:
+                    # One covering scan, keeping native IDs, nulls and club values.
+                    return dict(cursor.execute(
+                        'SELECT ea_player_id,team_ea_id FROM player_states WHERE snapshot_id=?', (snapshot_id,),
+                    ))
+                # Legacy stores remain read-only compatible without this index.
+                # Pair the two existing covering scans by local rowid, never cursor order.
+                # Aggregate integer IDs to avoid millions of row crossings on this path.
                 row_ids, player_ids = cursor.execute(
                     'SELECT json_group_array(rowid),json_group_array(ea_player_id) '
                     'FROM player_states WHERE snapshot_id=?', (snapshot_id,),

@@ -3021,3 +3021,102 @@ Tamanho/mtime, 1.695 relatórios, 24 marcadores, mídia e preferências iguais
 antes/depois. Evidência local em
 `artifacts/perf03-transfer-allocations-2026-12-04/direct-experiment.json` e
 `direct-experiment.log`; não há novo clone de banco, índice, cache ou dependência.
+
+
+### PERF-03 · Índice de vínculos por jogador e clube · 04/12/2026
+
+O mapa global de vínculos precisava cruzar dois índices e agrupar rowids para
+evitar as linhas grandes de `player_states`. O índice aditivo
+`idx_player_states_assignment(snapshot_id, ea_player_id, team_ea_id)` permite
+uma única leitura coberta. O cursor local de tuplas monta `dict(cursor)` com os
+valores nativos de jogador/clube, sem converter clubes por JSON, concatenar
+chaves ou depender de duas ordens de cursor.
+
+`_snapshot_transfer_events` confere uma vez por chamada global se o índice
+nomeado tem as três colunas esperadas e não é parcial. Banco legado sem índice,
+colunas diferentes ou índice parcial mantém o leitor de IDs agrupados por
+rowid, sem DDL na leitura, hint obrigatório ou cache. Caminhos por clube/jogador
+mantêm suas consultas anteriores. A conexão conserva seu `row_factory`, e o
+cursor próprio é encerrado em ambos os caminhos.
+
+A geração de candidatos preserva a regra de comparar cortes consecutivos,
+sem atravessar um corte vazio, e continua excluindo identidade reutilizada e
+empréstimos nas mesmas consultas de detalhes. A ordem final de movimentos
+continua definida pelo SQL, não pela ordem do mapa. Não há campo removido,
+agregação reduzida ou alteração de fórmulas esportivas.
+
+Método e limites do ensaio:
+
+- Origem lacrada de 22.270.554.112 B aberta em `mode=ro`/`query_only`; nenhuma
+  inicialização, migração ou escrita no banco original/ativo.
+- Subconjunto de vínculos com **2.691.279 linhas dos 126 cortes**, somente
+  snapshot/jogador/clube e rowid original. Três índices anteriores reproduzidos;
+  sem JSON bruto e sem novo clone completo. Todos os mapas são iguais aos da
+  origem. Hash das tuplas e rowids conferido antes/depois da integração.
+- O índice novo ocupou **46.985.216 B (44,8 MiB)** em páginas utilizadas,
+  cerca de 0,21% do tamanho da origem, e levou **1,431 s** para ser criado no
+  subconjunto. Esse tempo não mede o custo de construir sobre a tabela grande
+  com JSONs; a primeira inicialização real continua sem tempo homologado.
+- Comparação alternada de três ciclos dos 119 cortes até o snapshot 120
+  (sequência 119): mapas e 942 candidatos iguais. Leitor atual na origem:
+  **2,180 s**; atual no espelho: **2,183 s**; leitura coberta no espelho:
+  **1,445 s**. CPU: **2,172 / 2,188 / 1,453 s**. Sem prometer equivalência
+  de abertura fria, hardware, outra carreira ou layout físico.
+- Na integração HTTP, somente as duas consultas de metadados do índice e a
+  consulta escalar nova são roteadas ao subconjunto de vínculos. Os detalhes
+  permanecem na origem. O índice de calendário anterior fica ligado nos dois
+  lados, via anexo somente leitura e vistas TEMP já usadas na rodada anterior.
+  Esse adaptador não integra produção e não representa migração do banco ativo.
+
+Custo de escrita medido separadamente: quatro inserções em tabela escalar de
+prova, duas com/duas sem o índice, todas revertidas e tabela de prova encerrada.
+As 2.691.279 linhas levaram **4,228 / 3,922 s** sem índice e **4,991 / 5,229 s**
+com índice (CPU **4,203 / 3,922** e **4,969 / 5,156 s**). O estágio adicional
+é real; não é o tempo de uma importação completa do Atlas nem prova de que
+importar ficou mais rápido. Nenhuma linha de fatos foi importada no acervo.
+
+As regressões incluem caminho novo e fallback no mesmo esquema completo,
+refresh após importação, corte histórico, grandes IDs/rowids inteiros, zero/nulo,
+conexão preservada e inicialização aditiva/idempotente com canário de outro
+trabalho e fingerprints derivados iguais. Índice com nome igual mas colunas
+incompletas ou predicado parcial não habilita a leitura nova.
+
+Artefatos locais: `artifacts/perf03-covering-transfers-2026-12-04/`, com
+`preparation.json`, `prototype.json`, `insert-probe.json`, `comparison.json`,
+logs e recibos de preservação. Bancos/relatórios privados do ensaio não integram
+o commit. PERF-03 mantém a meta do agregado e a abrangência das jornadas abertas;
+a criação no banco ativo depende da próxima inicialização normal, sem reinício
+ou DDL executado neste trabalho.
+
+
+Integração HTTP completa nesta rodada (medianas de três ciclos alternados,
+sem suíte/profiler concorrente):
+
+| Recorte | Anterior · parede | Coberto · parede | Anterior · CPU | Coberto · CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Leitor de eventos · corte 120 | 2,376 s | 1,477 s | 2,375 s | 1,484 s |
+| HTTP Transferências | 2,799 s | 1,867 s | 2,797 s | 1,875 s |
+| HTTP Análise agregada | 4,485 s | 3,273 s | 4,500 s | 3,312 s |
+
+Dez chamadas diretas e **32 respostas HTTP integrais iguais em 12 cenários**:
+cortes 7/120/127, todas as temporadas, seis visões de Análise, Transferências e
+Empréstimos. 159/813/819 eventos nos três cortes; o agregado mantém todos os
+campos. A candidata sem índice também foi comparada diretamente com o leitor
+anterior na origem completa, sem migração, com todos os eventos iguais.
+
+Origem/1.695 relatórios/24 marcadores/mídia/preferências preservados por hashes;
+as tuplas/rowids do subconjunto continuam com o hash de preparação e o servidor
+temporário foi encerrado. O índice de calendário temporário voltou ao estado
+anterior. O resultado de **3,273 s** é do adaptador de leitura sobre subconjuntos,
+com consultas aquecidas; não é homologação da abertura nativa nem prova de que
+a meta das oito jornadas esteja satisfeita. PERF-03 permanece aberto para essa
+referência e para os demais percursos.
+
+
+Validação da árvore candidata: **687 testes backend Windows aprovados; Linux:
+681 aprovados e seis skips**. Oito testes direcionados do leitor passaram;
+duas regressões novas cobrem inicialização aditiva/idempotente com fatos e
+fingerprints preservados e fallback para índice inadequado/parcial. As
+regressões anteriores agora conferem também a leitura coberta, o fallback,
+IDs grandes e refresh do índice após nova importação. Matriz de indicadores
+consistente com o catálogo. O frontend não foi alterado neste recorte.

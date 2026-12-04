@@ -119,6 +119,8 @@ CREATE TABLE IF NOT EXISTS player_states (
 );
 CREATE INDEX IF NOT EXISTS idx_player_states_team ON player_states(snapshot_id, team_ea_id);
 CREATE INDEX IF NOT EXISTS idx_player_states_name ON player_states(snapshot_id, display_name);
+CREATE INDEX IF NOT EXISTS idx_player_states_assignment
+ON player_states(snapshot_id, ea_player_id, team_ea_id);
 
 CREATE TABLE IF NOT EXISTS team_states (
     snapshot_id INTEGER NOT NULL REFERENCES snapshots(id),
