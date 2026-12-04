@@ -1686,3 +1686,61 @@ test('FUT-04 empty results differ from known zero scores and unresolved ties',()
     assert.match(tied,/2\/2/);assert.match(tied,/desempate confirmado/);
     assert.doesNotMatch(tied,/placar ou equipes sem validação/);
 });
+
+for (const [language, calendar, matchday, round, stage, note, count] of [
+    ['pt-BR','Grupo do calendário','Rodada','Rodada','Código de fase','não comprovam a rodada ou a fase oficial','agrupamentos do calendário'],
+    ['en-GB','Calendar group','Matchday','Round','Stage code','do not establish the official round or phase','calendar groups'],
+    ['es-ES','Grupo del calendario','Jornada','Ronda','Código de fase','no confirman la jornada o la fase oficial','agrupaciones del calendario'],
+]) {
+    test(`FUT-04 calendar codes and explicit rounds have separate labels in ${language}`, async () => {
+        const {run,page,requests}=app();
+        run(`state.status={settings:{language:${JSON.stringify(language)}}};state.routeData={id:827};
+            competitionFixtureTable=fixtures=>'<div data-fixture-ids="'+fixtures.map(f=>f.fixture_id).join(',')+'"></div>';
+            bindCompetitionGroups=()=>{};`);
+        for (const [source, expected] of [['match_group_id',calendar],['matchday',matchday],['round',round],['stage_id',stage],['mixed',calendar]]) {
+            assert.equal(run(`competitionGroupLabel({key:'group-0',source:${JSON.stringify(source)},value:0,label:'Spieltag / Runde 0'})`),`${expected} 0`);
+        }
+        const task=run('renderCompetition(()=>true)');
+        requests[0].resolve({snapshot:{career_date:'2026-06-28'},competition:{competition_name:'League',competition_object_id:827},
+            identity:{},format:{type:language==='pt-BR'?'league':language==='en-GB'?'knockout':'hybrid',hasTable:false},summary:{participant_count:2,fixture_count:1,completed:1,upcoming:0,group_count:1},
+            fixtureGroups:[{key:'group-0',source:'match_group_id',value:0,label:'Calendar group 0',fixtures:[{fixture_id:10,is_completed:1}]}],
+            participants:[],progress:[],topScorers:[],topAssists:[],topRatings:[],ratingMinimumAppearances:3,standings:[]});
+        await task;
+        for (const label of [calendar+' 0',note,'1 '+count]) assert.ok(page.innerHTML.includes(label),label);
+        assert.match(page.innerHTML,/data-calendar-grouping-note/);
+        assert.doesNotMatch(page.innerHTML,/Spieltag|matchdays \/ rounds|Grouped by rounds/);
+        assert.match(page.innerHTML,/data-fixture-ids="10"/);
+        assert.equal(run('state.snapshotId'),113);
+    });
+}
+
+test('FUT-04 legacy and malformed group metadata cannot invent an official round',()=>{
+    const {run}=app();run('state.status={settings:{language:"en-GB"}}');
+    for(const metadata of [{},{source:'round',value:'3'},{source:'round',value:3.5},{source:'round',value:4},{source:'round',value:true}]) {
+        assert.equal(run(`competitionGroupLabel(${JSON.stringify({key:'group-3',label:'Spieltag / Runde 3',...metadata})})`),'Calendar group 3');
+    }
+    assert.equal(run(`competitionGroupLabel({key:'date-2026-07-05',label:'Matchday 9'})`),run(`dateText('2026-07-05')`));
+    assert.equal(run(`competitionGroupLabel({key:'date-No date'})`),'Date not recorded');
+    assert.equal(run(`competitionGroupLabel({label:'<img src=x onerror=alert(1)>'})`),'Unidentified group');
+});
+
+test('FUT-04 result and schedule groups retain order, default expansion and lazy fixtures',()=>{
+    const {run}=app();
+    run(`state.status={settings:{language:'en-GB'}};
+        const renderedFixtureIds=[];competitionFixtureTable=rows=>{renderedFixtureIds.push(rows.map(r=>r.fixture_id));return '<table></table>'};
+        const calendarGroups=[
+            {key:'group-0',source:'match_group_id',value:0,fixtures:[{fixture_id:10,is_completed:1},{fixture_id:11,is_completed:0}]},
+            {key:'group-1',source:'match_group_id',value:1,fixtures:[{fixture_id:12,is_completed:1},{fixture_id:13,is_completed:0}]}
+        ]; const originalGroups=JSON.stringify(calendarGroups);`);
+    const results=run('competitionGroups(calendarGroups,"results")');
+    assert.deepEqual(JSON.parse(JSON.stringify(results.groups)).map(g=>g.fixtures.map(f=>f.fixture_id)),[[10],[12]]);
+    assert.match(results.html,/data-fixture-group="0" >/);
+    assert.match(results.html,/data-fixture-group="1" open/);
+    assert.match(results.html,/data-loaded="0"/);
+    const schedule=run('competitionGroups(calendarGroups,"schedule")');
+    assert.deepEqual(JSON.parse(JSON.stringify(schedule.groups)).map(g=>g.fixtures.map(f=>f.fixture_id)),[[11],[13]]);
+    assert.match(schedule.html,/data-fixture-group="0" open/);
+    assert.match(schedule.html,/data-fixture-group="1" >/);
+    assert.equal(run('JSON.stringify(renderedFixtureIds)'),'[[12],[11]]');
+    assert.equal(run('JSON.stringify(calendarGroups)'),run('originalGroups'));
+});

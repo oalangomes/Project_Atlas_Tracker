@@ -8,6 +8,7 @@ from datetime import date, datetime
 from typing import Any, Iterable
 
 from .media_utils import competition_name_key
+from .fixture_identity import parse_fixture_integer
 
 def rows_to_dicts(rows: Iterable[sqlite3.Row]) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
@@ -162,14 +163,30 @@ def subtract_months(value: str, months: int) -> str:
     day = min(current.day, days[month - 1])
     return date(year, month, day).isoformat()
 
-def fixture_group_value(row: dict[str, Any]) -> tuple[str, str, int]:
+def fixture_group_info(row: dict[str, Any]) -> dict[str, Any]:
+    """Identify the grouping field without treating an internal code as a round.
+
+    Keys/order stay compatible with the existing calendar and knockout readers.
+    A mixed-source group must be downgraded by its aggregator, never labelled
+    from whichever fixture happened to be first.
+    """
     raw = parse_raw(row.get("raw_json") or row.get("raw"))
-    candidate = raw.get("match_group_id") or raw.get("matchday") or raw.get("round") or raw.get("stage_id")
-    number = as_int(candidate)
-    if number is not None and number >= 0:
-        return (f"group-{number}", f"Spieltag / Runde {number}", number)
+    raw = raw if isinstance(raw, dict) else {}
+    for field, prefix in (("match_group_id", "Calendar group"), ("matchday", "Matchday"),
+                          ("round", "Round"), ("stage_id", "Stage code")):
+        number = parse_fixture_integer(raw.get(field))
+        if number is not None and number >= 0:
+            return {"key": f"group-{number}", "label": f"{prefix} {number}", "order": number,
+                    "source": field, "value": number}
     day = str(row.get("date") or "No date")
-    return (f"date-{day}", day, 100000000 + (as_int(day.replace('-', '')) or 0))
+    return {"key": f"date-{day}", "label": day if row.get("date") else "Date not recorded",
+            "order": 100000000 + (as_int(day.replace('-', '')) or 0),
+            "source": "date", "value": day if row.get("date") else None}
+
+
+def fixture_group_value(row: dict[str, Any]) -> tuple[str, str, int]:
+    group = fixture_group_info(row)
+    return group["key"], group["label"], group["order"]
 
 def ea_day_to_iso(value: Any) -> str | None:
     text = str(value or "").strip()
@@ -277,8 +294,6 @@ def competition_format_info(
 
 def reconstruct_standings(fixtures: list[dict[str, Any]]) -> dict[str, Any]:
     """Sum observed valid results; never use alphabetic order as a tie-breaker."""
-    from .fixture_identity import parse_fixture_integer
-
     table: dict[int, dict[str, Any]] = {}
     excluded: Counter[str] = Counter()
     completed = 0

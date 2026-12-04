@@ -12,7 +12,7 @@ from .media_utils import competition_name_key, season_start_from_date
 from .server_utils import (
     reconstruct_standings,
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
-    competition_format_info, contract_role_label, fixture_group_value, parse_fc_date,
+    competition_format_info, contract_role_label, fixture_group_info, parse_fc_date,
     parse_raw, rows_to_dicts, subtract_months, youth_potential_range,
 )
 
@@ -202,8 +202,11 @@ class CompetitionQueryMixin:
 
         groups: dict[str, dict[str, Any]] = {}
         for fixture in fixtures:
-            key, label, order = fixture_group_value(fixture)
-            group = groups.setdefault(key, {"key": key, "label": label, "order": order, "fixtures": [], "completed": 0, "upcoming": 0})
+            info = fixture_group_info(fixture)
+            group = groups.setdefault(info["key"], {**info, "fixtures": [], "completed": 0, "upcoming": 0})
+            if group["source"] != info["source"]:
+                group["source"] = "mixed"
+                group["label"] = f"Calendar group {group['value']}"
             group["fixtures"].append(fixture)
             if fixture.get("is_completed"):
                 group["completed"] += 1

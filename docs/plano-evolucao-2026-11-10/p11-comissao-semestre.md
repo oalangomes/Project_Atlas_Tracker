@@ -157,3 +157,68 @@ após reproduzir/corrigir o descarte de participantes desconhecidos no pré-jogo
 os arquivos frontend permaneceram idênticos por hash. Logs das duas rodadas e
 manifestos da candidata ficam na pasta privada do recorte. Apenas os arquivos
 desse avanço entram no commit local; os demais trabalhos permanecem no workspace.
+
+## FUT-04 — grupos do calendário e rodada registrada · 04/12/2026
+
+A ficha de Competições apresentava todo `match_group_id` como rodada, inclusive
+zero, com um rótulo alemão que o frontend não traduzia. Na liga real, **552 jogos
+compartilham o código 0**; isso não comprova uma rodada oficial 0. O recorte corrige
+a apresentação sem reconstruir o calendário ou presumir regulamentos.
+
+`fixture_group_info` reutiliza o parser integral das fixtures e informa `source`
+e `value` em cada item de `fixtureGroups`. A tupla de compatibilidade de
+`fixture_group_value` continua disponível. A prioridade dos campos permanece
+`match_group_id`, `matchday`, `round`, `stage_id`, depois data. Zero é um código
+válido, sem substituição por um campo secundário; frações, booleanos, negativos
+e valores não finitos não são truncados em códigos. Um campo válido seguinte
+continua elegível quando o anterior é inválido.
+
+- `match_group_id`: **grupo do calendário**, sem equivalência com rodada oficial.
+- `matchday` / `round`: rodada registrada explicitamente nesse campo. Isso não
+  valida o regulamento ou a correspondência com um torneio oficial.
+- `stage_id`: **código de fase**, sem inferir nome ou significado da fase.
+- `date`: data observada; ausência continua sem data, sem rodada presumida.
+- `mixed`: fixtures com fontes distintas no mesmo grupo existente. O rótulo
+  permanece neutro independentemente de qual fixture apareceu primeiro.
+
+Chaves, ordem e membros dos grupos válidos existentes permanecem; a fusão de
+chaves iguais não foi substituída por uma nova regra. Identificação de formato,
+grupos da fase de liga, pontos, decisões eliminatórias, abas Resultados/Calendário,
+expansão inicial e carregamento sob demanda continuam pelos mecanismos anteriores.
+O pré-jogo mantém sua política própria de rodada explicitamente registrada,
+sem usar código de grupo como rodada. Não há alteração do exportador ou dos dados.
+
+Rótulos, contagem de agrupamentos e aviso estão em **PT/EN/ES**. O aviso explica
+que códigos de grupo não comprovam rodada/fase oficial; a nota da tabela híbrida
+fala em grupos identificados pelo formato disponível. Payload legado sem a nova
+origem recebe rótulo neutro pela chave, sem promover o antigo texto genérico a
+rodada. Metadados inconsistentes também não autorizam esse rótulo.
+
+Cinco regressões backend cobrem zero, fontes explícitas, códigos inválidos,
+fallback exato, mistura de fontes e leitura sem gravação. Cinco frontend cobrem
+os três idiomas, formatos liga/copa/híbrido, payload legado, fonte inconsistente,
+ordem, abas, expansão e carga sob demanda. Na candidata isolada passaram **600
+testes Windows**, **594 Linux com seis skips** e **103 frontend**; build estrito,
+paridade, sintaxe JavaScript e catálogo/matriz v4 com 483 definições aprovados.
+
+Quatro respostas HTTP 200 na cópia consistente foram comparadas antes/depois:
+liga 827 nos cortes 7/120/127, com um grupo 0 e 552 fixtures por corte, e copa
+749 no corte 120, com 79 fixtures em três grupos. **Nenhuma fixture desses
+recortes contém campo explícito de rodada ou fase.** Removidos `source`/`value`
+e normalizado apenas o rótulo de grupo, os payloads completos são iguais,
+incluindo classificação, links e decisões eliminatórias. Os novos casos de
+fontes explícitas/mistas foram validados com fixtures sintéticas.
+
+As quatro respostas reais passaram por **24 renderizações em VM**: três idiomas
+e as duas abas, conservando corte e expansão padrão. Não é homologação de layout,
+teclado ou janela nativa; a interação não foi retomada após o Esc anterior.
+Tamanho/mtime do banco de **22.270.554.112 B**, quatro mapas de mídia e os
+**1.695 relatórios** conservaram suas evidências de preservação. Servidores
+temporários encerrados; banco ativo e jogo não foram operados. Artefatos locais
+ignorados em `artifacts/fut04-grouping-2026-12-04/`: candidata e hashes, logs,
+respostas, comparação integral e renderizações.
+
+FUT-04 segue **Homologar**: identificar a rodada/fase oficial continua dependendo
+de fonte e calibração reais, assim como regulamentos de desempate, formatos
+híbridos, origem simulada e fechamento em outros formatos. O aviso e a origem
+agora preservam essa lacuna em vez de atribuir significado esportivo ao código.

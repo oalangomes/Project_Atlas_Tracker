@@ -3284,13 +3284,51 @@ function competitionFixtureTable(fixtures) {
         return `<tr class="${homeAdvanced || awayAdvanced ? "knockout-decided" : ""}"><td data-sort="${esc(m.date || "")}">${dateText(m.date)}</td><td>${teamCell("home", homeAdvanced, homeWon)}</td><td class="center"><b>${m.is_completed ? `${num(m.home_score)}:${num(m.away_score)}` : "–"}</b>${scoreExtra}</td><td>${teamCell("away", awayAdvanced, awayWon)}</td><td>${m.is_completed ? statusBadge("Completed", "good") : statusBadge("Scheduled")}</td><td>${matchLink(m.fixture_id, "Details")}</td></tr>`;
     }));
 }
-function competitionGroups(groups, mode, formatType) {
+function competitionGroupingLabels() {
+    const translations = {
+        "pt-BR": {
+            group: "Grupo do calendário", matchday: "Rodada", round: "Rodada", stage: "Código de fase",
+            missing: "Data não registrada", unknown: "Agrupamento sem identificação", count: "agrupamentos do calendário",
+            note: "Agrupamentos do calendário disponível. Códigos de grupo não comprovam a rodada ou a fase oficial.",
+            hybridTable: "Calculado somente nos grupos identificados como fase de liga pelo formato disponível.",
+        },
+        "en-GB": {
+            group: "Calendar group", matchday: "Matchday", round: "Round", stage: "Stage code",
+            missing: "Date not recorded", unknown: "Unidentified group", count: "calendar groups",
+            note: "Groups from the available calendar. Group codes do not establish the official round or phase.",
+            hybridTable: "Calculated only from groups identified as the league phase by the available format.",
+        },
+        "es-ES": {
+            group: "Grupo del calendario", matchday: "Jornada", round: "Ronda", stage: "Código de fase",
+            missing: "Fecha no registrada", unknown: "Agrupación sin identificar", count: "agrupaciones del calendario",
+            note: "Agrupaciones del calendario disponible. Los códigos de grupo no confirman la jornada o la fase oficial.",
+            hybridTable: "Calculado solo con los grupos identificados como fase de liga por el formato disponible.",
+        },
+    };
+    return translations[atlasLanguage()] || translations["pt-BR"];
+}
+function competitionGroupLabel(group) {
+    const labels = competitionGroupingLabels();
+    const key = String(group.key || "");
+    const number = /^group-(\d+)$/.exec(key)?.[1];
+    if (number !== undefined) {
+        const validSource = Number.isSafeInteger(group.value) && group.value >= 0 && String(group.value) === number;
+        const prefix = validSource && group.source === "matchday" ? labels.matchday
+            : validSource && group.source === "round" ? labels.round
+                : validSource && group.source === "stage_id" ? labels.stage : labels.group;
+        return `${prefix} ${number}`;
+    }
+    const day = group.source === "date" ? group.value : key.startsWith("date-") ? key.slice(5) : null;
+    if (typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day))
+        return dateText(day);
+    return key.startsWith("date-") ? labels.missing : labels.unknown;
+}
+function competitionGroups(groups, mode) {
     const filtered = groups.map((group) => ({ ...group, fixtures: group.fixtures.filter((match) => mode === "results" ? match.is_completed : !match.is_completed) })).filter((group) => group.fixtures.length);
     if (!filtered.length)
         return { html: '<div class="card-body muted">No matches in this view.</div>', groups: [] };
     const defaultIndex = mode === "results" ? filtered.length - 1 : 0;
-    const prefix = formatType === "league" ? "Matchday" : formatType === "hybrid" ? "Phase / matchday" : "Round";
-    const html = `<div class="fixture-groups">${filtered.map((group, index) => `<details class="fixture-group" data-fixture-group="${index}" ${index === defaultIndex ? "open" : ""}><summary><div><strong>${esc(group.label.replace("Matchday / round", prefix))}</strong><small>${num(group.fixtures.length)} matches</small></div><span>${mode === "results" ? `${num(group.fixtures.filter((m) => m.is_completed).length)} Results` : `${num(group.fixtures.filter((m) => !m.is_completed).length)} open`}</span></summary><div class="fixture-group-lazy" data-loaded="${index === defaultIndex ? "1" : "0"}">${index === defaultIndex ? competitionFixtureTable(group.fixtures) : '<div class="lazy-fixture-placeholder">Load when opened</div>'}</div></details>`).join("")}</div>`;
+    const html = `<div class="fixture-groups">${filtered.map((group, index) => `<details class="fixture-group" data-fixture-group="${index}" ${index === defaultIndex ? "open" : ""}><summary><div><strong>${esc(competitionGroupLabel(group))}</strong><small>${num(group.fixtures.length)} matches</small></div><span>${mode === "results" ? `${num(group.fixtures.filter((m) => m.is_completed).length)} Results` : `${num(group.fixtures.filter((m) => !m.is_completed).length)} open`}</span></summary><div class="fixture-group-lazy" data-loaded="${index === defaultIndex ? "1" : "0"}">${index === defaultIndex ? competitionFixtureTable(group.fixtures) : '<div class="lazy-fixture-placeholder">Load when opened</div>'}</div></details>`).join("")}</div>`;
     return { html, groups: filtered };
 }
 function bindCompetitionGroups(view) {
@@ -3354,11 +3392,12 @@ async function renderCompetition(isCurrent) {
     const formatType = d.format?.type || "knockout";
     const mode = state.routeData.tab || state.competitionTab || "results";
     state.competitionTab = mode;
+    const groupingLabels = competitionGroupingLabels();
     const tableTitle = formatType === "hybrid" ? "Reconstructed league phase" : "Reconstructed table";
     const tableNote = formatType === "hybrid"
-        ? "Calculated only from matchdays identified as the league phase"
+        ? groupingLabels.hybridTable
         : "Calculated from completed fixtures available in the snapshot";
-    const groupView = competitionGroups(d.fixtureGroups, mode, formatType);
+    const groupView = competitionGroups(d.fixtureGroups, mode);
     content.innerHTML = `<div class="content-inner wide">${pageHead(c.competition_name, `Competition ID ${num(c.competition_object_id)} · Snapshot ${dateText(d.snapshot.career_date)}`, `<button class="button" data-route="competitions">All competitions</button>`)}
       <section class="card competition-identity-hero" ${identityStyle(d.identity)}>
         <div>${identityLogo(d.identity, c.competition_name, "competition-hero-logo")}</div>
@@ -3368,7 +3407,7 @@ async function renderCompetition(isCurrent) {
       <div class="grid metrics">
         ${metric("Format", esc(d.format?.label || "Unknown"), `${esc(d.format?.source || "no source")} · ${num((d.format?.confidence || 0) * 100)} %`)}
         ${metric("Participants", num(d.summary.participant_count), "identified from fixtures")}
-        ${metric("Matches", num(d.summary.fixture_count), `${num(d.summary.group_count)} matchdays / rounds`)}
+        ${metric("Matches", num(d.summary.fixture_count), `${num(d.summary.group_count)} ${esc(groupingLabels.count)}`)}
         ${metric("Completed", num(d.summary.completed), "available results", "green")}
         ${metric("Open", num(d.summary.upcoming), "upcoming fixtures", "blue")}
       </div>
@@ -3383,7 +3422,7 @@ async function renderCompetition(isCurrent) {
             <td class="num">${num(r.played)}</td><td class="num">${num(r.won)}</td><td class="num">${num(r.drawn)}</td><td class="num">${num(r.lost)}</td>
             <td class="num">${num(r.goals_for)}:${num(r.goals_against)}</td><td class="num">${r.goal_difference > 0 ? "+" : ""}${num(r.goal_difference)}</td><td class="num"><b>${num(r.points)}</b></td>
           </tr>`))}</section>` : ""}
-          <section class="card"><header class="card-header"><div><h2>${mode === "results" ? "Results" : "Schedule"}</h2><p>Grouped by ${formatType === "league" ? "matchdays" : formatType === "hybrid" ? "phases and matchdays" : "rounds"}</p></div>
+          <section class="card"><header class="card-header"><div><h2>${mode === "results" ? "Results" : "Schedule"}</h2><p data-calendar-grouping-note>${esc(groupingLabels.note)}</p></div>
             <div class="segmented"><button data-competition-tab="results" class="${mode === "results" ? "active" : ""}">Results</button><button data-competition-tab="schedule" class="${mode === "schedule" ? "active" : ""}">Schedule</button></div>
           </header>${groupView.html}</section>
         </div>
