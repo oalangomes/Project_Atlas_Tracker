@@ -348,26 +348,19 @@ function automaticAwardCards(report: any): string {
     if (!report?.awards_available) return `<div class="award-lock"><strong>Awards are locked</strong><span>${esc(report?.completion?.label || "The season must be completed first.")}</span></div>`;
     if (!awards.length) return '<div class="muted">Not enough season statistics are available for automatic awards yet.</div>';
     return `<div class="season-award-grid fancy">${awards.map((award:any)=>{
-        const payload=encodeURIComponent(JSON.stringify(award));
-        return `<article class="season-award-card automatic">${awardPortrait(award)}<div class="season-award-copy"><span>Tracker evaluation · ${esc(award.label)}</span><strong>${award.player_ea_id ? playerLink(award.player_ea_id,award.display_name) : esc(award.display_name || "–")}</strong><b>${esc(award.value || "–")}</b><small>${esc(award.rule || "")}</small><button class="button tiny" data-season-award-copy="${payload}">Use as manager award</button></div></article>`;
+        return `<article class="season-award-card automatic">${awardPortrait(award)}<div class="season-award-copy"><span>Tracker evaluation · ${esc(award.label)}</span><strong>${award.player_ea_id ? playerLink(award.player_ea_id,award.display_name) : esc(award.display_name || "–")}</strong><b>${esc(award.value || "–")}</b><small>${esc(award.rule || "")}</small></div></article>`;
     }).join("")}</div>`;
 }
 
-function managerAwardCards(report: any): string {
+function managerAwardCards(report: any, maintenance: boolean = false): string {
     const awards = report?.manual?.awards || [];
-    if (!report?.awards_available) return `<div class="award-lock"><strong>Manager awards are locked</strong><span>${esc(report?.completion?.label || "The season must be completed first.")}</span></div>`;
+    if (!report?.awards_available && !maintenance) return `<div class="award-lock"><strong>Manager awards are locked</strong><span>${esc(report?.completion?.label || "The season must be completed first.")}</span></div>`;
     if (!awards.length) return '<div class="muted">No custom season awards have been assigned yet.</div>';
     return `<div class="season-award-grid fancy">${awards.map((award:any)=>{
         const payload=encodeURIComponent(JSON.stringify(award));
         const transfer = award.from_team_name || award.to_team_name ? `<small class="award-transfer">${esc(award.from_team_name || "–")} → ${esc(award.to_team_name || "–")}${award.fee != null ? ` · ${money(award.fee)}` : ""}</small>` : "";
-        return `<article class="season-award-card manager">${awardPortrait(award)}<div class="season-award-copy"><span>Manager award · ${esc(award.award_label)}</span><strong>${award.player_ea_id ? playerLink(award.player_ea_id,award.display_name) : esc(award.display_name || "–")}</strong>${transfer}${award.reason ? `<p>${esc(award.reason)}</p>` : ""}<div class="row-actions"><button class="button tiny" data-season-award-edit="${payload}">Edit</button><button class="button tiny danger" data-season-award-delete="${award.id}">Delete</button></div></div></article>`;
+        return `<article class="season-award-card manager">${awardPortrait(award)}<div class="season-award-copy"><span>Manager award · ${esc(award.award_label)}</span><strong>${award.player_ea_id ? playerLink(award.player_ea_id,award.display_name) : esc(award.display_name || "–")}</strong>${transfer}${award.reason ? `<p>${esc(award.reason)}</p>` : ""}${maintenance && report?.awards_available ? `<div class="row-actions"><button class="button tiny" data-season-award-edit="${payload}">Edit</button><button class="button tiny danger" data-season-award-delete="${award.id}">Delete</button></div>` : ""}</div></article>`;
     }).join("")}</div>`;
-}
-
-function seasonAwardEditor(report: any): string {
-    const manual = report?.manual || {}, players = manual.players || [], categories = manual.categories || [], transfers = manual.transfers || [];
-    if (!report?.awards_available) return `<section class="card pad award-editor-locked"><h3 class="card-title">Custom awards</h3><p>Season awards can be assigned only after the final match of the season.</p><small>${esc(report?.completion?.label || "Season end not confirmed")}</small></section>`;
-    return `<form class="card pad season-award-editor" data-season-award-form><input type="hidden" name="id"><div class="card-title-row"><h3 class="card-title">Assign custom award</h3><span>does not change the Tracker evaluation</span></div><div class="form-grid three"><label><span>Category</span><select name="awardKey">${categories.map((c:any)=>`<option value="${esc(c.key)}">${esc(c.label)}</option>`).join("")}</select></label><label><span>Custom award name</span><input name="awardLabel" placeholder="only for Custom award"></label><label><span>Player</span><select name="playerEaId" data-season-award-player><option value="">Choose player</option>${players.map((p:any)=>`<option value="${p.player_ea_id ?? ""}" data-name="${esc(p.display_name)}">${esc(p.display_name)} · ${pos(p.primary_position)} · ${num(p.appearances)} apps</option>`).join("")}</select></label><label><span>Player name</span><input name="displayName" data-season-award-name required placeholder="Player name"></label><label><span>Related manual transfer</span><select name="relatedTransactionId"><option value="">None</option>${transfers.filter((t:any)=>t.id).map((t:any)=>`<option value="${t.id}">${esc(t.display_name)} · ${esc(t.from_team_name || "–")} → ${esc(t.to_team_name || "–")}${t.fee != null ? ` · ${money(t.fee)}` : ""}</option>`).join("")}</select></label><label class="span-3"><span>Reason / note</span><textarea name="reason" rows="3" placeholder="Why does this player receive the award?"></textarea></label></div><div class="row-actions"><button class="button primary" type="submit">Save award</button><button class="button" type="reset">Clear form</button></div></form>`;
 }
 
 function seasonMovementRows(items: any[], type: "transfer" | "loan"): string {
@@ -385,7 +378,7 @@ function seasonReportOverview(d:any): string {
     const m=d.metrics||{}, overview=d.seasonOverview||{}, report=d.seasonReport||{}, league=overview.leagueFinish||{};
     return `<section class="card season-report-hero"><div><span>Season</span><h2>${esc(d.selectedSeasonLabel)}</h2><p>${esc(league.league_name || "League not recorded")} · ${esc(league.position_display || (report.is_current ? "current" : "Position unknown"))}</p>${league.position_source_label ? `<small>${esc(league.position_source_label)}</small>` : ""}</div><div class="season-report-score"><div><strong>${num(m.wins)}</strong><span>Wins</span></div><div><strong>${num(m.draws)}</strong><span>Draws</span></div><div><strong>${num(m.losses)}</strong><span>Losses</span></div></div><div><span>Goal balance</span><h2>${num(m.goals_for)}:${num(m.goals_against)}</h2><p>${num((Number(m.goals_for)||0)-(Number(m.goals_against)||0))} goal difference</p></div></section>
       <div class="grid metrics analysis-metrics">${metric("Matches",num(m.matches),`${num(m.players_used)} players used`,"green")}${possessionCard(d.possessionShare)}${metric("League position",esc(league.position_display || "–"),league.league_name || "League unknown")}${metric("Titles",num(m.titles),"confirmed competition wins","amber")}${metric("Transfers / Loans",`${num(m.transfers)} / ${num(m.loans)}`,"managed club")}${metric("Avg. squad OVR",num(m.average_overall,1),`Avg. age ${num(m.average_age,1)}`,"blue")}</div>
-      <div class="grid two-col"><section class="card pad"><div class="card-title-row"><h3 class="card-title">Season highlights</h3><span>from records</span></div>${recordCatalog(report.records || {})}</section><section class="card pad"><h3 class="card-title">Season review</h3><form data-season-report-note-form><textarea name="summaryNote" rows="8" placeholder="Your season review, turning points, objectives…">${esc(report.manual?.summaryNote || "")}</textarea><div class="row-actions"><button class="button primary" type="submit">Save note</button></div></form></section></div>${analysisMatchSummary(d.matchIntelligence)}`;
+      <div class="grid two-col"><section class="card pad"><div class="card-title-row"><h3 class="card-title">Season highlights</h3><span>from records</span></div>${recordCatalog(report.records || {})}</section><section class="card pad"><h3 class="card-title">Season review</h3><p class="data-note">Manager note · maintained under Data</p>${report.manual?.summaryNote ? `<p style="white-space:pre-wrap">${esc(report.manual.summaryNote)}</p>` : '<p class="muted">No manager note recorded.</p>'}</section></div>${analysisMatchSummary(d.matchIntelligence)}`;
 }
 
 function seasonReportCompetitions(d:any): string {
@@ -405,7 +398,7 @@ function seasonReportTransfers(d:any): string {
 
 function seasonReportAwards(d:any): string {
     const report=d.seasonReport||{};
-    return `<div class="grid"><section class="card pad"><div class="card-title-row"><h3 class="card-title">Manager awards</h3><span>custom</span></div>${managerAwardCards(report)}</section>${seasonAwardEditor(report)}<section class="card pad"><div class="card-title-row"><h3 class="card-title">Tracker evaluation</h3><span>rule-based</span></div>${automaticAwardCards(report)}</section></div>`;
+    return `<div class="grid"><section class="card pad"><div class="card-title-row"><h3 class="card-title">Manager awards</h3><span>custom</span></div>${managerAwardCards(report)}</section><section class="card pad"><div class="card-title-row"><h3 class="card-title">Tracker evaluation</h3><span>rule-based</span></div>${automaticAwardCards(report)}</section></div>`;
 }
 
 function seasonReportQuality(d:any): string {

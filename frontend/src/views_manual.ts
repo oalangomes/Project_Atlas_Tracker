@@ -184,7 +184,7 @@ function manualLeagueFinishesSection(season: ManualSeason, finishes: ManualLeagu
 }
 
 function manualChangesSection(data: ManualDataResponse): string {
-    const labels: Record<string, string> = { season: "Season", competition: "Competition", player_stat: "Player statistics", transaction: "Transfer/loan", league_finish: "League finish" };
+    const labels: Record<string, string> = { season: "Season", competition: "Competition", player_stat: "Player statistics", transaction: "Transfer/loan", league_finish: "League finish", season_award: "Season award", season_report: "Season note" };
     return `<section class="card"><header class="card-header"><h2>Change log</h2><span>${num(data.changes.length)} entries</span></header>${data.changes.length ? table([
       { label: "Zeit" }, { label: "Aktion" }, { label: "Bereich" }, { label: "Datensatz" }
     ], data.changes.map((c: any) => `<tr><td>${esc(c.occurred_at)}</td><td>${statusBadge(c.action)}</td><td>${esc(labels[c.entity_type] || c.entity_type)}</td><td class="mono">#${num(c.entity_id)}</td></tr>`)) : `<div class="card-body"><span class="muted">No manual changes yet.</span></div>`}</section>`;
@@ -204,7 +204,8 @@ async function renderManualData(isCurrent: () => boolean): Promise<void> {
     const totals = { seasons: data.seasons.length, competitions: data.competitions.length, stats: data.stats.length, transactions: data.transactions.length, leagueFinishes: data.leagueFinishes.length };
     const seasonEditing = state.manualEditKind === "season" ? data.seasons.find(s => Number(s.id) === Number(state.manualEditId)) : undefined;
     let main = "";
-    if (state.manualTab === "club-names") main = manualClubNamesSection(clubNames);
+    if (state.manualTab === "season-review") main = manualSeasonReviewSection(data);
+    else if (state.manualTab === "club-names") main = manualClubNamesSection(clubNames);
     else if (state.manualTab === "development") main = manualDevelopmentEditor(data);
     else if (!season) main = manualSeasonForm(seasonEditing);
     else if (state.manualEditKind === "season") main = manualSeasonForm(state.manualEditId ? seasonEditing : undefined);
@@ -223,13 +224,14 @@ async function renderManualData(isCurrent: () => boolean): Promise<void> {
           <div class="tabbar manual-tabs">${tabs.map(([key, label]) => `<button data-manual-tab="${key}" class="${state.manualTab === key ? "active" : ""}">${label}</button>`).join("")}</div>${section}`;
     }
     content.innerHTML = `<div class="content-inner wide">${pageHead("Historical data", "Add old seasons manually without changing imported snapshots", `<button class="button" data-manual-backup>Back up database</button><button class="button primary" data-manual-new="season">New season</button>`)}
-      <div class="tabbar manual-tabs">${[["competitions","Historical seasons"],["development","Development"],["club-names","Club names"]].map(([key,label])=>`<button data-manual-tab="${key}" class="${state.manualTab===key?"active":""}">${label}</button>`).join("")}</div>
+      <div class="tabbar manual-tabs">${[["competitions","Historical seasons"],["development","Development"],["club-names","Club names"],["season-review","Season review & awards"]].map(([key,label])=>`<button data-manual-tab="${key}" class="${state.manualTab===key?"active":""}">${label}</button>`).join("")}</div>
       <div class="manual-safety-note card"><strong>Separate data source</strong><span>All entries on this page are marked as manual. Snapshot data remains unchanged.</span><span>${data.backups.length ? `Latest backup: ${esc(data.backups[0].name)}` : "No backup available yet"}</span></div>
       <div class="grid metrics">${metric("Seasons", num(totals.seasons), "maintained manually", "green")}${metric("Competitions", num(totals.competitions), "leagues and cups", "blue")}${metric("Statistic rows", num(totals.stats), "player × competition")}${metric("Movements", num(totals.transactions), "transfers and loans", "amber")}${metric("League finishes", num(totals.leagueFinishes), "clubs")}</div>
-      ${["development","club-names"].includes(state.manualTab) ? `<main class="manual-main">${main}</main>` : `<div class="manual-layout"><aside class="card manual-season-list"><header class="card-header"><h2>Seasons</h2></header><div class="manual-season-buttons">${data.seasons.map(s => `<button data-manual-season="${s.id}" class="${Number(s.id) === Number(state.manualSeasonId) ? "active" : ""}"><strong>${esc(manualSeasonTitle(s))}</strong><span>${esc(s.managed_team_name || "Club unspecified")}</span><small>${num(s.competition_count)} Competitions · ${num(s.stat_count)} statistics · ${num(s.transaction_count)} movements · ${num(s.league_finish_count)} finishes</small></button>`).join("") || `<span class="muted">No historical season yet.</span>`}</div></aside><main class="manual-main">${main}</main></div>`}${manualDataLists(data)}</div>`;
+      ${["development","club-names","season-review"].includes(state.manualTab) ? `<main class="manual-main">${main}</main>` : `<div class="manual-layout"><aside class="card manual-season-list"><header class="card-header"><h2>Seasons</h2></header><div class="manual-season-buttons">${data.seasons.map(s => `<button data-manual-season="${s.id}" class="${Number(s.id) === Number(state.manualSeasonId) ? "active" : ""}"><strong>${esc(manualSeasonTitle(s))}</strong><span>${esc(s.managed_team_name || "Club unspecified")}</span><small>${num(s.competition_count)} Competitions · ${num(s.stat_count)} statistics · ${num(s.transaction_count)} movements · ${num(s.league_finish_count)} finishes</small></button>`).join("") || `<span class="muted">No historical season yet.</span>`}</div></aside><main class="manual-main">${main}</main></div>`}${manualDataLists(data)}</div>`;
     bindManualData(data);
     if (state.manualTab === "development") bindManualDevelopmentEditor(data);
     if (state.manualTab === "club-names") bindManualClubNames();
+    if (state.manualTab === "season-review") bindManualSeasonReview(data);
 }
 
 function formPayload(form: HTMLFormElement): JsonRecord {
@@ -516,4 +518,103 @@ function bindManualClubNames(): void {
             await refresh();
         } catch(error) {if(state.careerId===careerId)toast(error instanceof Error?error.message:String(error));}
     });
+}
+
+function seasonAwardEditor(report: any): string {
+    const manual = report?.manual || {}, categories = manual.categories || [], transfers = manual.transfers || [];
+    if (!report?.awards_available) return `<section class="card pad award-editor-locked"><h3 class="card-title">Custom awards</h3><p>Season awards can be assigned only after the final match of the season.</p><small>${esc(report?.completion?.label || "Season end not confirmed")}</small></section>`;
+    return `<form class="card pad season-award-editor manual-form" data-season-award-form><input type="hidden" name="id"><div class="card-title-row"><h3 class="card-title">Assign custom award</h3><span>does not change the Tracker evaluation</span></div><div class="form-grid three"><label><span>Category</span><select name="awardKey">${categories.map((c:any)=>`<option value="${esc(c.key)}">${esc(c.label)}</option>`).join("")}</select></label><label><span>Custom award name</span><input name="awardLabel" placeholder="only for Custom award"></label>${manualPlayerPicker()}<label><span>Related manual transfer</span><select name="relatedTransactionId"><option value="">None</option>${transfers.filter((t:any)=>t.id).map((t:any)=>`<option value="${t.id}">${esc(t.display_name)} · ${esc(t.from_team_name || "–")} → ${esc(t.to_team_name || "–")}${t.fee != null ? ` · ${money(t.fee)}` : ""}</option>`).join("")}</select></label><label class="span-3"><span>Reason / note</span><textarea name="reason" rows="3" placeholder="Why does this player receive the award?"></textarea></label></div><div class="row-actions"><button class="button primary" type="submit">Save award</button><button class="button" type="button" data-manual-award-clear>Clear form</button></div></form>`;
+}
+
+function manualSeasonReviewContext(data: ManualDataResponse): any {
+    const seasons = data.reportSeasons || [];
+    const previous = state.manualReportSeasonSelection.split(":");
+    const season = seasons.find(s=>s.selection_value===state.manualReportSeasonSelection)
+        || (previous[0]==="snapshot" ? seasons.find(s=>Number(s.season_index)===Number(previous[1]) && Number(s.start_year)===Number(previous[2])) : null)
+        || seasons.find(s=>Number(s.season_index)===Number(currentSnapshot()?.season_index)) || seasons[0];
+    if (!season) return null;
+    state.manualReportSeasonSelection = season.selection_value;
+    const id = Number(season.id);
+    const awards = (data.seasonAwards||[]).filter(row=>Number(row.manual_season_id)===id);
+    const related = new Set(awards.map(row=>Number(row.related_transaction_id)));
+    return {season, report:{awards_available:season.awardsAllowed===true, completion:{label:season.awardsReason},
+        manual:{awards,
+            summaryNote:(data.seasonReports||[]).find(row=>Number(row.manual_season_id)===id)?.summary_note || "",
+            categories:data.awardCategories || [],
+            transfers:data.transactions.filter(row=>Number(row.manual_season_id)===id || related.has(Number(row.id)))}}};
+}
+
+function manualSeasonReviewSection(data: ManualDataResponse): string {
+    const context = manualSeasonReviewContext(data);
+    if (!context) return '<section class="card pad"><h3 class="card-title">Season review & awards</h3><p>No imported or manual season is available.</p></section>';
+    const {report} = context;
+    return `<section class="card pad"><h3 class="card-title">Season review & awards</h3>
+        <p class="data-note">Historical maintenance across this career, independent of the snapshot cutoff. Changes belong to the season selected here. Manager awards and notes do not change the automatic Tracker evaluation.</p>
+        <div class="manual-form"><label><span>Season</span><select data-manual-report-season>${(data.reportSeasons||[]).map(s=>`<option value="${esc(s.selection_value)}" ${s.selection_value===state.manualReportSeasonSelection?"selected":""}>${esc(manualSeasonTitle(s as ManualSeason))} · ${esc(s.source_label)}</option>`).join("")}</select></label></div></section>
+        <section class="card pad"><h3 class="card-title">Manager awards</h3>${managerAwardCards(report,true)}</section>
+        ${seasonAwardEditor(report)}
+        <section class="card pad"><h3 class="card-title">Season review</h3><form data-season-report-note-form class="manual-form">
+        <label><span>Manager note</span><textarea name="summaryNote" rows="8" maxlength="6000">${esc(report.manual.summaryNote)}</textarea></label>
+        <div class="row-actions"><button class="button primary" type="submit">Save note</button></div></form></section>`;
+}
+
+function bindManualSeasonReview(data: ManualDataResponse): void {
+    const context = manualSeasonReviewContext(data);
+    if (!context) return;
+    const careerId = state.careerId, season = context.season;
+    // Capture the administrative selection, never the global snapshot's season.
+    const scope = season.id ? {seasonId:Number(season.id)} : {seasonIndex:Number(season.season_index)};
+    const select = $<HTMLSelectElement>('[data-manual-report-season]',content);
+    if (select) select.onchange=async()=>{state.manualReportSeasonSelection=select.value;await render(false);};
+    const saved = async(message:string)=>{
+        clearApiCache();
+        if(state.careerId!==careerId)return;
+        toast(message);await render(false);
+    };
+    const failed = (error:unknown)=>{if(state.careerId===careerId)toast(error instanceof Error?error.message:String(error));};
+    const form = $<HTMLFormElement>('[data-season-award-form]',content);
+    if (form && context.report.awards_available) {
+        bindManualPlayerPicker(form);
+        $<HTMLButtonElement>('[data-manual-award-clear]',form).onclick=()=>{
+            form.reset();
+            $<HTMLElement>('[data-manual-player-selection]',form).textContent='All players in the career are searched; custom names remain possible.';
+        };
+        $$<HTMLButtonElement>('[data-season-award-edit]',content).forEach(button=>button.onclick=()=>{
+            const key=JSON.parse(decodeURIComponent(button.dataset.seasonAwardEdit||"{}"));
+            const row=context.report.manual.awards.find((award:any)=>Number(award.id)===Number(key.id));
+            if(!row)return;
+            const custom=String(row.award_key).startsWith('custom:');
+            const values:JsonRecord={id:row.id,awardKey:custom?'custom':row.award_key,awardLabel:custom?row.award_label:'',
+                playerEaId:row.player_ea_id??'',displayName:row.display_name,relatedTransactionId:row.related_transaction_id??'',reason:row.reason||''};
+            for(const [name,value] of Object.entries(values))$<HTMLInputElement>(`[name='${name}']`,form).value=String(value);
+            $<HTMLElement>('[data-manual-player-selection]',form).textContent=row.player_ea_id?`Linked to EA ID ${row.player_ea_id}`:'Manually entered player name';
+            form.scrollIntoView({behavior:'smooth',block:'start'});
+        });
+        form.onsubmit=async(event:SubmitEvent)=>{
+            event.preventDefault();
+            try {
+                await api(`/api/careers/${careerId}/manual-data/awards/save`,{method:'POST',body:JSON.stringify({...formPayload(form),...scope})});
+                await saved('Season award saved');
+            } catch(error){failed(error);}
+        };
+        $$<HTMLButtonElement>('[data-season-award-delete]',content).forEach(button=>button.onclick=async()=>{
+            if(!confirm('Delete this manager award?'))return;
+            try {
+                await api(`/api/careers/${careerId}/manual-data/awards/delete`,{method:'POST',body:JSON.stringify({id:Number(button.dataset.seasonAwardDelete)})});
+                await saved('Season award deleted');
+            } catch(error){failed(error);}
+        });
+        bindManualKeyboard(form);
+    }
+    const note = $<HTMLFormElement>('[data-season-report-note-form]',content);
+    if(note) {
+        note.onsubmit=async(event:SubmitEvent)=>{
+            event.preventDefault();
+            try {
+                await api(`/api/careers/${careerId}/manual-data/season-report/save`,{method:'POST',body:JSON.stringify({...scope,summaryNote:formPayload(note).summaryNote})});
+                await saved('Season note saved');
+            } catch(error){failed(error);}
+        };
+        bindManualKeyboard(note);
+    }
 }

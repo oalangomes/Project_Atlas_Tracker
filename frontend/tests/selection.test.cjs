@@ -926,6 +926,111 @@ for (const [language,scope] of [['pt-BR','histórico global visível neste corte
     });
 }
 
+function manualReviewFixture() {
+    return {seasons:[],competitions:[],stats:[],leagueFinishes:[],changes:[],backups:[],
+        references:{players:[],teams:[],competitions:[],leagues:[]},
+        reportSeasons:[{id:7,selection_value:'manual:7',season_index:0,start_year:2024,end_year:2025,label:'Legacy season',source_label:'Manual season',awardsAllowed:true},
+            {id:8,selection_value:'manual:8',season_index:1,start_year:2025,end_year:2026,label:'Current season',source_label:'Imported + manual',awardsAllowed:false,awardsReason:'Season not complete'}],
+        seasonAwards:[{id:9,manual_season_id:7,award_key:'custom:old-prize',award_label:'Old prize',player_ea_id:23,
+            display_name:'<Legacy player>',reason:'Existing reason',related_transaction_id:77}],
+        seasonReports:[{manual_season_id:7,summary_note:'<Legacy review>\nSecond line'},{manual_season_id:8,summary_note:'Current note'}],
+        transactions:[{id:77,manual_season_id:8,display_name:'Legacy link in another season'}],
+        awardCategories:[{key:'player_of_season',label:'Player of the Season'},{key:'custom',label:'Custom award'}]};
+}
+
+test('UX-03 season report preserves automatic awards and manual readings without editors or dead actions', () => {
+    const {run}=app();
+    const report={awards_available:true,awards:[{label:'Top scorer',display_name:'Automatic winner',value:'4 goals'}],
+        manual:{awards:[{id:9,award_label:'Old prize',display_name:'Manual winner',reason:'<Legacy reason>'}],summaryNote:'<Legacy review>\nSecond line'}};
+    const awards=run(`seasonReportAwards({seasonReport:${JSON.stringify(report)}})`);
+    assert.match(awards,/Automatic winner/);assert.match(awards,/Manual winner/);
+    assert.match(awards,/Tracker evaluation/);assert.match(awards,/Manager award/);
+    assert.match(awards,/&lt;Legacy reason&gt;/);
+    assert.doesNotMatch(awards,/<form|data-season-award-(copy|edit|delete)|Save award/);
+    const overview=run(`seasonReportOverview({possessionShare:{},seasonReport:${JSON.stringify(report)}})`);
+    assert.match(overview,/&lt;Legacy review&gt;\nSecond line/);
+    assert.doesNotMatch(overview,/<form|data-season-report-note-form|Save note/);
+});
+
+test('UX-03 Data preserves season review, prize and legacy transfer link while keeping current prizes locked', async () => {
+    const {page,requests,run}=app();
+    run('state.route="manual-data";state.manualTab="season-review";state.manualReportSeasonSelection="manual:7";bindManualData=()=>{};bindManualSeasonReview=()=>{}');
+    const pending=run('render()');requests[0].resolve(manualReviewFixture());await pending;
+    assert.equal(requests.length,1,'Administration does not load sporting calculations or Commission');
+    assert.match(page.innerHTML,/data-manual-report-season/);
+    assert.match(page.innerHTML,/value="manual:7" selected/);
+    assert.match(page.innerHTML,/&lt;Legacy player&gt;/);
+    assert.match(page.innerHTML,/&lt;Legacy review&gt;\nSecond line/);
+    assert.match(page.innerHTML,/value="77"/,'An existing cross-season manual transfer link remains editable');
+    assert.match(page.innerHTML,/data-season-award-form/);
+    assert.match(page.innerHTML,/data-season-award-edit=/);
+    run('state.manualReportSeasonSelection="manual:8"');
+    const current=run(`manualSeasonReviewSection(${JSON.stringify(manualReviewFixture())})`);
+    assert.match(current,/Season not complete/);assert.match(current,/Current note/);
+    assert.match(current,/data-season-report-note-form/);
+    assert.doesNotMatch(current,/data-season-award-form|data-season-award-edit|data-season-award-delete/);
+    run('state.manualReportSeasonSelection="snapshot:0:2024";state.snapshots[0].season_index=1');
+    assert.equal(run(`manualSeasonReviewContext(${JSON.stringify(manualReviewFixture())}).season.id`),7,
+        'The imported choice remains on its new overlay after saving, even with another global season');
+    assert.doesNotMatch(run('manualSeasonReviewSection({reportSeasons:[]})'),/<form/);
+});
+
+test('UX-03 manual award edit, save, clear and confirmed delete retain the selected season and IDs', async () => {
+    const {requests,run}=app();
+    run(`state.manualReportSeasonSelection='manual:7';state.snapshots[0].season_index=1;
+        const fields=Object.fromEntries(['id','awardKey','awardLabel','playerEaId','displayName','relatedTransactionId','reason'].map(name=>[name,{value:'',addEventListener(){}}]));
+        const selection={textContent:''},results={hidden:true},clear={},edit={dataset:{seasonAwardEdit:encodeURIComponent(JSON.stringify({id:9}))}},remove={dataset:{seasonAwardDelete:'9'}};
+        const form={addEventListener(){},scrollIntoView(){},reset(){for(const field of Object.values(fields))field.value='';},querySelector(selector){
+            if(selector==='[data-manual-player-search]')return fields.displayName;
+            if(selector==='[data-manual-player-results]')return results;
+            if(selector==='[data-manual-player-selection]')return selection;
+            if(selector==='[data-manual-award-clear]')return clear;
+            const name=selector.match(/name='([^']+)'/);return name?fields[name[1]]:null;
+        }};
+        content.querySelector=selector=>selector==='[data-season-award-form]'?form:null;
+        content.querySelectorAll=selector=>selector==='[data-season-award-edit]'?[edit]:selector==='[data-season-award-delete]'?[remove]:[];
+        globalThis.FormData=class {forEach(fn){Object.entries(fields).forEach(([name,field])=>fn(field.value,name))}};
+        globalThis.confirm=()=>false;const notices=[];toast=message=>notices.push(message);render=async()=>{};`);
+    run(`bindManualSeasonReview(${JSON.stringify(manualReviewFixture())});edit.onclick()`);
+    assert.equal(run('fields.id.value'),'9');assert.equal(run('fields.awardKey.value'),'custom');
+    assert.equal(run('fields.awardLabel.value'),'Old prize');assert.equal(run('fields.playerEaId.value'),'23');
+    assert.equal(run('fields.relatedTransactionId.value'),'77');
+    const save=run('form.onsubmit({preventDefault(){}})');
+    assert.equal(requests[0].path,'/api/careers/1/manual-data/awards/save');
+    const payload=JSON.parse(requests[0].options.body);
+    assert.equal(payload.seasonId,7);assert.equal(payload.seasonIndex,undefined);
+    assert.equal(payload.id,'9');assert.equal(payload.playerEaId,'23');assert.equal(payload.relatedTransactionId,'77');
+    requests[0].resolve({id:9});await save;
+    await run('remove.onclick()');assert.equal(requests.length,1);
+    run('confirm=()=>true');const deletion=run('remove.onclick()');
+    assert.deepEqual(JSON.parse(requests[1].options.body),{id:9});
+    requests[1].reject(new Error('Delete unavailable'));await deletion;
+    assert.match(run('notices.at(-1)'),/Delete unavailable/);
+    const retry=run('remove.onclick()');requests[2].resolve({ok:true});await retry;
+    run('clear.onclick()');assert.equal(run('fields.id.value'),'');assert.equal(run('fields.playerEaId.value'),'');
+});
+
+test('UX-03 season note uses imported administrative selection, retries errors and ignores another career', async () => {
+    const {requests,run}=app();
+    run(`state.manualReportSeasonSelection='snapshot:0:2024';state.snapshots[0].season_index=1;
+        const note={addEventListener(){}};
+        content.querySelector=selector=>selector==='[data-season-report-note-form]'?note:null;
+        globalThis.FormData=class {forEach(fn){fn('Existing review','summaryNote')}};
+        const notices=[];let renders=0;toast=message=>notices.push(message);render=async()=>{renders++};`);
+    const data=manualReviewFixture();data.reportSeasons=[{selection_value:'snapshot:0:2024',season_index:0,start_year:2024,awardsAllowed:false}];
+    run(`bindManualSeasonReview(${JSON.stringify(data)})`);
+    const first=run('note.onsubmit({preventDefault(){}})');
+    assert.equal(requests[0].path,'/api/careers/1/manual-data/season-report/save');
+    assert.deepEqual(JSON.parse(requests[0].options.body),{seasonIndex:0,summaryNote:'Existing review'});
+    requests[0].reject(new Error('Note unavailable'));await first;
+    assert.match(run('notices.at(-1)'),/Note unavailable/);
+    const second=run('note.onsubmit({preventDefault(){}})');requests[1].resolve({ok:true});await second;
+    assert.equal(run('renders'),1);
+    const switched=run('note.onsubmit({preventDefault(){}})');run('state.careerId=2');
+    requests[2].resolve({ok:true});await switched;
+    assert.equal(run('renders'),1);
+});
+
 test('UX-03 club profile retains alias, original name and media without a maintenance form', async () => {
     const {page,requests,run}=app();
     run('state.route="club";state.routeData={id:10};state.clubTab="media"');

@@ -143,6 +143,7 @@ interface AtlasState {
   mediaSources: JsonRecord[] | null;
   manualSeasonId: number | null;
     manualClubNameId: number | null;
+    manualReportSeasonSelection: string;
   manualTab: string;
   manualEditKind: string | null;
   manualEditId: number | null;
@@ -235,6 +236,10 @@ interface ManualDataResponse extends JsonRecord {
   leagueFinishes: ManualLeagueFinish[];
   developments?: JsonRecord[];
   developmentSeasons?: ManualSeason[];
+  reportSeasons?: JsonRecord[];
+  seasonAwards?: JsonRecord[];
+  seasonReports?: JsonRecord[];
+  awardCategories?: JsonRecord[];
   changes: JsonRecord[];
   backups: JsonRecord[];
   references: {

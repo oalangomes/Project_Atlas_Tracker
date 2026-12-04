@@ -303,13 +303,6 @@ function bindContent() {
         state.seasonReportTab = button.dataset.seasonReportTab || "temporal";
         void render();
     });
-    const awardPlayerSelect=$<HTMLSelectElement>('[data-season-award-player]',content);
-    if(awardPlayerSelect)awardPlayerSelect.onchange=()=>{const option=awardPlayerSelect.selectedOptions[0],name=$<HTMLInputElement>('[data-season-award-name]',content);if(name&&option?.dataset.name)name.value=option.dataset.name;};
-    const awardForm=$<HTMLFormElement>('[data-season-award-form]',content);
-    if(awardForm)awardForm.onsubmit=async(event:SubmitEvent)=>{event.preventDefault();const fd=new FormData(awardForm);await api(`/api/careers/${state.careerId}/manual-data/awards/save`,{method:'POST',body:JSON.stringify({id:fd.get('id')||null,seasonIndex:currentSnapshot()?.season_index,awardKey:fd.get('awardKey'),awardLabel:fd.get('awardLabel'),playerEaId:fd.get('playerEaId')||null,displayName:fd.get('displayName'),relatedTransactionId:fd.get('relatedTransactionId')||null,reason:fd.get('reason')})});clearApiCache();toast('Season award saved');await render(false);};
-    $$<HTMLButtonElement>('[data-season-award-delete]',content).forEach(button=>button.onclick=async()=>{if(!confirm('Delete this manager award?'))return;await api(`/api/careers/${state.careerId}/manual-data/awards/delete`,{method:'POST',body:JSON.stringify({id:Number(button.dataset.seasonAwardDelete)})});clearApiCache();toast('Season award deleted');await render(false);});
-    const reportNoteForm=$<HTMLFormElement>('[data-season-report-note-form]',content);
-    if(reportNoteForm)reportNoteForm.onsubmit=async(event:SubmitEvent)=>{event.preventDefault();const fd=new FormData(reportNoteForm);await api(`/api/careers/${state.careerId}/manual-data/season-report/save`,{method:'POST',body:JSON.stringify({seasonIndex:currentSnapshot()?.season_index,summaryNote:fd.get('summaryNote')})});clearApiCache();toast('Season note saved');await render(false);};
     $$<HTMLButtonElement>('[data-season-report-print]',content).forEach(button=>button.onclick=()=>window.print());
     $$<HTMLButtonElement>('[data-season-report-csv]',content).forEach(button=>button.onclick=()=>exportSeasonReportCsv());
     $$<HTMLButtonElement>('[data-season-report-image]',content).forEach(button=>button.onclick=()=>exportSeasonInfographic(button.dataset.seasonReportImage==='square'?'square':'portrait'));
