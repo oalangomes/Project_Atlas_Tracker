@@ -275,12 +275,15 @@ def competition_format_info(
 
     return {"type": "knockout", "label": "Knockout competition", "source": "fixture_structure", "confidence": 0.82, "hasTable": False, "leaguePhaseGroups": []}
 
-def aggregate_standings(fixtures: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    table: dict[int, dict[str, Any]] = {}
+def reconstruct_standings(fixtures: list[dict[str, Any]]) -> dict[str, Any]:
+    """Sum observed valid results; never use alphabetic order as a tie-breaker."""
+    from .fixture_identity import parse_fixture_integer
 
-    def entry(team_id: int | None, name: str | None) -> dict[str, Any] | None:
-        if team_id is None:
-            return None
+    table: dict[int, dict[str, Any]] = {}
+    excluded: Counter[str] = Counter()
+    completed = 0
+
+    def entry(team_id: int, name: str | None) -> dict[str, Any]:
         if team_id not in table:
             table[team_id] = {
                 "team_id": team_id,
@@ -297,16 +300,21 @@ def aggregate_standings(fixtures: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return table[team_id]
 
     for fixture in fixtures:
-        if not fixture.get("is_completed"):
+        if fixture.get("is_completed") not in (1, True, "1"):
             continue
-        home_id = as_int(fixture.get("home_team_ea_id"))
-        away_id = as_int(fixture.get("away_team_ea_id"))
+        completed += 1
+        home_id = parse_fixture_integer(fixture.get("home_team_ea_id"))
+        away_id = parse_fixture_integer(fixture.get("away_team_ea_id"))
+        if home_id is None or away_id is None or home_id <= 0 or away_id <= 0 or home_id == away_id:
+            excluded['invalid_teams'] += 1
+            continue
+        hs = parse_fixture_integer(fixture.get("home_score"))
+        aw = parse_fixture_integer(fixture.get("away_score"))
+        if hs is None or aw is None or hs < 0 or aw < 0:
+            excluded['invalid_score'] += 1
+            continue
         home = entry(home_id, fixture.get("home_team_name"))
         away = entry(away_id, fixture.get("away_team_name"))
-        hs = as_int(fixture.get("home_score"))
-        aw = as_int(fixture.get("away_score"))
-        if home is None or away is None or hs is None or aw is None:
-            continue
         home["played"] += 1
         away["played"] += 1
         home["goals_for"] += hs
@@ -337,9 +345,29 @@ def aggregate_standings(fixtures: list[dict[str, Any]]) -> list[dict[str, Any]]:
             row["team_name"].lower(),
         )
     )
+    ties = Counter((row['points'], row['goal_difference'], row['goals_for']) for row in result)
+    partial = bool(excluded)
     for index, row in enumerate(result, start=1):
-        row["position"] = index
-    return result
+        tied = ties[(row['points'], row['goal_difference'], row['goals_for'])] > 1
+        row['display_order'] = index
+        row['tie_break_unresolved'] = tied
+        row['position_status'] = 'partial_results' if partial else 'unresolved_tie' if tied else 'reconstructed'
+        row['position'] = None if partial or tied else index
+    excluded_count = sum(excluded.values())
+    return {'rows': result, 'coverage': {
+        'source': 'reconstructed_fixture_results', 'scope': 'observed_fixtures',
+        'status': 'partial' if partial else 'observed_results' if completed else 'empty',
+        'fixtureCount': len(fixtures), 'completedFixtures': completed,
+        'eligibleCompletedFixtures': completed - excluded_count, 'excludedCompletedFixtures': excluded_count,
+        'excludedReasons': dict(excluded), 'coveredTeams': len(result),
+        'rankedTeams': sum(row['position'] is not None for row in result),
+        'unresolvedTieTeams': sum(row['tie_break_unresolved'] for row in result),
+    }}
+
+
+def aggregate_standings(fixtures: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Compatibility projection used by competition and prior-match consumers."""
+    return reconstruct_standings(fixtures)['rows']
 
 def youth_potential_range(potential: Any, variance: Any, swing_low: Any) -> tuple[int | None, int | None]:
     """Return the two visible youth-potential bounds exported by EA FC.

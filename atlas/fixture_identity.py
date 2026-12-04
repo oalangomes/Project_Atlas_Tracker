@@ -50,7 +50,8 @@ def unverified_fixture_key_reason(key: Any) -> str:
     return 'resolved'
 
 
-def _number(value: Any) -> int | None:
+def parse_fixture_integer(value: Any) -> int | None:
+    """Parse an exact SQLite integer for fixture IDs or scores, without truncation."""
     try:
         if _missing(value):
             return None
@@ -74,7 +75,7 @@ def _check_components(identity: Mapping | None, values: Mapping) -> tuple[dict |
     result = []
     for field in KEY_FIELDS:
         value = values.get(field)
-        number = None if _missing(value) else _number(value)
+        number = None if _missing(value) else parse_fixture_integer(value)
         normalized[field] = number
         if not _missing(value):
             if number is None or number != identity[field]:
@@ -98,8 +99,8 @@ def observed_fixture_metadata(raw: Any) -> dict[str, int | None]:
     Keep absence explicit and preserve the presentation's separate club fallback.
     """
     values = raw if isinstance(raw, Mapping) else {}
-    return {'static_competition_id': _number(values.get('competition_id')),
-            'stadium_ea_id': _number(values.get('stadium_id'))}
+    return {'static_competition_id': parse_fixture_integer(values.get('competition_id')),
+            'stadium_ea_id': parse_fixture_integer(values.get('stadium_id'))}
 
 
 def audit_fixture_identity(conn: sqlite3.Connection, career_id: int | None = None) -> dict:
@@ -185,7 +186,7 @@ def audit_fixture_identity(conn: sqlite3.Connection, career_id: int | None = Non
             for field in ('competition_id', 'stadium_id'):
                 seen = metadata[(fid, field)]
                 if len(seen) < 2:
-                    seen.add(_number(raw.get(field)))
+                    seen.add(parse_fixture_integer(raw.get(field)))
 
     variations = {field: sum(len(values) > 1 for (fid, column), values in metadata.items() if column == field)
                   for field in ('competition_id', 'stadium_id')}

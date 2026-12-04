@@ -3312,6 +3312,41 @@ function bindCompetitionGroups(view) {
         $$('[data-match]', host).forEach((n) => n.onclick = (e) => { e.stopPropagation(); navigate("match", { id: Number(n.dataset.match) }); });
     }));
 }
+function standingsCoverageMarkup(coverage) {
+    if (!coverage)
+        return "";
+    const valid = (value) => typeof value === "number" && Number.isInteger(value) && value >= 0;
+    const { completedFixtures: completed, eligibleCompletedFixtures: eligible, excludedCompletedFixtures: excluded, unresolvedTieTeams: tied } = coverage;
+    if (![completed, eligible, excluded, tied].every(valid) || eligible + excluded !== completed)
+        return "";
+    const translations = {
+        "pt-BR": {
+            scope: "Reconstrução a partir dos resultados disponíveis no corte.",
+            scores: "Placares válidos entre as partidas concluídas", empty: "Ainda não há resultados concluídos no recorte.",
+            partial: "Há partidas concluídas com placar ou equipes sem validação. Os totais incluem somente os jogos válidos; as posições ficam indisponíveis.",
+            ties: "Empate em pontos, saldo e gols: posição indisponível sem desempate confirmado. A ordem de exibição não define posição.",
+        },
+        "en-GB": {
+            scope: "Reconstructed from results available at the selected cutoff.",
+            scores: "Valid scores among completed fixtures", empty: "No completed results are available in this scope yet.",
+            partial: "Some completed fixtures lack a valid score or teams. Totals include valid games only; positions are unavailable.",
+            ties: "Tied on points, goal difference and goals scored: position unavailable without a confirmed tie-break. Display order does not determine position.",
+        },
+        "es-ES": {
+            scope: "Reconstrucción a partir de los resultados disponibles en el corte.",
+            scores: "Marcadores válidos entre los partidos terminados", empty: "Todavía no hay resultados terminados en este período.",
+            partial: "Hay partidos terminados sin marcador o equipos válidos. Los totales incluyen solo los partidos válidos; las posiciones no están disponibles.",
+            ties: "Empate en puntos, diferencia de goles y goles a favor: posición no disponible sin desempate confirmado. El orden visual no determina la posición.",
+        },
+    };
+    const labels = translations[atlasLanguage()] || translations["pt-BR"];
+    const notes = [labels.scope, completed ? `${labels.scores}: ${num(eligible)}/${num(completed)}.` : labels.empty];
+    if (excluded)
+        notes.push(labels.partial);
+    if (tied)
+        notes.push(labels.ties);
+    return `<div class="data-note" data-standings-coverage>${notes.map(esc).join(" ")}</div>`;
+}
 async function renderCompetition(isCurrent) {
     const d = await api(`/api/snapshots/${state.snapshotId}/competitions/${Number(state.routeData.id)}`), c = d.competition;
     if (!isCurrent())
@@ -3339,7 +3374,7 @@ async function renderCompetition(isCurrent) {
       </div>
       <div class="grid split-65">
         <div class="grid">
-          ${d.format?.hasTable ? `<section class="card"><header class="card-header"><div><h2>${tableTitle}</h2><p>${tableNote}</p></div></header>${table([
+          ${d.format?.hasTable ? `<section class="card"><header class="card-header"><div><h2>${tableTitle}</h2><p>${tableNote}</p></div></header>${standingsCoverageMarkup(d.standingsCoverage)}${table([
         { label: "#", cls: "center" }, { label: "Club" }, { label: "P", cls: "num" }, { label: "W", cls: "num" },
         { label: "D", cls: "num" }, { label: "L", cls: "num" }, { label: "Goals", cls: "num" }, { label: "GD", cls: "num" }, { label: "Pts", cls: "num" }
     ], d.standings.map((r) => `<tr>

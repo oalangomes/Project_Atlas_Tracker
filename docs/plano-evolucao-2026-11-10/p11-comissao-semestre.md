@@ -52,3 +52,108 @@ O contrato preserva os campos existentes e acrescenta `scoreCoverage` (`observed
 - Na interface real, o corte 127 mantém 19 vitórias, 64 jogos invictos e sete sem sofrer gols. Foi aberto Plymouth 1 × 0 Lincoln City, de 07/02/2026, pelo expansível; o retorno preservou o corte de 28/06/2026 e a sequência aberta. Nenhuma geração de IA foi acionada. O servidor da cópia foi encerrado após a conferência.
 
 Evidências locais, ignoradas pelo Git: `artifacts/fut04-records-2026-12-03/` (respostas antes/depois, conferência SQLite e logs das suítes). FUT-04 permanece **Homologar**: faltam classificação parcial e desempates, fases de liga/copa/híbrida, distinção entre rodada e ordem no calendário, pontos somente da liga, origem simulada e fechamento em outros formatos. Este recorte não homologa essas regras.
+
+## FUT-04 — tabela reconstruída, placares parciais e empates · 04/12/2026
+
+### Regra e consumidores
+
+A tabela calculada pelos resultados disponíveis criava linhas de clubes antes
+de validar o jogo. Um resultado ausente podia deixar uma linha com zeros; valores
+fracionários eram truncados e placares negativos, times não identificados ou uma
+equipe contra si mesma podiam gerar números. Além disso, clubes empatados em
+pontos/saldo/gols recebiam posições distintas pela ordem alfabética. Essas falhas
+foram reproduzidas em testes antes da correção.
+
+`reconstruct_standings` reutiliza o parser integral exato das fixtures para somar
+somente jogos concluídos com dois clubes distintos identificados e placares
+inteiros não negativos. Zero registrado é válido. A validação ocorre na leitura;
+os payloads observados permanecem originais. Jogos inválidos são contabilizados
+por motivo e não criam linhas ou pontos. Quando há jogo concluído excluído, as
+posições de toda a tabela ficam indisponíveis; as somas dos jogos válidos continuam
+visíveis como parciais.
+
+A ordenação por pontos/saldo/gols é a reconstrução já existente. Empate nos três
+campos deixa `position=null`: o nome ordena a apresentação, sem servir de
+desempate esportivo. `display_order` guarda essa ordem; `position_status` distingue
+`reconstructed`, `partial_results` e `unresolved_tie`, com `tie_break_unresolved`
+separado. Isso não certifica outros critérios oficiais de desempate, sanções,
+participantes ausentes ou cobertura integral da competição.
+
+O helper de compatibilidade `aggregate_standings` mantém a lista de linhas usada
+pelos consumidores. A ficha da competição acrescenta `standingsCoverage`:
+
+- Origem `reconstructed_fixture_results` e escopo `observed_fixtures`.
+- Fixtures no recorte da tabela, concluídas, elegíveis, excluídas e motivos.
+- Clubes com somas, posições calculáveis e empates ainda sem resolução.
+- Estado `empty`, `observed_results`, `partial` ou `not_applicable`. Uma copa sem
+  tabela de liga usa `not_applicable`, não uma alegação de zero jogos na competição.
+
+O contexto de posição atual não publica a posição de uma tabela parcial ou de
+um empate não resolvido. O contexto pré-jogo também conserva jogos sem placar na
+conferência e recusa participantes desconhecidos/fora do conjunto da liga,
+permitindo o fluxo anterior de busca de um corte
+anterior quando autorizado. Não elimina a lacuna antes de avaliar a cobertura.
+Não reescreve relatórios salvos ou dispara geração de modelos.
+
+Em competições híbridas, a tabela continua restrita aos grupos identificados como
+fase de liga pelo mecanismo existente; jogos eliminatórios não entram em pontos,
+gols ou cobertura da tabela. O reconhecimento dos grupos/fases não mudou.
+
+### Interface e compatibilidade
+
+Os novos avisos de cobertura estão em PT/EN/ES e mostram a razão das posições
+indisponíveis, a amostra de placares válidos e a distinção entre ordem visual e
+posição. A coluna de posição usa o traço já existente para `null`, preservando
+zero em gols/pontos. Payload legado ou metadados de cobertura inconsistentes não
+recebem cobertura inferida. Fonte, corte e links existentes permanecem.
+
+```powershell
+python -m unittest tests.test_competition_standings tests.test_match_competitive_context tests.test_fixture_identity_ingestion tests.test_fixture_identity_audit -v
+npm --prefix frontend test
+npm --prefix frontend run build
+npm --prefix frontend run check
+python scripts/generate_indicator_catalog.py --check
+```
+
+Sete regressões backend novas cobrem jogos inválidos, zero e representações
+integrais, empate, cobertura parcial, contexto atual/pré-jogo, leitura preservada
+e fase de liga versus eliminatória. Cinco testes frontend conferem os três
+idiomas na renderização, traço sem usar ordem visual como rank, zero, escopo
+preservado, ausência de cobertura legada e metadados inconsistentes.
+
+### Evidência real e limites
+
+Na cópia consistente de **22.270.554.112 B**, foram comparadas quatro respostas
+HTTP 200: EFL League One (objeto 827) nos cortes 7/120/127 e Vertu Trophy (749)
+no corte 120. A liga tinha 0/476/552 jogos concluídos válidos e 0/24/24 clubes
+com somas; não houve placar inválido ou empate nos três critérios nesses recortes.
+A copa manteve a ausência de tabela de liga. Retirados somente os novos campos
+de cobertura/diagnóstico, os payloads completos anteriores permaneceram iguais.
+Assim, os erros de placar e empates foram comprovados nas fixtures sintéticas;
+não são apresentados como falhas encontradas no save real.
+
+As quatro respostas reais foram renderizadas em VM nos três idiomas (**12
+renderizações**), conferindo a amostra e o corte. Isso não verifica layout nativo,
+teclado ou tamanhos de janela. A interação nativa não foi retomada após o Esc
+anterior; essa homologação visual permanece em UX-01/02 e FUT-04.
+
+Tamanho/mtime da origem, os quatro mapas de mídia e o hash integral dos **1.695
+relatórios da Comissão** permaneceram iguais. Servidores temporários encerrados;
+nenhum banco esportivo foi migrado. Artefatos privados e receita reproduzível em
+`artifacts/fut04-standings-2026-12-04/`: casos vermelhos, respostas antes/depois,
+conferência de preservação, renderização em VM e logs. Catálogo/matriz mantêm
+483 definições e versão v4, documentando o limite dessa reconstrução.
+
+FUT-04 segue **Homologar** para regulamentos específicos de desempate, cobertura
+global de participantes, calibração real de formatos híbridos/fases e rodada
+oficial, origem simulada e fechamento em outros formatos. A nova cobertura é dos
+resultados observados fornecidos ao cálculo; `observed_results` não certifica
+uma classificação oficial ou a completude da competição.
+
+Na candidata isolada final passaram **595 testes Windows**, **589 Linux com seis
+skips esperados** e **98 frontend**. Build TypeScript, paridade do bundle,
+sintaxe JavaScript e matriz gerada foram aprovados. A suíte backend foi repetida
+após reproduzir/corrigir o descarte de participantes desconhecidos no pré-jogo;
+os arquivos frontend permaneceram idênticos por hash. Logs das duas rodadas e
+manifestos da candidata ficam na pasta privada do recorte. Apenas os arquivos
+desse avanço entram no commit local; os demais trabalhos permanecem no workspace.

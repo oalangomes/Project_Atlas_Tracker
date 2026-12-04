@@ -10,6 +10,7 @@ from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
 from .server_utils import (
+    reconstruct_standings,
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
     competition_format_info, contract_role_label, fixture_group_value, parse_fc_date,
     parse_raw, rows_to_dicts, subtract_months, youth_potential_range,
@@ -192,7 +193,10 @@ class CompetitionQueryMixin:
                 fixture for fixture in fixtures
                 if as_int(fixture.get("match_group_id")) in phase_groups
             ]
-        table = aggregate_standings(table_fixtures) if format_info.get("hasTable") else []
+        standings = reconstruct_standings(table_fixtures if format_info.get("hasTable") else [])
+        if not format_info.get('hasTable'):
+            standings['coverage']['status'] = 'not_applicable'
+        table = standings['rows']
         completed = [row for row in fixtures if row.get("is_completed")]
         upcoming = [row for row in fixtures if not row.get("is_completed")]
 
@@ -247,6 +251,7 @@ class CompetitionQueryMixin:
             "upcoming": upcoming,
             "participants": participant_items,
             "standings": table,
+            "standingsCoverage": standings['coverage'],
             "topPlayers": top_scorers,
             "topScorers": top_scorers,
             "topAssists": top_assists,

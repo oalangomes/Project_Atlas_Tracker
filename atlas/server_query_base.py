@@ -150,6 +150,8 @@ class QueryBaseMixin:
             table = aggregate_standings(table_fixtures)
             row = next((item for item in table if as_int(item.get("team_id")) == int(team_id)), None)
             if row:
+                if row['position'] is None:
+                    return None
                 return {
                     "position": as_int(row.get("position")),
                     "competition_object_id": competition_id,

@@ -1641,3 +1641,48 @@ test("DAD-03 families distinguish CAM from ST and preserve original monthly posi
         assert.ok(history.includes("LAM")); assert.ok(history.includes(mid)); assert.ok(history.includes(attack));
     }
 });
+
+for (const [language, scores, partial, ties] of [
+    ['pt-BR','Placares válidos','as posições ficam indisponíveis','A ordem de exibição não define posição'],
+    ['en-GB','Valid scores','positions are unavailable','Display order does not determine position'],
+    ['es-ES','Marcadores válidos','las posiciones no están disponibles','El orden visual no determina la posición'],
+]) {
+    test(`FUT-04 competition shows partial results and unknown ranks in ${language}`, async () => {
+        const {run,page,requests}=app();
+        run(`state.status={settings:{language:${JSON.stringify(language)}}};state.routeData={id:827};
+            competitionGroups=()=>({html:""});bindCompetitionGroups=()=>{};`);
+        const task=run('renderCompetition(()=>true)');
+        assert.equal(requests[0].path,'/api/snapshots/113/competitions/827');
+        const before=run('state.snapshotId');
+        requests[0].resolve({snapshot:{career_date:'2026-01-01'},competition:{competition_name:'League',competition_object_id:827},
+            identity:{},format:{type:'league',hasTable:true},summary:{participant_count:2,fixture_count:3,completed:3,upcoming:0,group_count:1},
+            fixtureGroups:[],participants:[],progress:[],topScorers:[],topAssists:[],topRatings:[],ratingMinimumAppearances:3,
+            standingsCoverage:{completedFixtures:3,eligibleCompletedFixtures:2,excludedCompletedFixtures:1,unresolvedTieTeams:2},
+            standings:[{team_id:1,team_name:'<Club>',position:null,display_order:1,played:1,won:0,drawn:1,lost:0,
+                        goals_for:0,goals_against:0,goal_difference:0,points:1}]});
+        await task;
+        for(const label of [scores,partial,ties,'2/3']) assert.ok(page.innerHTML.includes(label),label);
+        assert.match(page.innerHTML,/data-standings-coverage/);
+        assert.match(page.innerHTML,/<td class="center"><b>–<\/b><\/td>/);
+        assert.match(page.innerHTML,/<td class="num">0:0<\/td>/);
+        assert.ok(page.innerHTML.includes('&lt;Club&gt;'));
+        assert.equal(run('state.snapshotId'),before);
+    });
+}
+
+test('FUT-04 standings coverage keeps legacy and malformed metadata unknown',()=>{
+    const {run}=app();
+    for(const value of [null,{}, {completedFixtures:3,eligibleCompletedFixtures:3,excludedCompletedFixtures:1,unresolvedTieTeams:0},
+                       {completedFixtures:'3',eligibleCompletedFixtures:2,excludedCompletedFixtures:1,unresolvedTieTeams:0}]) {
+        assert.equal(run(`standingsCoverageMarkup(${JSON.stringify(value)})`),'');
+    }
+});
+
+test('FUT-04 empty results differ from known zero scores and unresolved ties',()=>{
+    const {run}=app();run('state.status={settings:{language:"pt-BR"}}');
+    const empty=run('standingsCoverageMarkup({completedFixtures:0,eligibleCompletedFixtures:0,excludedCompletedFixtures:0,unresolvedTieTeams:0})');
+    assert.match(empty,/Ainda não há resultados concluídos/);assert.doesNotMatch(empty,/Placares válidos/);
+    const tied=run('standingsCoverageMarkup({completedFixtures:2,eligibleCompletedFixtures:2,excludedCompletedFixtures:0,unresolvedTieTeams:4})');
+    assert.match(tied,/2\/2/);assert.match(tied,/desempate confirmado/);
+    assert.doesNotMatch(tied,/placar ou equipes sem validação/);
+});
