@@ -6,7 +6,6 @@ The running Atlas must be stopped while applying a repair to its database.
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -18,31 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from atlas.player_dynamics import IDENTITY_VERSION, PlayerDynamicsService
 from atlas.derived_state import dependent_dynamic_cuts
 from atlas.derived_receipts import receipt_storage_available
-
-
-class RepairDatabase:
-    """Reuse one connection during repair so recursive reads see repaired parents."""
-    def __init__(self, path: Path):
-        self.path = path.resolve()
-        self.active = None
-
-    @contextmanager
-    def connect(self):
-        if self.active is not None:
-            yield self.active
-            return
-        conn = sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True, timeout=30)
-        conn.row_factory = sqlite3.Row
-        try:
-            yield conn
-        finally:
-            conn.close()
-
-    @contextmanager
-    def transaction(self):
-        if self.active is None:
-            raise RuntimeError('Apply requires an explicit guarded repair transaction.')
-        yield self.active
+from atlas.repair_database import RepairDatabase
 
 
 def plan_repair(conn, career_id):

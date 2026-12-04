@@ -7,6 +7,22 @@ import sqlite3
 VERSION = 'atlas-derived-generation-receipt-v1'
 KINDS = ('world', 'dynamics')
 
+# Shared by normal additive initialization and the explicit legacy recovery.
+# Recovery executes only this statement, never the broader database migrations.
+SCHEMA_SQL = """CREATE TABLE IF NOT EXISTS derived_generation_receipts (
+    snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('world','dynamics')),
+    career_id INTEGER NOT NULL REFERENCES careers(id),
+    model_version TEXT NOT NULL,
+    receipt_version TEXT NOT NULL,
+    input_version TEXT NOT NULL,
+    receipt_sha256 TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(snapshot_id, kind)
+);"""
+
 
 def receipt_storage_available(conn):
     return conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='derived_generation_receipts'").fetchone() is not None

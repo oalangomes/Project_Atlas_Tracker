@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 from atlas import comparison_metrics, defense_context, goalkeeper_metrics, match_stats
 from atlas.commission import STAT_FIELDS, analyze_players
+from atlas.db import SCHEMA_SQL
 from atlas.indicator_catalog import indicator_catalog
 from atlas.monthly_reports import ROLE_FIELDS, _role, _monthly_player
 from atlas.player_attribute_reports import VALUE_KEYS, _comparison
@@ -31,8 +32,10 @@ class IndicatorCatalogTests(unittest.TestCase):
 
     def test_complete_metadata_unique_ids_and_existing_sources(self):
         self.assertEqual(len(self.rows), len(self.by_id))
-        schema = (ROOT / "atlas/db.py").read_text(encoding="utf-8")
-        tables = set(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", schema))
+        schema = sqlite3.connect(':memory:')
+        self.addCleanup(schema.close)
+        schema.executescript(SCHEMA_SQL)
+        tables = {row[0] for row in schema.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         symbols_by_file = {}
         for source in self.catalog["sources"].values():
             self.assertTrue(set(source["tables"]).issubset(tables), source)
