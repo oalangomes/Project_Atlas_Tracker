@@ -518,3 +518,112 @@ identidade reutilizada. Falhas de BLOB não devem provocar regeneração silenci
 **ARM-01 permanece em pesquisa condicionada** até esse custo ponta a ponta e a
 decisão de compatibilidade/reversão. Migração do workspace não foi realizada;
 PERF-04/ARM-02 conservam seus próprios gates temporais.
+
+## 8. ARM-01 — leitores reais em processo experimental · 04/12/2026
+
+[storage_codec_flows.py](../scripts/storage_codec_flows.py) reutiliza o codec e
+os helpers de cópia/verificação do protótipo. A origem inteira é aberta somente
+para leitura; somente os estados dos cortes solicitados são copiados para dois
+bancos temporários. Uma view TEMP sobre `player_dynamic_states` seleciona a
+variante anexada, mantendo os outros fatos na cópia consistente existente. As
+conexões usam URI `mode=ro` nos dois bancos e `query_only=ON`; qualquer chamada
+de geração/transação de escrita falha explicitamente. Há preflight de tamanho,
+espaço livre e igualdade integral das 18 colunas antes/depois dos ensaios.
+
+A adaptação dos seis pontos de parse de `player_dynamics.py` é carregada **em
+memória, exclusivamente no subprocesso de pesquisa**. A receita exige as
+ocorrências esperadas e recusa mudanças nesses pontos, em vez de medir uma
+adaptação incompleta. O arquivo da aplicação não é editado. Os imports de análise
+e finanças no subprocesso usam a mesma classe adaptada; não há descompactação
+antecipada de todas as linhas pelo cursor. O parse tolerante de TEXT legado na
+identidade é preservado, enquanto BLOB sempre exige o envelope íntegro. O erro
+binário escapa do fallback de histórico anterior. Modelo e seed permanecem v13/v3.
+
+O servidor HTTP real é iniciado em porta efêmera do loopback, com as classes reais
+de serviços, sem o bootstrap `AppState`, importador, watcher ou workers de mídia.
+A identidade de mídia é consultada sem iniciar a biblioteca operacional. Arquivos
+de configuração/registro ficam em um app data temporário. Isso exclui partida,
+importação, inicialização completa e renderização do frontend da medição.
+
+São conferidos quatro processos separados: aplicação legada com TEXT, adaptação
+com TEXT, adaptação com BLOB e adaptação com campos mistos. As respostas completas
+são serializadas canonicamente e comparadas por SHA-256, sem eliminar campos.
+Cada caso tem um aquecimento e amostras individuais, incluindo transporte HTTP,
+parse da resposta, joins, serviços e apresentação. Os casos são:
+
+- APIs existentes de perfil, Comparação com finanças e Elenco completo com finanças.
+- Transportes **exclusivos da pesquisa** para `analyze_many`, `scouting_board`
+  completo/filtrado e conferência de identidade. Não são novos endpoints do produto;
+  `scouting_board` não tem rota pública atual.
+
+Após a comparação, o ensaio trunca cada campo BLOB do jogador do perfil, exige HTTP
+500 com `JsonStorageCodecError` e restaura o valor temporário. As regressões em
+fixtures reutilizadas exercitam também geração do corte seguinte a partir de
+histórico BLOB, rollback por corrupção anterior e EA ID reutilizado sem reparo
+espúrio. Esses cenários de geração/identidade são **sintéticos**, separados do
+ensaio real de estados já prontos. Nenhuma nova simulação é gerada no banco real.
+
+```powershell
+python scripts/storage_codec_flows.py --database CAMINHO_DA_COPIA --snapshots 1 2 3 4 --players 266886 192231 --samples 3
+python -m unittest tests.test_storage_codec_flows -v
+```
+
+Escolher cortes já prontos e incluir seus predecessores necessários. Jogadores
+precisam existir no último corte. `--settings ARQUIVO.json` copia as configurações
+de apresentação para a área temporária; por padrão usa PT e oculta futebol
+feminino. O banco deve ser uma cópia consistente, sem importação concorrente.
+Os resultados são emitidos como JSON; variantes e servidor são removidos/encerrados
+ao concluir ou falhar. Essa ferramenta não restaura o workspace completo nem
+habilita produtor/leitor BLOB na aplicação instalada.
+
+### Resultado real e decisão do recorte
+
+Na cópia consistente de **22.270.554.112 B**, os cortes **1–4** continham
+**85.376 estados v13**. Foram comparadas **28 respostas completas** (sete casos,
+quatro variantes), além de sua estabilidade nas repetições. Cada caso normal teve
+um aquecimento e três amostras; cada corrupção teve um aquecimento e uma amostra.
+Todas as respostas normais coincidiram e cada campo corrompido retornou o erro
+HTTP 500 esperado. O processo inteiro levou **112,139 s**.
+
+| Caso · mediana em ms | TEXT original | Leitores adaptados/TEXT | BLOB v1 | Campos mistos |
+| --- | ---: | ---: | ---: | ---: |
+| Perfil, API existente | 985,841 | 1.026,760 | 1.097,135 | 931,508 |
+| Comparação com finanças, API existente | 523,652 | 577,900 | 572,901 | 567,213 |
+| Elenco completo com finanças, API existente | 836,347 | 754,584 | 771,623 | 752,415 |
+| Análise de dois jogadores, transporte de pesquisa | 172,143 | 137,290 | 131,430 | 127,537 |
+| Quadro, transporte de pesquisa | 723,692 | 763,353 | 679,151 | 633,006 |
+| Quadro filtrado, transporte de pesquisa | 1.115,726 | 1.329,862 | 1.444,642 | 1.361,786 |
+| Identidade, transporte de pesquisa | 7,125 | 7,016 | 7,057 | 8,952 |
+
+O perfil usou Tolaj e a comparação incluiu Joe Edwards no corte 4. O quadro
+filtrado usou ataque e busca por Plymouth. A identidade desse recorte real não
+comprova reutilização de EA ID; esse caso foi validado nas fixtures. O estado
+anterior também foi exercitado na geração sintética, com igualdade integral dos
+resultados do corte seguinte e rollback em corrupção, sem gerar estados reais.
+
+Os sidecars conservaram **355.680.256 B TEXT / 128.544.768 B mistos**. A origem
+manteve tamanho e mtime; os quatro cortes continuaram TEXT/TEXT com 21.344 linhas
+cada. As 172 entradas de `technical_commission_cache` mantiveram o SHA-256 integral
+antes/depois desta execução. Não houve cópia nova do banco inteiro, conversão da
+origem nem alteração do cache pelos serviços. Temporários e servidor foram
+encerrados ao final.
+
+As variantes rodaram na ordem da tabela, com cache do sistema aquecido e atividade
+da máquina não controlada. As diferenças já entre as duas variantes TEXT mostram
+a influência desse ambiente; os tempos são observações desta rodada, **não prova
+causal de ganho**. O custo de descompactação das microconsultas continua existindo.
+Perfil, Comparação e quadro filtrado ficaram mais lentos em BLOB que no baseline;
+as reduções em outros casos não justificam uma conclusão geral de aceleração.
+
+**Decisão:** manter produção em TEXT. A compatibilidade desses leitores está
+demonstrada somente no processo experimental, sem mudança de modelo/seed. Antes
+de propor adoção ainda faltam a política de escrita/versão, reversão operacional,
+restauração completa do workspace e uma medição controlada que sustente o custo
+aceitável. ARM-01 permanece pesquisa condicionada; a economia do subconjunto não
+autoriza migrar a instalação. Artefatos privados com amostras e hashes:
+`artifacts/arm01-flows-2026-12-04/flows-results.json` e logs da candidata.
+
+Na candidata isolada passaram **512 testes Windows** e **506 Linux com seis
+skips esperados**. Quatro regressões novas cobrem a adaptação, os leitores reais
+por HTTP, estado anterior e identidade reutilizada. O frontend não mudou; sua
+bateria e a homologação visual não foram repetidas neste recorte.
