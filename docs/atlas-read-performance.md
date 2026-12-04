@@ -1846,3 +1846,108 @@ e sua bateria não foi repetida. Os cinco arquivos do recorte foram conferidos
 contra a candidata testada, com hashes dos demais arquivos preservados antes do
 commit seletivo. Logs, manifesto e conferência de preservação ficam na pasta
 privada deste checkpoint.
+
+## PERF-04 — conferência somente leitura dos derivados · 04/12/2026
+
+O [auditor de derivados](../scripts/audit_derived_states.py) compara evidências
+persistidas com os IDs de modelo e os gates existentes. Não chama `ensure_snapshot`,
+importação, reparo ou migração de configurações. Usa as fontes `dynamics` e `world`
+do catálogo; uma assinatura completa de entradas não existe nesses estados, por
+isso nenhum resultado certifica a atualidade dos cálculos.
+
+```powershell
+python scripts/audit_derived_states.py --database CAMINHO_DA_COPIA --career-id 1 --output artifacts/derived-audit.json --markdown artifacts/derived-audit.md
+python scripts/audit_derived_states.py --database CAMINHO_DA_COPIA --career-id 1 --snapshot-id 4 --settings COPIA_EXPLICITA_GLOBAL_SETTINGS.json --output artifacts/derived-cut.json
+python -m unittest tests.test_derived_state_audit tests.test_visibility_derivatives -v
+```
+
+`--career-id` e `--snapshot-id` são opcionais; quando ambos são informados, o corte
+precisa pertencer à carreira. Sem filtros, examina os snapshots existentes. A CLI
+abre URI `mode=ro`, aplica `query_only=ON` e usa leitura consistente por savepoint;
+o helper também preserva a fábrica de linhas e a transação externa de quem o chama.
+JSON e Markdown não podem sobrescrever o banco, journals, configuração fornecida
+ou um ao outro. Código zero significa **relatório produzido**, não cache válido.
+
+A conferência inclui, por corte:
+
+- Dinâmica: contagens por versão, interseção dos IDs atuais com `player_states`,
+  jogadores ausentes/indevidos e carreira incorreta. Contagens iguais com IDs
+  diferentes não passam por alinhamento estrutural.
+- Identidade: reutilização dos helpers de academia e estimativas pendentes do
+  modelo atual, incluindo os limites de EA IDs reciclados. Não compara todo JSON
+  do cache nem repara os atletas encontrados.
+- Mundo: presença e versão do marcador, contagens declaradas versus linhas reais,
+  coerência de versão entre marcador e linhas de clubes/jogadores e contexto de
+  visibilidade, quando fornecido. Linhas sem marcador ficam `unmarked`, pois uma
+  invalidação legítima pode conservar as linhas até a próxima geração.
+
+As regras de visibilidade foram extraídas para
+`SettingsService.world_context_from_payload`, usada pelo serviço atual e pelo
+auditor. A CLI só lê um arquivo explicitamente passado em `--settings`, com hash
+registrado; não procura preferências ativas nem executa sua migração. Sem arquivo,
+o contexto fica `not_provided`. Preferências sem o marcador de transição ficam
+`legacy_untracked`; a compatibilidade de versão não prova qual opção foi usada.
+
+| Estado do relatório | Significado |
+| --- | --- |
+| `empty` | Nenhum snapshot no escopo; não comprova cobertura. |
+| `review` | Há IDs indevidos/carreira incorreta ou incoerência entre marcador e linhas. |
+| `pending` | Sem incoerências estruturais detectadas, mas há versões antigas, estados ausentes, identidade pendente ou mundo sem marcador. |
+| `unverified` | Estrutura e versões alinhadas no escopo; entradas completas e sua atualidade continuam sem comprovação. |
+
+JSON traz exemplos limitados a dez IDs por tipo/corte, além de contagens totais.
+Os mesmos exemplos aparecem em Markdown. Contagens temporais somam linhas de
+observações, não pessoas únicas; `worldLeagueRows` conta clubes por liga, não o
+número de ligas. Registros sem snapshot pai ficam fora do escopo atribuído a uma
+carreira. Nenhuma fonte original ou derivado é modificado.
+
+### Acervo real e interpretação
+
+A CLI percorreu os **126 cortes** da carreira 1 na cópia consistente de
+**22.270.554.112 B**, com a cópia explícita das preferências. Resultado `pending`,
+sem cortes em `review`, em **476,392 s** numa execução. É custo da auditoria
+offline; não é medição HTTP nem abertura de tela e não autoriza execução automática
+em cada navegação.
+
+| Evidência | Resultado |
+| --- | ---: |
+| Linhas observadas de jogadores | 2.691.279 |
+| Estados dinâmicos v13 | 85.376 em quatro cortes alinhados |
+| Estados dinâmicos v12 | 2.541.820 em 119 cortes desatualizados |
+| Cortes sem dinâmica | 3: 75, 76 e 114 |
+| Linhas de jogadores sem estado v13 correspondente | 2.605.903 |
+| IDs indevidos, carreira incorreta ou identidade pendente detectados | 0 |
+| Mundo com marcador/versão/contagens alinhados | 24 cortes |
+| Mundo com linhas, sem marcador | 100 cortes |
+| Mundo sem linhas nem marcador | 2 cortes: 75 e 76 |
+| Linhas mundiais de clubes / jogadores | 84.072 / 2.149.385 |
+
+Os cortes 75/76 são de 21/12/2025; o 114 é de 18/03/2026. A ausência de estado
+v13 é principalmente versão anterior do derivado, não desaparecimento de dados
+observados. Linhas mundiais em 124 cortes não significam 124 gerações reconhecidas:
+somente 24 marcadores foram encontrados. Configuração `legacy_untracked`, sem
+assinatura completa, impede promover até os alinhamentos estruturais a prova de
+atualidade. Predecessores, aliases e elegibilidade de exports ainda precisam de
+rastreabilidade completa para essa conclusão.
+
+Tamanho/mtime da origem, hash dos 24 marcadores, configuração fornecida e hash
+integral dos **1.695 relatórios da Comissão** permaneceram iguais. Não houve nova
+cópia completa ou geração em lote. JSON, Markdown, logs, resumo de triagem e script
+reproduzível ficam em `artifacts/perf04-derived-2026-12-04/`, especialmente
+`audit-real.json`, `audit-real.md`, `audit-preservation.json` e `run-real.py`.
+
+Doze regressões novas conferem as classificações, IDs trocados com contagem igual,
+marcadores/linhas, visibilidade conhecida/legada, reutilização da identidade real
+das fixtures, payload de identidade ilegível, ordem ausente em projeção legada,
+transação/fábrica de linhas e CLI UTF-8 com proteção das entradas e saídas.
+Os vinte testes direcionados, incluindo as oito regressões de visibilidade
+existentes, passaram. A matriz foi atualizada mantendo as 483 definições e versão
+v4; frontend e navegador não foram alterados neste recorte. PERF-04 continua
+aberto para a assinatura completa de entradas e a política de revisão/recuperação
+dos derivados legados; este diagnóstico não é essa recuperação.
+
+Na candidata isolada passaram **584 testes Windows** e **578 Linux com seis skips
+esperados**. A matriz gerada está consistente. Os hashes de código foram
+conferidos contra a candidata testada antes do commit seletivo dos oito arquivos;
+os demais trabalhos permanecem no workspace. Logs, manifesto e conferência de
+preservação estão na mesma pasta privada da auditoria.

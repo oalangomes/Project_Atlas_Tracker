@@ -94,8 +94,12 @@ class SettingsService:
         return self._normalized(self._read_global_payload())
 
     def world_simulation_context(self, model_id: str) -> tuple[str, bool]:
-        value = self._read_global_payload()
-        hidden = self._normalized(value)["hideWomensFootball"]
+        return self.world_context_from_payload(self._read_global_payload(), model_id)
+
+    @classmethod
+    def world_context_from_payload(cls, value: dict[str, Any], model_id: str) -> tuple[str, bool]:
+        """Share cache semantics with read-only audits, without settings migration."""
+        hidden = cls._normalized(value)["hideWomensFootball"]
         # Activate on a known visibility change, without claiming provenance for
         # legacy caches whose input configuration was never recorded.
         version = (f"{model_id}|visibility-v1:{int(hidden)}"
