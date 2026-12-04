@@ -587,6 +587,10 @@ class WorldSimulationService:
             if run and run["model_version"] == cache_version:
                 return
 
+            from .derived_receipts import receipt_storage_available, persist_generation_receipt
+            from .derived_inputs import world_input_fingerprint
+            receipt_inputs = (world_input_fingerprint(conn, snapshot_id, cache_context=(cache_version, hide_womens))
+                              if receipt_storage_available(conn) else None)
             conn.execute("DELETE FROM atlas_simulated_player_stats WHERE snapshot_id=?", (snapshot_id,))
             conn.execute("DELETE FROM atlas_league_simulations WHERE snapshot_id=?", (snapshot_id,))
 
@@ -946,6 +950,8 @@ class WorldSimulationService:
                    league_row_count=excluded.league_row_count,player_row_count=excluded.player_row_count,updated_at=excluded.updated_at""",
                 (snapshot_id, cache_version, league_row_count, simulated_player_rows, now, now),
             )
+            if receipt_inputs is not None:
+                persist_generation_receipt(conn, snapshot_id, 'world', receipt_inputs)
 
     def simulated_leagues(self, snapshot_id: int) -> list[dict[str, Any]]:
         self.ensure_snapshot(snapshot_id)

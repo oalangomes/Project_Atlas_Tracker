@@ -77,6 +77,21 @@ class StorageCodecFlowTests(unittest.TestCase):
             service.ensure_snapshot(4)
         self.assertEqual(fixture.states(), corrupt)
 
+    def test_experimental_generation_invalidates_metadata_without_minting_production_receipts(self):
+        fixture = self.fixture(test_squad_finance.SquadFinanceTests)
+        db = fixture.database
+        with db.transaction() as conn:
+            conn.execute('DELETE FROM player_dynamic_states')
+        PlayerDynamicsService(db).ensure_snapshot(2)
+        with db.transaction() as conn:
+            before = {row[0] for row in conn.execute("SELECT snapshot_id FROM derived_generation_receipts WHERE kind='dynamics'")}
+            conn.execute('DELETE FROM player_dynamic_states WHERE snapshot_id=2')
+        self.assertEqual(before, {1, 2})
+        load_adapted_module().PlayerDynamicsService(db).ensure_snapshot(2)
+        with db.connect() as conn:
+            after = {row[0] for row in conn.execute("SELECT snapshot_id FROM derived_generation_receipts WHERE kind='dynamics'")}
+        self.assertEqual(after, {1})
+
     def test_real_http_flows_are_equal_and_original_database_is_unchanged(self):
         fixture = self.fixture(test_squad_finance.SquadFinanceTests)
         path = fixture.database.path

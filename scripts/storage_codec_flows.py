@@ -37,6 +37,10 @@ def adapted_source(source: str) -> str:
         ('json.loads(item.pop("breakdown_json") or "{}")', '_storage_research_json(item.pop("breakdown_json"))', 2),
         ('json.loads(row["breakdown_json"] or "{}")', '_storage_research_json(row["breakdown_json"])', 1),
         ('parse_raw(row["breakdown_json"])', '_storage_research_json(row["breakdown_json"], tolerant_legacy=True)', 1),
+        # ARM-01 has no production TEXT receipt contract. Invalidate metadata
+        # before experimental writes; never mint a production receipt for BLOBs.
+        ('if targets is None and receipt_storage_available(conn):',
+         "if targets is None:\n                invalidate_generation_receipts(conn, dependent_dynamic_cuts(conn, [snapshot_id]), kind='dynamics')\n            if False:  # ARM-01: generation receipts are not part of the codec experiment", 1),
     )
     for old, new, expected in replacements:
         if source.count(old) != expected:

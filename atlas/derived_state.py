@@ -7,6 +7,7 @@ from collections.abc import Iterable
 
 from .media_utils import season_start_from_date
 from .match_stats import linked_match_export
+from .derived_receipts import invalidate_generation_receipts
 
 
 def previous_dynamic_snapshot(conn: sqlite3.Connection, snapshot: sqlite3.Row) -> sqlite3.Row | None:
@@ -45,8 +46,8 @@ def fixture_evidence_at_cuts(conn: sqlite3.Connection, career_ids: Iterable[int]
     return result
 
 
-def invalidate_player_dynamics(conn: sqlite3.Connection, snapshot_ids: Iterable[int]) -> int:
-    """Drop affected cached states in the caller's source-change transaction.
+def dependent_dynamic_cuts(conn: sqlite3.Connection, snapshot_ids: Iterable[int]) -> list[int]:
+    """Find the temporal dependency suffix without changing stored values.
 
     MatchStats eligibility uses season_index; smoothing follows predecessors in
     the same canonical football season. Either dependency can carry a change to
@@ -54,13 +55,13 @@ def invalidate_player_dynamics(conn: sqlite3.Connection, snapshot_ids: Iterable[
     """
     ids = sorted({int(value) for value in snapshot_ids if value is not None})
     if not ids:
-        return 0
+        return []
     cuts = conn.execute(
         "SELECT id,career_id,season_index,career_date,import_sequence FROM snapshots "
         "WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(ids),),
     ).fetchall()
     if not cuts:
-        return 0
+        return []
     career_ids = sorted({int(row["career_id"]) for row in cuts})
     candidates = conn.execute(
         "SELECT id,career_id,season_index,career_date,import_sequence FROM snapshots "
@@ -75,6 +76,13 @@ def invalidate_player_dynamics(conn: sqlite3.Connection, snapshot_ids: Iterable[
                and (row["season_index"] == cut["season_index"] or season == cut_season)
                for cut, cut_season in scopes):
             affected.append(int(row["id"]))
+    return affected
+
+
+def invalidate_player_dynamics(conn: sqlite3.Connection, snapshot_ids: Iterable[int]) -> int:
+    """Invalidate cached values and their receipts in the source-change transaction."""
+    affected = dependent_dynamic_cuts(conn, snapshot_ids)
+    invalidate_generation_receipts(conn, affected, kind='dynamics')
     cursor = conn.execute(
         "DELETE FROM player_dynamic_states WHERE snapshot_id IN (SELECT value FROM json_each(?))",
         (json.dumps(affected),),
@@ -101,4 +109,5 @@ def invalidate_club_world(conn: sqlite3.Connection, career_id: int, team_id: int
         'DELETE FROM atlas_world_simulation_runs WHERE snapshot_id IN (SELECT value FROM json_each(?))',
         (json.dumps(cuts),),
     )
+    invalidate_generation_receipts(conn, cuts, kind='world')
     invalidate_player_dynamics(conn, cuts)

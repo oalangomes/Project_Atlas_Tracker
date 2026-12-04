@@ -2231,3 +2231,119 @@ consumido, com política explícita para legado e reparo parcial, sem tratar uma
 assinatura calculada depois como prova retroativa. A barreira corrigida é requisito
 para essa gravação fiel, e o custo medido não autoriza repetir a varredura em cada
 consulta de cache pronto.
+
+## PERF-04 — comprovantes novos e conferência da linhagem · 04/12/2026
+
+Gerações **completas novas** de mundo e dinâmica agora gravam um comprovante na
+mesma transação dos valores. A consulta de cache pronto continua sem hashing ou
+gravação; versões antigas sem comprovante não recebem assinatura retroativa e
+não são regeneradas por essa mudança.
+
+`derived_generation_receipts` é uma tabela auxiliar aditiva criada pela inicialização
+normal, sem backfill dos derivados existentes. Sua chave é corte/modelo
+(`world`/`dynamics`), com carreira, versões de contrato/entradas/modelo, JSON do
+comprovante e SHA-256. O JSON guarda hashes/contagens/colunas das entradas e saídas,
+contexto efetivamente capturado e referências aos comprovantes do mundo e do
+predecessor. Nomes, atributos e JSON bruto de jogadores não são duplicados nele.
+Os IDs internos e timestamps das saídas ficam fora do hash lógico; os demais
+valores dos modelos continuam cobertos.
+
+As entradas são capturadas **antes dos cálculos**, sob o escritor já adquirido;
+as saídas e o comprovante são gravados antes do commit. Preferências não são
+reconsultadas ao final para atribuir ao cálculo uma configuração que ele não usou.
+Falha no hash ou na gravação reverte a transação alvo, inclusive a invalidação da
+dinâmica feita pelo mundo. Não há promessa de rollback de predecessores/mundo que
+já tenham sido gerados integralmente em transações anteriores.
+
+Invalidação de MatchStats, histórico e mundo também remove os comprovantes da
+dinâmica no mesmo sufixo temporal. Alias remove os comprovantes de mundo afetados.
+Reparo limitado, explícito ou implícito, descarta o comprovante completo do corte
+e dos descendentes pertinentes, sem regenerar atletas não solicitados. Ele não
+atesta a parte do cache que não recalculou.
+
+### Conferência somente leitura
+
+A API Python `verify_generation_receipts`, em
+[derived_receipt_verification.py](../atlas/derived_receipt_verification.py), aceita
+conexão, corte e preferências explícitas. Usa uma única leitura consistente e
+conserva transação/fábrica de linhas do chamador. Confere hashes e versões do
+comprovante, entradas atuais, saídas atuais e toda a linhagem registrada de mundo
+e predecessores. Cada corte é calculado uma vez por conferência; nenhum digest
+fornecido de uma leitura anterior é aceito como se fosse atual.
+
+| Estado | Significado |
+| --- | --- |
+| `verified` | Entradas, saídas e dependências registradas concordam no corte/versões conferidos. Não calibra o modelo nem converte estimativa em fato do FC26. |
+| `missing` | Não há comprovante, inclusive em schema antigo sem a tabela. Não há criação de tabela ou backfill pela leitura. |
+| `dependencies_unverified` | O próprio registro concorda, mas faltam evidências de dependências; uma dependência sem comprovante na geração não é presumida válida. |
+| `stale` | Entradas, saídas, escopo ou token de dependência divergem. Componentes alterados são identificados, sem apagar/reparar o cache. |
+| `incompatible` | Contrato de comprovante/entradas ou modelo não suportado. |
+| `review` | Evidência ilegível/inconsistente ou saída estruturalmente inadequada. |
+
+O resultado agregado usa `pending` para ausências/dependências sem confirmação.
+Uma conferência negativa pode interromper aquela linhagem sem varrer ancestrais
+desnecessários; `checkedNodes` declara quantos registros foram examinados.
+Sem assinatura histórica não há conclusão retroativa de validade. Os IDs de
+modelo continuam representando a implementação versionada, sem atestado de
+código alterado mantendo o mesmo ID ou de calibração esportiva.
+
+A integração dessa API à opção explícita do auditor/CLI é o próximo incremento;
+o auditor estrutural existente conserva seu contrato e não executa essa varredura
+por omissão. O custo recursivo permanece uma operação offline, não parte de cada
+consulta da interface.
+
+### Consumidores preservados
+
+O reparador de EA IDs reciclados mantém sua autorização restrita. Seu undo JSON
+agora inclui os comprovantes dinâmicos do sufixo planejado e seu escopo. Antes da
+escrita, reconfere ambos. Só permite **DELETE** desses comprovantes, com gatilho
+temporário que bloqueia mundo, cortes fora do plano e INSERT/UPDATE de comprovantes.
+Não foi liberada escrita geral na tabela nem removida a proteção dos atletas.
+Mudança concorrente nos comprovantes após o backup aborta sem sobrescrever o
+outro escritor.
+
+O adaptador BLOB de ARM-01 continua apenas experimental. Seus cálculos invalidam
+metadados pertinentes sem emitir comprovantes do contrato TEXT de produção. O
+gerador normal continua registrando comprovantes; o formato de produção não foi
+alterado nem recebeu decodificação BLOB silenciosa. As duas incompatibilidades
+foram encontradas pela suíte completa e corrigidas nos respectivos consumidores.
+
+### Evidência real do recorte
+
+Foi reutilizado o recorte isolado de 231.596.032 B dos cortes 1–4; o acervo completo
+de 22.270.554.112 B continuou somente leitura. A geração produziu **oito comprovantes**,
+com **43.716 caracteres** de payloads, e a conferência verificou os oito nós da
+cadeia. As **151.082 linhas** dos modelos coincidiram integralmente com a versão
+anterior, excluindo apenas ID interno/timestamps. As assinaturas das entradas do
+corte 4 também coincidiram com a conferência anterior na cópia consistente.
+
+Uma geração levou **62,608 s**, uma consulta pronta **0,1241 s** e a conferência
+recursiva **10,692 s**. A medição anterior, sem gravação de comprovantes, havia
+observado 47,662 s na geração. São execuções únicas em momentos diferentes,
+sem controle do cache do sistema e com possível concorrência de testes; não há
+estimativa causal precisa do acréscimo. O trabalho adicional de hashing existe
+na geração e na conferência explícita. A consulta pronta foi validada com os
+hashers bloqueados por teste e não regravou comprovantes.
+
+Origem, configuração explícita, 24 marcadores e 1.695 relatórios permaneceram com
+os mesmos hashes/tamanho/mtime pertinentes. Nenhum comprovante foi criado no
+banco ativo ou no acervo completo. Artefatos privados em
+`artifacts/perf04-receipts-2026-12-04/`: candidata, primeira rodada de falhas,
+correções dos consumidores, prefixo com comprovantes, conferência e preservação.
+O legado continua dependente de política explícita de revisão/recuperação, sem
+ampliar o cache ou dispensar as demais homologações de PERF-04.
+
+Na candidata final do núcleo passaram **645 testes Windows** e **639 Linux com
+seis skips**, incluindo 28 regressões novas de gravação, verificação, reparo
+guardado e isolamento do codec experimental. A última rodada inclui a substituição
+de metadados inconsistentes quando o digest lógico permanece igual: somente uma
+geração real pode regravar esse comprovante; consulta pronta não faz backfill.
+Na cópia do prefixo, a corrupção controlada do comprovante do corte 4 foi mantida
+pela leitura pronta e substituída após geração completa daquele corte, em 11,830 s.
+O digest do registro voltou ao mesmo valor e os oito nós foram novamente verificados.
+Essa recuperação foi somente na cópia isolada, não um reparo do acervo ativo.
+
+As falhas iniciais e as três rodadas do núcleo foram preservadas em logs separados.
+O cálculo dos modelos permaneceu idêntico; as correções posteriores atingiram os
+consumidores guardados e a substituição de metadados do registro. Catálogo/matriz
+v4 com 483 definições conferidos, sem alteração de frontend ou nova inspeção nativa.

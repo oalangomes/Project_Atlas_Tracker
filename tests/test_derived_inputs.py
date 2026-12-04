@@ -208,7 +208,8 @@ class DerivedInputTests(unittest.TestCase):
                     'competition_states', 'season_stat_states', 'team_league_states', 'team_name_overrides',
                     'fixture_observations', 'fixtures', 'player_match_performances', 'player_dynamic_states',
                     'atlas_league_simulations', 'atlas_simulated_player_stats', 'atlas_world_simulation_runs',
-                    'youth_player_states', 'match_stat_exports', 'match_player_detailed_stats'}
+                    'youth_player_states', 'match_stat_exports', 'match_player_detailed_stats',
+                    'derived_generation_receipts'}  # Provenance references, separate from model formulas.
         self.assertFalse(reads - declared, f'Generator inputs need an explicit fingerprint component: {reads - declared}')
         self.assertTrue({'snapshots', 'player_states', 'player_dynamic_states', 'match_stat_exports'} <= reads)
 

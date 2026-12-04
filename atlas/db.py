@@ -1138,6 +1138,21 @@ CREATE TABLE IF NOT EXISTS atlas_world_simulation_runs (
     updated_at TEXT NOT NULL
 );
 
+-- Comprovantes novos, somente de gerações completas; legado não é retrocarimbado.
+CREATE TABLE IF NOT EXISTS derived_generation_receipts (
+    snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('world','dynamics')),
+    career_id INTEGER NOT NULL REFERENCES careers(id),
+    model_version TEXT NOT NULL,
+    receipt_version TEXT NOT NULL,
+    input_version TEXT NOT NULL,
+    receipt_sha256 TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(snapshot_id, kind)
+);
+
 CREATE TABLE IF NOT EXISTS atlas_league_simulations (
     snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
     league_ea_id INTEGER NOT NULL,

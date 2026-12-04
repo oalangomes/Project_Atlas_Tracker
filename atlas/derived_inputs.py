@@ -1,9 +1,9 @@
 """Fingerprint current generator inputs offline, without claiming cache freshness.
 
-These digests are not generation receipts. Persisting and checking receipts in
-normal generation needs a separate compatibility/performance decision. Source
-tables are streamed in primary-key order, conservatively including unused source
-columns; no raw player payloads are emitted in the report.
+These digests alone are not generation receipts. Complete generators capture
+them under the writer transaction; the separate receipt ledger binds their
+outputs and dependencies. Source tables are streamed in primary-key order,
+conservatively including unused source columns; raw player payloads are not emitted.
 """
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ VERSION = 'atlas-derived-inputs-v1'
 SOURCE_TABLES = ('team_states', 'league_states', 'player_states', 'roster_states',
                  'competition_states', 'season_stat_states', 'team_league_states')
 TABLES = (*SOURCE_TABLES, 'fixture_observations', 'player_match_performances',
-          'atlas_league_simulations', 'atlas_simulated_player_stats')
+          'atlas_league_simulations', 'atlas_simulated_player_stats', 'player_dynamic_states')
 
 
 def _encoded(value):
@@ -47,12 +47,13 @@ def _rows(conn, sql, params=()):
     return {'sha256': digest.hexdigest(), 'rows': count, 'columns': columns}
 
 
-def _table(conn, table, snapshot_ids):
+def _table(conn, table, snapshot_ids, *, exclude=(), order_by=None):
     assert table in TABLES  # Internal SQL identifiers, never CLI/user input.
     schema = conn.execute(f'PRAGMA table_info({table})').fetchall()
     # Generation timestamps are output metadata, not inputs to the models.
-    columns = [row['name'] for row in schema if row['name'] not in ('created_at', 'updated_at')]
-    order = [row['name'] for row in sorted(schema, key=lambda row: row['pk']) if row['pk']]
+    columns = [row['name'] for row in schema if row['name'] not in ('created_at', 'updated_at', *exclude)]
+    order = order_by or [row['name'] for row in sorted(schema, key=lambda row: row['pk']) if row['pk']]
+    assert set(order) <= {row['name'] for row in schema}
     return _rows(conn, f"SELECT {','.join(columns)} FROM {table} "
                  f"WHERE snapshot_id IN (SELECT value FROM json_each(?)) ORDER BY {','.join(order)}",
                  (json.dumps(sorted(snapshot_ids)),))
@@ -62,8 +63,24 @@ def _model(components):
     return {'sha256': _value(components)['sha256'], 'components': components}
 
 
-def derived_input_fingerprints(conn: sqlite3.Connection, snapshot_id: int, *, settings: dict) -> dict:
+def settings_from_cache_context(context: tuple[str, bool]) -> dict:
+    """Reproduce the context actually captured by a generator, without rereading preferences."""
+    version, hidden = context
+    settings = {'hideWomensFootball': hidden}
+    if version != WORLD_MODEL:
+        settings[VISIBILITY_CACHE_VERSION] = 1
+    if SettingsService.world_context_from_payload(settings, WORLD_MODEL) != context:
+        raise ValueError('Unsupported captured world context')
+    return settings
+
+
+def derived_input_fingerprints(conn: sqlite3.Connection, snapshot_id: int, *, settings: dict | None = None,
+                               cache_context: tuple[str, bool] | None = None) -> dict:
     """One consistent, explicit-settings read; preserve the caller's transaction."""
+    if cache_context is not None:
+        if settings is not None:
+            raise ValueError('Pass settings or a captured context, not both')
+        settings = settings_from_cache_context(cache_context)
     if not isinstance(settings, dict):
         raise ValueError('Input fingerprints require an explicit settings object')
     factory = conn.row_factory
@@ -76,11 +93,10 @@ def derived_input_fingerprints(conn: sqlite3.Connection, snapshot_id: int, *, se
         conn.row_factory = factory
 
 
-def _fingerprints(conn, snapshot_id, settings):
+def _world_inputs(conn, snapshot_id, context, hidden):
     cut = conn.execute('SELECT * FROM snapshots WHERE id=?', (snapshot_id,)).fetchone()
-    if cut is None or snapshot_id <= 0 or cut['import_sequence'] is None:
-        raise ValueError('Input fingerprints require an existing ordered snapshot')
-    context, hidden = SettingsService.world_context_from_payload(settings, WORLD_MODEL)
+    if cut is None or snapshot_id <= 0:
+        raise ValueError('Input fingerprints require an existing snapshot')
     world = {table: _table(conn, table, [snapshot_id]) for table in SOURCE_TABLES}
     world['snapshot'] = _value(dict(cut))
     world['context'] = _value({'model': WORLD_MODEL, 'cacheVersion': context, 'hideWomensFootball': hidden})
@@ -92,7 +108,26 @@ def _fingerprints(conn, snapshot_id, settings):
     world['fixture-identities'] = _rows(conn, f'SELECT {fixture_columns} FROM fixtures f '
                                        'JOIN fixture_observations fo ON fo.fixture_id=f.id '
                                        'WHERE fo.snapshot_id=? ORDER BY f.id', (snapshot_id,))
-    world_result = _model(world)
+    return cut, _model(world)
+
+
+def world_input_fingerprint(conn, snapshot_id, *, cache_context):
+    settings = settings_from_cache_context(cache_context)
+    context, hidden = SettingsService.world_context_from_payload(settings, WORLD_MODEL)
+    cut, world = _world_inputs(conn, snapshot_id, context, hidden)
+    return {'version': VERSION, 'snapshotId': snapshot_id, 'careerId': cut['career_id'],
+            'worldContext': {'cacheVersion': context, 'hideWomensFootball': hidden,
+                             'tracked': settings.get(VISIBILITY_CACHE_VERSION) == 1},
+            'world': world}
+
+
+def _fingerprints(conn, snapshot_id, settings):
+    context, hidden = SettingsService.world_context_from_payload(settings, WORLD_MODEL)
+    cut, world_result = _world_inputs(conn, snapshot_id, context, hidden)
+    if cut['import_sequence'] is None:
+        raise ValueError('Input fingerprints require an existing ordered snapshot')
+    world = world_result['components']
+    fixture_columns = 'f.id,f.fixture_key,f.competition_object_id,f.home_team_ea_id,f.away_team_ea_id'
 
     season = _season_snapshots(conn, snapshot_id)
     season_ids = [row['id'] for row in season]

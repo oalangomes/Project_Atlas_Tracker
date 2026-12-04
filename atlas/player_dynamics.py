@@ -697,10 +697,12 @@ class PlayerDynamicsService:
             parent = previous_dynamic_snapshot(conn, snapshot)
             if (int(parent['id']) if parent else None) != previous_id:
                 raise _GenerationInputsChanged('The canonical predecessor changed')
+            generation_context = None
             if requested is None:
+                generation_context = self.world.cache_context()
                 world = conn.execute('SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?',
                                      (snapshot_id,)).fetchone()
-                if world is None or world['model_version'] != self.world.cache_context()[0]:
+                if world is None or world['model_version'] != generation_context[0]:
                     raise _GenerationInputsChanged('World inputs changed')
             identities = self._academy_identities(conn, snapshot)
             existing = conn.execute(
@@ -728,6 +730,16 @@ class PlayerDynamicsService:
                 if (previous_ready != previous_players or
                         self._pending_identity_estimates(conn, previous_id, previous_identities)):
                     raise _GenerationInputsChanged('Predecessor needs generation')
+
+            from .derived_receipts import receipt_storage_available, persist_generation_receipt, invalidate_generation_receipts
+            from .derived_inputs import derived_input_fingerprints
+            from .derived_state import dependent_dynamic_cuts
+            receipt_inputs = None
+            if targets is None and receipt_storage_available(conn):
+                receipt_inputs = derived_input_fingerprints(conn, snapshot_id, cache_context=generation_context)
+            elif targets is not None:
+                # A partial repair never certifies the untouched remainder or descendants.
+                invalidate_generation_receipts(conn, dependent_dynamic_cuts(conn, [snapshot_id]), kind='dynamics')
 
             players = [dict(row) for row in conn.execute("SELECT * FROM player_states WHERE snapshot_id=?", (snapshot_id,)).fetchall()]
             rosters = {int(row["player_ea_id"]): dict(row) for row in conn.execute("SELECT * FROM roster_states WHERE snapshot_id=?", (snapshot_id,)).fetchall()}
@@ -1094,6 +1106,9 @@ class PlayerDynamicsService:
                      round(confidence, 3), json.dumps(stored_stats, ensure_ascii=False), json.dumps(breakdown, ensure_ascii=False),
                      MODEL_ID, now, now),
                 )
+
+            if receipt_inputs is not None:
+                persist_generation_receipt(conn, snapshot_id, 'dynamics', receipt_inputs)
 
     def analyze(self, snapshot_id: int, player_id: int) -> dict[str, Any]:
         return self.analyze_many(snapshot_id, (player_id,))[player_id]
