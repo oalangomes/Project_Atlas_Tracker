@@ -1276,7 +1276,7 @@ serviços existentes, sem execução de IA, novo cache ou alteração de fórmul
 | Derivado/consumidor | Entradas relevantes para elegibilidade/reuso | Situação |
 | --- | --- | --- |
 | Mundo v6 | Snapshot/carreira, temporada e data, equipes/jogadores/elencos, tabelas e estatísticas importadas, catálogo de competições, nomes, visibilidade e seed/modelo. | Legado aceito por `model_version`; o recorte abaixo acrescenta visibilidade após transição conhecida. Continua sem fingerprint completo das entradas. |
-| Dinâmica v13 | Fatos do snapshot, mundo, escalação/lesões, capacidades de desenvolvimento, evidência MatchStats elegível por carreira/temporada/corte, identidade e estado anterior da temporada canônica; seed v3. | A invalidação de MatchStats deste recorte complementa a verificação de contagem/modelo e identidade já existente. Não autoriza reusar outra observação só porque seus atributos coincidem. |
+| Dinâmica v13 | Fatos do snapshot, mundo, escalação/lesões, capacidades neutras de desenvolvimento (50, sem produtor editável atual), evidência MatchStats elegível por carreira/temporada/corte, identidade e estado anterior da temporada canônica; seed v3. | A invalidação de MatchStats deste recorte complementa a verificação de contagem/modelo e identidade já existente. Não autoriza reusar outra observação só porque seus atributos coincidem. |
 | Finanças do perfil/Elenco | Dinâmica, contrato, contexto do clube/liga, configuração de referência e overrides. | Continuam usando os serviços existentes; o perfil/Elenco garante os derivados necessários. |
 | Finanças da Comparação | Dinâmica já persistida no corte selecionado, contrato e contexto desse corte. | Leitura continua sem geração: se a dinâmica foi invalidada, a estimativa dependente fica ausente até a geração normal, em vez de usar o valor antigo. Salário observado continua separado. |
 | Comissão | Fatos e regras próprios, versão/idioma/modo e elegibilidade do cache. | IA-01 e seu contrato continuam válidos; este corte não apaga nem gera relatórios. |
@@ -1502,3 +1502,68 @@ Na candidata isolada passaram **533 testes Windows** e **527 Linux com seis skip
 esperados**. A matriz gerada está consistente com o catálogo. O frontend não
 mudou e sua bateria não foi repetida; arquivos de CI/launcher de outros trabalhos
 permanecem fora desta entrega.
+
+## PERF-04 — nomes de clubes como entrada do mundo · 04/12/2026
+
+O mapa de outras entradas confirmou que `tracker_context.development_capabilities`
+atualmente devolve **50** para as oito capacidades, sem consulta ou caminho de
+gravação. Não há configuração de staff a invalidar nesse helper e ele não foi
+alterado. Essa constatação evita tratar um contexto neutro como sistema de gestão
+existente ou inventar uma falha de invalidação.
+
+Já `team_name_overrides` é uma entrada mutável real do mundo: o desempate atual
+ordena por pontos, saldo, gols e nome personalizado. Numa reprodução com banco
+temporário e serviços reais, dois clubes estavam empatados em pontos/saldo/gols.
+Renomear o primeiro para `ZZZ renamed` deixava a posição antiga no cache, enquanto
+regenerar a tabela invertia a ordem. O overlay de nomes podia mostrar o nome novo
+junto da classificação antiga. A regra de desempate existente foi preservada;
+não se alterou fórmula, seed, gols ou pontos para corrigir o cache.
+
+`ClubNameService.save/delete` agora invalida dentro da mesma transação da edição.
+O seletor somente leitura `club_world_cuts` identifica os cortes da carreira em
+que aquele clube aparece em `atlas_league_simulations`. `invalidate_club_world`
+remove os marcadores de execução desses cortes e reutiliza a invalidação temporal
+da dinâmica para seus dependentes. O mundo é refeito sob demanda pelo caminho
+existente, e a Comparação não usa a dinâmica removida nem dispara geração.
+
+O alcance por presença da equipe é necessário: clubes de competições cobertas
+pela simulação mais profunda, ou excluídos pela visibilidade atual, podem não ter
+linhas no mundo Atlas. Renomeá-los conserva os derivados existentes desses cortes.
+Quando uma nova geração os inclui, ela já lê o nome vigente. Notas, salvamento do
+mesmo nome normalizado e remoção de override inexistente também conservam o cache.
+Mudar ou remover um nome efetivo invalida inclusive cortes históricos que o usam,
+pois o override é definido por carreira, não por data. Outra carreira com o mesmo
+ID EA e outra base permanecem isoladas.
+
+Sete regressões reutilizam as fixtures de mundo/visibilidade e administração de
+clubes: tabela atualizada com os mesmos resultados numéricos, remoção e retorno
+ao nome original, nota/idempotência, rollback após remoção parcial de marcadores,
+finanças sem geração, clube ausente do mundo e posterior inclusão, e isolamento
+de carreira/workspace. Os estados importados ficam iguais. Não há esquema novo,
+flag ou mudança no contrato de resposta; catálogo e matriz registram o evento.
+
+Na cópia consistente de 22,27 GB não havia overrides reais de nome. Foram feitas
+**sondagens somente leitura do seletor**, sem criar um override: carreira 1/clube
+1929 retornou zero cortes com linha mundial; clube 3 retornou 124. Isso descreve
+presença de linhas, não validade do modelo ou dos marcadores desses cortes.
+Medianas de três leituras após aquecimento: **3,577 ms / 0,378 ms**, respectivamente;
+não medem edição, invalidação, geração ou HTTP. Arquivo principal e hash integral
+dos 1.695 relatórios da Comissão permaneceram iguais. Artefatos privados:
+`artifacts/perf04-alias-2026-12-04/baseline-reproduction.json` e
+`scope-readonly-results.json`. Nenhum clube real foi renomeado ou modelo gerado.
+
+```powershell
+python -m unittest tests.test_club_name_derivatives tests.test_club_name_administration -v
+python scripts/generate_indicator_catalog.py --check
+```
+
+PERF-04 continua aberto para outras entradas, metadados compartilhados de fixtures
+e auditoria de derivados legados sem assinatura. Este recorte cobre **novas
+edições de nomes**; não certifica nem repara retroativamente caches antigos.
+Uma alteração com muitos cortes dependentes pode exigir bastante geração; esse
+custo em escala não foi medido. O frontend não foi alterado; este recorte não
+teve nova validação de navegador.
+
+Na candidata isolada passaram **540 testes Windows** e **534 Linux com seis skips
+esperados**. A matriz gerada está consistente com o catálogo; os logs e a
+conferência de preservação ficam em `artifacts/perf04-alias-2026-12-04/`.

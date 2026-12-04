@@ -70,3 +70,25 @@ def invalidate_player_dynamics(conn: sqlite3.Connection, snapshot_ids: Iterable[
         (json.dumps(affected),),
     )
     return cursor.rowcount
+
+
+def club_world_cuts(conn: sqlite3.Connection, career_id: int, team_id: int) -> list[int]:
+    """Read the scope of an alias dependency without generating or changing data."""
+    return [int(row[0]) for row in conn.execute(
+        'SELECT s.id FROM snapshots s WHERE s.career_id=? AND EXISTS ('
+        'SELECT 1 FROM atlas_league_simulations w WHERE w.snapshot_id=s.id AND w.team_ea_id=?) '
+        'ORDER BY s.import_sequence,s.id',
+        (career_id, team_id),
+    )]
+
+
+def invalidate_club_world(conn: sqlite3.Connection, career_id: int, team_id: int) -> None:
+    """A club alias changed; invalidate only cuts that cached that world input."""
+    cuts = club_world_cuts(conn, career_id, team_id)
+    if not cuts:
+        return
+    conn.execute(
+        'DELETE FROM atlas_world_simulation_runs WHERE snapshot_id IN (SELECT value FROM json_each(?))',
+        (json.dumps(cuts),),
+    )
+    invalidate_player_dynamics(conn, cuts)

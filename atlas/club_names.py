@@ -4,6 +4,7 @@ from typing import Any
 
 from .finance_core import utc_now
 from .server_utils import as_int
+from .derived_state import invalidate_club_world
 
 
 NAME_PAIRS = (
@@ -100,17 +101,27 @@ class ClubNameService:
                 (career_id, team_id),
             ).fetchone():
                 raise ValueError("Club not found.")
+            previous = conn.execute(
+                'SELECT display_name FROM team_name_overrides WHERE career_id=? AND ea_team_id=?',
+                (career_id, team_id),
+            ).fetchone()
             conn.execute(
                 "INSERT INTO team_name_overrides(career_id,ea_team_id,display_name,note,created_at,updated_at) "
                 "VALUES(?,?,?,?,?,?) ON CONFLICT(career_id,ea_team_id) DO UPDATE SET "
                 "display_name=excluded.display_name,note=excluded.note,updated_at=excluded.updated_at",
                 (career_id, team_id, display_name, note, now, now),
             )
+            if previous is None or previous['display_name'] != display_name:
+                # Aliases are a current input to the world's alphabetical tie
+                # break, including historical cuts. Notes do not affect it.
+                invalidate_club_world(conn, career_id, team_id)
         return {"ok": True, "eaTeamId": team_id, "displayName": display_name, "applied": True}
 
     def delete(self, career_id: int, team_id: int) -> dict[str, Any]:
         with self.database.transaction() as conn:
-            conn.execute("DELETE FROM team_name_overrides WHERE career_id=? AND ea_team_id=?", (career_id, team_id))
+            deleted = conn.execute("DELETE FROM team_name_overrides WHERE career_id=? AND ea_team_id=?", (career_id, team_id))
+            if deleted.rowcount:
+                invalidate_club_world(conn, career_id, team_id)
         return {"ok": True, "eaTeamId": team_id}
 
     def apply_payload(self, payload: Any, career_id: int | None) -> Any:
