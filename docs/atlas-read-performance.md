@@ -2431,6 +2431,10 @@ precisariam ser substituídas e quais caches posteriores seriam invalidados ante
 de implementar uma aplicação recuperável. Não executa geração, backup, migração
 ou restauração e não acrescenta trabalho aos leitores normais da aplicação.
 
+A aplicação e a reversão explícitas foram acrescentadas depois desta prévia,
+no [recorte operacional abaixo](#perf-04--recuperação-transacional-e-reversão-dos-derivados--04122026).
+A opção do auditor continua somente leitura.
+
 ```powershell
 python -B scripts/audit_derived_states.py `
   --database C:/copia-isolada/atlas_tracker.sqlite3 `
@@ -2529,6 +2533,154 @@ esses tempos não medem geração, restauração ou navegação HTTP.
 Onze regressões cobrem legado sem tabela, cadeia verificada, prova ausente em
 uma família/ancestral, reuso dos hashes, temporadas/índices, outra carreira,
 coincidência com a invalidação real, ausência de jogadores, configuração
-explícita, transação e CLI. A aplicação transacional, backup/restauração dos
-derivados substituídos e ensaio de recuperação real permanecem pendentes em
-PERF-04; OPS-02 continua com seu gate próprio de restauração completa em escala.
+explícita, transação e CLI. Este ensaio da prévia não recuperou os derivados.
+A aplicação e seu ensaio estão registrados a seguir; OPS-02 continua com seu
+gate próprio de restauração completa em escala.
+
+## PERF-04 — recuperação transacional e reversão dos derivados — 04/12/2026
+
+`scripts/recover_derived_states.py` implementa a aplicação **offline e explícita**
+da prévia existente. Sem `--apply`, apenas confere o plano ou a possibilidade de
+reversão. O operador deve parar o Atlas antes de aplicar qualquer operação ao
+banco da instalação; o comando não encerra processos nem descobre preferências.
+Os ensaios deste recorte usam exclusivamente o prefixo isolado.
+
+### Uso e fronteiras
+
+Primeiro, produzir/revisar `--recovery-plan` no auditor. A aplicação exige a
+assinatura `planSha256` dessa prévia, a mesma carreira/corte/configuração e um
+**novo** arquivo SQLite de reversão. O executor reconfere o plano depois de
+adquirir `BEGIN IMMEDIATE`; se o escopo mudar, aborta antes do backup. Se a cadeia
+já estiver verificada, não gera nem cria arquivo.
+
+```powershell
+python -B scripts/recover_derived_states.py `
+  --database C:/copia-isolada/atlas_tracker.sqlite3 `
+  --career-id 1 --snapshot-id 4 `
+  --settings C:/copia-isolada/global_settings.json `
+  --archive C:/copia-isolada/undo.sqlite3 `
+  --expected-plan-sha256 HASH_DA_PREVIA --apply
+```
+
+Para conferir a reversão, usar o mesmo comando base com `--restore --archive`,
+sem `--expected-plan-sha256` e sem `--apply`. A resposta `restore_ready` significa
+que as pré-condições atuais coincidem. Acrescentar `--apply` efetua a reversão;
+uma conferência anterior não dispensa a nova checagem dentro da transação.
+
+O arquivo de reversão não pode existir previamente, nem ocupar o nome do banco
+ou de seus journals, mesmo quando ainda ausentes. A aplicação/reversão usam um
+gate conservador de capacidade baseado no tamanho lógico SQLite e na margem do
+reset existente: três tamanhos de banco mais `max(1 GiB, tamanho/10)` quando
+ambos estão no mesmo volume. Em volumes diferentes, reserva dois tamanhos mais
+margem no volume de trabalho e um mais margem no de arquivo. É uma estimativa
+operacional; não mede expansão dos modelos nem comprova restauração em escala.
+
+### Transação, arquivo de reversão e preservação
+
+O adaptador `atlas.repair_database.RepairDatabase`, extraído do reparo de
+identidades, mantém as leituras/gerações recursivas na mesma conexão. O executor
+reutiliza `PlayerDynamicsService`, seu mundo e as regras de invalidação, com
+preferências explícitas em memória. Não há gerador alternativo, mudança de
+fórmula ou leitura/migração das preferências globais.
+
+Dentro de uma única transação:
+
+1. Reconferir a prévia/capacidade. Em banco legado, executar apenas o DDL
+   compartilhado de `derived_generation_receipts`, sem inicializar/migrar o
+   restante do banco. Uma falha posterior desfaz também essa criação.
+2. Gravar o arquivo de reversão com todas as colunas/linhas do escopo das quatro
+   tabelas dos modelos e dos comprovantes. O envelope SQLite não executa DDL do
+   banco de origem nem converte afinidades; lê e grava em lotes. Reabrir, conferir
+   integridade e comparar contagens/hashes antes de remover qualquer derivado.
+3. Instalar guardas por tabela/corte/família/carreira e um authorizer que recusa
+   escrita nas fontes, DDL, pragmas de alteração e commit/rollback dos geradores.
+   Somente a transação externa pode publicar o conjunto. Escopo vazio também
+   recusa gravação; `UPDATE` verifica a linha antiga e a nova.
+4. Invalidar o sufixo planejado e gerar somente os pré-requisitos necessários,
+   do mais antigo ao destino. Conferir os comprovantes de toda essa cadeia;
+   qualquer falha faz rollback de todos os cortes.
+5. Gravar no arquivo as condições posteriores: hashes exatos das linhas
+   derivadas, metadados da carreira/snapshots e assinaturas atuais dos inputs.
+   Estas últimas cobrem também cada corte posterior com dados removidos,
+   impedindo restaurar um cache antigo sobre uma fonte posteriormente alterada.
+6. Confirmar o banco e marcar o arquivo como `committed`. As condições
+   `ready_to_commit` já são duráveis antes do commit: se só a marca final falhar,
+   a reversão ainda exige coincidência integral do estado posterior. Um arquivo
+   apenas `prepared` não serve para uma reversão automática.
+
+A restauração exige o mesmo caminho de banco, carreira, corte, preferências,
+schema, estado posterior e dependências. Arquivo inconsistente, derivado/fonte
+alterado, novo snapshot da carreira ou repetição de uma reversão são recusados.
+O arquivo é aberto somente leitura e mantido no mesmo snapshot durante a
+checagem/restauração. Somente os derivados planejados são substituídos. O
+executor compara todas as linhas restauradas ao arquivo e confere referências
+antes de confirmar; falha intermediária desfaz também as tabelas já inseridas.
+
+Os IDs e os timestamps originais das linhas voltam exatamente. O contador
+global `sqlite_sequence` permanece monotônico; não é reduzido para um valor
+antigo que poderia interferir em trabalho posterior. Se o banco original não
+tinha a tabela auxiliar de comprovantes, ela permanece após a reversão; seus
+registros próprios são removidos, preservando eventuais registros de outros
+cortes. Logo, o aceite é igualdade lógica das linhas, não igualdade física do
+arquivo/rowids implícitos ou restauração integral do schema anterior.
+
+O arquivo contém dados privados do modelo e deve ser preservado como artefato
+local confiável. Ele não substitui o backup completo da instalação. A CLI não
+oferece execução em segundo plano, atualização de toda a instalação ou adoção de
+BLOB. Outras carreiras e tabelas editoriais não são regravadas. Conferir inputs
+de cortes posteriores pode ser caro; esse trabalho continua restrito à operação
+offline, sem entrar na navegação normal.
+
+### Ensaio de recuperação e reversão real
+
+Foi preparado um único prefixo de **690.339.840 B**, reaproveitando a cópia de
+fatos de 231,6 MB e os derivados reais dos cortes 1–4 da cópia anterior de
+22.259.601.408 B. IDs externos e hashes dos quatro snapshots coincidiram antes
+da cópia. Não se alterou um rótulo de versão para simular legado: os **85.376
+registros v12** vieram efetivamente daquele banco, acompanhados de 2.784 linhas
+mundiais de liga e 71.434 de jogadores; não havia marcadores nesses cortes.
+
+A aplicação preservou **159.594 linhas** no arquivo de reversão SQLite de
+**451.153.920 B**. Regerou os quatro cortes com **oito comprovantes/nós
+verificados**. As **151.082 linhas** dos modelos novos coincidiram integralmente
+com o prefixo v13/v6 já validado, comparando campos lógicos sem ID interno e
+timestamps de geração. Todos os demais registros do prefixo foram preservados.
+
+Depois da conferência `restore_ready`, a reversão foi **efetivamente aplicada**:
+todos os campos/IDs/timestamps originais das linhas voltaram aos hashes
+anteriores, a dinâmica voltou a v12 e a tabela auxiliar ficou vazia. Integridade
+SQLite e referências passaram. O arquivo ficou com 690.507.776 B devido à
+persistência da tabela auxiliar/alocação, sem tentativa de compactação ou reset
+do contador global; isso não foi apresentado como igualdade física do banco.
+
+Tempos únicos observados: aplicação **146,180 s**, conferência da reversão
+**16,545 s**, reversão **70,934 s**. Incluem arquivo, hashing e guardas, com cache
+e concorrência das suítes sem controle. Não são estimativas para os 126 cortes
+nem comparação causal com a geração normal. As duas cópias de origem, suas
+configurações, marcadores e **1.695 relatórios** conservaram tamanho/mtime e
+hashes dos registros conferidos. Nenhuma instância do Atlas foi reiniciada.
+
+No acervo completo de 22,27 GB, foi executado apenas o preflight **somente
+leitura**: **69.038.717.747 B necessários versus 20.561.645.568 B livres**. Nenhum
+writer, novo backup ou geração foi iniciado nesse banco. Recuperação em escala
+continua condicionada à capacidade e ao ensaio correspondente; não confundir
+o arquivo parcial validado com o aceite de restauração completa de OPS-02.
+
+Dezesseis regressões novas exercitam recuperação/reversão real na fixture,
+legado sem tabela, no-op, falha de arquivo/geração/restauração, capacidade,
+colisões de caminhos, fonte alterada em descendente invalidado, outra carreira,
+arquivo corrompido, commit indevido, DDL/pragmas, escopo vazio e perda da marca
+final após commit. A CLI foi executada em prévia, aplicação, conferência da
+reversão, reversão aplicada e recusa da repetição. A candidata final passou
+**673 testes Windows** e **667 Linux com seis skips**; catálogo/matriz continuam
+consistentes. O refactor prévio (`232147a`) passou 657 Windows e 651 Linux com
+seis skips; seu teste de catálogo agora confere o schema realmente executado
+em SQLite temporário, em vez de presumir um único arquivo de DDL.
+
+Artefatos privados em `artifacts/perf04-recovery-execution-2026-12-04/`: receita de
+preparo do prefixo real, candidata, plano, arquivo de reversão, hashes antes,
+resultado de recuperação/reversão, preservação e logs Windows/Linux. O ensaio
+terminou com o prefixo restaurado, preservando o arquivo de reversão e sem
+publicar dados. PERF-04 mantém abrangência das demais entradas/fallbacks e custo
+da conferência automática; a prioridade independente volta ao agregado legado
+de Análise de PERF-03, sem criar cache antes de comprovar suas dependências.
