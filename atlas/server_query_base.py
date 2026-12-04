@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
+from .fixture_identity import observed_fixture_metadata
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
     competition_format_info, contract_role_label, fixture_group_value, parse_fc_date,
@@ -209,7 +210,7 @@ class QueryBaseMixin:
             args.extend([team_id, team_id])
         rows = conn.execute(
             f"""SELECT fo.*,f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,
-                       f.competition_object_id,f.static_competition_id,f.stadium_ea_id
+                       f.competition_object_id
                 FROM current_fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
                 WHERE {' AND '.join(clauses)}
                 ORDER BY fo.date,fo.time,fo.fixture_key""",
@@ -219,6 +220,8 @@ class QueryBaseMixin:
         for row in rows:
             item = dict(row)
             raw = parse_raw(item.get("raw_json"))
+            raw = raw if isinstance(raw, dict) else {}
+            item.update(observed_fixture_metadata(raw))
             item["raw"] = raw
             item["match_group_id"] = as_int(raw.get("match_group_id"))
             result.append(item)

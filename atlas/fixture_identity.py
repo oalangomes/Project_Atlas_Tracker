@@ -1,4 +1,4 @@
-"""Audit fixture identity encoded by the Snapshot exporter, without repairing data."""
+"""Fixture identity checks and observation-scoped metadata, without data repairs."""
 from __future__ import annotations
 
 from collections import Counter, defaultdict
@@ -89,6 +89,17 @@ def check_fixture_identity(key: Any, values: Mapping) -> tuple[dict | None, list
     observation, including when the key contains unresolved team slots.
     """
     return _check_components(_key_components(key), values)
+
+
+def observed_fixture_metadata(raw: Any) -> dict[str, int | None]:
+    """Read only the selected observation; shared upserts can contain later values.
+
+    Neither missing fields nor malformed legacy payloads certify a shared value.
+    Keep absence explicit and preserve the presentation's separate club fallback.
+    """
+    values = raw if isinstance(raw, Mapping) else {}
+    return {'static_competition_id': _number(values.get('competition_id')),
+            'stadium_ea_id': _number(values.get('stadium_id'))}
 
 
 def audit_fixture_identity(conn: sqlite3.Connection, career_id: int | None = None) -> dict:

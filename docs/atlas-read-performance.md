@@ -1718,3 +1718,61 @@ esperados**. A matriz gerada confere com o catálogo. Logs das duas plataformas,
 manifesto da candidata e hashes de preservação estão na pasta privada desse
 checkpoint. Apenas os oito arquivos do recorte entram no commit local; os demais
 trabalhos permanecem no workspace.
+
+## PERF-04 — metadados da partida no corte observado · 04/12/2026
+
+A competição estática e o estádio não fazem parte da chave de fixture. O estágio
+de importação continua mantendo os últimos valores não vazios desses campos em
+`fixtures`; essa linha compartilhada não certifica o valor de um corte anterior.
+Uma regressão com schema completo reproduziu que gravar estádio 60/competição 19
+na observação posterior fazia a lista e o detalhe anteriores exibirem esses IDs,
+apesar de seu payload imutável registrar estádio 50/competição 13. Uma coluna
+vazia também herdava o valor compartilhado de outro corte.
+
+`QueryBaseMixin._fixture_rows` e `MatchQueryMixin._match_detail` agora usam o helper
+`observed_fixture_metadata` para obter `competition_id` e `stadium_id` apenas do
+`raw_json` selecionado. As mesmas chaves públicas `static_competition_id` e
+`stadium_ea_id` são mantidas. A leitura não consulta o valor compartilhado nem
+outro snapshot para preencher ausências. A conversão integral exata reutiliza a
+regra de identidade, preservando IDs grandes e deixando frações, não finitos e
+valores fora do intervalo SQLite indisponíveis. Payload legado ausente, inválido
+ou sem objeto também não certifica metadados; o original permanece intacto.
+
+O cartão de estádio mantém a alternativa existente do clube mandante, com
+`stadiumSource=home_team_fallback`, quando não encontra um estádio observado.
+Essa alternativa não preenche `match.stadium_ea_id`. Placar do Hub, seletores de
+carreira/corte/competição/time, filtros e ordenação existentes são preservados.
+Não há migração, reparo retroativo, nova política de cache ou geração de modelos.
+
+```powershell
+python -m unittest tests.test_fixture_metadata_history tests.test_fixture_identity_ingestion tests.test_fixture_identity_audit tests.test_match_position_provenance tests.test_pre_match_history -v
+python scripts/generate_indicator_catalog.py --check
+```
+
+As cinco regressões novas cobrem observações posteriores e outra carreira com a
+mesma chave, ausências sem empréstimo de valores, payloads legados ruins, IDs
+exatos/indisponíveis, alternativa de estádio explicitada e placar do Hub. Conferem
+preservação de fonte/pacotes e ausência de geração. Os casos legados são inseridos
+diretamente em novas linhas sintéticas; não desativam as proteções de imutabilidade
+nem obrigam o importador atual a aceitar pacotes ruins.
+
+Na cópia real de **22.270.554.112 B**, foram comparadas **seis respostas HTTP 200
+integrais**: lista de Partidas e detalhe da fixture 10988, carreira 1, cortes
+**7/120/127**. Os payloads anteriores e posteriores são iguais. Essa fixture não
+tem export MatchStats; a conferência não certifica todos os detalhes capturados,
+estádios ou competições. Como o acervo auditado não fornece esses dois IDs,
+a mudança real de metadados foi reproduzida em dados sintéticos, não alegada no
+save real. Servidor temporário fechado; tamanho/mtime da origem e hash integral
+dos **1.695 relatórios da Comissão** preservados. Artefatos privados, respostas e
+script reproduzível em `artifacts/perf04-metadata-2026-12-04/`.
+
+Catálogo/matriz mantêm 483 definições, contrato v4. A correção cobre esses dois
+metadados nas listas que reutilizam `_fixture_rows` e no detalhe de Partida. Outros
+fallbacks de identidade/mídia, entradas dos modelos e caches legados continuam
+sujeitos à auditoria; não se conclui a atualidade dos derivados por coerência dos
+IDs. Frontend e navegador não foram alterados ou revalidados neste checkpoint.
+
+Na candidata isolada passaram **562 testes Windows** e **556 Linux com seis skips
+esperados**; matriz gerada consistente com o catálogo. Os hashes do código foram
+conferidos contra a candidata testada antes do commit seletivo. Logs, manifesto
+e conferência de preservação estão na mesma pasta privada do checkpoint.
