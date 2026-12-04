@@ -434,24 +434,19 @@ class AnalysisQueryMixin:
             filters.append("l.player_ea_id=?")
             args.append(player_id)
         rows = conn.execute(
-            f"""SELECT l.*,s.id source_snapshot_id,s.career_date,s.import_sequence,
-                      p.display_name,p.overall,p.primary_position,p.raw_json player_raw,
-                      parent.team_name parent_team_name,loan.team_name loan_team_name
+            f"""SELECT l.player_ea_id,l.parent_team_ea_id,l.loan_team_ea_id,
+                      l.loan_end_date,l.is_loan_to_buy,s.id source_snapshot_id,s.career_date
                FROM loan_states l JOIN snapshots s ON s.id=l.snapshot_id
-               LEFT JOIN player_states p ON p.snapshot_id=l.snapshot_id AND p.ea_player_id=l.player_ea_id
-               LEFT JOIN team_states parent ON parent.snapshot_id=l.snapshot_id AND parent.ea_team_id=l.parent_team_ea_id
-               LEFT JOIN team_states loan ON loan.snapshot_id=l.snapshot_id AND loan.ea_team_id=l.loan_team_ea_id
                WHERE {' AND '.join(filters)}
                ORDER BY s.import_sequence""",
             args,
-        ).fetchall()
+        )
         observed: dict[tuple[int, int, int], dict[str, Any]] = {}
         for row in rows:
             item = dict(row)
             key = (int(item["player_ea_id"]), int(item["parent_team_ea_id"]), int(item["loan_team_ea_id"]))
             event = observed.get(key)
             if event is None:
-                raw = parse_raw(item.get("player_raw"))
                 event = {
                     "eventKey": f"loan:{season_index}:{key[0]}:{key[1]}:{key[2]}",
                     "date": item.get("career_date"),
@@ -460,14 +455,8 @@ class AnalysisQueryMixin:
                     "season_index": season_index,
                     "sourceSnapshotId": item.get("source_snapshot_id"),
                     "player_ea_id": key[0],
-                    "display_name": item.get("display_name") or f"Player {key[0]}",
-                    "overall": item.get("overall"),
-                    "primary_position": item.get("primary_position"),
-                    "primary_position_id": as_int(raw.get("primary_position_id")),
                     "parent_team_ea_id": key[1],
-                    "parent_team_name": item.get("parent_team_name") or f"Team {key[1]}",
                     "loan_team_ea_id": key[2],
-                    "loan_team_name": item.get("loan_team_name") or f"Team {key[2]}",
                     "loan_end_date": item.get("loan_end_date"),
                     "is_loan_to_buy": item.get("is_loan_to_buy"),
                     "fee": None,
@@ -480,6 +469,37 @@ class AnalysisQueryMixin:
                 event["last_observed_date"] = item.get("career_date")
                 if item.get("loan_end_date"):
                     event["loan_end_date"] = item.get("loan_end_date")
+        if observed:
+            # Only the first observation supplies identity and club metadata. Later
+            # observations update dates above; joining their large player JSON would
+            # repeatedly read data that the historical contract deliberately ignores.
+            first_observations = [[event["sourceSnapshotId"], *key] for key, event in observed.items()]
+            metadata = conn.execute(
+                """SELECT json_extract(first.value,'$[1]') player_ea_id,
+                          json_extract(first.value,'$[2]') parent_team_ea_id,
+                          json_extract(first.value,'$[3]') loan_team_ea_id,
+                          p.display_name,p.overall,p.primary_position,p.raw_json player_raw,
+                          parent.team_name parent_team_name,loan.team_name loan_team_name
+                   FROM json_each(?) first
+                   LEFT JOIN player_states p ON p.snapshot_id=json_extract(first.value,'$[0]')
+                     AND p.ea_player_id=json_extract(first.value,'$[1]')
+                   LEFT JOIN team_states parent ON parent.snapshot_id=json_extract(first.value,'$[0]')
+                     AND parent.ea_team_id=json_extract(first.value,'$[2]')
+                   LEFT JOIN team_states loan ON loan.snapshot_id=json_extract(first.value,'$[0]')
+                     AND loan.ea_team_id=json_extract(first.value,'$[3]')""",
+                (json.dumps(first_observations),),
+            )
+            for row in metadata:
+                key = (int(row["player_ea_id"]), int(row["parent_team_ea_id"]), int(row["loan_team_ea_id"]))
+                event = observed[key]
+                event.update({
+                    "display_name": row["display_name"] or f"Player {key[0]}",
+                    "overall": row["overall"],
+                    "primary_position": row["primary_position"],
+                    "primary_position_id": as_int(parse_raw(row["player_raw"]).get("primary_position_id")),
+                    "parent_team_name": row["parent_team_name"] or f"Team {key[1]}",
+                    "loan_team_name": row["loan_team_name"] or f"Team {key[2]}",
+                })
         events = list(observed.values())
         manual_loans = self._manual_transaction_events(conn, career_id, season_index, "loan") if include_manual else []
         for item in manual_loans:

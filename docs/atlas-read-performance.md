@@ -985,3 +985,94 @@ as projeções usadas pela interface não justificam retirar campos desse contra
 A próxima redução precisa isolar o custo restante e preservar a mesma paridade,
 sem ampliar cache antes de PERF-04. Este avanço conclui o recorte de partidas
 da Visão geral/comparação de temporadas; não declara toda a frente concluída.
+
+## PERF-03 — primeira observação dos empréstimos antes dos metadados · 03/12/2026
+
+O custo residual do agregado foi separado por componente na mesma cópia
+consistente de 22,26 GB. Essa calibração, com temporizadores ao redor dos
+métodos e paridade do JSON integral, levou 37,832 s: transferências globais
+16,797 s, empréstimos 16,146 s e comparação de temporadas 1,348 s. São tempos
+de uma execução instrumentada, não medianas HTTP nem tempos cumulativos que
+devam ser somados com seus filhos.
+
+No corte 120/sequência 119, empréstimos continham **204.907 observações**, mas
+somente **1.775 grupos** jogador/clube de origem/clube de destino. O leitor
+anterior buscava jogador, seu JSON e nomes dos clubes em todas as observações,
+embora a consolidação conservasse esses metadados somente na primeira.
+
+`_season_loan_events` agora percorre somente os campos usados na consolidação
+temporal. Depois consulta em lote os metadados nos snapshots das primeiras
+observações, via `json_each`, reutilizando as chaves e índices existentes.
+Não há consulta individual por grupo nem limite de parâmetros proporcional ao
+número de grupos. O cursor histórico é consumido sem materializar todas as
+linhas com JSON. Não foram criados índices, tabelas, migrações ou caches.
+
+O contrato continua usando a ordem de importação: primeira data/snapshot,
+nome, posição, overall, clubes e opção de compra vêm da primeira observação;
+a última data acompanha a última observação; o prazo conserva a última
+informação não vazia. Prazo anterior maior não prevalece sobre correção
+posterior menor. Metadados ausentes na primeira observação não são preenchidos
+pelo estado atual. Filtros de carreira, temporada, corte, clube e jogador,
+adição opcional do legado manual e ordenação final foram preservados.
+
+Na comparação direta somente leitura, alternando as versões na mesma
+transação, os **1.775 eventos completos** coincidiram. Três repetições por
+versão: anterior 4,478; 3,785; 3,910 s, nova 0,624; 0,611; 0,600 s.
+Medianas **3,910 → 0,611 s**, redução observada de 84,4% no leitor.
+Também coincidiram os eventos dos cortes inicial/final, filtros pelo clube
+Plymouth e pelo jogador 228225, outra carreira e outra temporada vazias.
+Os dois últimos casos não comprovam dados populados em outra carreira/temporada.
+
+Três regressões novas cobrem cronologia distinta da data e do ID, correção de
+prazo, vazio/ausência, metadados históricos ou ausentes, nomes posteriores,
+filtros, opção de compra, legado manual, ordenação e 1.100 grupos no lote.
+Passaram **464 testes Windows**, **458 Linux com seis skips esperados**,
+**66 frontend**, compilação Python, build TypeScript estrito/paridade e
+sintaxe JavaScript. A fonte e os arquivos de configuração de produção
+permanecem fora da bancada.
+
+Artefatos privados em `artifacts/perf03-aggregate-2026-12-03/`:
+`profile_analysis.py`, `method-calibration-before.json`,
+`compare_loan_reader.py`, `loan-reader-parity.json` e logs de testes.
+Tempos diretos, calibração instrumentada e HTTP completo têm métodos
+distintos; o ganho do leitor não substitui a medição da resposta agregada.
+
+### HTTP completo e conferência na interface
+
+Antes de reiniciar a instância com o leitor novo, repetiu-se a referência
+HTTP com o leitor anterior. Depois do reinício, as mesmas rotas foram
+consultadas sequencialmente, sem profiler. Banco, corte e configuração
+isolados são os mesmos; cache do sistema e carga externa não são controlados.
+Não misturar estas amostras com as medianas de etapas anteriores.
+
+| Resposta, carreira 1/corte 120/temporada 1 | Anterior, três amostras (s) | Nova, três amostras (s) | Mediana e redução observada |
+| --- | --- | --- | --- |
+| Empréstimos, `/api/snapshots/120/loans?season_index=1` | 4,408; 4,309; 4,232 | 1,171; 1,102; 1,138 | **4,309 → 1,138 s**, −73,6% |
+| Análise agregada, sem `view` | 34,857; 37,048; 29,578 | 21,652; 23,240; 23,729 | **34,857 → 23,240 s**, −33,3% |
+
+Foram conferidas **30 respostas HTTP completas**, 20 de Análise em seis
+formas e dez de Empréstimos nos cortes 7/120/127. Agregado, todas as temporadas,
+Visão geral, recordes, comparação de temporadas e desempenho mantiveram seus
+JSON canônicos integrais. Empréstimos conservou também mídia, identidades,
+resumos de origem/apresentação e ordenação. No corte 120, 1.536.440 bytes,
+SHA canônico `b89ece5d9d9676b3b8b57a32d9a90091783c951fe993f10aad23497b7a0f7a9e`.
+O agregado conservou 1.903.824 bytes e o SHA da etapa anterior. Os 1.709 eventos
+visíveis após os filtros existentes não são as 204.907 observações nem os
+1.775 grupos brutos do leitor; nenhum desses universos foi trocado pelo outro.
+
+No Chrome real, a cópia identificada como `PERF01 isolado`, carreira Plymouth,
+**29/03/2026 · #2** (corte 120), exibiu três entradas, cinco saídas e 1.709
+registros importados. Os cartões conservaram os jogadores e prazos, incluindo
+Wes Harding/Owen Dale/Alex Mitchell até 30/06/2026 e Tegan Finn/Seb Campbell
+até 01/07/2026. `All loans` abriu a tabela com os registros globais, datas e
+fontes. Foi conferência funcional via interface nativa; não se mediu DOM/frame
+nem se coletou console nessa visita. Nenhuma geração assistida, importação
+ou edição foi solicitada. A aba dedicada foi fechada e o servidor isolado
+encerrado com resposta 200 e processo concluído.
+
+Artefatos adicionais: `before-final-http.json`, `after-http.json`,
+`loans-{before,after}-http.json`, `loans-*-baseline.json`, `measure_loans.py`
+e `http-summary.json`, na pasta privada acima. **PERF-03 permanece aberto:**
+o agregado ainda leva 23,240 s de mediana neste ensaio. A calibração identifica
+transferências globais como próximo custo material; não justifica retirar
+movimentos do contrato nem criar cache antes do contrato de PERF-04.
