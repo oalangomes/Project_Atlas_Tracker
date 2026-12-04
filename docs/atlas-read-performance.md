@@ -1181,3 +1181,76 @@ A regressão integrada compara a consulta anterior com a nova em seis pesquisas,
 É uma amostra por versão/cenário, não mediana nem ensaio frio controlado. A primeira leitura foi muito mais lenta que as seguintes; cache do sistema e atividade da máquina não foram controlados. A comparação preserva nomes, posição, clube, GER, fonte e ordenação. Esse ensaio possui zero pontos manuais de evolução; a preservação e seleção dessas entradas pertence às regressões e à mudança de administração documentada em UX-03.
 
 Artefatos locais privados: `artifacts/ux03-profile-2026-12-03/benchmark_search.py` e `search-benchmark.json`. A ferramenta carrega a implementação anterior de `5a6d9e9` sem trocar o checkout, compara cada resultado integralmente e registra todos os tempos. Esta correção é uma dependência encontrada em UX-03 e não encerra o custo residual do agregado em PERF-03.
+
+
+## PERF-03 — cursor compacto dos vínculos globais · 04/12/2026
+
+A calibração direta da Análise completa, carreira 1/corte 120/temporada 1,
+localizou 4,763 s dos 8,026 s instrumentados em `_snapshot_transfer_events`.
+Esse tempo identifica o componente; não é a linha de base HTTP. As duas
+consultas cobertas pelos índices já existentes continuam associadas pelo
+`rowid` local, mas agora usam um cursor próprio com `row_factory=None`.
+São pares posicionais; construir uma `sqlite3.Row` para cada par não acrescenta
+informação. O cursor é fechado em `finally`, e a conexão conserva sua fábrica
+de linhas para os demais leitores. Não há novo índice, cache, escrita ou
+mudança dos guardas de identidade, empréstimos, lacunas e sequência.
+
+O protótipo, até a sequência de importação 120, percorreu 120 snapshots,
+2.563.124 observações e os mesmos 943
+candidatos, sem ler JSON para os vínculos. Em três repetições por forma, a
+mediana dos mapas passou de 3,869 para 2,898 s. Candidatos não são eventos
+públicos: os guardas e os filtros de apresentação continuam aplicados depois.
+
+### Leitor alternado e resposta HTTP integral
+
+Na cópia consistente já existente, as versões de `4c891b5` e da candidata
+foram alternadas na mesma transação somente leitura, carreira 1/temporada 1,
+sequência 119 (corte 120). Os 813 eventos completos
+coincidiram, incluindo ordenação, datas, identidade e fontes:
+
+| Medição do leitor global | Anterior, três amostras (s) | Candidata, três amostras (s) |
+| --- | --- | --- |
+| Tempo decorrido | 4,845; 4,929; 5,095 | 3,917; 3,569; 3,521 |
+| CPU do processo | 4,672; 4,844; 4,891 | 3,797; 3,484; 3,406 |
+
+Medianas: **4,929 → 3,569 s** de tempo decorrido (−27,6%) e **4,844 →
+3,484 s** de CPU (−28,1%). Os controles também preservaram 159 eventos no
+corte inicial, 819 no final e 16 do clube. O controle individual e os de
+carreira/temporada sem observações permaneceram vazios; as regressões
+populadas cobrem esses limites sem afirmar outra carreira real homologada.
+
+Foram **22 respostas HTTP completas em sete cenários**: agregado no corte
+120, todas as temporadas, cortes 7/127, Visão geral, Transferências e
+Empréstimos. Reinício entre versões, mesma cópia/porta 8877, sem profiler ou
+baterias de testes simultâneas às amostras. Toda resposta coincidiu com seu
+JSON canônico anterior. O agregado conserva **1.929.832 bytes HTTP**, com SHA
+canônico `f72e362a8e7fb2c82524bf01df6c06b3601435d487524e2858fbaaf7675ae7f2`.
+
+| HTTP, corte 120/temporada 1 | Anterior, três amostras (s) | Candidata, três amostras (s) |
+| --- | --- | --- |
+| Análise completa | 19,832; 22,714; 48,057 | 27,027; 21,010; 9,614 |
+| Transferências | 20,236; 14,226; 14,653 | 4,445; 4,844; 4,168 |
+
+O cache do sistema e a atividade da máquina não foram controlados. A dispersão
+é material, inclusive entre rotas não alteradas: Empréstimos passou de 5,207
+para 1,383 s em amostras únicas. **Essas diferenças HTTP não isolam o ganho
+causal da alteração** e não substituem a calibração alternada do leitor nem
+uma futura medição estável de ponta a ponta. As três amostras de uma sessão
+interrompida anterior foram preservadas separadamente e não entram na tabela.
+
+A candidata isolada passou **487 testes Windows** e **481 Linux com seis
+skips esperados**. A regressão com schema completo também confere que a
+fábrica de linhas da conexão permanece intacta e que consultas nomeadas
+continuam funcionando após os mapas. Planos cobertos, identidade, empréstimos,
+nova importação e consulta de corte anterior continuam verificados. Sem
+alteração de frontend, nova visita de interface ou tempo DOM/frame alegado.
+A instância de medição foi encerrada; a base ativa não foi usada na bateria.
+Os 126 snapshots e as 1.695 entradas do cache da Comissão na cópia foram
+preservados, com o mesmo hash integral do cache; 564 arquivos fora do escopo
+também conservaram seus hashes durante a execução.
+
+Artefatos privados: `artifacts/perf03-remaining-2026-12-04/`, com protótipo,
+calibração por método, `event-reader-parity.json`, respostas/referências HTTP,
+`measurement-summary.json` e logs das duas baterias. **PERF-03 continua aberto**
+para latência total e abrangência além desse recorte. O próximo trabalho
+independente pode seguir em EXT-04, sem aguardar novos pares de DAD-02.

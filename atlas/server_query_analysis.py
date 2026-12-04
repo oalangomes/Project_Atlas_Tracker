@@ -213,12 +213,19 @@ class AnalysisQueryMixin:
             # cover one half plus rowid. Pair by rowid, never by cursor order:
             # reading both columns together visits the large raw-JSON table.
             # These rowids are local to this snapshot read and never persisted.
-            players_by_row = dict(conn.execute(
-                "SELECT rowid,ea_player_id FROM player_states WHERE snapshot_id=?", (snapshot_id,),
-            ))
-            return {players_by_row[row_id]: team_id for row_id, team_id in conn.execute(
-                "SELECT rowid,team_ea_id FROM player_states WHERE snapshot_id=?", (snapshot_id,),
-            )}
+            cursor = conn.cursor()
+            # These two-column scans only unpack tuples. Avoid constructing millions
+            # of sqlite3.Row objects, without changing the caller's row factory.
+            cursor.row_factory = None
+            try:
+                players_by_row = dict(cursor.execute(
+                    "SELECT rowid,ea_player_id FROM player_states WHERE snapshot_id=?", (snapshot_id,),
+                ))
+                return {players_by_row[row_id]: team_id for row_id, team_id in cursor.execute(
+                    "SELECT rowid,team_ea_id FROM player_states WHERE snapshot_id=?", (snapshot_id,),
+                )}
+            finally:
+                cursor.close()
 
         for before, after in zip(ordered, ordered[1:]):
             # Return only movements from SQLite. Most player rows have large

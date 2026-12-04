@@ -36,7 +36,10 @@ class SnapshotTransferEventsTests(unittest.TestCase):
                 statements = []
                 conn.set_trace_callback(statements.append)
                 query = AnalysisQueryMixin()
+                row_factory = conn.row_factory
                 actual = query._snapshot_transfer_events(conn,1,1,as_of_sequence=3)
+                self.assertIs(conn.row_factory,row_factory)
+                self.assertEqual(conn.execute('SELECT id FROM snapshots WHERE id=40').fetchone()['id'],40)
                 self.assertEqual([(event['fromSnapshotId'],event['toSnapshotId'],event['player_ea_id'],
                                    event['from_team_ea_id'],event['to_team_ea_id']) for event in actual],
                                  [(40,3,1,10,20),(40,3,2,0,30),(40,3,3,30,0),(3,20,1,20,30)])
