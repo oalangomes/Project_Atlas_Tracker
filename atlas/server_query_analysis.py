@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from datetime import date
 import re
 import unicodedata
 from typing import Any, Iterable
@@ -1324,54 +1325,79 @@ class AnalysisQueryMixin:
         for row in matches:
             managed_id = as_int(row.get("managed_team_ea_id"))
             home_id = as_int(row.get("home_team_ea_id"))
+            away_id = as_int(row.get("away_team_ea_id"))
             is_home = managed_id is not None and home_id == managed_id
-            scored = (as_int(row.get("home_score")) or 0) if is_home else (as_int(row.get("away_score")) or 0)
-            conceded = (as_int(row.get("away_score")) or 0) if is_home else (as_int(row.get("home_score")) or 0)
+            home_score, away_score = as_int(row.get("home_score")), as_int(row.get("away_score"))
+            eligible = (managed_id is not None and home_id is not None and away_id is not None
+                        and home_id != away_id and managed_id in (home_id,away_id)
+                        and (as_int(row.get("fixture_id")) or 0) > 0
+                        and home_score is not None and away_score is not None
+                        and home_score >= 0 and away_score >= 0)
+            scored = home_score if is_home else away_score
+            conceded = away_score if is_home else home_score
             opponent = row.get("away_team_name") if is_home else row.get("home_team_name")
-            enriched_matches.append({**row, "scored": scored, "conceded": conceded, "difference": scored-conceded, "opponent": opponent})
-        if enriched_matches:
+            enriched_matches.append({**row, "scored": scored, "conceded": conceded,
+                                     "difference": scored-conceded if eligible else None,
+                                     "score_eligible": eligible, "opponent": opponent})
+        scored_matches = [row for row in enriched_matches if row["score_eligible"]]
+        def has_date(row: dict[str, Any]) -> bool:
+            try:
+                date.fromisoformat(str(row.get("date") or ""))
+                return True
+            except ValueError:
+                return False
+        undated = sum(not has_date(row) for row in enriched_matches)
+        if scored_matches:
             def match_item(label: str, row: dict[str, Any], value: str) -> dict[str, Any]:
                 return {
                     "label": label, "value": value, "value_type": "text", "fixture_id": row.get("fixture_id"),
                     "opponent": row.get("opponent"), "date": row.get("date"),
                     "competition_name": row.get("competition_name"),
+                    "observation_snapshot_id": row.get("snapshot_id"),
                 }
-            wins = [row for row in enriched_matches if row["difference"] > 0]
-            defeats = [row for row in enriched_matches if row["difference"] < 0]
+            wins = [row for row in scored_matches if row["difference"] > 0]
+            defeats = [row for row in scored_matches if row["difference"] < 0]
             if wins:
                 row = max(wins, key=lambda item: (item["difference"], item["scored"]))
                 match_records.append(match_item("Biggest win", row, f"{row['scored']}:{row['conceded']}"))
             if defeats:
                 row = min(defeats, key=lambda item: (item["difference"], -item["conceded"]))
                 match_records.append(match_item("Biggest defeat", row, f"{row['scored']}:{row['conceded']}"))
-            row = max(enriched_matches, key=lambda item: (item["scored"] + item["conceded"], item["scored"]))
+            row = max(scored_matches, key=lambda item: (item["scored"] + item["conceded"], item["scored"]))
             match_records.append(match_item("Highest-scoring match", row, f"{row['scored']}:{row['conceded']}"))
 
-            def longest_streak(predicate: Any) -> tuple[int, dict[str, Any] | None, dict[str, Any] | None]:
+            def longest_streak(predicate: Any) -> list[dict[str, Any]]:
                 best = current = 0
-                best_start = best_end = current_start = None
-                for row in enriched_matches:
-                    if predicate(row):
+                best_start = current_start = 0
+                for index, row in enumerate(enriched_matches):
+                    # Keep unknown scores in the chronology as breaks. Removing
+                    # them would stitch two independently observed runs together.
+                    if row["score_eligible"] and predicate(row):
                         if current == 0:
-                            current_start = row
+                            current_start = index
                         current += 1
                         if current > best:
-                            best, best_start, best_end = current, current_start, row
+                            best, best_start = current, current_start
                     else:
                         current = 0
-                        current_start = None
-                return best, best_start, best_end
+                return enriched_matches[best_start:best_start+best]
             for label, predicate in (
                 ("Longest winning streak", lambda row: row["difference"] > 0),
                 ("Longest unbeaten streak", lambda row: row["difference"] >= 0),
                 ("Longest clean-sheet streak", lambda row: row["conceded"] == 0),
             ):
-                count, streak_start, streak_end = longest_streak(predicate)
-                if count:
+                # An undated game could fall anywhere inside a purported run.
+                # Do not assign a chronological record while that is unknown.
+                run = longest_streak(predicate) if not undated else []
+                if run:
                     streak_records.append({
-                        "label": label, "value": count,
-                        "start_date": streak_start.get("date") if streak_start else None,
-                        "end_date": streak_end.get("date") if streak_end else None,
+                        "label": label, "value": len(run),
+                        "start_date": run[0].get("date"), "end_date": run[-1].get("date"),
+                        "fixtures": [{"fixture_id": item["fixture_id"],
+                                      "observation_snapshot_id": item.get("snapshot_id"),
+                                      "date": item["date"], "opponent": item.get("opponent"),
+                                      "competition_name": item.get("competition_name"),
+                                      "score": f"{item['scored']}:{item['conceded']}"} for item in run],
                     })
 
         own_transfers = [item for item in transfers if item.get("direction") in {"Incoming", "Outgoing"}]
@@ -1402,8 +1428,15 @@ class AnalysisQueryMixin:
         ]
         if unknown_fees:
             notes.append(f"{unknown_fees} transfer(s) with unknown fees are excluded from expenses, income and balance.")
+        excluded_scores = len(matches) - len(scored_matches)
+        if excluded_scores:
+            notes.append(f"{excluded_scores} fixture(s) lack a verified score or managed-club link; they do not establish match records and interrupt streaks.")
+        if undated:
+            notes.append(f"{undated} fixture(s) have no recorded date; chronological streak records are unavailable.")
         return {
             "periodLabel": period_label,
+            "scoreCoverage": {"observedFixtures": len(matches), "eligibleScoreFixtures": len(scored_matches),
+                              "excludedFixtures": excluded_scores, "undatedFixtures": undated},
             "playerRecords": player_records,
             "positionRecords": position_records,
             "matchRecords": match_records,

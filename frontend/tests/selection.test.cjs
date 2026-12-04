@@ -188,6 +188,32 @@ function app() {
     return {page, requests, run, networkApi};
 }
 
+for (const [language,evidence,coverage] of [
+    ['pt-BR','Jogos da sequência','partidas com placar e vínculo verificáveis'],
+    ['en-GB','Streak matches','matches with verified scores and club links'],
+    ['es-ES','Partidos de la racha','partidos con marcador y vínculo verificables'],
+]) {
+    test(`FUT-04 record evidence retains each observed fixture and score coverage (${language})`,()=>{
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const catalog={periodLabel:'Season',scoreCoverage:{observedFixtures:4,eligibleScoreFixtures:3,excludedFixtures:1,undatedFixtures:0},
+            matchRecords:[{label:'Biggest win',fixture_id:8,observation_snapshot_id:20,opponent:'Rival',value:'4:0',value_type:'text'}],
+            streakRecords:[{label:'Longest winning streak',value:2,start_date:'2025-08-03',end_date:'2025-08-04',
+                fixtures:[{fixture_id:3,observation_snapshot_id:30,date:'2025-08-03',opponent:'<Rival>',score:'1:0',competition_name:'League'},
+                          {fixture_id:4,observation_snapshot_id:40,date:'2025-08-04',opponent:'Away',score:'2:0',competition_name:'Cup'}]}]};
+        const markup=run(`recordCatalog(${JSON.stringify(catalog)})`);
+        assert.ok(markup.includes(evidence));assert.ok(markup.includes(coverage));
+        assert.match(markup,/3 \/ 4/);
+        assert.match(markup,/data-match="8" data-observation-snapshot="20"/);
+        assert.match(markup,/data-match="3" data-observation-snapshot="30"/);
+        assert.match(markup,/data-match="4" data-observation-snapshot="40"/);
+        assert.match(markup,/&lt;Rival&gt; · 1:0/);
+        assert.match(markup,/<details data-history-detail="record-streak-0">/);
+        delete catalog.scoreCoverage;delete catalog.streakRecords[0].fixtures;
+        const legacy=run(`recordCatalog(${JSON.stringify(catalog)})`);
+        assert.doesNotMatch(legacy,/record-streak-0|undefined|NaN|0 \/ 0/);
+    });
+}
+
 for (const [language,boundary] of Object.entries({
     'pt-BR':'Histórico profissional capturado; não confirma a estreia absoluta nem partidas da base.',
     'en-GB':'Captured professional history; this does not confirm the absolute debut or academy matches.',

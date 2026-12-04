@@ -57,6 +57,10 @@ class AnalysisFixtureScopeTests(unittest.TestCase):
                     if view=='records':
                         win = next(row for row in data['records']['matchRecords'] if row['label']=='Biggest win')
                         self.assertEqual(win['fixture_id'],30 if snapshot in (4,12) else 10)
+                        self.assertIn(win['observation_snapshot_id'],(30,12))
+                        for streak in data['records']['streakRecords']:
+                            self.assertEqual(len(streak['fixtures']),streak['value'])
+                            self.assertTrue(all(fixture['fixture_id']!=40 for fixture in streak['fixtures']))
 
     def test_all_seasons_excludes_other_career_and_future_imports(self):
         current = self.api._analysis(1,8,1,view='overview')
