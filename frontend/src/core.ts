@@ -45,6 +45,7 @@ interface AtlasState {
     mediaStatus: string;
     mediaSources: JsonRecord[] | null;
     manualSeasonId: number | null;
+    manualClubNameId: number | null;
     manualTab: string;
     manualEditKind: string | null;
     manualEditId: number | null;
@@ -65,7 +66,7 @@ const state: AtlasState = {
     movementSeasonIndex: null,
     analysisSeasonIndex: null, recordsSeasonIndex: null, seasonReportTab: "temporal", analysisTab: "overview", clubTab: "overview", competitionListTab: "deeper",
     mediaType: "all", mediaStatus: "all", mediaSources: null,
-    manualSeasonId: null, manualTab: "competitions", manualEditKind: null, manualEditId: null, manualDraftCompetitionId: null, manualQuickEntry: false,
+    manualSeasonId: null, manualClubNameId: null, manualTab: "competitions", manualEditKind: null, manualEditId: null, manualDraftCompetitionId: null, manualQuickEntry: false,
     pendingLiveRender: false,
     llmProvider: "ollama",
 };

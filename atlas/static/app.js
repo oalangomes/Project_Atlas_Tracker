@@ -142,7 +142,7 @@ const state = {
     movementSeasonIndex: null,
     analysisSeasonIndex: null, recordsSeasonIndex: null, seasonReportTab: "temporal", analysisTab: "overview", clubTab: "overview", competitionListTab: "deeper",
     mediaType: "all", mediaStatus: "all", mediaSources: null,
-    manualSeasonId: null, manualTab: "competitions", manualEditKind: null, manualEditId: null, manualDraftCompetitionId: null, manualQuickEntry: false,
+    manualSeasonId: null, manualClubNameId: null, manualTab: "competitions", manualEditKind: null, manualEditId: null, manualDraftCompetitionId: null, manualQuickEntry: false,
     pendingLiveRender: false,
     llmProvider: "ollama",
 };
@@ -711,7 +711,7 @@ async function selectCareer(id) {
         careerId: id, snapshots: [], snapshotId: null, careerClock: null, history: [], historyIndex: -1,
         movementSeasonIndex: null,
         analysisSeasonIndex: null, recordsSeasonIndex: null,
-        manualSeasonId: null, manualEditKind: null, manualEditId: null,
+        manualSeasonId: null, manualClubNameId: null, manualEditKind: null, manualEditId: null,
         clubTab: "overview", competitionListTab: "deeper",
     });
     closeSearch();
@@ -3703,7 +3703,7 @@ async function renderClub(isCurrent) {
     const squad = `<section class="card"><header class="card-header"><h2>Squad</h2><span>${num(d.squad?.length)} players</span></header>${table([{ label: "#", cls: "center" }, { label: "Player" }, { label: "Age", cls: "center" }, { label: "Pos.", cls: "center" }, { label: "OVR", cls: "center" }, { label: "POT", cls: "center" }, { label: "Market value", cls: "num" }, { label: "Wage", cls: "num" }, { label: "Contract" }], (d.squad || []).map((p) => `<tr><td class="center">${num(p.jersey_number)}</td><td><div class="player-line">${playerPortrait(p.media, p.display_name, "table-portrait")}<div class="player-line-copy">${playerLink(p.ea_player_id, p.display_name)}</div></div></td><td class="center" data-sort="${p.age ?? 999}">${p.age == null ? "–" : num(p.age)}</td><td class="center" data-sort="${positionOrder(p.primary_position, p.raw?.primary_position_id || p.primary_position_id)}">${positionBadge(p.primary_position)}</td><td class="center">${overallBadge(p.overall)}</td><td class="center">${overallBadge(p.potential)}</td><td class="num" title="${financialHint(p.financial, "market")}">${money(p.market_value)}</td><td class="num" title="${financialHint(p.financial, "wage")}">${money(p.weekly_wage)}</td><td>${esc(p.contract_valid_until || "–")}</td></tr>`))}</section>`;
     const matches = `<section class="card"><header class="card-header"><h2>Matches</h2><span>${num(d.matches?.length)} in snapshot</span></header>${renderMatchRows((d.matches || []).slice().reverse())}</section>`;
     const leagueHistory = `<div class="grid two-col"><section class="card pad"><h3 class="card-title">Club development</h3>${lineChart(d.history || [], ["overall", "attack"])}</section><section class="card pad"><div class="card-title-row"><h3 class="card-title">League path</h3><span>${num((d.leagueHistory || []).length)} seasons</span></div>${leaguePositionChart(d.leagueHistory || [])}${(d.leagueHistory || []).length ? `<div class="compact-history-list league-season-results">${d.leagueHistory.map((h) => `<div><strong>${esc(h.season_label)}</strong><span>${esc(h.league_name)}</span><b>${esc(h.position_display || "–")}</b>${h.movement === "promotion" ? statusBadge("Promotion", "good") : h.movement === "relegation" ? statusBadge("Relegation", "bad") : h.movement === "same" ? statusBadge("same league") : statusBadge(h.movement === "first" ? "Start" : "unknown")}${statusBadge(h.source_label, h.source === "manual" ? "good" : "")}</div>`).join("")}</div>` : ""}</section></div>${clubLeagueTable(d.leagueTable || {}, Number(t.ea_team_id), aliases)}`;
-    const mediaAndName = `${(identity.kits?.length || identity.stadiums?.length || t.stadium_capacity) ? `<div class="grid two-col"><section class="card pad"><h3 class="card-title">Kits</h3><div class="kit-grid">${(identity.kits || []).map(kitCard).join("") || '<span class="muted">No kits found.</span>'}</div></section><section class="card pad"><h3 class="card-title">Stadium</h3>${identity.stadiums?.length ? identity.stadiums.map((item) => `<div class="stadium-block"><div class="card-title-row"><strong>${esc(item.name)}</strong>${statusBadge(item.stadiumTypeLabel || "Unknown type", item.stadiumType === "authentic" ? "good" : "blue")}</div><div class="stadium-facts"><span>Capacity <b>${t.stadium_capacity == null ? "–" : num(t.stadium_capacity)}</b></span><span>Stadium ID <b>${num(item.stadiumId)}</b></span></div><small>Capacity comes from the selected club snapshot.</small><div class="stadium-gallery">${item.variants?.length ? item.variants.map((v) => `<figure><img src="${esc(v.url)}" alt="${esc(item.name)}" loading="lazy"><figcaption>Variant ${esc(v.variant || "–")}</figcaption></figure>`).join("") : '<span class="muted">No stadium images imported yet.</span>'}</div></div>`).join("") : '<span class="muted">No stadium assigned.</span>'}</section></div>` : ""}<section class="card pad club-name-editor"><div class="card-title-row"><div><h3 class="card-title">Club name in Tracker</h3><span>Snapshot name: ${esc(t.team_name_original || clubNameOverride?.originalName || t.team_name)}</span></div>${clubNameOverride?.overridden ? statusBadge("Manually adjusted", "good") : statusBadge("Snapshot")}</div><form data-club-name-form class="manual-form"><input type="hidden" name="eaTeamId" value="${esc(String(t.ea_team_id))}"><div class="manual-form-grid"><label class="span-2"><span>Display club name</span><input name="displayName" required maxlength="120" value="${esc(displayName)}"></label><label class="span-2"><span>Note</span><input name="note" maxlength="300" value="${esc(clubNameOverride?.note || "")}" placeholder="e.g. licensed or modded name"></label></div><div class="manual-form-actions">${clubNameOverride?.overridden ? `<button type="button" class="button" data-club-name-reset="${esc(String(t.ea_team_id))}">Reset to snapshot name</button>` : ""}<button type="submit" class="button primary">Save club name</button></div></form></section>`;
+    const mediaAndName = `${(identity.kits?.length || identity.stadiums?.length || t.stadium_capacity) ? `<div class="grid two-col"><section class="card pad"><h3 class="card-title">Kits</h3><div class="kit-grid">${(identity.kits || []).map(kitCard).join("") || '<span class="muted">No kits found.</span>'}</div></section><section class="card pad"><h3 class="card-title">Stadium</h3>${identity.stadiums?.length ? identity.stadiums.map((item) => `<div class="stadium-block"><div class="card-title-row"><strong>${esc(item.name)}</strong>${statusBadge(item.stadiumTypeLabel || "Unknown type", item.stadiumType === "authentic" ? "good" : "blue")}</div><div class="stadium-facts"><span>Capacity <b>${t.stadium_capacity == null ? "–" : num(t.stadium_capacity)}</b></span><span>Stadium ID <b>${num(item.stadiumId)}</b></span></div><small>Capacity comes from the selected club snapshot.</small><div class="stadium-gallery">${item.variants?.length ? item.variants.map((v) => `<figure><img src="${esc(v.url)}" alt="${esc(item.name)}" loading="lazy"><figcaption>Variant ${esc(v.variant || "–")}</figcaption></figure>`).join("") : '<span class="muted">No stadium images imported yet.</span>'}</div></div>`).join("") : '<span class="muted">No stadium assigned.</span>'}</section></div>` : ""}<section class="card pad"><div class="card-title-row"><h3 class="card-title">Club name in Tracker</h3>${clubNameOverride?.overridden ? statusBadge("Manually adjusted", "good") : statusBadge("Snapshot")}</div><p>${esc(displayName)}</p><small>Snapshot name: ${esc(t.team_name_original || clubNameOverride?.originalName || t.team_name)}</small>${clubNameOverride?.note ? `<p>${esc(clubNameOverride.note)}</p>` : ""}</section>`;
     let body = "";
     if (activeTab === "overview")
         body = `<div class="grid metrics club-metrics">${metric("Squad", num(d.summary.squad_count), "players")}${metric("Avg. OVR", num(d.summary.average_overall, 1), "squad strength", "green")}${metric("Avg. POT", num(d.summary.average_potential, 1), "squad potential", "blue")}${metric("Squad value", money(t.club_worth), "club value")}${metric("Wages", money(d.summary.wage_total), "per week", "amber")}${metric("Stadium capacity", t.stadium_capacity == null ? "–" : num(t.stadium_capacity), stadium?.name || "snapshot value")}</div><div class="grid two-col">${scorer}${competitions}</div>`;
@@ -4585,6 +4585,9 @@ async function renderManualData(isCurrent) {
     const data = await api(`/api/careers/${state.careerId}/manual-data`);
     if (!isCurrent())
         return;
+    const clubNames = state.manualTab === "club-names" ? await api(`/api/careers/${state.careerId}/club-names`) : null;
+    if (!isCurrent())
+        return;
     if (!state.manualSeasonId || !data.seasons.some(s => Number(s.id) === Number(state.manualSeasonId)))
         state.manualSeasonId = data.seasons.length ? Number(data.seasons[0].id) : null;
     const season = data.seasons.find(s => Number(s.id) === Number(state.manualSeasonId));
@@ -4595,14 +4598,16 @@ async function renderManualData(isCurrent) {
     const totals = { seasons: data.seasons.length, competitions: data.competitions.length, stats: data.stats.length, transactions: data.transactions.length, leagueFinishes: data.leagueFinishes.length };
     const seasonEditing = state.manualEditKind === "season" ? data.seasons.find(s => Number(s.id) === Number(state.manualEditId)) : undefined;
     let main = "";
-    if (state.manualTab === "development")
+    if (state.manualTab === "club-names")
+        main = manualClubNamesSection(clubNames);
+    else if (state.manualTab === "development")
         main = manualDevelopmentEditor(data);
     else if (!season)
         main = manualSeasonForm(seasonEditing);
     else if (state.manualEditKind === "season")
         main = manualSeasonForm(state.manualEditId ? seasonEditing : undefined);
     else {
-        const tabs = [["competitions", "Competitions"], ["development", "Development"], ["league-finishes", "League finishes"], ["stats", "Player statistics"], ["transactions", "Transfers & loans"], ["changes", "Changes"]];
+        const tabs = [["competitions", "Competitions"], ["league-finishes", "League finishes"], ["stats", "Player statistics"], ["transactions", "Transfers & loans"], ["changes", "Changes"]];
         let section = manualCompetitionSection(data, season, competitions);
         if (state.manualTab === "league-finishes")
             section = manualLeagueFinishesSection(season, leagueFinishes);
@@ -4619,13 +4624,16 @@ async function renderManualData(isCurrent) {
           <div class="grid metrics manual-completeness">${metric("Competitions", num(competitions.length), "recorded")}${metric("Player", num(uniquePlayers), "with statistics", "green")}${metric("Statistic rows", num(stats.length), "player × competition", "blue")}${metric("Transfers / loans", `${transfers} / ${loans}`, "movements", "amber")}${metric("League finishes", num(leagueFinishes.length), "clubs")}</div>
           <div class="tabbar manual-tabs">${tabs.map(([key, label]) => `<button data-manual-tab="${key}" class="${state.manualTab === key ? "active" : ""}">${label}</button>`).join("")}</div>${section}`;
     }
-    content.innerHTML = `<div class="content-inner wide">${pageHead("Historical data", "Add old seasons manually without changing imported snapshots", `<button class="button" data-manual-tab="${state.manualTab === "development" ? "competitions" : "development"}">${state.manualTab === "development" ? "Historical seasons" : "Development"}</button><button class="button" data-manual-backup>Back up database</button><button class="button primary" data-manual-new="season">New season</button>`)}
+    content.innerHTML = `<div class="content-inner wide">${pageHead("Historical data", "Add old seasons manually without changing imported snapshots", `<button class="button" data-manual-backup>Back up database</button><button class="button primary" data-manual-new="season">New season</button>`)}
+      <div class="tabbar manual-tabs">${[["competitions", "Historical seasons"], ["development", "Development"], ["club-names", "Club names"]].map(([key, label]) => `<button data-manual-tab="${key}" class="${state.manualTab === key ? "active" : ""}">${label}</button>`).join("")}</div>
       <div class="manual-safety-note card"><strong>Separate data source</strong><span>All entries on this page are marked as manual. Snapshot data remains unchanged.</span><span>${data.backups.length ? `Latest backup: ${esc(data.backups[0].name)}` : "No backup available yet"}</span></div>
       <div class="grid metrics">${metric("Seasons", num(totals.seasons), "maintained manually", "green")}${metric("Competitions", num(totals.competitions), "leagues and cups", "blue")}${metric("Statistic rows", num(totals.stats), "player × competition")}${metric("Movements", num(totals.transactions), "transfers and loans", "amber")}${metric("League finishes", num(totals.leagueFinishes), "clubs")}</div>
-      ${state.manualTab === "development" ? `<main class="manual-main">${main}</main>` : `<div class="manual-layout"><aside class="card manual-season-list"><header class="card-header"><h2>Seasons</h2></header><div class="manual-season-buttons">${data.seasons.map(s => `<button data-manual-season="${s.id}" class="${Number(s.id) === Number(state.manualSeasonId) ? "active" : ""}"><strong>${esc(manualSeasonTitle(s))}</strong><span>${esc(s.managed_team_name || "Club unspecified")}</span><small>${num(s.competition_count)} Competitions · ${num(s.stat_count)} statistics · ${num(s.transaction_count)} movements · ${num(s.league_finish_count)} finishes</small></button>`).join("") || `<span class="muted">No historical season yet.</span>`}</div></aside><main class="manual-main">${main}</main></div>`}${manualDataLists(data)}</div>`;
+      ${["development", "club-names"].includes(state.manualTab) ? `<main class="manual-main">${main}</main>` : `<div class="manual-layout"><aside class="card manual-season-list"><header class="card-header"><h2>Seasons</h2></header><div class="manual-season-buttons">${data.seasons.map(s => `<button data-manual-season="${s.id}" class="${Number(s.id) === Number(state.manualSeasonId) ? "active" : ""}"><strong>${esc(manualSeasonTitle(s))}</strong><span>${esc(s.managed_team_name || "Club unspecified")}</span><small>${num(s.competition_count)} Competitions · ${num(s.stat_count)} statistics · ${num(s.transaction_count)} movements · ${num(s.league_finish_count)} finishes</small></button>`).join("") || `<span class="muted">No historical season yet.</span>`}</div></aside><main class="manual-main">${main}</main></div>`}${manualDataLists(data)}</div>`;
     bindManualData(data);
     if (state.manualTab === "development")
         bindManualDevelopmentEditor(data);
+    if (state.manualTab === "club-names")
+        bindManualClubNames();
 }
 function formPayload(form) {
     const payload = {};
@@ -4963,6 +4971,72 @@ function bindManualDevelopmentEditor(data) {
         }
     };
     bindManualKeyboard(form);
+}
+function manualClubNameEditor(item) {
+    return `<section class="card pad club-name-editor"><div class="card-title-row"><div><h3 class="card-title">Club name in Tracker</h3><span>Snapshot name: ${esc(item.originalName)}</span></div>${item.overridden ? statusBadge("Manually adjusted", "good") : statusBadge("Snapshot")}</div><form data-club-name-form class="manual-form"><input type="hidden" name="eaTeamId" value="${esc(String(item.eaTeamId))}"><div class="manual-form-grid"><label class="span-2"><span>Display club name</span><input name="displayName" required maxlength="120" value="${esc(item.displayName)}"></label><label class="span-2"><span>Note</span><input name="note" maxlength="300" value="${esc(item.note || "")}" placeholder="e.g. licensed or modded name"></label></div><div class="manual-form-actions">${item.overridden ? `<button type="button" class="button" data-club-name-reset="${esc(String(item.eaTeamId))}">Reset to snapshot name</button>` : ""}<button type="submit" class="button primary">Save club name</button></div></form></section>`;
+}
+function manualClubNamesSection(data) {
+    const items = data?.items || [];
+    if (!items.length)
+        return '<section class="card pad"><h3 class="card-title">Club names</h3><p>No observed clubs are available for this career.</p></section>';
+    const requested = state.manualClubNameId ?? Number(currentSnapshot()?.managed_team_ea_id);
+    const item = items.find((row) => Number(row.eaTeamId) === requested) || items[0];
+    state.manualClubNameId = Number(item.eaTeamId);
+    return `<section class="card pad"><h3 class="card-title">Club names</h3><p class="data-note">Display names apply across this career. Imported club names remain unchanged; this administration is independent of the selected snapshot.</p><label>Club<select data-manual-club-name>${items.map((row) => `<option value="${row.eaTeamId}" ${Number(row.eaTeamId) === state.manualClubNameId ? "selected" : ""}>${esc(row.displayName)} · EA ID ${num(row.eaTeamId)}</option>`).join("")}</select></label></section>${manualClubNameEditor(item)}`;
+}
+function bindManualClubNames() {
+    const careerId = state.careerId;
+    const select = $('[data-manual-club-name]', content);
+    if (select)
+        select.onchange = async () => { state.manualClubNameId = Number(select.value); await render(false); };
+    const refresh = async () => {
+        if (state.careerId !== careerId)
+            return;
+        const careers = await api('/api/careers');
+        if (state.careerId !== careerId)
+            return;
+        state.careers = careers;
+        await loadSnapshots(true);
+        if (state.careerId !== careerId)
+            return;
+        fillSelectors();
+        updateSystemUi();
+        await render(false);
+    };
+    const form = $('[data-club-name-form]', content);
+    if (form)
+        form.onsubmit = async (event) => {
+            event.preventDefault();
+            const fd = new FormData(form), teamId = Number(fd.get('eaTeamId')), displayName = String(fd.get('displayName') || '').trim();
+            try {
+                await api(`/api/careers/${careerId}/club-names/save`, { method: 'POST', body: JSON.stringify({ eaTeamId: teamId, displayName, note: fd.get('note') }) });
+                clearApiCache();
+                if (state.careerId === careerId) {
+                    applyClubAliasLocally(teamId, displayName);
+                    toast(`Club name applied: ${displayName}`);
+                }
+                await refresh();
+            }
+            catch (error) {
+                if (state.careerId === careerId)
+                    toast(error instanceof Error ? error.message : String(error));
+            }
+        };
+    $$('[data-club-name-reset]', content).forEach(button => button.onclick = async () => {
+        if (!confirm('Remove the custom club name?'))
+            return;
+        try {
+            await api(`/api/careers/${careerId}/club-names/delete`, { method: 'POST', body: JSON.stringify({ eaTeamId: Number(button.dataset.clubNameReset) }) });
+            clearApiCache();
+            if (state.careerId === careerId)
+                toast('Snapshot club name restored');
+            await refresh();
+        }
+        catch (error) {
+            if (state.careerId === careerId)
+                toast(error instanceof Error ? error.message : String(error));
+        }
+    });
 }
 function mediaProgressMarkup(progress) {
     const processing = progress?.processing || {};
@@ -5459,11 +5533,6 @@ function bindContent() {
     $$('[data-season-report-print]', content).forEach(button => button.onclick = () => window.print());
     $$('[data-season-report-csv]', content).forEach(button => button.onclick = () => exportSeasonReportCsv());
     $$('[data-season-report-image]', content).forEach(button => button.onclick = () => exportSeasonInfographic(button.dataset.seasonReportImage === 'square' ? 'square' : 'portrait'));
-    const clubNameForm = $('[data-club-name-form]', content);
-    if (clubNameForm)
-        clubNameForm.onsubmit = async (event) => { event.preventDefault(); const fd = new FormData(clubNameForm), teamId = Number(fd.get('eaTeamId')), displayName = String(fd.get('displayName') || '').trim(); await api(`/api/careers/${state.careerId}/club-names/save`, { method: 'POST', body: JSON.stringify({ eaTeamId: teamId, displayName, note: fd.get('note') }) }); clearApiCache(); applyClubAliasLocally(teamId, displayName); state.careers = await api('/api/careers'); await loadSnapshots(true); fillSelectors(); updateSystemUi(); toast(`Club name applied: ${displayName}`); await render(false); };
-    $$('[data-club-name-reset]', content).forEach(button => button.onclick = async () => { if (!confirm('Remove the custom club name?'))
-        return; const teamId = Number(button.dataset.clubNameReset); await api(`/api/careers/${state.careerId}/club-names/delete`, { method: 'POST', body: JSON.stringify({ eaTeamId: teamId }) }); clearApiCache(); state.careers = await api('/api/careers'); await loadSnapshots(true); fillSelectors(); updateSystemUi(); toast('Snapshot club name restored'); await render(false); });
     const resetCareerButton = $('[data-reset-career]', content);
     if (resetCareerButton)
         resetCareerButton.onclick = async () => {

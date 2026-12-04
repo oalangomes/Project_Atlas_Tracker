@@ -926,6 +926,86 @@ for (const [language,scope] of [['pt-BR','histórico global visível neste corte
     });
 }
 
+test('UX-03 club profile retains alias, original name and media without a maintenance form', async () => {
+    const {page,requests,run}=app();
+    run('state.route="club";state.routeData={id:10};state.clubTab="media"');
+    const pending=run('renderClub(()=>true)');
+    requests[0].resolve({team:{ea_team_id:10,team_name:'Original club',stadium_capacity:20000},
+        leagueState:{},identity:{stadiums:[{name:'Existing stadium',variants:[]}]},summary:{}});
+    requests[1].resolve({items:[{eaTeamId:10,displayName:'<Custom club>',originalName:'Original club',overridden:true,note:'Existing note'}]});
+    await pending;
+    assert.match(page.innerHTML,/&lt;Custom club&gt;/);
+    assert.match(page.innerHTML,/Snapshot name: Original club/);
+    assert.match(page.innerHTML,/Existing stadium/);
+    assert.match(page.innerHTML,/Existing note/);
+    assert.match(page.innerHTML,/Manually adjusted/);
+    assert.doesNotMatch(page.innerHTML,/<form|data-club-name-(form|reset)|Save club name/);
+});
+
+test('UX-03 club-name maintenance is explicit and preserves the selected alias and note', async () => {
+    const {page,requests,run}=app();
+    run('state.route="manual-data";state.manualTab="club-names";state.manualClubNameId=20;bindManualData=()=>{};bindManualClubNames=()=>{}');
+    const pending=run('render()');
+    requests[0].resolve({seasons:[],competitions:[],stats:[],transactions:[],leagueFinishes:[],changes:[],backups:[],references:{teams:[],competitions:[],leagues:[]}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(requests[1].path,'/api/careers/1/club-names');
+    requests[1].resolve({items:[{eaTeamId:10,displayName:'Other',originalName:'Other'},
+        {eaTeamId:20,displayName:'<Custom>',originalName:'Original',overridden:true,note:'Legacy "note"'}]});
+    await pending;
+    assert.match(page.innerHTML,/data-manual-club-name/);
+    assert.match(page.innerHTML,/value="20" selected/);
+    assert.match(page.innerHTML,/name="eaTeamId" value="20"/);
+    assert.match(page.innerHTML,/value="&lt;Custom&gt;"/);
+    assert.match(page.innerHTML,/Legacy &quot;note&quot;/);
+    assert.match(page.innerHTML,/data-club-name-reset="20"/);
+    assert.match(page.innerHTML,/independent of the selected snapshot/);
+    assert.doesNotMatch(page.innerHTML,/id="manualSeasonForm"/);
+    run('state.manualClubNameId=999');
+    assert.doesNotMatch(run('manualClubNamesSection({items:[]})'),/<form/);
+});
+
+test('UX-03 a delayed club-name response cannot replace another view', async () => {
+    const {page,requests,run}=app();
+    run('state.route="manual-data";state.manualTab="club-names"');
+    const pending=run('render()');
+    requests[0].resolve({seasons:[],competitions:[],stats:[],transactions:[],leagueFinishes:[],changes:[],backups:[],references:{teams:[],competitions:[],leagues:[]}});
+    await new Promise(resolve=>setImmediate(resolve));
+    run('state.route="transfers"');
+    page.innerHTML='Transfer history';
+    requests[1].resolve({items:[{eaTeamId:10,displayName:'Late club'}]});
+    await pending;
+    assert.equal(page.innerHTML,'Transfer history');
+});
+
+test('UX-03 club-name save and confirmed reset preserve API payloads and recover from failure', async () => {
+    const {requests,run}=app();
+    run(`state.manualTab='club-names';
+        const selection={value:'20'},form={},reset={dataset:{clubNameReset:'20'}};
+        const values={eaTeamId:'20',displayName:'  Custom club  ',note:'Legacy note'};
+        content.querySelector=selector=>selector==='[data-club-name-form]'?form:selector==='[data-manual-club-name]'?selection:null;
+        content.querySelectorAll=selector=>selector==='[data-club-name-reset]'?[reset]:[];
+        globalThis.FormData=class {get(name){return values[name]}};
+        globalThis.confirm=()=>false;const notices=[];toast=message=>notices.push(message);
+        loadSnapshots=async()=>{};fillSelectors=()=>{};updateSystemUi=()=>{};render=async()=>{};
+        applyClubAliasLocally=()=>{};bindManualClubNames();`);
+    const save=run('form.onsubmit({preventDefault(){}})');
+    assert.equal(requests[0].path,'/api/careers/1/club-names/save');
+    assert.deepEqual(JSON.parse(requests[0].options.body),{eaTeamId:20,displayName:'Custom club',note:'Legacy note'});
+    requests[0].resolve({ok:true});await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(requests[1].path,'/api/careers');requests[1].resolve([]);await save;
+    await run('reset.onclick()');assert.equal(requests.length,2,'Cancel does not delete the alias');
+    run('confirm=()=>true');const restore=run('reset.onclick()');
+    assert.equal(requests[2].path,'/api/careers/1/club-names/delete');
+    assert.deepEqual(JSON.parse(requests[2].options.body),{eaTeamId:20});
+    requests[2].reject(new Error('Reset unavailable'));await restore;
+    assert.match(run('notices.at(-1)'),/Reset unavailable/);
+    const retry=run('reset.onclick()');requests[3].resolve({ok:true});await new Promise(resolve=>setImmediate(resolve));
+    requests[4].resolve([]);await retry;
+    const switched=run('form.onsubmit({preventDefault(){}})');run('state.careerId=2');
+    requests[5].resolve({ok:true});await switched;
+    assert.equal(requests.length,6,'A late save does not reload another career');
+});
+
 test('UX-03 player statistics and development retain readings without maintenance forms', async () => {
     for (const tab of ['stats','development']) {
         const {page,requests,run}=app();

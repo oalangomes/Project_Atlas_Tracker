@@ -142,6 +142,7 @@ interface AtlasState {
   mediaStatus: string;
   mediaSources: JsonRecord[] | null;
   manualSeasonId: number | null;
+    manualClubNameId: number | null;
   manualTab: string;
   manualEditKind: string | null;
   manualEditId: number | null;

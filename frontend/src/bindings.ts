@@ -314,10 +314,6 @@ function bindContent() {
     $$<HTMLButtonElement>('[data-season-report-csv]',content).forEach(button=>button.onclick=()=>exportSeasonReportCsv());
     $$<HTMLButtonElement>('[data-season-report-image]',content).forEach(button=>button.onclick=()=>exportSeasonInfographic(button.dataset.seasonReportImage==='square'?'square':'portrait'));
 
-    const clubNameForm=$<HTMLFormElement>('[data-club-name-form]',content);
-    if(clubNameForm)clubNameForm.onsubmit=async(event:SubmitEvent)=>{event.preventDefault();const fd=new FormData(clubNameForm),teamId=Number(fd.get('eaTeamId')),displayName=String(fd.get('displayName')||'').trim();await api(`/api/careers/${state.careerId}/club-names/save`,{method:'POST',body:JSON.stringify({eaTeamId:teamId,displayName,note:fd.get('note')})});clearApiCache();applyClubAliasLocally(teamId,displayName);state.careers=await api<CareerSummary[]>('/api/careers');await loadSnapshots(true);fillSelectors();updateSystemUi();toast(`Club name applied: ${displayName}`);await render(false);};
-    $$<HTMLButtonElement>('[data-club-name-reset]',content).forEach(button=>button.onclick=async()=>{if(!confirm('Remove the custom club name?'))return;const teamId=Number(button.dataset.clubNameReset);await api(`/api/careers/${state.careerId}/club-names/delete`,{method:'POST',body:JSON.stringify({eaTeamId:teamId})});clearApiCache();state.careers=await api<CareerSummary[]>('/api/careers');await loadSnapshots(true);fillSelectors();updateSystemUi();toast('Snapshot club name restored');await render(false);});
-
     const resetCareerButton=$<HTMLButtonElement>('[data-reset-career]',content);
     if(resetCareerButton)resetCareerButton.onclick=async()=>{
         const targetSelect=$<HTMLSelectElement>('[data-reset-target]',content);

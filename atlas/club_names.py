@@ -52,14 +52,21 @@ class ClubNameService:
 
     def list(self, career_id: int) -> dict[str, Any]:
         with self.database.connect() as conn:
-            latest = conn.execute(
-                "SELECT id FROM snapshots WHERE career_id=? ORDER BY import_sequence DESC LIMIT 1",
-                (career_id,),
-            ).fetchone()
+            # Administration must retain a club observed earlier in the career,
+            # even when a later export no longer contains it. Rank compact keys
+            # before fetching the latest available name for each club.
             teams = conn.execute(
-                "SELECT ea_team_id,team_name,league_name FROM team_states WHERE snapshot_id=? ORDER BY team_name",
-                (latest["id"],),
-            ).fetchall() if latest else []
+                """WITH ranked AS (
+                       SELECT t.snapshot_id,t.ea_team_id,
+                              ROW_NUMBER() OVER (PARTITION BY t.ea_team_id ORDER BY s.import_sequence DESC) rn
+                       FROM team_states t JOIN snapshots s ON s.id=t.snapshot_id
+                       WHERE s.career_id=?
+                   )
+                   SELECT t.ea_team_id,t.team_name,t.league_name FROM ranked r JOIN team_states t
+                     ON t.snapshot_id=r.snapshot_id AND t.ea_team_id=r.ea_team_id
+                   WHERE r.rn=1 ORDER BY t.team_name""",
+                (career_id,),
+            ).fetchall()
             overrides = {
                 int(row["ea_team_id"]): dict(row)
                 for row in conn.execute("SELECT * FROM team_name_overrides WHERE career_id=?", (career_id,)).fetchall()
