@@ -1,8 +1,11 @@
 import sqlite3
+import hashlib
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from scripts.storage_codec_prototype import (
     INSERT_SQL, SCHEMA, decode_row, encode_row, run_prototype,
@@ -18,6 +21,9 @@ class StorageCodecPrototypeTests(unittest.TestCase):
             "atlas-dynamic-performance-v12", "2026-01-01", "2026-01-01",
         )
         self.assertEqual(decode_row(encode_row(row, True), True), row)
+        self.assertEqual(encode_row(encode_row(row, True), False), row)
+        mixed = list(row); mixed[14] = encode_row(row, True)[14]
+        self.assertEqual(decode_row(tuple(mixed), True), row)
 
     def test_historical_rows_survive_isolated_round_trip(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -45,11 +51,29 @@ class StorageCodecPrototypeTests(unittest.TestCase):
                         ))
                 connection.executemany(INSERT_SQL.replace("states", "player_dynamic_states"), rows)
                 connection.commit()
+            before = hashlib.sha256(source_path.read_bytes()).hexdigest()
             result = run_prototype(source_path, (1, 2, 3))
             self.assertEqual(result["rows_verified"], 1200)
             self.assertEqual(result["snapshots"], (1, 2, 3))
             self.assertLess(result["packed_bytes"], result["plain_bytes"])
             self.assertIn("previous_snapshot_scan_ms", result["packed_reads"])
+            self.assertEqual(result["codec"]["version"], 1)
+            self.assertFalse(result["codec"]["production_enabled"])
+            self.assertEqual(result["mixed_format"]["rows_verified"], 1200)
+            self.assertEqual(result["mixed_format"]["legacy_text_rows"], 3)
+            self.assertTrue(result["mixed_format"]["both_formats_present"])
+            self.assertEqual(result["backup_restore"]["rows_verified"], 1200)
+            self.assertEqual(result["backup_restore"]["restored_bytes"], result["packed_bytes"])
+            self.assertEqual(len(result["packed_reads"]["samples_ms"]["point_300"]), 5)
+            self.assertEqual(hashlib.sha256(source_path.read_bytes()).hexdigest(), before)
+            with patch("scripts.storage_codec_prototype.shutil.disk_usage", return_value=SimpleNamespace(free=0)), \
+                    patch("scripts.storage_codec_prototype.tempfile.TemporaryDirectory") as temporary:
+                with self.assertRaisesRegex(ValueError, "Insufficient free space"):
+                    run_prototype(source_path, (1, 2, 3))
+                temporary.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "no dynamic rows"):
+                run_prototype(source_path, (1, 99))
+            self.assertEqual(hashlib.sha256(source_path.read_bytes()).hexdigest(), before)
 
 
 if __name__ == "__main__":

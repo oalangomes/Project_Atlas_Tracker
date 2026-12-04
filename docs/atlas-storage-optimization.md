@@ -1,7 +1,8 @@
 # Auditoria de armazenamento do Atlas
 
 O protótipo e os resultados das seções 1–5 permanecem evidências de 16/11.
-A seção 6 registra o inventário operacional de 03/12. A decisão sobre codec e
+A seção 6 registra o inventário operacional de 03/12. A seção 7 registra o
+checkpoint de compatibilidade e restauração do protótipo em 04/12. A decisão sobre codec e
 deduplicação segue ARM-01/02 do [backlog consolidado](backlog-consolidado.md).
 Nenhuma migração de produção é declarada entregue.
 
@@ -385,3 +386,135 @@ invalidação por mudança de configuração ou simulação tratada em PERF-04.
 
 Validação final: **448 testes Windows aprovados; 442 Linux aprovados e seis skips
 esperados**. A checagem da matriz gerada também passou; o frontend não mudou.
+
+
+## 7. ARM-01 — envelope versionado e restauração do subconjunto · 04/12/2026
+
+O [protótipo existente](../scripts/storage_codec_prototype.py) agora usa
+[json_storage_codec](../atlas/json_storage_codec.py), com versão explícita e
+checagem de integridade. A biblioteca aceita TEXT legado e o novo envelope,
+inclusive quando as duas colunas de uma linha têm formatos diferentes. Ela
+**é usada somente na pesquisa de armazenamento**: os produtores/leitores da
+aplicação não foram ligados a ela, não há flag de compressão e nenhuma linha
+de produção foi convertida. Importar o módulo não altera persistência.
+
+### Formato e falhas explícitas
+
+| Parte | Contrato do protótipo v1 |
+| --- | --- |
+| Identificação | Quatro bytes: ASCII `ATJ` e byte de versão `0x01`. |
+| Tamanho | Inteiro unsigned big-endian de quatro bytes, tamanho exato do UTF-8 original. |
+| Integridade | SHA-256 de 32 bytes do UTF-8 original. Cabeçalho completo: 40 bytes. |
+| Conteúdo | Um fluxo zlib nível 6; sem bytes extras ou fluxos concatenados. |
+| Limite | Até 16 MiB descompactados por campo. O protótipo rejeita fontes maiores antes de criar as variantes. TEXT legado não ganha esse limite na função de passagem. |
+| Texto | Unicode, espaços, escapes e quebras de linha são preservados exatamente, sem reserializar o JSON. |
+
+`unpack_json_text` devolve texto; `load_json_payload` interpreta o JSON.
+NULL/TEXT vazio conservam a convenção legada de objeto vazio no segundo
+helper. BLOB vazio, cabeçalho/versão desconhecidos, tamanho ou checksum
+incorretos, fluxo truncado, UTF-8 inválido e JSON inválido dentro do envelope
+falham com `JsonStorageCodecError`. Esse erro deriva de `RuntimeError`, para
+não ser confundido com o fallback legado que captura `TypeError`/`ValueError`
+e retorna `{}`. Zlib bruto do experimento antigo não é autoidentificado como
+formato novo; os antigos bancos do protótipo eram temporários.
+
+A expansão é limitada ao tamanho declarado mais um byte e depois exige tamanho
+exato, fim de fluxo e ausência de caudas. Essa implementação usa as distinções
+entre `max_length`, `eof`, `unused_data` e `unconsumed_tail` da
+[documentação do Python 3.12](https://docs.python.org/3.12/library/zlib.html).
+A validação de integridade não substitui a adaptação e conferência dos
+consumidores reais.
+
+### Exercício isolado e recuperação
+
+A CLI continua abrindo a origem em `mode=ro`, `query_only=ON` e transação de
+leitura. Copia somente os estados dinâmicos selecionados, em lotes de 500,
+para variantes temporárias TEXT/BLOB com as mesmas 18 colunas e índices do
+protótipo. Não copia as FKs externas nem o workspace inteiro. A fonte pode
+conter TEXT ou envelopes reconhecidos; a variante plain normaliza ambos para
+TEXT, permitindo exercitar o caminho de retorno sem alterar a origem.
+
+Antes da cópia, a ferramenta lê/valida os tamanhos e verifica espaço livre
+com margem para as variantes, índices, backup e restauração. Cada snapshot
+solicitado precisa ter estados, e os IDs devem ser positivos e únicos. A
+verificação aquece dados da origem: os tempos de carga abaixo não são uma
+medição de disco frio. Os caminhos temporários são criados pelo mecanismo do
+Python e seu diretório pai é conferido; as conexões são fechadas antes da
+limpeza automática.
+
+Após comparar todas as colunas, o ensaio substitui temporariamente uma linha
+por snapshot por TEXT legado na variante BLOB, verifica a mistura completa e
+faz rollback. Depois usa o backup SQLite do **subconjunto experimental**,
+restaura em outro arquivo temporário, executa `quick_check` e compara todas
+as linhas restauradas. Esse restore não valida a restauração completa de
+OPS-02 nem cria um backup de produção.
+
+```powershell
+python scripts/storage_codec_prototype.py --database CAMINHO_DA_COPIA --snapshots 1 2 3 4
+python -m unittest discover -s tests -p test_json_storage_codec.py -v
+python -m unittest discover -s tests -p test_storage_codec_prototype.py -v
+```
+
+### Medição real do checkpoint
+
+A cópia consistente já existente tinha **22.270.554.112 bytes**. Os cortes
+**1/2/3/4**, da carreira 1, tinham 21.344 estados v13 cada; nenhum estado foi
+gerado para este ensaio. Foram **85.376 linhas**, sem limite por snapshot,
+comparadas exatamente após ida/volta. Os quatro cortes da origem continuaram
+com `typeof(stats_json)=text` e `typeof(breakdown_json)=text`.
+
+| Medida do subconjunto temporário | Plain | Envelope v1 |
+| --- | ---: | ---: |
+| Arquivo com índices | 355.680.256 B | 128.544.768 B |
+| Carga, uma amostra por variante | 6,575 s | 10,327 s |
+| 300 buscas pontuais + parse, mediana de cinco | 33,151 ms | 40,413 ms |
+| Varredura/parse do estado anterior, mediana de cinco | 593,840 ms | 984,416 ms |
+| Quadro reduzido, SQL limitado a 300 + parse, mediana de cinco | 6,607 ms | 13,249 ms |
+
+A economia observada foi **63,86% somente nesses arquivos de estados**.
+A carga e as três leituras ficaram mais lentas. Houve um aquecimento por
+consulta; as cinco amostras individuais foram preservadas. Cache do sistema,
+ordem plain/depois packed e atividade da máquina não foram controlados.
+Essas microconsultas não contêm os joins/filtros completos do quadro atual,
+serviços financeiros, HTTP ou renderização. O limite SQL de 300 continua
+sendo diferente de `scouting_board`, que busca as linhas antes de filtrar.
+Não extrapolar a economia ao banco de 22,27 GB ou os tempos aos endpoints.
+
+A mistura usou quatro linhas TEXT e 85.372 BLOB; todas as 85.376 coincidiram.
+O backup temporário e o restaurado tinham 128.544.768 B cada; cópia em
+1,407 s e restauração em 1,429 s, seguidas de verificação integral e
+`quick_check`. A execução completa levou 42,220 s. A margem de espaço
+calculada foi 2.264.946.672 B, diante de 25.740.197.888 B livres no início.
+Os arquivos de variantes/backup/restore foram removidos ao final. Tamanho e
+mtime da origem permaneceram iguais; as **1.695 entradas do cache da Comissão**
+conservaram o SHA-256 integral já registrado nos outros recortes.
+
+Cinco regressões novas de codec cobrem formato antigo/novo, Unicode/bytes,
+campos independentes, limites, corrupção, versão futura, UTF-8/JSON inválidos
+e falha que não pode virar histórico vazio. As duas regressões do protótipo
+foram ampliadas com mistura, retorno para TEXT, backup/restore, amostras e
+falta de espaço antes de criar temporários. Passaram **508 testes Windows** e
+**502 Linux com seis skips esperados**, na candidata isolada. Frontend não
+mudou e sua bateria não foi repetida. Artefatos privados:
+`artifacts/arm01-2026-12-04/prototype-results.json`, preservação e logs.
+
+### Decisão provisória e próximo passo
+
+Manter produção em TEXT e continuar a avaliação isolada. O novo envelope é
+uma dependência de pesquisa testada, **não compatibilidade entregue no Atlas**.
+O mapa atual identificou, entre os pontos de adaptação:
+
+- `PlayerDynamicsService._analysis_payload`: JSONs usados pela análise e pelas
+  finanças, incluindo `PlayerFinanceService.comparison_many`.
+- `scouting_board`: leitura de stats para candidatos e breakdown dos selecionados.
+- Estado anterior em `ensure_snapshot`: o fallback atual de JSON precisa
+  distinguir texto inválido legado de falha de integridade binária.
+- `_pending_identity_estimates`: `parse_raw` não pode interpretar um envelope
+  como ausência de metadados e disparar reparo por engano.
+
+A próxima fase deve adaptar esses caminhos em uma candidata experimental e
+medir os fluxos completos com paridade de resposta, inclusive finanças e
+identidade reutilizada. Falhas de BLOB não devem provocar regeneração silenciosa.
+**ARM-01 permanece em pesquisa condicionada** até esse custo ponta a ponta e a
+decisão de compatibilidade/reversão. Migração do workspace não foi realizada;
+PERF-04/ARM-02 conservam seus próprios gates temporais.

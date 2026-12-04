@@ -7,13 +7,18 @@ temporary databases; no production schema or file is changed.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import json
+import shutil
 import sqlite3
 import statistics
+import sys
 import tempfile
 import time
-import zlib
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from atlas.json_storage_codec import MAX_RAW_BYTES, VERSION, pack_json_text, unpack_json_text
 
 
 COLUMNS = (
@@ -52,11 +57,10 @@ CREATE INDEX idx_player ON states(career_id, player_ea_id, snapshot_id);
 
 
 def encode_row(row: tuple, compressed: bool) -> tuple:
-    if not compressed:
-        return row
     values = list(row)
     for index in (13, 14):
-        values[index] = zlib.compress(values[index].encode("utf-8"), level=6)
+        text = unpack_json_text(values[index])
+        values[index] = pack_json_text(text) if compressed else text
     return tuple(values)
 
 
@@ -65,7 +69,7 @@ def decode_row(row: tuple, compressed: bool) -> tuple:
         return row
     values = list(row)
     for index in (13, 14):
-        values[index] = zlib.decompress(values[index]).decode("utf-8")
+        values[index] = unpack_json_text(values[index])
     return tuple(values)
 
 
@@ -115,13 +119,15 @@ def verify_lossless(plain: sqlite3.Connection, packed: sqlite3.Connection) -> in
     return verified
 
 
-def timed(operation, repeats: int = 5) -> float:
+def timed(operation, repeats: int = 5, *, samples_ms: list | None = None) -> float:
     operation()  # warm-up, excluded from timing
     samples = []
     for _ in range(repeats):
         started = time.perf_counter()
         operation()
         samples.append(time.perf_counter() - started)
+    if samples_ms is not None:
+        samples_ms.extend(round(sample * 1000, 3) for sample in samples)
     return statistics.median(samples) * 1000
 
 
@@ -149,7 +155,7 @@ def benchmark(connection: sqlite3.Connection, snapshot_id: int, compressed: bool
             "SELECT player_ea_id,dynamic_delta,breakdown_json FROM states "
             "WHERE snapshot_id=? AND model_version=?", (snapshot_id, model),
         ):
-            json.loads(zlib.decompress(payload).decode("utf-8") if compressed else payload)
+            json.loads(unpack_json_text(payload) if compressed else payload)
 
     def board_reads() -> None:
         for stats, breakdown in connection.execute(
@@ -157,25 +163,100 @@ def benchmark(connection: sqlite3.Connection, snapshot_id: int, compressed: bool
             "ORDER BY dynamic_delta DESC,dynamic_overall DESC LIMIT 300", (snapshot_id,),
         ):
             if compressed:
-                stats = zlib.decompress(stats).decode("utf-8")
-                breakdown = zlib.decompress(breakdown).decode("utf-8")
+                stats = unpack_json_text(stats)
+                breakdown = unpack_json_text(breakdown)
             json.loads(stats)
             json.loads(breakdown)
 
+    samples = {"point_300": [], "previous_snapshot_scan": [], "board_300": []}
     return {
-        "point_300_ms": round(timed(point_reads), 3),
-        "previous_snapshot_scan_ms": round(timed(previous_snapshot_scan), 3),
-        "board_300_ms": round(timed(board_reads), 3),
+        "point_300_ms": round(timed(point_reads, samples_ms=samples["point_300"]), 3),
+        "previous_snapshot_scan_ms": round(timed(previous_snapshot_scan, samples_ms=samples["previous_snapshot_scan"]), 3),
+        "board_300_ms": round(timed(board_reads, samples_ms=samples["board_300"]), 3),
+        "samples_ms": samples, "warmup_runs_per_query": 1,
+        "scope": "microqueries over states only; board SQL LIMIT 300; not a real endpoint",
     }
 
 
+def mixed_format_probe(plain: sqlite3.Connection, packed: sqlite3.Connection,
+                       snapshot_ids: tuple[int, ...]) -> dict:
+    """Coexist with exact legacy TEXT, then roll back the probe in the temporary DB."""
+    changed = 0
+    packed.execute("SAVEPOINT mixed_format_probe")
+    try:
+        for snapshot in snapshot_ids:
+            row = plain.execute("SELECT id,stats_json,breakdown_json FROM states WHERE snapshot_id=? ORDER BY player_ea_id LIMIT 1",
+                                (snapshot,)).fetchone()
+            if row:
+                packed.execute("UPDATE states SET stats_json=?,breakdown_json=? WHERE id=?", (row[1], row[2], row[0]))
+                changed += 1
+        types = packed.execute("SELECT typeof(stats_json),typeof(breakdown_json),COUNT(*) FROM states GROUP BY 1,2").fetchall()
+        return {"rows_verified": verify_lossless(plain, packed), "legacy_text_rows": changed,
+                "storage_types": types, "both_formats_present": len(types) == 2}
+    finally:
+        packed.execute("ROLLBACK TO SAVEPOINT mixed_format_probe")
+        packed.execute("RELEASE SAVEPOINT mixed_format_probe")
+
+
+def backup_restore_probe(plain: sqlite3.Connection, packed: sqlite3.Connection, directory: Path) -> dict:
+    """This backs up the prototype subset, never the source/workspace database."""
+    backup_path, restore_path = directory / "backup.sqlite3", directory / "restored.sqlite3"
+    started = time.perf_counter()
+    with closing(sqlite3.connect(backup_path)) as backup:
+        packed.backup(backup)
+    backup_seconds = time.perf_counter() - started
+    started = time.perf_counter()
+    with closing(sqlite3.connect(backup_path)) as backup, closing(sqlite3.connect(restore_path)) as restored:
+        backup.backup(restored)
+        restore_seconds = time.perf_counter() - started
+        if restored.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise AssertionError("Restored prototype quick_check failed")
+        verified = verify_lossless(plain, restored)
+    return {"scope": "temporary dynamic-state subset, not an Atlas workspace restore",
+            "rows_verified": verified, "backup_bytes": backup_path.stat().st_size,
+            "restored_bytes": restore_path.stat().st_size,
+            "backup_seconds": round(backup_seconds, 3), "restore_seconds": round(restore_seconds, 3)}
+
+
 def run_prototype(source_path: Path, snapshot_ids: tuple[int, ...], limit_per_snapshot: int | None = None) -> dict:
+    if not snapshot_ids or any(sid <= 0 for sid in snapshot_ids) or len(set(snapshot_ids)) != len(snapshot_ids):
+        raise ValueError("Snapshot IDs must be positive, unique and nonempty")
+    if limit_per_snapshot is not None and limit_per_snapshot <= 0:
+        raise ValueError("Snapshot limit must be positive")
     source = sqlite3.connect(source_path.resolve().as_uri() + "?mode=ro", uri=True)
     source.execute("PRAGMA query_only=ON")
     source.execute("BEGIN")
     try:
+        preflight_started = time.perf_counter()
+        selected_bytes = 0
+        for snapshot in snapshot_ids:
+            query = "SELECT stats_json,breakdown_json FROM player_dynamic_states WHERE snapshot_id=? ORDER BY player_ea_id"
+            parameters = (snapshot,)
+            if limit_per_snapshot is not None:
+                query += " LIMIT ?"
+                parameters += (limit_per_snapshot,)
+            selected_rows = 0
+            cursor = source.execute(query, parameters)
+            while batch := cursor.fetchmany(500):
+                for row in batch:
+                    lengths = [len(unpack_json_text(value).encode("utf-8")) for value in row]
+                    if max(lengths) > MAX_RAW_BYTES:
+                        raise ValueError("Selected JSON exceeds the prototype codec size limit")
+                    selected_bytes += sum(lengths) + 512
+                    selected_rows += 1
+            if not selected_rows:
+                raise ValueError(f"Snapshot {snapshot} has no dynamic rows")
+        # Reserve for plain/packed/backup/restored DBs, indexes and fragmentation.
+        # This is a conservative preflight, not a prediction of final file size.
+        estimated_temporary_bytes = selected_bytes * 8 + 256 * 1024**2
+        free_bytes = shutil.disk_usage(tempfile.gettempdir()).free
+        if free_bytes < estimated_temporary_bytes:
+            raise ValueError("Insufficient free space for isolated codec variants and restore")
+        preflight_seconds = time.perf_counter() - preflight_started
         with tempfile.TemporaryDirectory(prefix="atlas_storage_codec_") as temporary:
             directory = Path(temporary)
+            if directory.resolve().parent != Path(tempfile.gettempdir()).resolve():
+                raise ValueError("Unexpected temporary directory parent")
             plain_path, packed_path = directory / "plain.sqlite3", directory / "packed.sqlite3"
             plain = create_variant(plain_path, False)
             packed = create_variant(packed_path, True)
@@ -202,6 +283,12 @@ def run_prototype(source_path: Path, snapshot_ids: tuple[int, ...], limit_per_sn
                     "packed_write_seconds": round(packed_write, 3),
                     "plain_reads": benchmark(plain, latest, False),
                     "packed_reads": benchmark(packed, latest, True),
+                    "codec": {"version": VERSION, "compression": "zlib-6", "max_decoded_bytes": MAX_RAW_BYTES,
+                              "production_enabled": False},
+                    "mixed_format": mixed_format_probe(plain, packed, snapshot_ids),
+                    "backup_restore": backup_restore_probe(plain, packed, directory),
+                    "temporary_space": {"estimated_bytes": estimated_temporary_bytes, "free_bytes_before": free_bytes,
+                                        "preflight_seconds": round(preflight_seconds, 3)},
                 }
                 result["size_reduction_percent"] = round(
                     100 * (1 - result["packed_bytes"] / result["plain_bytes"]), 2,
