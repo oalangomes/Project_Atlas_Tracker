@@ -260,6 +260,8 @@ FC26 does not currently expose reliable market values and wages for every player
 
 Tracker resolves competitions by stable names and reference data when FC26 changes runtime object IDs. In the supplied post-update snapshot, Bundesliga object IDs `1016` and `1019` correctly map to league/media IDs `19` and `20`. They are shown as separate league competitions with the correct Bundesliga and 2. Bundesliga logos.
 
+With a selected snapshot, competition identity uses that observation and the existing reference crosswalk; missing observations do not borrow names or static IDs from another cut or career. Manual media mappings retain precedence. Display reads recompute automatic mappings without writing them; the explicit rebuild action still persists automatic maps. [Context, checks and limits](docs/atlas-read-performance.md#perf-04--identidade-das-competições-no-contexto-selecionado--04122026).
+
 ## Troubleshooting
 
 - **No snapshot appears:** confirm that FC26 is in a loaded Manager Career, the LUA completed without an error, and a folder with a `READY` marker exists below `Documents\FC26 Export\Snapshots\ready`.

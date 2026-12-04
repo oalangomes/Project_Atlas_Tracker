@@ -230,12 +230,12 @@ class MediaIdentityMixin:
     def _competition_row(self, competition_object_id: int, snapshot_id: int | None = None):
         with self.database.connect() as conn:
             if snapshot_id is not None:
-                row = conn.execute(
+                # An absent observation is not permission to borrow another
+                # cut/career's runtime object ID, name or static media ID.
+                return conn.execute(
                     "SELECT * FROM competition_states WHERE snapshot_id=? AND competition_object_id=?",
                     (snapshot_id, competition_object_id),
                 ).fetchone()
-                if row:
-                    return row
             return conn.execute(
                 """SELECT cs.* FROM competition_states cs JOIN snapshots s ON s.id=cs.snapshot_id
                    WHERE cs.competition_object_id=? ORDER BY s.import_sequence DESC,cs.snapshot_id DESC LIMIT 1""",
@@ -316,6 +316,8 @@ class MediaIdentityMixin:
             try:
                 raw = json.loads(row["raw_json"] or "{}")
             except (TypeError, json.JSONDecodeError):
+                raw = {}
+            if not isinstance(raw, dict):
                 raw = {}
             for key in ("competition_id", "competitionid", "static_competition_id", "media_competition_id"):
                 try:
@@ -402,29 +404,19 @@ class MediaIdentityMixin:
         key = competition_name_key(name)
         with self.database.connect() as conn:
             link = conn.execute(
-                """SELECT * FROM competition_media_links WHERE competition_object_id=? AND competition_name_key=?
-                   UNION ALL SELECT * FROM competition_media_links WHERE competition_object_id=? AND competition_name_key=''
+                """SELECT * FROM competition_media_links WHERE competition_object_id=? AND source='manual'
+                     AND competition_name_key IN (?, '')
+                   ORDER BY CASE WHEN competition_name_key=? THEN 0 ELSE 1 END
                    LIMIT 1""",
-                (competition_id, key, competition_id),
+                (competition_id, key, key),
             ).fetchone()
-        # Automatic mappings are deliberately re-evaluated. This repairs stale
-        # links after an FC26 title update without overwriting a user's manual map.
-        derived = None if link and link["source"] == "manual" else self._derive_competition_media_id(competition_id, name, snapshot_id)
-        if derived and (not link or int(link["media_ea_id"]) != int(derived[0]) or link["source"] != derived[1]):
-            self._save_competition_link(competition_id, name, *derived)
-            with self.database.connect() as conn:
-                link = conn.execute(
-                    "SELECT * FROM competition_media_links WHERE competition_object_id=? AND competition_name_key=?",
-                    (competition_id, key),
-                ).fetchone()
-        elif not link and derived:
+        # Automatic rows have no career/cut signature. Resolve from the current
+        # context, including when an old guess exists but cannot be verified now.
+        # Display reads never rewrite global mappings; explicit rebuild still can.
+        if link is None:
+            derived = self._derive_competition_media_id(competition_id, name, snapshot_id)
             if derived:
-                self._save_competition_link(competition_id, name, *derived)
-                with self.database.connect() as conn:
-                    link = conn.execute(
-                        "SELECT * FROM competition_media_links WHERE competition_object_id=? AND competition_name_key=?",
-                        (competition_id, key),
-                    ).fetchone()
+                link = {'media_ea_id': derived[0], 'source': derived[1], 'confidence': derived[2]}
         media_id = int(link["media_ea_id"]) if link else None
         with self.database.connect() as conn:
             reference = conn.execute("SELECT * FROM reference_competitions WHERE ea_competition_id=?", (media_id,)).fetchone() if media_id is not None else None
@@ -513,7 +505,12 @@ class MediaIdentityMixin:
                     "DELETE FROM competition_media_links WHERE competition_object_id=? AND competition_name_key=? AND source<>'manual'",
                     (row["competition_object_id"], competition_name_key(row["competition_name"])),
                 )
-        return self.competition_mappings(snapshot_id)
+        result = self.competition_mappings(snapshot_id)
+        for item in result['items']:
+            if item['mediaCompetitionId'] is not None and item['mappingSource'] != 'manual':
+                self._save_competition_link(item['competitionObjectId'], item['competitionName'],
+                                            item['mediaCompetitionId'], item['mappingSource'], item['mappingConfidence'])
+        return result
 
     def kits_for_team(self, team_id: int, *, season_start: int | None = None) -> list[dict[str, Any]]:
         with self.database.connect() as conn:

@@ -1776,3 +1776,73 @@ Na candidata isolada passaram **562 testes Windows** e **556 Linux com seis skip
 esperados**; matriz gerada consistente com o catálogo. Os hashes do código foram
 conferidos contra a candidata testada antes do commit seletivo. Logs, manifesto
 e conferência de preservação estão na mesma pasta privada do checkpoint.
+
+## PERF-04 — identidade das competições no contexto selecionado · 04/12/2026
+
+`MediaIdentityMixin._competition_row` buscava a observação solicitada e, se ela
+faltasse, retornava a última linha global do mesmo ID de objeto. Esse ID pode
+ser reutilizado entre carreiras. Uma regressão reproduziu a atribuição de nome/ID
+estático de outro corte ou carreira a uma competição ausente no contexto pedido.
+A seleção com `snapshot_id` agora retorna somente a observação desse snapshot.
+Sem ela, o resolvedor ainda pode usar o nome fornecido pelo consumidor, o crosswalk
+de referência existente ou a preferência manual; não inventa uma observação.
+Uma atribuição/remoção manual também exige que a competição exista no corte.
+
+Os mapas automáticos de `competition_media_links` não têm assinatura de carreira
+ou corte. Antes, um mapa salvo podia ser exibido mesmo quando a derivação atual
+não encontrava evidência, e navegar podia regravá-lo com o contexto de outra tela.
+O resolvedor agora usa a derivação atual diretamente, sem escrita nem confiança
+no mapa automático antigo. Não foi criado novo cache ou migrada a tabela. Os
+mapas manuais continuam configurações globais por objeto/nome; a escolha exata
+tem precedência sobre a opção manual de nome vazio, e ambas prevalecem sobre
+inferências automáticas. O crosswalk por nome continua precedendo IDs estáticos
+contraditórios. JSON legado sem objeto não fornece um ID estático.
+
+As ações explícitas de atribuir/remover e reconstruir mapas permanecem disponíveis.
+A reconstrução remove os mapas automáticos daquele conjunto e persiste os novos
+resultados derivados, reaproveitando a proteção de mapas manuais existente.
+Apenas exibir identidades/listas não altera esses registros. Logo, percorrer cortes
+em ordem diferente não muda o mapa usado por uma consulta anterior. A assinatura
+pública, as chaves do payload e os tipos de fonte permanecem.
+
+```powershell
+python -m unittest tests.test_competition_identity_context tests.test_movement_media tests.test_fixture_metadata_history -v
+python scripts/generate_indicator_catalog.py --check
+```
+
+Dez regressões novas, com schema completo, cobrem ausência no corte, futuro/outra
+carreira, ordem de leitura e preservação integral, mapa automático não comprovado,
+preferências manuais exata/genérica, crosswalk versus ID incorreto, banco somente
+leitura, recusa de remoção fora do contexto, reconstrução explícita, atribuição e
+remoção válidas e payload legado sem objeto. As mutações usam dados descartáveis;
+não alteram o banco esportivo ou as escolhas reais do usuário.
+
+### Conferência dos consumidores reais
+
+Na cópia de **22.270.554.112 B**, carreira 1 e cortes **7/120/127**, foram consultadas
+lista de Partidas, detalhe da fixture 10988, competição 827 e listagem de mapas:
+**12 respostas HTTP 200** após a correção. **Nove payloads completos** já disponíveis
+no baseline permaneceram iguais. As três listagens de mapas antes falhavam no
+ensaio porque a proteção `mode=ro`/`query_only` recusava a tentativa de escrita
+automática; agora respondem sem essa escrita. Isso não é uma alegação de falha 500
+na instalação normal gravável nem de uma nova medição de latência.
+
+Tamanho/mtime da origem, os quatro mapas de mídia existentes e o hash integral
+dos **1.695 relatórios da Comissão** permaneceram iguais. Servidores temporários
+foram encerrados. Respostas, logs, hashes e script reproduzível ficam em
+`artifacts/perf04-competition-2026-12-04/`. A fixture 10988 não tem export MatchStats;
+o ensaio não certifica todas as partidas, competições ou imagens instaladas.
+
+A garantia de observação isolada exige `snapshot_id`. A consulta legada sem esse
+argumento mantém sua compatibilidade e não identifica uma carreira histórica.
+Não se altera a política de referências/mídias globais nem se repara caches dos
+modelos esportivos. Outros fallbacks e os derivados legados continuam em PERF-04.
+Não houve alteração ou nova validação de frontend/navegador; catálogo v4 e suas
+483 definições permanecem.
+
+Na candidata isolada passaram **572 testes Windows** e **566 Linux com seis skips
+esperados**. A matriz de indicadores confere com o catálogo; frontend não mudou
+e sua bateria não foi repetida. Os cinco arquivos do recorte foram conferidos
+contra a candidata testada, com hashes dos demais arquivos preservados antes do
+commit seletivo. Logs, manifesto e conferência de preservação ficam na pasta
+privada deste checkpoint.
