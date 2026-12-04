@@ -2993,3 +2993,31 @@ HTTP/direta, candidata e logs/preservação. A investigação de visibilidade fi
 em `artifacts/perf03-visibility-2026-12-04/`: conjuntos idênticos em quatro cortes,
 mas sem vantagem incremental consistente da projeção SQL sobre apenas evitar
 parsing redundante. Nenhuma dessas variantes de visibilidade foi adotada.
+
+
+### PERF-03 · Construção direta do mapa de vínculos descartada · 04/12/2026
+
+Foi comparada a construção atual (`dict.fromkeys` por clube e `update`) com
+uma única compreensão de dicionário por snapshot. As duas variantes usaram
+exatamente as mesmas consultas de IDs agrupados, o pareamento por rowid e os
+valores nativos de clube. A alternativa existiu somente em memória no ensaio;
+`atlas/server_query_analysis.py` não foi alterado.
+
+Dez chamadas diretas alternadas, cortes 7/120/127, retornaram JSON completo
+idêntico: 159/813/819 eventos. O corte 120 usa sequência 119. A primeira leitura
+da referência consumiu 6,244 s e a alternativa seguinte 2,675 s; comparar esses
+dois números confundiria ordem/cache com ganho. Nos dois ciclos posteriores,
+a mediana foi **2,249 → 2,294 s**, com CPU **2,258 → 2,289 s**. Assim, reduzir
+dicionários temporários não demonstrou redução de custo neste leitor.
+
+Decisão: manter a implementação atual. Não há alegação de ganho HTTP nem de
+fechamento do agregado; nenhuma chamada HTTP foi executada neste ensaio.
+Reavaliar apenas com evidência nova de custo/alocação relevante, preservando
+os mapas, a ordem, clubes nulos/zero e IDs inteiros grandes. Os testes existentes
+dos vínculos permanecem o ponto de partida para qualquer implementação futura.
+
+Fonte aberta em `mode=ro` e `query_only`, sem inicialização ou migração.
+Tamanho/mtime, 1.695 relatórios, 24 marcadores, mídia e preferências iguais
+antes/depois. Evidência local em
+`artifacts/perf03-transfer-allocations-2026-12-04/direct-experiment.json` e
+`direct-experiment.log`; não há novo clone de banco, índice, cache ou dependência.
