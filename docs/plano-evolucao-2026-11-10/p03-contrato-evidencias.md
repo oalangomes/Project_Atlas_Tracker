@@ -556,3 +556,111 @@ Hashes do registro de workspaces, configurações globais e caminho do exportado
 permaneceram iguais. Log e resultado em `artifacts/perf01-2026-12-03/`.
 Isso encerra EXT-02 no recorte descrito, sem produzir os exports ausentes, alterar
 regras de vínculo ou encerrar os cenários nativos de EXT-01/03 e DAD-02.
+
+
+## Inventário de gestão — EXT-04 · 04/12/2026
+
+O produtor [management_inventory](../../atlas/management_inventory.py) e a CLI
+[inventory_management.py](../../scripts/inventory_management.py) conferem a
+persistência de um corte sem importar saves, inicializar o banco ou gerar
+modelos. O resultado JSON `atlas-management-inventory-v1` tem carreira, snapshot,
+data, temporada, sequência, estado e origem por bloco, campos/unidades e lacunas.
+O Markdown é outra representação desse mesmo resultado.
+
+```powershell
+python scripts/inventory_management.py --database CAMINHO_DO_BANCO --career-id 1 --snapshot-id 127 --output artifacts/gestao.json --markdown artifacts/gestao.md
+# Opcional: repetir --save CAMINHO_DO_SAVE para anexar layouts sem vínculo temporal.
+```
+
+O banco abre em `mode=ro` e `query_only=ON`; a leitura usa um savepoint e conserva
+a transação e a fábrica de linhas do chamador, inclusive em erro. O snapshot
+precisa pertencer à carreira. A ferramenta protege banco, WAL/SHM/journal e
+saves contra sobrescrita por JSON/Markdown, inclusive por aliases existentes.
+Verifica tamanho, mtime e identidade do arquivo durante a leitura de cada save.
+Arquivos de até 64 MiB são lidos; layouts inválidos/ambíguos recebem estado
+explícito, sem publicar campos parciais ou converter valores.
+
+### Fontes normalizadas e unidades comprovadas
+
+| Bloco | Campos/identidade | Unidade e regra de corte |
+| --- | --- | --- |
+| Lesões | `roster_states.player_ea_id`, `team_ea_id`, `injury` | IDs EA observados e **código bruto**; somente o clube gerenciado no snapshot exato. Distribuição conserva null, zero e outros códigos. Não produz diagnóstico, início, duração ou previsão de retorno; código zero não comprova disponibilidade física completa. |
+| Academia | `youth_player_states.player_ea_id`, `overall`, `potential` | ID EA e ratings importados no snapshot exato. `registeredRows` conta registros do cadastro exportado, que pode incluir promovidos; não é o total de jovens ainda na academia. Não mede partidas juvenis nem prova identidade histórica. Reutilizar [identidade](../player-identity.md) e [FUT-03](p09-base-transicao.md) para trajetória e fase. |
+| Tática | `tactics[].name`, `presets[].name`, `players[].playerId`, `players[].position` | Textos, ID EA e posição da vaga **gravada**. Reutiliza `snapshot_save_career_setup` no snapshot exato; não busca um preset antigo quando o corte não tem registro e não afirma execução em partida. |
+| Feed | `records[].category`, `key`, `count` | Categoria, chave de conteúdo e ocorrências. Reutiliza `snapshot_save_career_feed`, com último registro elegível por carreira/sequência/ID e sua data de observação explícita. Não é texto de notícia, data do evento ou interlocutor. |
+| Histórico do técnico | Sem família normalizada importada | `not_imported`; não inferir histórico a partir de nomes de clube, fixtures ou resultados do Atlas. |
+| Pré-contratos | Sem família normalizada importada | `not_imported`; contrato atual e `precontract_months` da configuração Atlas não comprovam uma contratação futura no jogo. |
+
+Estados: `available` para os leitores existentes, `partial` para códigos de
+lesão, `observed_registration` para cadastro da base, `not_imported` para as
+famílias sem normalização, `no_rows` quando não há linhas e `missing_schema`
+quando falta a tabela. Ausência de linhas não é comprovação de estado vazio
+no jogo. Payload persistido inválido fica `invalid_persisted_payload`, não
+silenciosamente ausente. O catálogo esportivo DAD-01 mantém suas próprias
+483 definições; este inventário não adiciona indicadores ou consumidores à API.
+
+### Layouts brutos: IDs conhecidos, significados ainda não calibrados
+
+A descoberta reutiliza o diretório limitado de `fc26_save_career_setup` e os
+nomes operacionais do catálogo do Hub, revisão
+`325481c596e05cca5cee15049012a216af16618d`, consultado na cópia local. Os nomes
+herdados são pistas para investigação. Não comprovam o significado dos campos
+FC26: `fvtG` é chamado de `career_playerlastgrowth`, e não prova por si uma
+família de lesões; `TcEm` já coincidiu com contadores profissionais.
+
+Cada save anexado conserva nome e SHA-256, com **`snapshotId=null` e
+`temporalBinding=unverified`**. Não é associado ao corte por mtime, clube ou
+última partida. Para cada campo o relatório registra ID, tipo, bit inicial e
+largura, mas **`meaning`, `unit` e `identityTransform` ficam null**. Não aplica
+`+1`/`-1`, época de data, moeda, salário semanal ou duração a valores desconhecidos.
+Tabelas presentes com zero registros ficam `empty_table`, diferentes de
+`missing_table`; com registros válidos, `layout_only`. Layout não vira fato
+histórico, mesmo quando o save tem uma partida conhecida.
+
+Nos sete saves indicados em `EA SPORTS FC 26/settings`, os layouts das cinco
+tabelas foram estáveis. São **62 campos** no total; a lista de IDs abaixo é
+mecânica e todas as unidades/transformações continuam não mapeadas:
+
+| Tabela | IDs dos campos |
+| --- | --- |
+| `fvtG` | moUA, mrDQ, MyTm, ykFq, jZjq |
+| `zgrE` | HBwC, jpwC, vSuE, EBvI, cxMK, vojK, tyaM, npBO, NouO, uQOP, zjtP, aQrQ, XBwS, edBU, BOIU, NJUU, FHUc, JMld, mCXg, XjNj, EwYk, Yyym, JkVn, zhaq, aiyv, IoBz, VnHz |
+| `gllz` | aebA, gtzA, AmgE, AinI, kroL, bmPU, MnnZ, gkLa, dcdd, TzCf, eaff, Synf, mCXg, nrPh, Jhti, pSzm, EpLn, KhTp, ykFq, Ijhr, bptr, SHDu |
+| `IOmq` | SLEA, vYeO, Ihti, ykFq, Otjv |
+| `TcEm` | MERA, nVWT, ykFq |
+
+No arquivo mais recente, os registros declarados foram 21.471 em `fvtG`, dois
+em `zgrE`, zero em `gllz`, 16 em `IOmq` e sete em `TcEm`. Entre os sete arquivos,
+`gllz` variou de zero a 65 e `TcEm` de zero a oito; tabelas vazias foram observadas
+realmente, sem afirmar ausência universal de pré-contratos ou jogos juvenis.
+
+### Aceite observado e lacunas restantes
+
+Cópia consistente já existente de 22,26 GB, carreira 1; nenhuma nova cópia do
+banco ou reimportação foi necessária:
+
+| Corte | Linhas do elenco gerenciado / código observado | Cadastro juvenil importado | Tática | Feed elegível |
+| --- | --- | --- | --- | --- |
+| 7 | 28 / zero em todas | 8 | Sem registro exato | Sem registro |
+| 119 | 32 / zero em todas | 14 | Duas escalações, dez presets no próprio corte | 135 ocorrências, 86 chaves; observado no 119 |
+| 127 | 33 / zero em todas | 16 | Sem registro exato | 121 ocorrências, 67 chaves; observado no 126, em 01/05/2026 |
+
+A candidata reproduziu os três JSONs integrais e os Markdown, com os sete
+layouts anexados ao último relatório. Sete novas regressões cobrem isolamento
+de carreira/corte/clube, null/zero, feed anterior sem tática emprestada, transação
+e fábrica de linhas, payload inválido, layout truncado/ambíguo, tabela vazia,
+limites de campo e proteção dos arquivos de entrada. Passaram **494 testes
+Windows** e **488 Linux com seis skips esperados**. Os sete saves conservaram
+SHA/tamanho/mtime; tamanho/mtime do banco e as 1.695 entradas do cache da Comissão
+na cópia também permaneceram iguais. Sem novas chamadas IA, geração de modelos,
+interface ou ciclo nativo no jogo alegados.
+
+Artefatos privados: `artifacts/ext04-2026-12-04/`, com `candidate-cut-{7,119,127}.json`
+e `.md`, descoberta de layouts, preservação, validação real e logs. O inventário
+é utilizável; **EXT-04 continua como pesquisa condicionada** para semântica,
+IDs, unidades e estados dos campos novos. Precisam ser comprovados diagnóstico
+e datas de lesão, identidade/datas do técnico, jogador/destino/datas/moeda e
+estado dos pré-contratos, além da fonte real de resultados da academia. Não
+publicar esses significados em produto nem ativar inferências pela presença de
+um cabeçalho. DAD-02 mantém os cinco pares reais faltantes e não bloqueia este
+inventário.

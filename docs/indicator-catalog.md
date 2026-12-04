@@ -75,6 +75,8 @@ legados não são requisitos deste inventário esportivo automático. Contratos
 comerciais locais e overrides de modelos são identificados como estado do Atlas,
 sem serem promovidos a fatos esportivos extraídos do FC26.
 
+O [inventário de gestão EXT-04](plano-evolucao-2026-11-10/p03-contrato-evidencias.md#inventário-de-gestão--ext-04--04122026) complementa este catálogo com campos de persistência e layouts brutos, estado por bloco e lacunas de significado/unidade. Não acrescenta indicadores esportivos nem promove cabeçalhos de save a fatos de uma carreira.
+
 ## Diferenças e lacunas verificadas
 
 | ID | Evidência concreta | Destino / disposição |
