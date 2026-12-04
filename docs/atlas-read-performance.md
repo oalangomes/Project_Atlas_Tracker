@@ -1951,3 +1951,84 @@ esperados**. A matriz gerada está consistente. Os hashes de código foram
 conferidos contra a candidata testada antes do commit seletivo dos oito arquivos;
 os demais trabalhos permanecem no workspace. Logs, manifesto e conferência de
 preservação estão na mesma pasta privada da auditoria.
+
+## PERF-03 — denominadores de MatchStats em uma leitura · 04/12/2026
+
+A calibração atual do agregado ainda localizou o maior custo no histórico global
+de transferências. Um perfil separado de `detailed_analysis` encontrou **0,732 s
+em duas chamadas** de `_completed_managed_matches`, dos 1,153 s instrumentados.
+O contador percorria as observações uma vez para o total e novamente para cada
+temporada com MatchStats. As demais leituras por export/jogador não explicavam
+esse custo SQL; não foram reescritas neste recorte.
+
+O novo `_completed_managed_match_counts` lê uma única vez os pares distintos
+temporada/fixture elegíveis. Calcula a união dos IDs para o total e os conjuntos
+por temporada, reutilizados no mesmo relatório. **O total não é a soma das
+temporadas**: o calendário pode observar a mesma fixture dos dois lados da
+transição. Carreira, sequência canônica, flags e regra existente de qualquer
+observação elegível são mantidas. Não se troca essa população pela última
+observação, por partidas com export completo ou por acumulados de temporada.
+Ausências, zeros, regras de taxas, nomes, posições e seleção de exports não mudam.
+
+Não há índice, migração, versão nova de modelo, escrita ou cache persistente.
+A vida dos conjuntos termina com a chamada; o recorte não depende de uma
+assinatura de entradas de PERF-04.
+
+### Evidências no leitor e HTTP
+
+Na cópia consistente existente de **22.270.554.112 B**, o leitor de `fdc773c` foi
+reaplicado por extração das duas funções anteriores em memória de um processo
+isolado. As demais funções e o servidor HTTP foram os atuais. As versões foram
+alternadas, com três amostras por forma no corte 120; a chamada direta usou a
+mesma transação somente leitura. Não havia profiler ou bateria de testes
+concorrente nessas amostras.
+
+| Mediana no corte 120/temporada 1 | Anterior (s) | Candidata (s) | Redução |
+| --- | ---: | ---: | ---: |
+| `detailed_analysis`, chamada direta | 0,874 | 0,463 | 47,0% |
+| CPU do leitor direto | 0,859 | 0,469 | 45,5% |
+| HTTP Análise, `view=performance` | 1,484 | 1,206 | 18,7% |
+| HTTP Análise, agregado sem `view` | 7,082 | 6,665 | 5,9% |
+
+No caso direto, 198 consultas passaram a 197; as duas varreduras de denominador
+passaram a uma. O protótipo específico da contagem já havia confirmado 58/58
+partidas e mediana 0,666 → 0,318 s, sem atribuir esse tempo ao relatório inteiro.
+Foram **dez chamadas diretas** nos cortes 7/120/127 e **28 respostas HTTP 200
+completas iguais** em dez cenários: agregado, todas as temporadas, cortes 7/127,
+Desempenho, Visão geral, Relatório da temporada, Elenco, Temporadas e Recordes.
+O agregado conserva **1.929.832 bytes HTTP** e SHA canônico
+`f72e362a8e7fb2c82524bf01df6c06b3601435d487524e2858fbaaf7675ae7f2`.
+Na carreira real, há uma temporada observada; a transição com fixture repetida
+entre temporadas foi coberta por fixture sintética, não alegada como save real.
+
+O cache do sistema e a atividade da máquina não foram controlados. A alternância
+reduz viés de ordem, mas a rodada não comprova abertura fria, causalidade de cada
+diferença HTTP ou outras carreiras. PERF-03 continua aberto: o agregado permanece
+acima de 4 s, e o histórico global de transferências continua dominante. Não
+extrapolar o ganho de 47% do leitor para a página inteira.
+
+Tamanho/mtime da origem, configuração fornecida e hash integral dos **1.695
+relatórios da Comissão** foram preservados. O servidor temporário foi encerrado.
+Artefatos privados em `artifacts/perf03-readers-2026-12-04/`: profiler separado,
+baseline atual, protótipo da contagem, `reader-comparison.json` e receita
+`prepare-comparison.py`/`compare-real.py`. O rótulo herdado da primeira calibração
+foi corrigido para `baselineCaptured`: aquela execução capturou o baseline atual;
+a prova de igualdade vem das comparações posteriores com payload integral.
+
+```powershell
+python -m unittest tests.test_analysis_match_denominators tests.test_metric_evidence tests.test_analysis_fixture_scope -v
+python scripts/generate_indicator_catalog.py --check
+```
+
+Quatro regressões novas conferem união versus soma de temporadas, duplicações,
+flags históricas, carreira/corte, escopo vazio, export futuro, percentuais e zeros,
+com uma única consulta de denominador e fonte preservada. Treze testes
+direcionados passaram. As definições de indicadores permanecem as mesmas;
+frontend e navegador não foram alterados ou revalidados neste recorte.
+
+Na candidata isolada passaram **588 testes Windows** e **582 Linux com seis skips
+esperados**. A matriz de indicadores permanece consistente; sua versão e as 483
+definições não mudaram. Código e testes foram conferidos por hash contra a
+candidata antes do commit seletivo dos quatro arquivos, preservando os demais
+trabalhos. Logs, manifesto e conferência de preservação estão na mesma pasta
+privada das medições.

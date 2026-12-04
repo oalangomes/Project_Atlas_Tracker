@@ -773,20 +773,30 @@ def detailed_player_season_summary(
     }
 
 
-def _completed_managed_matches(conn: sqlite3.Connection, career_id: int, season_indices: list[int],
-                               *, as_of_import_sequence: int | None = None) -> int:
+def _completed_managed_match_counts(conn: sqlite3.Connection, career_id: int, season_indices: list[int],
+                                    *, as_of_import_sequence: int | None = None) -> tuple[int, dict[int, int]]:
+    """Read denominator identities once for both the union and season groups.
+
+    Preserve the existing any-eligible-observation rule. The union cannot be a
+    sum of season counts: a fixture can be observed on both sides of a season
+    boundary. No snapshot/model cache is shared beyond this call.
+    """
     if not season_indices:
-        return 0
+        return 0, {}
     placeholders = ",".join("?" for _ in season_indices)
-    row = conn.execute(
-        f"""SELECT COUNT(DISTINCT fo.fixture_id) total
+    fixtures: set[int] = set()
+    by_season: dict[int, set[int]] = defaultdict(set)
+    for row in conn.execute(
+        f"""SELECT DISTINCT s.season_index,fo.fixture_id
             FROM fixture_observations fo JOIN snapshots s ON s.id=fo.snapshot_id
             WHERE s.career_id=? AND s.season_index IN ({placeholders})
-              AND fo.is_completed=1 AND fo.managed_team_involved=1
+              AND fo.is_completed=1 AND fo.managed_team_involved=1 AND fo.fixture_id IS NOT NULL
               AND (? IS NULL OR s.import_sequence<=?)""",
         (career_id, *season_indices, as_of_import_sequence, as_of_import_sequence),
-    ).fetchone()
-    return int(row["total"] or 0) if row else 0
+    ):
+        fixtures.add(row["fixture_id"])
+        by_season[int(row["season_index"])].add(row["fixture_id"])
+    return len(fixtures), {index: len(values) for index, values in by_season.items()}
 
 
 def detailed_analysis(
@@ -902,13 +912,12 @@ def detailed_analysis(
         agg = aggregate_detailed_stats(rows)
         name, pos = player_context.get(pid, (None, None))
         player_summaries.append({"playerEaId": pid, "displayName": name, "primaryPosition": pos, "stats": agg, "evidence": agg.get("evidence")})
-    total_completed = _completed_managed_matches(conn, career_id, season_indices,
-                                                 as_of_import_sequence=as_of_import_sequence)
+    total_completed, completed_by_season = _completed_managed_match_counts(
+        conn, career_id, season_indices, as_of_import_sequence=as_of_import_sequence)
     matches_covered = len({int(item["fixtureId"]) for item in trends})
     season_payload = []
     for season_index in sorted(season_for_rows):
-        total_season = _completed_managed_matches(conn, career_id, [season_index],
-                                                  as_of_import_sequence=as_of_import_sequence)
+        total_season = completed_by_season.get(season_index, 0)
         covered = len(season_for_rows[season_index])
         season_payload.append({
             "seasonIndex": season_index,
