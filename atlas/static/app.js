@@ -5252,8 +5252,12 @@ function commissionPlayerStatisticsMarkup(players = []) {
         <div data-commission-stat-content>${commissionPlayerStatisticsBody(players[0])}</div></details>`;
 }
 function commissionProviderName(provider) {
-    const names = { ollama: "Ollama (local)", gemini: "Gemini", groq: "Groq" };
-    return names[String(provider || "").trim().toLowerCase()] || null;
+    switch (String(provider || "").trim().toLowerCase()) {
+        case "ollama": return "Ollama (local)";
+        case "gemini": return "Gemini";
+        case "groq": return "Groq";
+        default: return null;
+    }
 }
 function commissionConfiguredProviderLabel() {
     const language = atlasLanguage();
@@ -5261,19 +5265,29 @@ function commissionConfiguredProviderLabel() {
     const missing = language === "pt-BR" ? "Não informado" : language === "es-ES" ? "No registrado" : "Not recorded";
     return `${label}: ${commissionProviderName(state.llmProvider) || missing}`;
 }
+function commissionReportOrigin(result) {
+    const language = atlasLanguage(), pt = language === "pt-BR", es = language === "es-ES";
+    const providerLabel = pt ? "Provedor do relatório" : es ? "Proveedor del informe" : "Report provider";
+    const missing = pt ? "Não registrado" : es ? "No registrado" : "Not recorded";
+    const deterministic = result.provider === "atlas" || result.fallback ||
+        result.validation?.method === "deterministic source-bound match facts";
+    const provider = deterministic ? "Atlas" : commissionProviderName(result.provider) || missing;
+    const modelLabel = pt ? "Modelo" : es ? "Modelo" : "Model";
+    const model = result.model ? ` · ${modelLabel}: ${String(result.model)}` : "";
+    return `${providerLabel}: ${provider}${model}`;
+}
 function commissionReportMarkup(result, snapshotId) {
     const report = result.report || {};
-    if (result.mode === "next_match" && report.formation?.players) {
-        const context = result.fact_catalog?.find((item) => item.id === "selection_context")?.value;
-        const provider = result.model ? `<p class="muted">${esc(result.model)}</p>` : "";
-        return suggestedLineupMarkup(report.formation, context, true) + provider;
-    }
-    const refs = (ids) => commissionEvidenceLinks(result, ids, snapshotId);
     const pt = atlasLanguage() === "pt-BR", es = atlasLanguage() === "es-ES";
-    const sourcesLabel = pt ? "Fontes" : es ? "Fuentes" : "Sources";
     const reportTiming = result.fallback ? "" : result.cached
         ? (pt ? " · relatório salvo" : es ? " · informe guardado" : " · cached report")
         : (pt ? " · gerado agora" : es ? " · recién generado" : " · generated now");
+    if (result.mode === "next_match" && report.formation?.players) {
+        const context = result.fact_catalog?.find((item) => item.id === "selection_context")?.value;
+        return suggestedLineupMarkup(report.formation, context, true) + `<p class="data-note">${esc(commissionReportOrigin(result))}${reportTiming}</p>`;
+    }
+    const refs = (ids) => commissionEvidenceLinks(result, ids, snapshotId);
+    const sourcesLabel = pt ? "Fontes" : es ? "Fuentes" : "Sources";
     const kindLabel = (kind) => kind === "fact" ? tr("claimFact") : kind === "hypothesis" ? tr("claimHypothesis") : tr("claimInference");
     const items = (values) => values?.length ? `<ul>${values.map((item) => `<li><span class="commission-claim-kind ${esc(item.kind || "inference")}">${esc(kindLabel(item.kind))}</span> ${esc(item.text)}${item.kind === "hypothesis" && item.limitations ? `<small class="commission-claim-limit">${tr("claimLimit")}: ${esc(item.limitations)}</small>` : ""}<small class="table-subline">${sourcesLabel}: ${refs(item.fact_refs)}</small></li>`).join("")}</ul>` : "";
     const list = (values, label) => values?.length ? `<h4>${label}</h4>${items(values)}` : "";
@@ -5293,11 +5307,11 @@ function commissionReportMarkup(result, snapshotId) {
     const provenance = provenanceDetails.length ? `<details class="report-provenance"><summary>${evidenceTitle}</summary>
         <small>${provenanceDetails.map(esc).join(" · ")}</small></details>` : "";
     const summarySource = report.summary?.model_generated === false || result.fallback
-        ? tr("dataSummary") : String(result.model || tr("commissionReading"));
+        ? tr("dataSummary") : tr("commissionReading");
     const review = result.review_required ? `<p class="data-note">${esc(tr("filteredClaims"))}</p>` : "";
     const providerNote = result.provider_note ? `<p class="data-note">${esc(result.provider_note)}</p>` : "";
     const playerStats = commissionPlayerStatisticsMarkup(result.player_statistics);
-    return `<div class="commission-report-head"><strong>${esc(report.summary?.text || "Report generated.")}</strong><small><span class="commission-claim-kind ${esc(summaryKind)}">${esc(kindLabel(summaryKind))}</span> · ${esc(summarySource)}${report.summary?.model_generated === false && result.model ? ` · ${esc(result.model)}` : ""}${reportTiming}<br>${sourcesLabel}: ${refs(report.summary?.fact_refs)}</small></div>${providerNote}${playerStats}${report.summary?.limitations ? `<p class="commission-claim-limit">${tr("claimLimit")}: ${esc(report.summary.limitations)}</p>` : ""}${note}${report.formation ? `<section class="commission-formation"><span>Suggested formation · based on Atlas squad data</span><strong>${esc(report.formation.shape)}</strong><p>${esc(report.formation.reason)}</p><small>${sourcesLabel}: ${refs(report.formation.fact_refs)}</small></section>` : ""}${list(report.strengths, "Strengths")}${list(report.development_areas, "Development areas")}${list(report.training_suggestions, "Training suggestions")}${list(report.observations, "Observed performance")}${list(report.recommendations, "Staff recommendations")}${review}${provenance}`;
+    return `<div class="commission-report-head"><strong>${esc(report.summary?.text || "Report generated.")}</strong><small><span class="commission-claim-kind ${esc(summaryKind)}">${esc(kindLabel(summaryKind))}</span> · ${esc(summarySource)}${reportTiming}<br>${esc(commissionReportOrigin(result))}<br>${sourcesLabel}: ${refs(report.summary?.fact_refs)}</small></div>${providerNote}${playerStats}${report.summary?.limitations ? `<p class="commission-claim-limit">${tr("claimLimit")}: ${esc(report.summary.limitations)}</p>` : ""}${note}${report.formation ? `<section class="commission-formation"><span>Suggested formation · based on Atlas squad data</span><strong>${esc(report.formation.shape)}</strong><p>${esc(report.formation.reason)}</p><small>${sourcesLabel}: ${refs(report.formation.fact_refs)}</small></section>` : ""}${list(report.strengths, "Strengths")}${list(report.development_areas, "Development areas")}${list(report.training_suggestions, "Training suggestions")}${list(report.observations, "Observed performance")}${list(report.recommendations, "Staff recommendations")}${review}${provenance}`;
 }
 async function openRequestedReport(careerId, scope, checkSaved, visible) {
     const base = `/api/careers/${careerId}/commission`;

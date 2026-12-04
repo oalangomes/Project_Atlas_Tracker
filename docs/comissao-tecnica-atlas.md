@@ -303,7 +303,57 @@ sem chamadas de geração ou alteração de credenciais/configuração.
 
 A inspeção somente leitura da cópia real encontrou **1.695 relatórios sem campo
 de provedor registrado**. O nome do modelo e a configuração atual não comprovam
-por qual serviço cada relatório foi gerado. O próximo recorte deve registrar
+por qual serviço cada relatório foi gerado. O contrato abaixo passa a registrar
 o provedor efetivo de novas gerações e apresentar a ausência no legado,
-preservando os textos e a elegibilidade existentes. Não cabe regravar o acervo
-ou inferir o provedor pelo nome do modelo para completar esse metadado.
+preservando os textos e a elegibilidade existentes. Não se regrava o acervo
+nem se infere o provedor pelo nome do modelo para completar esse metadado.
+
+### Provedor registrado no resultado
+
+Novos resultados da Comissão incluem `provider`: `ollama`, `gemini` ou `groq`,
+com o serviço que efetivamente respondeu **depois** da alternância autorizada.
+O campo é persistido no JSON do cache, junto do modelo efetivo já existente.
+Resultados calculados pelo Atlas, inclusive o resumo factual quando o serviço
+falha, identificam `atlas`. A disponibilidade da geração e a origem do texto
+são informações separadas; o resumo calculado pelos dados continua rotulado
+como tal quando as demais seções vêm de um modelo.
+
+`provider` é metadado opcional: não muda o hash das fontes, a versão do
+relatório, os critérios de elegibilidade nem as chaves do cache. Um relatório
+legado sem esse campo continua elegível quando seus fatos são compatíveis,
+mas exibe `Provedor do relatório: Não registrado`, junto do modelo gravado.
+O contrato de validação de uma leitura inteiramente determinística também
+permite identificar Atlas, sem deduzir provedor de nomes de modelos. Alterar
+a configuração para a próxima geração não reatribui o cache existente.
+
+A apresentação é compartilhada entre cartão normal e sugestão de escalação
+de pré-jogo, em PT/EN/ES. Ambos distinguem relatório salvo de gerado agora,
+preservam as referências e escapam o texto do modelo. O rótulo de configuração
+no painel sob demanda permanece neutro e independente dessa origem.
+
+Quatro regressões Python verificam geração primária, alternância real do
+orquestrador com transporte simulado, provedor/modelo retornados e persistidos,
+troca posterior de configuração, leitura `query_only`, cache legado sem campo,
+Ollama e resumo determinístico após falha. Três regressões frontend adicionais
+exercitam cartões salvos/novos, pré-jogo, legado, origem determinística e modelo
+escapado em cada idioma. Passaram **461 testes Windows**, **455 Linux com seis
+skips esperados**, **66 frontend**, compilação Python, build TypeScript estrito,
+paridade do bundle e sintaxe JavaScript. Chamadas de geração nesses testes usam
+transporte simulado; não representam operação de um provedor externo.
+
+Na cópia real da carreira 1, duas consultas de cache de partidas conservaram
+`stale`. O relatório `team_identity` do **corte 121, 05/04/2026**, permaneceu
+`ready`, v37 e com modelo `gemini-flash-lite-latest`, sem provedor registrado.
+O navegador mostrou o cartão como **relatório salvo**, origem **Não registrado**,
+enquanto o painel avançado mostrou **Provedor configurado: Ollama (local)**.
+Nenhuma análise foi solicitada; console sem erros. Aba temporária e servidor
+isolado foram encerrados ao final.
+
+As **1.695 linhas do cache** permaneceram idênticas, incluindo JSON bruto,
+modelo, hash de fontes e data de geração. SHA-256 antes/depois, calculado sobre
+os oito campos declarados ordenados pela chave:
+`868a1761b8cc38c03c040b0746c0bf29b4caeb9ef348f8e8a97b4885d3197297`.
+Artefatos privados: `artifacts/ux02-provider-2026-12-03/cache-{before,after}.json`,
+`cache-response-*.json`, `cache-team-identity.json` e logs de testes. Produção e
+configuração preservadas. UX-02 mantém as demais superfícies/datas; SEG-02
+mantém a operação real de provedores e seus consentimentos, custos e limites.

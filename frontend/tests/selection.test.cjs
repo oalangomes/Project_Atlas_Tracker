@@ -555,6 +555,44 @@ for (const [language,label,paused] of [
     });
 }
 
+for (const [language,label,missing,saved,fresh] of [
+    ['pt-BR','Provedor do relatório','Não registrado','relatório salvo','gerado agora'],
+    ['en-GB','Report provider','Not recorded','cached report','generated now'],
+    ['es-ES','Proveedor del informe','No registrado','informe guardado','recién generado'],
+]) {
+    test(`UX-02 saved and fresh reports retain their own provider independently of configuration in ${language}`,()=>{
+        const {run}=app();
+        run(`state.status={settings:{language:${JSON.stringify(language)}}};state.llmProvider="gemini"`);
+        const base={mode:'match',model:'shared-model',report:{summary:{text:'Recorded facts',model_generated:false}}};
+        for (const [provider,name] of [['ollama','Ollama (local)'],['gemini','Gemini'],['groq','Groq']]) {
+            for (const cached of [true,false]) {
+                const markup=run(`commissionReportMarkup(${JSON.stringify({...base,provider,cached})})`);
+                assert.ok(markup.includes(`${label}: ${name}`));
+                assert.ok(markup.includes(cached?saved:fresh));
+                assert.equal((markup.match(/shared-model/g)||[]).length,1);
+            }
+        }
+        const legacy=run(`commissionReportMarkup(${JSON.stringify({...base,model:'gemini-model',cached:true})})`);
+        assert.ok(legacy.includes(`${label}: ${missing}`));
+        assert.ok(legacy.includes('gemini-model'));
+        assert.ok(!legacy.includes(`${label}: Gemini`),'A model name does not prove a provider');
+        const lineup={mode:'next_match',provider:'groq',model:'shared-model',cached:true,
+            report:{formation:{shape:'4-3-3',players:[]}}};
+        const lineupMarkup=run(`commissionReportMarkup(${JSON.stringify(lineup)})`);
+        assert.ok(lineupMarkup.includes(`${label}: Groq`));
+        assert.ok(lineupMarkup.includes(saved));
+        for (const extra of [{provider:'atlas'},{fallback:true},
+                            {validation:{method:'deterministic source-bound match facts'}}]) {
+            const markup=run(`commissionReportMarkup(${JSON.stringify({...base,...extra})})`);
+            assert.ok(markup.includes(`${label}: Atlas`));
+        }
+        const unknown=run(`commissionReportMarkup(${JSON.stringify({...base,provider:'constructor',model:'<img src=x>'})})`);
+        assert.ok(unknown.includes(`${label}: ${missing}`));
+        assert.ok(unknown.includes('&lt;img src=x&gt;'));
+        assert.doesNotMatch(unknown,/<img src=x>/);
+    });
+}
+
 for (const cached of [true, false]) {
     test(`explicit individual analysis ${cached ? "reuses saved evidence" : "requests only this appearance"}`, async () => {
         const {requests, run} = app();

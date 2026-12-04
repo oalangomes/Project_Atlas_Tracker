@@ -2445,7 +2445,7 @@ def _deterministic_match_player_report(context: dict[str, Any],
     report["summary"]["model_generated"] = False
     return {
         "available": True, "fallback": False, "cached": False,
-        "model": "Atlas · fatos determinísticos", "mode": "match_player",
+        "model": "Atlas · fatos determinísticos", "provider": "atlas", "mode": "match_player",
         "scope_key": scope, "report": report,
         "fact_catalog": context.get("facts", []), "coach_context_received": False,
         "source_hash": source_hash, "report_version": REPORT_VERSION,
@@ -3975,7 +3975,7 @@ def _ensure_report_cache(conn: Any) -> None:
 def get_cached_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
                                  fixture_id: int | None = None, player_ea_id: int | None = None,
                                  model: str | None = None, language: str | None = None) -> dict[str, Any]:
-    """Read a persisted report without contacting Ollama; exact facts can reuse prior snapshots."""
+    """Read a persisted report without contacting a provider; exact facts can reuse prior snapshots."""
     context, _, scope = _briefing_facts(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id, language)
     _, selected, _ = resolve_report_model(conn, model)
     exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='technical_commission_report_cache'").fetchone()
@@ -4077,7 +4077,7 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                   "context": {key: value for key, value in context.items() if key != "_report_player_rows"}}
         if summary:
             result["deterministic"] = _with_report_player_statistics(conn, context, {
-                "available": True, "fallback": True, "mode": mode, "scope_key": scope,
+                "available": True, "fallback": True, "provider": "atlas", "mode": mode, "scope_key": scope,
                 "report": {"summary": {**summary, "kind": "fact", "model_generated": False}},
                 "fact_catalog": context["facts"], "coverage": _report_coverage(context),
                 "provider_note": message,
@@ -4394,7 +4394,9 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                       "rejected_claim_details": rejected_details[:100],
                       "accepted_score_bindings": accepted_score_bindings[:100],
                       "interpretation_quality": "not independently scored"}
-        result = {"available": True, "fallback": False, "cached": False, "model": selected,
+        # This is the responder after any authorized failover, not the current setting.
+        # Legacy payloads keep their missing provider rather than guessing from a model name.
+        result = {"available": True, "fallback": False, "cached": False, "model": selected, "provider": provider,
                   "mode": mode, "scope_key": scope, "report": report, "fact_catalog": context["facts"],
                   "coach_context_received": bool(clarifications),
                   "source_hash": source_hash, "report_version": REPORT_VERSION,
