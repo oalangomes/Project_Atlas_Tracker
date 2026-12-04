@@ -116,3 +116,34 @@ class ChronologyDateTests(unittest.TestCase):
         self.assertEqual(next(event for event in latest['events'] if event['type']=='loan')['date'],'2026-06-30')
         with self.assertRaisesRegex(ValueError,'No snapshot'):
             self.handler._chronology(1,20)
+
+    def test_localizable_events_keep_captured_values_and_unknown_award_codes(self):
+        self.loan(101,'2026-06-30')
+        with self.database.transaction() as conn:
+            conn.execute("""INSERT INTO youth_player_states(snapshot_id,player_ea_id,display_name,overall,potential,
+                primary_position,raw_json) VALUES(30,102,'<Captured name>',0,NULL,'CB','{"months_in_squad":0}')""")
+            conn.execute("""INSERT INTO contract_states(snapshot_id,player_ea_id,team_ea_id,wage,duration_months,raw_json)
+                VALUES(30,101,10,0,0,'{"contract_date":"20250301","player_role":3}')""")
+            conn.execute("""INSERT INTO fixtures(id,career_id,fixture_key,home_team_ea_id,away_team_ea_id)
+                VALUES(5,1,'match',10,20)""")
+            conn.execute("""INSERT INTO fixture_observations(snapshot_id,fixture_id,fixture_key,date,is_completed,
+                home_score,away_score,managed_team_involved,competition_name,away_team_name,raw_json)
+                VALUES(30,5,'match','2025-03-01',1,2,0,1,'<League>','<Opponent>','{}')""")
+            conn.execute("""INSERT INTO player_match_performances(snapshot_id,artificial_key,player_ea_id,
+                display_name,date,rating,raw_json) VALUES(30,'rating',101,'<Captured name>','2025-03-01',9.5,'{}')""")
+            conn.execute("""INSERT INTO generic_snapshot_rows(snapshot_id,file_name,row_key,raw_json)
+                VALUES(30,'player_awards.csv',1,?)""",
+                (json.dumps({'player_id':101,'display_name':'<Captured name>','award_type_id':0,'count':2}),))
+        payload = self.events()
+        presentations = {event['presentation']['key']:event['presentation']['values'] for event in payload['events']}
+        self.assertEqual(set(presentations),{'snapshot','match','contract','loan_end','youth','award','biggest_win','best_rating'})
+        self.assertEqual(presentations['match'],{'opponent':'<Opponent>','competition':'<League>','goalsFor':2,'goalsAgainst':0})
+        self.assertEqual(presentations['contract'],{'player':101,'role':3,'months':0,'wage':0})
+        self.assertEqual(presentations['youth']['player'],'<Captured name>')
+        self.assertEqual((presentations['youth']['overall'],presentations['youth']['potential']),(0,None))
+        self.assertEqual((presentations['award']['awardType'],presentations['award']['count']),(0,2))
+        self.assertEqual(presentations['best_rating'],{'player':'<Captured name>','rating':9.5})
+        self.assertTrue(presentations['loan_end']['incoming'])
+        self.assertIsNone(presentations['loan_end']['club'])
+        self.assertEqual(presentations['snapshot'],{'snapshot':'s30','season':1})
+        self.assertTrue(all(isinstance(event['title'],str) and isinstance(event['description'],str) for event in payload['events']))

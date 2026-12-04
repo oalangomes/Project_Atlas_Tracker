@@ -58,6 +58,11 @@ class AnalysisViewTests(unittest.TestCase):
             self.assertEqual({event['player_id'] for event in additions},{2,4})
             development = next(event for event in timeline['events'] if event['type']=='development')
             self.assertEqual((development['player_id'],development['data']['overall_delta']),(1,2))
+            self.assertEqual(development['presentation'],{'key':'development','values':{'player':'Player 1','before':60,'after':62}})
+            by_player = {event['player_id']:event['presentation'] for event in additions}
+            self.assertEqual(by_player[4]['key'],'squad_arrival')
+            self.assertEqual(by_player[2]['key'],'squad_departure')
+            self.assertEqual(by_player[4]['values']['overall'],62)
             self.assertTrue(all(event['data'].get('snapshot_id')!=20 for event in timeline['events']))
             scans = '\n'.join(statements)
             self.assertNotIn('FROM season_stat_states',scans)

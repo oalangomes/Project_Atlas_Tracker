@@ -39,6 +39,32 @@ const chronologyLabels = {
     visible: ["visíveis", "visible", "visibles"],
     empty: ["Nenhum evento encontrado", "No matching events", "No se encontraron eventos"],
     adjust: ["Ajuste os filtros ou o termo de busca.", "Adjust the filters or search term.", "Ajusta los filtros o el término de búsqueda."],
+    snapshotEvent: ["Snapshot capturado", "Snapshot captured", "Snapshot capturado"],
+    seasonLabel: ["Temporada", "Season", "Temporada"],
+    versus: ["contra", "against", "contra"],
+    win: ["Vitória", "Win", "Victoria"],
+    loss: ["Derrota", "Loss", "Derrota"],
+    draw: ["Empate", "Draw", "Empate"],
+    unknownOpponent: ["Adversário indisponível", "Opponent unavailable", "Rival no disponible"],
+    unknownCompetition: ["Competição indisponível", "Competition unavailable", "Competición no disponible"],
+    missingValue: ["Não registrado", "Not recorded", "No registrado"],
+    roleUnset: ["Papel não definido", "Role not set", "Rol no definido"],
+    unknownRole: ["Papel desconhecido", "Unknown role", "Rol desconocido"],
+    months: ["meses", "months", "meses"],
+    perWeek: ["por semana", "per week", "por semana"],
+    loanInEnd: ["Fim do empréstimo de entrada", "Incoming loan ends", "Fin de la cesión de entrada"],
+    loanOutEnd: ["Fim do empréstimo de saída", "Outgoing loan ends", "Fin de la cesión de salida"],
+    partnerClub: ["Clube relacionado", "Partner club", "Club relacionado"],
+    youthRecorded: ["Jogador da base registrado", "Academy player recorded", "Jugador de cantera registrado"],
+    awardRecorded: ["Premiação registrada", "Award recorded", "Premio registrado"],
+    awardCode: ["Código do prêmio", "Award code", "Código del premio"],
+    count: ["Quantidade", "Count", "Cantidad"],
+    arrival: ["Entrada no elenco", "Joined the squad", "Entrada en la plantilla"],
+    departure: ["Saída do elenco", "Left the squad", "Salida de la plantilla"],
+    lastClub: ["Último clube registrado", "Last recorded club", "Último club registrado"],
+    biggestWin: ["Maior vitória no recorte capturado", "Biggest win in the captured data", "Mayor victoria en los datos capturados"],
+    bestRating: ["Maior nota por partida no recorte capturado", "Best match rating in the captured data", "Mejor nota por partido en los datos capturados"],
+    rating: ["Nota", "Rating", "Nota"],
     matchLink: ["Abrir partida", "Open match", "Abrir partido"],
     playerLink: ["Perfil do jogador", "Player profile", "Perfil del jugador"],
     competitionLink: ["Competição", "Competition", "Competición"],
@@ -57,6 +83,47 @@ function chronologyTypeText(type: any): string {
         snapshot: ["Snapshot", "Snapshot", "Snapshot"], milestone: ["Marco", "Milestone", "Hito"],
     };
     return labels[String(type)]?.[atlasLanguage() === "en-GB" ? 1 : atlasLanguage() === "es-ES" ? 2 : 0] ?? String(type ?? "");
+}
+function chronologyEventText(event: any): {title: string; description: string} {
+    const legacy = {title: String(event.title ?? ""), description: String(event.description ?? "")};
+    const presentation = event.presentation, values = presentation?.values;
+    if (!values || typeof values !== "object" || Array.isArray(values)) return legacy;
+    const t = chronologyText, v = values;
+    const named = (value: any, fallback = t("missingValue")) => value == null || value === "" ? fallback : String(value);
+    const score = `${num(v.goalsFor)}:${num(v.goalsAgainst)}`;
+    const overall = `OVR ${num(v.overall)} · POT ${num(v.potential)}`;
+    switch (presentation.key) {
+        case "snapshot": return {title: t("snapshotEvent"), description: `Snapshot ${named(v.snapshot)} · ${t("seasonLabel")} ${num(v.season)}`};
+        case "match": {
+            const knownScore = [v.goalsFor, v.goalsAgainst].every(value => typeof value === "number" && Number.isInteger(value) && value >= 0);
+            const outcome = !knownScore ? chronologyTypeText("match") : v.goalsFor > v.goalsAgainst ? t("win") : v.goalsFor < v.goalsAgainst ? t("loss") : t("draw");
+            return {title: `${outcome} ${t("versus")} ${named(v.opponent, t("unknownOpponent"))}`,
+                description: `${named(v.competition, t("unknownCompetition"))} · ${score}`};
+        }
+        case "contract": {
+            // Same recorded FC26 roles as the attribute report; no minutes entitlement.
+            const roles: Record<string, readonly string[]> = {1: ["Crucial", "Crucial", "Crucial"], 2: ["Importante", "Important", "Importante"],
+                3: ["Rotação", "Rotation", "Rotación"], 4: ["Elenco", "Squad", "Plantilla"], 5: ["Promessa", "Prospect", "Promesa"]};
+            const roleCode = v.role == null || v.role === "" || typeof v.role === "boolean" ? NaN : Number(v.role);
+            const role = v.role == null || v.role === "" ? t("missingValue") : roleCode === 0 || roleCode === -1 ? t("roleUnset")
+                : roles[roleCode]?.[atlasLanguage() === "en-GB" ? 1 : atlasLanguage() === "es-ES" ? 2 : 0] ?? `${t("unknownRole")} (${named(v.role)})`;
+            const wage = v.wage == null ? "–" : `${num(v.wage)} €`;
+            return {title: `${chronologyTypeText("contract")}: ${named(v.player)}`,
+                description: `${role} · ${num(v.months)} ${t("months")} · ${wage} ${t("perWeek")}`};
+        }
+        case "loan_end":
+            if (typeof v.incoming !== "boolean") return legacy;
+            return {title: `${t(v.incoming ? "loanInEnd" : "loanOutEnd")}: ${named(v.player)}`,
+                description: `${t("partnerClub")}: ${named(v.club)}`};
+        case "youth": return {title: `${t("youthRecorded")}: ${named(v.player)}`, description: `${named(v.position)} · ${overall}`};
+        case "award": return {title: `${t("awardRecorded")}: ${named(v.player)}`, description: `${t("awardCode")} ${named(v.awardType)} · ${t("count")} ${num(v.count)}`};
+        case "squad_arrival": return {title: `${t("arrival")}: ${named(v.player)}`, description: overall};
+        case "squad_departure": return {title: `${t("departure")}: ${named(v.player)}`, description: `${t("lastClub")}: ${named(v.club)}`};
+        case "development": return {title: `${chronologyTypeText("development")}: ${named(v.player)}`, description: `OVR ${num(v.before)} → ${num(v.after)}`};
+        case "biggest_win": return {title: t("biggestWin"), description: `${score} ${t("versus")} ${named(v.opponent, t("unknownOpponent"))}`};
+        case "best_rating": return {title: t("bestRating"), description: `${named(v.player)} · ${t("rating")} ${num(v.rating, 1)}`};
+        default: return legacy;
+    }
 }
 function chronologyCalendarDate(value: any): Date | null {
     // Career dates are calendar days, never operational instants or local-zone guesses.
@@ -114,7 +181,7 @@ async function renderChronology(isCurrent: () => boolean) {
     const t = chronologyText, types = Object.keys(d.summary.by_type || {}).sort();
     const query = state.chronologyQuery.toLowerCase();
     const events = d.events.filter((event: any) => (state.chronologyType === "all" || event.type === state.chronologyType)
-        && (!query || `${event.title} ${event.description} ${chronologyTypeText(event.type)}`.toLowerCase().includes(query)));
+        && (!query || `${chronologyEventText(event).title} ${chronologyEventText(event).description} ${event.title} ${event.description} ${chronologyTypeText(event.type)}`.toLowerCase().includes(query)));
     const groups = new Map<string, any[]>();
     for (const event of events) {
         const key = chronologyCalendarDate(event.date) ? event.date.slice(0, 7) : "no-date";
@@ -124,7 +191,7 @@ async function renderChronology(isCurrent: () => boolean) {
     content.innerHTML = `<div class="content-inner">${pageHead(t("title"), t("subtitle"), `<button class="button" data-route="compare">${t("compare")}</button>`)}
         <div class="grid metrics">${metric(t("events"), num(d.summary.event_count), t("scope"))}${metric(t("exact"), num(d.summary.exact), t("exactHint"), "green")}${metric(t("snapshot"), num(d.summary.snapshot_based), t("snapshotHint"), "blue")}${metric(t("estimated"), num(d.summary.estimated), t("estimatedHint"), "amber")}${d.summary.unknown > 0 ? metric(t("noDate"), num(d.summary.unknown), t("unknownHint"), "amber") : ""}</div>
         ${careerFeedMarkup(d.saveCareerFeed)}<div class="filter-row"><input id="chronologyQuery" class="filter-input" value="${esc(state.chronologyQuery)}" placeholder="${t("search")}" aria-label="${t("search")}"><select id="chronologyType" class="filter-select" aria-label="${t("events")}"><option value="all">${t("all")}</option>${types.map(type => `<option value="${esc(type)}" ${type === state.chronologyType ? "selected" : ""}>${esc(chronologyTypeText(type))} (${num(d.summary.by_type[type])})</option>`).join("")}</select><span class="chip">${num(events.length)} ${t("visible")}</span></div>
-        ${events.length ? `<div class="career-chronology">${[...groups.entries()].map(([month, monthEvents]) => `<section class="chronology-month"><header><h2>${month === "no-date" ? t("noDate") : new Intl.DateTimeFormat(atlasLanguage(), {month: "long", year: "numeric", timeZone: "UTC"}).format(chronologyCalendarDate(`${month}-15`)!)}</h2><span>${num(monthEvents.length)} ${t("events").toLowerCase()}</span></header><div class="chronology-line">${monthEvents.map(event => `<article class="chronology-event type-${esc(event.type)} importance-${num(event.importance)}"><div class="chronology-marker">${chronologyIcon(event.type)}</div><div class="chronology-card card"><div class="chronology-meta">${chronologyDateMarkup(event.date)}${statusBadge(chronologyTypeText(event.type))}${chronologyPrecisionMarkup(event)}</div><h3>${esc(event.title)}</h3><p>${esc(event.description)}</p><footer>${chronologySourceMarkup(event.source)}${chronologyEntityLink(event)}</footer></div></article>`).join("")}</div></section>`).join("")}</div>` : emptyState(t("empty"), t("adjust"))}</div>`;
+        ${events.length ? `<div class="career-chronology">${[...groups.entries()].map(([month, monthEvents]) => `<section class="chronology-month"><header><h2>${month === "no-date" ? t("noDate") : new Intl.DateTimeFormat(atlasLanguage(), {month: "long", year: "numeric", timeZone: "UTC"}).format(chronologyCalendarDate(`${month}-15`)!)}</h2><span>${num(monthEvents.length)} ${t("events").toLowerCase()}</span></header><div class="chronology-line">${monthEvents.map(event => `<article class="chronology-event type-${esc(event.type)} importance-${num(event.importance)}"><div class="chronology-marker">${chronologyIcon(event.type)}</div><div class="chronology-card card"><div class="chronology-meta">${chronologyDateMarkup(event.date)}${statusBadge(chronologyTypeText(event.type))}${chronologyPrecisionMarkup(event)}</div><h3>${esc(chronologyEventText(event).title)}</h3><p>${esc(chronologyEventText(event).description)}</p><footer>${chronologySourceMarkup(event.source)}${chronologyEntityLink(event)}</footer></div></article>`).join("")}</div></section>`).join("")}</div>` : emptyState(t("empty"), t("adjust"))}</div>`;
     const q = $("#chronologyQuery", content), type = $("#chronologyType", content);
     q.oninput = () => { state.chronologyQuery = q.value; void render(false); };
     type.onchange = () => { state.chronologyType = type.value; void render(false); };

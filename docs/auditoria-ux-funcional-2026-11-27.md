@@ -616,7 +616,7 @@ HTMLs do ensaio não integram o commit.
 A VM não valida layout, teclado ou navegação real; a homologação visual segue
 pendente após o Esc. Os rótulos respeitam a precisão recebida; a correção do
 fallback no backend está registrada no recorte seguinte. A localização dos
-títulos/descrições legados permanece pendente. Nenhuma ação de interface,
+títulos/descrições gerados está registrada em “Textos estruturados dos eventos”. Nenhuma ação de interface,
 reinício ou alteração do banco ativo foi realizada.
 
 
@@ -680,5 +680,70 @@ Evidência desta correção na árvore candidata isolada:
 Artefatos locais: `artifacts/chronology-dates-2026-12-04/`, com logs Windows/
 Linux/frontend/build, `real-api-validation.json` e `real-render-validation.json`.
 Não há migração, reparo do banco ou reinício do Atlas. A homologação de layout,
-teclado e navegação após o Esc e a localização dos textos legados de eventos
-continuam no backlog.
+teclado e navegação após o Esc continuam no backlog; a localização dos textos
+gerados está registrada no recorte seguinte.
+
+
+### UX-02 · Textos estruturados dos eventos · 04/12/2026
+
+Os títulos e descrições de eventos produzidos pelo Atlas misturavam alemão e
+inglês mesmo com a interface em português. O produtor agora acrescenta
+`presentation: {key, values}` a cada evento. O frontend traduz os rótulos e
+formata os valores na língua selecionada, sem tentar interpretar frases prontas
+ou traduzir nomes capturados. `title` e `description` anteriores continuam na
+API; consumidores legados e formatos desconhecidos permanecem compatíveis.
+
+O contrato cobre os onze modelos emitidos por `_chronology`: `snapshot`,
+`match`, `contract`, `loan_end`, `youth`, `award`, `squad_arrival`,
+`squad_departure`, `development`, `biggest_win` e `best_rating`. Seus valores
+vêm das mesmas linhas/variáveis já usadas pelo produtor; não há consulta extra,
+cache, geração, migração ou biblioteca nova. Carreira/corte, datas, precisão,
+fontes, ordem, vínculos e contagens mantêm o contrato anterior.
+
+Em [views_history.ts](../frontend/src/views_history.ts),
+`chronologyEventText` apresenta PT/EN/ES e retorna texto simples: o renderizador
+aplica escape uma vez, inclusive em nomes e identificadores. Formato ausente,
+desconhecido ou inválido usa os textos legados. A busca considera o texto
+traduzido e o anterior, preservando consultas existentes ao mudar de idioma.
+
+Regras observáveis:
+
+- Zero de salário/duração/atributo/placar continua zero; ausência fica “–” ou
+  “Não registrado”. Não se usa o `or` dos textos legados para apagar zero.
+- Placar parcial mantém resultado genérico; não vira empate. O resultado
+  localizado utiliza os gols do clube e do rival já orientados pelo produtor.
+- Papéis contratuais seguem o vocabulário do relatório de atributos. O código
+  original é preservado; desconhecido não é truncado para papel válido e não
+  cria promessa de minutos.
+- Empréstimo de entrada/saída usa o vínculo registrado. Entrada/saída do elenco
+  não é rebatizada como transferência ou promoção.
+- Prêmio mostra o código e a contagem capturados; não se inventa o significado
+  do código. Maior vitória/nota são qualificadas pelo recorte capturado, sem
+  alegação de recorde absoluto ou de estreia.
+
+Evidências locais em `artifacts/chronology-text-2026-12-04/`: comparação HTTP,
+renderizações em VM, logs de testes e conferência do bundle. A homologação
+visual após o Esc permanece pendente. O Atlas ativo não foi reiniciado; a
+apresentação nova depende do backend atualizado na próxima execução normal.
+
+
+Validação na candidata isolada deste recorte:
+
+- **685 testes backend Windows aprovados; Linux: 679 aprovados e seis skips**.
+  Dez testes direcionados passaram; a regressão nova preserva nomes, zero,
+  ausência, códigos de prêmio e todos os dados dos modelos, junto às asserções
+  de chegada/saída/evolução no teste de escopo existente.
+- **115 testes frontend aprovados**, cinco cenários novos: os onze modelos
+  nos três idiomas, formato legado/desconhecido e busca/escape de nomes.
+  Cobrem também salário/duração/atributo zero, placar parcial, papel desconhecido
+  sem truncamento e resumo neutro para valores ausentes.
+- TypeScript estrito, paridade do bundle e matriz de indicadores aprovados.
+- **Seis respostas HTTP reais**, duas por corte 7/120/127: ao remover somente
+  `presentation`, o JSON inteiro é igual ao baseline da correção de datas,
+  com 55/257/279 eventos. Dez modelos aparecem no acervo; `award` foi validado
+  com fixture controlada, sem alegar prêmio real nesses cortes.
+- **18 renderizações em VM**, três cortes/três idiomas/dois fusos: título e
+  descrição localizados, fontes, controles e carreira/corte conferidos.
+- Banco de origem somente leitura, tamanho/mtime, 1.695 relatórios, 24 marcadores,
+  mídia e preferências preservados; nenhum provedor ou geração acionado e
+  servidor temporário encerrado.

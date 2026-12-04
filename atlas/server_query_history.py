@@ -189,6 +189,7 @@ class HistoryQueryMixin:
             events: list[dict[str, Any]] = []
 
             def add(event_type: str, event_date: str | None, title: str, description: str = "", *,
+                    text_key: str, text_values: dict[str, Any],
                     precision: str = "exact", source: str = "snapshot", importance: int = 1,
                     player_id: int | None = None, club_id: int | None = None,
                     competition_id: int | None = None, fixture_id: int | None = None,
@@ -200,6 +201,7 @@ class HistoryQueryMixin:
                     "date": known_date,
                     "title": title,
                     "description": description,
+                    "presentation": {"key": text_key, "values": text_values},
                     "precision": precision if known_date is not None else "unknown",
                     "source": source,
                     "importance": importance,
@@ -215,6 +217,8 @@ class HistoryQueryMixin:
                 add(
                     "snapshot", snap["career_date"], "Datenstand erfasst",
                     f"Snapshot {snap['external_snapshot_id']} · Season {int(snap['season_index']) + 1}",
+                    text_key="snapshot", text_values={"snapshot": snap["external_snapshot_id"],
+                                                       "season": int(snap["season_index"]) + 1},
                     precision="snapshot", source="manifest", importance=0,
                     data={"snapshot_id": snap["id"], "import_sequence": snap["import_sequence"]},
                 )
@@ -237,6 +241,8 @@ class HistoryQueryMixin:
                 add(
                     "match", match.get("date"), f"{outcome} gegen {opponent_name or 'unknownen Gegner'}",
                     f"{match.get('competition_name') or 'Competition'} · {own if own is not None else '–'}:{against if against is not None else '–'}",
+                    text_key="match", text_values={"opponent": opponent_name,
+                        "competition": match.get("competition_name"), "goalsFor": own, "goalsAgainst": against},
                     source="fixtures.csv", importance=2 if outcome == "Sieg" else 1,
                     club_id=opponent_id, competition_id=as_int(match.get("competition_object_id")),
                     fixture_id=as_int(match.get("fixture_id")),
@@ -260,6 +266,8 @@ class HistoryQueryMixin:
                 add(
                     "contract", contract_date, f"Contract: {item.get('display_name') or item.get('player_ea_id')}",
                     f"{role} · {item.get('duration_months') or '–'} Monate · {item.get('wage') or '–'} € pro Woche",
+                    text_key="contract", text_values={"player": item.get("display_name") or item.get("player_ea_id"),
+                        "role": raw.get("player_role"), "months": item.get("duration_months"), "wage": item.get("wage")},
                     source="contracts.csv", importance=1, player_id=as_int(item.get("player_ea_id")),
                     data={"role": role, "wage": item.get("wage"), "duration_months": item.get("duration_months")},
                 )
@@ -282,6 +290,8 @@ class HistoryQueryMixin:
                 add(
                     "loan", item.get("loan_end_date"), f"{direction}: {item.get('display_name') or item.get('player_ea_id')}",
                     f"Partnerverein: {other or 'unavailable'}", source="loans.csv", importance=1,
+                    text_key="loan_end", text_values={"player": item.get("display_name") or item.get("player_ea_id"),
+                                                       "incoming": incoming, "club": other},
                     player_id=as_int(item.get("player_ea_id")), club_id=as_int(item.get("parent_team_ea_id" if incoming else "loan_team_ea_id")),
                     data={"incoming": incoming, "loan_to_buy": bool(item.get("is_loan_to_buy"))},
                 )
@@ -301,6 +311,8 @@ class HistoryQueryMixin:
                 add(
                     "youth", estimated, f"Jugendspieler erfasst: {item.get('display_name')}",
                     f"{item.get('primary_position') or 'Position unknown'} · OVR {item.get('overall') or '–'} · POT {item.get('potential') or '–'}",
+                    text_key="youth", text_values={"player": item.get("display_name"), "position": item.get("primary_position"),
+                                                    "overall": item.get("overall"), "potential": item.get("potential")},
                     precision="estimated", source="youth_players.csv", importance=1,
                     player_id=as_int(item.get("player_ea_id")), data={"months_in_squad": months},
                 )
@@ -318,6 +330,8 @@ class HistoryQueryMixin:
                 add(
                     "award", selected["career_date"], f"Auszeichnung: {raw.get('display_name') or raw.get('player_id')}",
                     f"Typ {raw.get('award_type_id', '–')} · Anzahl {count}", precision="snapshot",
+                    text_key="award", text_values={"player": raw.get("display_name") or raw.get("player_id"),
+                                                    "awardType": raw.get("award_type_id"), "count": count},
                     source="player_awards.csv", importance=2, player_id=as_int(raw.get("player_id")),
                 )
 
@@ -329,17 +343,22 @@ class HistoryQueryMixin:
                 for player in comparison["addedPlayers"]:
                     add("squad", current["career_date"], f"New to squad: {player.get('display_name')}",
                         f"OVR {player.get('overall') or '–'} · POT {player.get('potential') or '–'}",
+                        text_key="squad_arrival", text_values={"player": player.get("display_name"),
+                            "overall": player.get("overall"), "potential": player.get("potential")},
                         precision="snapshot", source="snapshot comparison", importance=2,
                         player_id=as_int(player.get("ea_player_id")))
                 for player in comparison["removedPlayers"]:
                     add("squad", current["career_date"], f"No longer in squad: {player.get('display_name')}",
                         f"Last known club: {player.get('team_name') or '–'}",
+                        text_key="squad_departure", text_values={"player": player.get("display_name"), "club": player.get("team_name")},
                         precision="snapshot", source="snapshot comparison", importance=1,
                         player_id=as_int(player.get("ea_player_id")))
                 for change in comparison["changedPlayers"]:
                     if abs(as_int(change.get("overall_delta")) or 0) >= 2:
                         add("development", current["career_date"], f"Entwicklung: {change.get('display_name')}",
                             f"OVR {change['before'].get('overall')} → {change['after'].get('overall')}",
+                            text_key="development", text_values={"player": change.get("display_name"),
+                                "before": change['before'].get('overall'), "after": change['after'].get('overall')},
                             precision="snapshot", source="snapshot comparison", importance=1,
                             player_id=as_int(change.get("player_id")), data={"overall_delta": change.get("overall_delta")})
 
@@ -360,6 +379,7 @@ class HistoryQueryMixin:
                 against = as_int(best.get("away_score" if home else "home_score"))
                 add("milestone", best.get("date"), "Biggest win in the current data set",
                     f"{own}:{against} gegen {opponent}", source="derived from fixtures", importance=3,
+                    text_key="biggest_win", text_values={"opponent": opponent, "goalsFor": own, "goalsAgainst": against},
                     club_id=as_int(best.get("away_team_ea_id" if home else "home_team_ea_id")),
                     competition_id=as_int(best.get("competition_object_id")), fixture_id=as_int(best.get("fixture_id")))
 
@@ -370,6 +390,8 @@ class HistoryQueryMixin:
             if best_rating:
                 add("milestone", best_rating["date"], "Best single-match rating in the current data",
                     f"{best_rating['display_name'] or best_rating['player_ea_id']} · Bewertung {best_rating['rating']}",
+                    text_key="best_rating", text_values={"player": best_rating["display_name"] or best_rating["player_ea_id"],
+                                                         "rating": best_rating["rating"]},
                     source="match_ratings.csv", importance=3, player_id=as_int(best_rating["player_ea_id"]))
 
         type_order = {"milestone": 0, "match": 1, "award": 2, "competition_result": 3, "transfer": 4, "contract": 5, "squad": 6, "development": 7, "loan": 8, "season": 9, "youth": 10, "snapshot": 11}

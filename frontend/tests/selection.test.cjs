@@ -314,6 +314,64 @@ test('UX-02 chronology career dates retain their day across browser time zones',
     }
 });
 
+for(const [language,words] of [
+    ['pt-BR',['Snapshot capturado','Vitória contra <Rival>','Contrato: <Nome>','Fim do empréstimo de entrada','Jogador da base registrado','Premiação registrada','Entrada no elenco','Saída do elenco','Evolução','Maior vitória no recorte capturado','Maior nota por partida no recorte capturado']],
+    ['en-GB',['Snapshot captured','Win against <Rival>','Contract: <Nome>','Incoming loan ends','Academy player recorded','Award recorded','Joined the squad','Left the squad','Development','Biggest win in the captured data','Best match rating in the captured data']],
+    ['es-ES',['Snapshot capturado','Victoria contra <Rival>','Contrato: <Nome>','Fin de la cesión de entrada','Jugador de cantera registrado','Premio registrado','Entrada en la plantilla','Salida de la plantilla','Evolución','Mayor victoria en los datos capturados','Mejor nota por partido en los datos capturados']],
+]) {
+    test(`UX-02 timeline event text uses source values and localized templates (${language})`,()=>{
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const values={player:'<Nome>',opponent:'<Rival>',competition:'<Liga>',snapshot:'id-original',season:2,goalsFor:2,goalsAgainst:0,
+            incoming:true,club:'<Clube>',months:0,wage:0,role:3,overall:0,potential:null,position:'CB',awardType:0,count:2,before:0,after:2,rating:9.5};
+        const keys=['snapshot','match','contract','loan_end','youth','award','squad_arrival','squad_departure','development','biggest_win','best_rating'];
+        for(const [i,key] of keys.entries()) {
+            const event={title:'Legacy title',description:'Legacy description',presentation:{key,values}},before=JSON.stringify(event);
+            const text=run(`chronologyEventText(${JSON.stringify(event)})`);
+            assert.ok(text.title.includes(words[i]),key);assert.doesNotMatch(text.description,/undefined|NaN|null|Legacy description/);
+            assert.equal(JSON.stringify(event),before);
+            if(key==='contract') {assert.match(text.description,/0 .* · 0 € /);assert.match(text.description,/Rot/);}
+            if(key==='youth'||key==='squad_arrival') assert.match(text.description,/OVR 0 · POT –/);
+            if(key==='development') assert.equal(text.description,'OVR 0 → 2');
+            if(key==='match') assert.equal(text.description,'<Liga> · 2:0');
+        }
+    });
+}
+
+test('UX-02 timeline text preserves legacy/unknown formats and never infers a result from partial scores',()=>{
+    const {run}=app();run('state.status={settings:{language:"pt-BR"}}');
+    for(const presentation of [undefined,null,{key:'future',values:{}},{key:'match'},{key:'match',values:[]},{key:'loan_end',values:{incoming:null}}]) {
+        const text=run(`chronologyEventText(${JSON.stringify({title:'Original <nome>',description:'Original description',presentation})})`);
+        assert.equal(text.title,'Original <nome>');assert.equal(text.description,'Original description');
+    }
+    for(const goalsAgainst of [null,undefined,'bad']) {
+        const text=run(`chronologyEventText(${JSON.stringify({presentation:{key:'match',values:{opponent:'Rival',goalsFor:0,goalsAgainst}}})})`);
+        assert.equal(text.title,'Partida contra Rival');
+    }
+    for(const [score,word] of [[[0,0],'Empate'],[[0,1],'Derrota']]) {
+        const text=run(`chronologyEventText(${JSON.stringify({presentation:{key:'match',values:{opponent:'Rival',goalsFor:score[0],goalsAgainst:score[1]}}})})`);
+        assert.ok(text.title.startsWith(word));
+    }
+    const missing=run('chronologyEventText({presentation:{key:"contract",values:{player:"P",wage:null,months:null,role:null}}})');
+    assert.match(missing.description,/Não registrado · – meses · – por semana/);assert.doesNotMatch(missing.description,/0 €|0 meses/);
+    for(const [role,label] of [['0','Papel não definido'],['3','Rotação'],['3.5','Papel desconhecido (3.5)']]) {
+        const text=run(`chronologyEventText(${JSON.stringify({presentation:{key:'contract',values:{role}}})})`);
+        assert.ok(text.description.startsWith(label));
+    }
+});
+
+test('UX-02 timeline searches localized event text, escapes captured names and preserves source data',async()=>{
+    const {run,page,requests}=app();
+    run('state.status={settings:{language:"pt-BR"}};state.chronologyQuery="vitória";content.querySelector=()=>({})');
+    const payload={summary:{event_count:1,exact:1,snapshot_based:0,estimated:0,by_type:{match:1}},events:[
+        {type:'match',date:'2025-03-31',precision:'exact',source:'fixtures.csv',title:'Sieg gegen Rival',description:'Legacy',fixture_id:5,
+            presentation:{key:'match',values:{opponent:'<img src=x>',competition:'<Liga>',goalsFor:2,goalsAgainst:0}}},
+    ]};
+    const before=JSON.stringify(payload),task=run('renderChronology(()=>true)');requests[0].resolve(payload);await task;
+    assert.match(page.innerHTML,/Vitória contra &lt;img src=x&gt;/);assert.match(page.innerHTML,/&lt;Liga&gt; · 2:0/);
+    assert.doesNotMatch(page.innerHTML,/<img src=x>|Sieg gegen|<p>Legacy<\/p>/);assert.match(page.innerHTML,/data-match="5"/);
+    assert.equal(JSON.stringify(payload),before);assert.equal(run('state.snapshotId'),113);assert.equal(requests.length,1);
+});
+
 test('UX-02 chronology exposes unknown date counts only when reported and keeps legacy summaries neutral',async()=>{
     for(const [language,hint] of [['pt-BR','sem data do evento comprovada'],['en-GB','event date unavailable'],['es-ES','sin fecha del evento comprobada']]) {
         for(const count of [undefined,0,1]) {
