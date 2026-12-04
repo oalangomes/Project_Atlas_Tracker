@@ -2032,3 +2032,113 @@ definições não mudaram. Código e testes foram conferidos por hash contra a
 candidata antes do commit seletivo dos quatro arquivos, preservando os demais
 trabalhos. Logs, manifesto e conferência de preservação estão na mesma pasta
 privada das medições.
+
+## PERF-04 — assinaturas das entradas atuais, sem regeneração · 04/12/2026
+
+O auditor estrutural agora aceita uma conferência adicional **offline e por um
+único corte**, usando o novo leitor [derived_inputs.py](../atlas/derived_inputs.py).
+É uma etapa para o contrato completo de dependências; não acrescenta cache,
+gatilho de navegação, migração ou geração automática.
+
+```powershell
+python scripts/audit_derived_states.py --database CAMINHO_DA_COPIA --career-id 1 --snapshot-id 4 --settings COPIA_EXPLICITA_GLOBAL_SETTINGS.json --input-fingerprints --output artifacts/derived-inputs.json --markdown artifacts/derived-inputs.md
+python -m unittest tests.test_derived_inputs tests.test_derived_state_audit tests.test_dynamics_invalidation -v
+```
+
+`--input-fingerprints` exige `--snapshot-id` e `--settings`; não varre todas as
+carreiras por omissão nem descobre preferências do usuário. Continua abrindo o
+banco em `mode=ro`/`query_only`, com savepoint de leitura consistente. A função
+também conserva transação e fábrica de linhas do chamador. As proteções existentes
+de saídas versus banco/journals/configuração continuam aplicáveis.
+
+### Contrato e mapa de entradas
+
+O JSON acrescenta `inputFingerprints`, contrato `atlas-derived-inputs-v1`, com
+SHA-256 total de mundo/dinâmica e hashes por componente, contagens, colunas,
+predecessor e IDs dos exports selecionados. O Markdown apresenta os hashes e
+contagens, sem publicar os valores brutos de jogadores. Hashes são determinísticos
+com ordem por chave primária, JSON canônico e distinção entre nulo/zero. Valores
+não finitos ou tipos sem leitura suportada geram erro, sem certificado parcial.
+
+| Família | Entradas conferidas | Reuso do contrato atual |
+| --- | --- | --- |
+| Mundo | Snapshot e tabelas de clubes, ligas, jogadores, elenco, competições, estatísticas da temporada e tabelas de liga; identidades compartilhadas das fixtures observadas no corte; aliases da carreira e visibilidade explícita/modelo | Mesmas tabelas de `WorldSimulationService.ensure_snapshot` e dos leitores de catálogo/visibilidade; idioma e notas dos aliases não são entradas |
+| Dinâmica atual | Jogadores, elenco, clubes, tabelas e estatísticas atuais; parâmetros de modelo/seed/identidade/delta; capacidades neutras e papéis existentes | `development_capabilities` e `_tactical_role_assignments`, sem recriar sistemas manuais |
+| História da temporada | Ordem canônica dos snapshots da mesma temporada de futebol até o corte; observações de fixtures, identidades compartilhadas, estatísticas cumulativas e atuações | `_season_snapshots`, usado pela reconstrução de deltas; não presume que índice da temporada e temporada de futebol sejam intercambiáveis |
+| Mundo armazenado | Linhas de clubes/jogadores, marcador e assinatura das fontes atuais do mundo | Valores efetivamente disponíveis à dinâmica, sem atestar se esse mundo foi gerado a partir dessas fontes |
+| Suavização | Predecessor estrito da carreira na mesma temporada de futebol, elenco anterior e deltas/breakdowns v13 com evidência cadastral do atleta | `previous_dynamic_snapshot` extraído sem mudar a regra da geração; não inclui a saída dinâmica atual como sua própria entrada |
+| Identidade da academia | Fronteira da encarnação resolvida, primeiro corte/data/sequência e conjunto de cortes da identidade | `_academy_identities`/`player_identities`; não considera um EA ID a mesma pessoa por omissão |
+| MatchStats | Um export completo elegível por fixture na carreira/índice de temporada/corte; identidade/hash/mapeamento do export, detalhes individuais e contexto da observação de origem | `linked_match_exports`, incluindo a regra de supersessão futura; pendentes, parciais e revisões futuras não viram entradas antigas |
+
+Tabelas-fonte são lidas conservadoramente com todas as suas colunas. Isso permite
+detectar mudanças sem depender apenas do hash declarado do pacote, mas pode
+produzir diferenças em campos que não alterariam o resultado esportivo. Colunas
+de criação/atualização dos derivados e metadados de confiança/método de vínculo
+não entram na assinatura dos valores consumidos. `contract_states` e mídia
+puramente visual não são entradas desses dois geradores; os campos do cadastro
+de jogadores continuam no componente `player_states`. Não se trata de assinatura
+mínima ou autorização para deduplicar linhas diferentes.
+
+### Atualidade, legado e próximo passo
+
+`generationReceipt=not_available` e o campo legado `inputFingerprint=not_available`
+continuam explícitos: foi calculada a assinatura das entradas **disponíveis agora**,
+não recuperada a assinatura das entradas usadas no passado. O estado estrutural
+continua `pending`/`unverified` conforme os gates anteriores; nenhum hash novo
+promove um cache antigo a atual. A presença de um predecessor também não atesta
+sua atualidade; valores v12 não são convertidos em predecessor v13 por esta leitura.
+
+Antes de usar essas assinaturas para reuso automático, falta definir/persistir o
+comprovante na mesma transação da geração, vinculando o predecessor e o mundo
+verificados, além de uma política explícita para legado sem comprovante. A
+comparação automática precisa de custo compatível com os leitores; esta varredura
+offline não deve ser inserida no caminho de cada navegação. Nenhum estado antigo
+foi carimbado, apagado ou regenerado para obter uma assinatura.
+Os IDs de modelo/seed representam a implementação versionada; esta leitura não
+certifica código alterado mantendo o mesmo ID nem equivalência entre runtimes.
+
+Doze regressões novas verificam preservação, determinismo e privacidade; atributos,
+aliases/visibilidade e exclusão de idioma/notas; valores do mundo e predecessor;
+MatchStats corrigido/futuro; origem compartilhada de fixtures; identidade reciclada;
+ordem estável, leitura concorrente com transação externa e CLI. Uma conferência das
+tabelas lidas pelos geradores na fixture existente ajuda a detectar dependências
+sem componente declarado; não substitui a revisão de campos/fluxos condicionais.
+
+Na candidata isolada passaram **612 testes Windows** e **606 Linux com seis skips**;
+catálogo/matriz mantêm v4 e 483 definições. Frontend não mudou neste recorte.
+O cálculo normal foi comparado com a versão anterior em duas bases temporárias,
+dois cortes cada: **32 estados dinâmicos, 16 estatísticas mundiais de jogadores,
+oito linhas de clubes e quatro marcadores** iguais, excluindo somente timestamps
+de geração. É fixture sintética existente, sem regeneração da carreira real.
+
+### Evidência na cópia consistente
+
+O comando foi executado nos cortes **4 e 127** da carreira 1, usando a cópia já
+existente de **22.270.554.112 B** e seu arquivo explícito de preferências. Não foi
+feita nova cópia completa nem consultado o banco ativo para esta conferência.
+
+| Corte | Jogadores atuais | Observações históricas de fixtures | Exports elegíveis | Predecessor / linhas v13 disponíveis | Estado estrutural |
+| ---: | ---: | ---: | ---: | --- | --- |
+| 4 | 21.344 | 14.660 | 0 | 3 / 21.344 | `unverified` |
+| 127 | 21.359 | 463.096 | 63 | 126 / 0 | `pending` |
+
+O predecessor 126 possui dinâmica legada; zero linhas v13 consumíveis não
+significa ausência de jogadores ou perda dos dados originais. O leitor registra
+essa disponibilidade real, sem gerar a cadeia anterior. Os recortes estruturais
+dos dois resultados são integralmente iguais aos do auditor anterior. Isso
+preserva seu diagnóstico; não promove os derivados a atuais.
+
+O corte 4 foi repetido e retornou os mesmos hashes de mundo/dinâmica, incluindo
+todos os componentes. Tempos offline observados: **14,262 s**, **53,452 s** no
+corte 127 e **2,693 s** na repetição do corte 4. Incluem auditoria estrutural e
+assinaturas, com cache do sistema sem controle e possível concorrência com as
+suítes. Não são benchmark de ganho ou tempo HTTP; o custo confirma que essa
+varredura não deve ser adicionada a cada navegação.
+
+Tamanho/mtime da origem, hash da configuração explícita, dos **24 marcadores**,
+dos quatro mapas de mídia e dos **1.695 relatórios da Comissão** permaneceram
+iguais. Não houve carimbo retroativo, reparo ou geração do acervo. Evidências
+privadas em `artifacts/perf04-inputs-2026-12-04/`: JSON/Markdown dos dois cortes e
+repetição, preservação, comparação da geração sintética, candidata e logs das
+suítes. O backlog mantém PERF-04 aberto para comprovante transacional, revisão do
+legado e política de comparação automática com custo apropriado.

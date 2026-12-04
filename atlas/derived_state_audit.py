@@ -15,13 +15,20 @@ EXAMPLE_LIMIT = 10
 
 
 def audit_derived_states(conn: sqlite3.Connection, career_id: int | None = None,
-                         snapshot_id: int | None = None, *, settings: dict | None = None) -> dict:
+                         snapshot_id: int | None = None, *, settings: dict | None = None,
+                         include_inputs: bool = False) -> dict:
     """Use a consistent read and restore the caller's factory/transaction boundary."""
     previous_factory = conn.row_factory
     conn.row_factory = sqlite3.Row
     conn.execute('SAVEPOINT atlas_derived_state_audit')
     try:
-        return _audit(conn, career_id, snapshot_id, settings)
+        if include_inputs and (snapshot_id is None or settings is None):
+            raise ValueError('Input fingerprints require one snapshot and explicit settings')
+        report = _audit(conn, career_id, snapshot_id, settings)
+        if include_inputs:
+            from .derived_inputs import derived_input_fingerprints
+            report['inputFingerprints'] = derived_input_fingerprints(conn, snapshot_id, settings=settings)
+        return report
     finally:
         conn.execute('RELEASE SAVEPOINT atlas_derived_state_audit')
         conn.row_factory = previous_factory
@@ -154,7 +161,7 @@ def _audit(conn, career_id, snapshot_id, settings):
 def derived_state_markdown(report: dict) -> str:
     lines = ['# Conferência dos estados derivados', '', f"Estado: **{report['status']}**.", '',
              'Versão/estrutura alinhadas não comprovam atualidade das entradas.', '',
-             f"Contexto de visibilidade: `{report['worldContext']['status']}`; assinatura completa: indisponível.", '',
+             f"Contexto de visibilidade: `{report['worldContext']['status']}`; assinatura da geração: indisponível.", '',
              '| Medida | Quantidade |', '| --- | ---: |']
     lines += [f'| {key} | {value} |' for key, value in report['counts'].items()]
     lines += ['', '## Cortes', '', '| Carreira | Corte | Data | Dinâmica | Atuais / fonte | Mundo | Problemas do mundo |',
@@ -170,5 +177,14 @@ def derived_state_markdown(report: dict) -> str:
             if cut['dynamics'][field]:
                 lines.append(f"| {cut['careerId']} | {cut['snapshotId']} | {field} | "
                              + ', '.join(str(pid) for pid in cut['dynamics'][field]) + ' |')
+    if inputs := report.get('inputFingerprints'):
+        lines += ['', '## Assinaturas das entradas atuais', '',
+                  'Calculadas somente leitura. Não comprovam as entradas usadas na geração do cache.', '',
+                  f"Contrato: `{inputs['version']}`; predecessor: `{inputs['predecessorSnapshotId']}`.", '',
+                  '| Modelo / componente | SHA-256 | Linhas |', '| --- | --- | ---: |']
+        for model in ('world', 'dynamics'):
+            lines.append(f"| {model} (total) | `{inputs[model]['sha256']}` | — |")
+            for name, component in inputs[model]['components'].items():
+                lines.append(f"| {model} / {name} | `{component['sha256']}` | {component.get('rows', '—')} |")
     lines += ['', '## Limites', '', *[f'- {value}' for value in report['limitations']], '']
     return '\n'.join(lines)

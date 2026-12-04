@@ -20,9 +20,13 @@ def main():
     parser.add_argument('--career-id', type=int)
     parser.add_argument('--snapshot-id', type=int)
     parser.add_argument('--settings', type=Path, help='Optional explicit JSON settings copy; never discover or migrate live settings')
+    parser.add_argument('--input-fingerprints', action='store_true',
+                        help='Offline current-input digests for one snapshot; requires --snapshot-id and --settings; not generation receipts')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--markdown', type=Path)
     args = parser.parse_args()
+    if args.input_fingerprints and (args.snapshot_id is None or args.settings is None):
+        parser.error('--input-fingerprints requires --snapshot-id and --settings')
     source = args.database.resolve()
     protected = [source, *(Path(str(source) + suffix) for suffix in ('-wal', '-shm', '-journal'))]
     if args.settings:
@@ -43,7 +47,8 @@ def main():
             raise ValueError('Settings must be a JSON object')
         with closing(sqlite3.connect(source.as_uri() + '?mode=ro', uri=True)) as conn:
             conn.execute('PRAGMA query_only=ON')
-            report = audit_derived_states(conn, args.career_id, args.snapshot_id, settings=settings)
+            report = audit_derived_states(conn, args.career_id, args.snapshot_id, settings=settings,
+                                          include_inputs=args.input_fingerprints)
         if settings_raw is not None:
             report['worldContext']['settingsSha256'] = hashlib.sha256(settings_raw).hexdigest()
         rendered = derived_state_markdown(report)

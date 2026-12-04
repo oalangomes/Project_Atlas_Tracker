@@ -16,6 +16,7 @@ from .server_utils import age_on_date, as_int, parse_raw
 from .team_strength import live_squad_strength
 from .world_simulation import WorldSimulationService
 from .player_identity import compatible_player_record, player_identities
+from .derived_state import previous_dynamic_snapshot
 
 MODEL_ID = "atlas-dynamic-performance-v13"  # v12 could blend exports imported after the snapshot.
 NOISE_SEED_ID = "atlas-dynamic-performance-v3"  # preserve established career trajectories
@@ -658,12 +659,7 @@ class PlayerDynamicsService:
                 targets = requested if requested is not None else pending
             else:
                 targets = requested
-            current_season = season_start_from_date(str(current["career_date"] or ""))
-            candidates = probe.execute(
-                "SELECT id,career_date FROM snapshots WHERE career_id=? AND import_sequence<? ORDER BY import_sequence DESC",
-                (current["career_id"], current["import_sequence"]),
-            ).fetchall()
-            previous = next((row for row in candidates if season_start_from_date(str(row["career_date"] or "")) == current_season), None)
+            previous = previous_dynamic_snapshot(probe, current)
             previous_id = int(previous["id"]) if previous else None
         if previous_id is not None:
             if targets is None:

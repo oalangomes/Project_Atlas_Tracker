@@ -9,6 +9,16 @@ from .media_utils import season_start_from_date
 from .match_stats import linked_match_export
 
 
+def previous_dynamic_snapshot(conn: sqlite3.Connection, snapshot: sqlite3.Row) -> sqlite3.Row | None:
+    """Use the trajectory's canonical season and strict import predecessor rule."""
+    season = season_start_from_date(str(snapshot["career_date"] or ""))
+    candidates = conn.execute(
+        "SELECT id,career_date FROM snapshots WHERE career_id=? AND import_sequence<? ORDER BY import_sequence DESC",
+        (snapshot["career_id"], snapshot["import_sequence"]),
+    )
+    return next((row for row in candidates if season_start_from_date(str(row["career_date"] or "")) == season), None)
+
+
 def fixture_evidence_at_cuts(conn: sqlite3.Connection, career_ids: Iterable[int],
                              fixture_ids: Iterable[int]) -> dict[int, tuple]:
     """Use the consumer's eligibility rule, including historical supersession.
