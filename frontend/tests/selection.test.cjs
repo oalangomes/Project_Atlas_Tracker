@@ -536,6 +536,25 @@ test("a basic result renders its score and separates unknown appearances without
     assert.doesNotMatch(page.innerHTML, /data-coach-diary|data-commission-followup/);
 });
 
+for (const [language,label,paused] of [
+    ['pt-BR','Provedor configurado','provedor indisponível'],
+    ['en-GB','Configured provider','provider is unavailable'],
+    ['es-ES','Proveedor configurado','proveedor no está disponible'],
+]) {
+    test(`UX-02 commission identifies configuration without claiming provider availability in ${language}`,()=>{
+        for (const [provider,name] of [['ollama','Ollama (local)'],['gemini','Gemini'],['groq','Groq']]) {
+            const {run}=app();
+            run(`state.status={settings:{language:${JSON.stringify(language)}}};state.llmProvider=${JSON.stringify(provider)}`);
+            const markup=run('technicalCommission({snapshot_id:113,selectedSeasonIndex:1})');
+            assert.ok(markup.includes(`${label}: ${name}`));
+            assert.doesNotMatch(markup,/Local Ollama|Saved local report|Informe local guardado|Relatório local salvo/);
+            assert.ok(!markup.includes(`status-badge good">${label}`));
+            assert.ok(run('tr("retroPaused")').includes(paused));
+            assert.doesNotMatch(run('tr("retroPaused")'),/Ollama/);
+        }
+    });
+}
+
 for (const cached of [true, false]) {
     test(`explicit individual analysis ${cached ? "reuses saved evidence" : "requests only this appearance"}`, async () => {
         const {requests, run} = app();

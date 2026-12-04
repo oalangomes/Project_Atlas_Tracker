@@ -93,6 +93,18 @@ function commissionPlayerStatisticsMarkup(players: CommissionMatchPlayerStatisti
         <div data-commission-stat-content>${commissionPlayerStatisticsBody(players[0])}</div></details>`;
 }
 
+function commissionProviderName(provider: unknown): string | null {
+    const names: Record<string,string> = {ollama:"Ollama (local)",gemini:"Gemini",groq:"Groq"};
+    return names[String(provider || "").trim().toLowerCase()] || null;
+}
+
+function commissionConfiguredProviderLabel(): string {
+    const language = atlasLanguage();
+    const label = language === "pt-BR" ? "Provedor configurado" : language === "es-ES" ? "Proveedor configurado" : "Configured provider";
+    const missing = language === "pt-BR" ? "Não informado" : language === "es-ES" ? "No registrado" : "Not recorded";
+    return `${label}: ${commissionProviderName(state.llmProvider) || missing}`;
+}
+
 function commissionReportMarkup(result:any, snapshotId?: number):string {
     const report=result.report||{};
     if (result.mode === "next_match" && report.formation?.players) {

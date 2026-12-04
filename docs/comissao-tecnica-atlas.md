@@ -286,3 +286,24 @@ disponível em resumos automáticos e no cache compatível. O texto da Comissão
 seu próprio catálogo de fatos, com o mesmo recorte da partida. [Relatórios por período](monthly-reports.md)
 
 `tests/fixtures/commission_intelligence_cases.json` contém doze casos sintéticos de contrato, incluindo contradição entre placar e desempenho, conversão, defesa, comparação individual, posições, amostra pequena, divergência de fonte e hipótese não comprovada. Os testes adicionais validam o pacote de comparações, pedido de contexto, sanitização e reenvio das respostas e cache separado. A amostra da carreira do Plymouth na Entrega 5 usa os relatórios salvos para medir a validação das fontes e discutir a utilidade do texto em cada caso. [Resultado da Entrega 5](auditoria-ux-funcional-2026-11-27.md#entrega-5--medir-a-utilidade-da-leitura-assistida--30112026)
+
+## UX-02 — Provedor configurado e origem do relatório · 03/12/2026
+
+O painel sob demanda mostrava `Local Ollama` em verde para qualquer seleção de
+provedor. Agora identifica o **provedor configurado**, reutilizando a configuração
+carregada no bootstrap, sem afirmar disponibilidade ou autoria dos relatórios
+salvos. A mensagem de pausa histórica passa a dizer provedor indisponível em
+PT/EN/ES; o erro específico existente continua ao lado. A descrição de relatório
+salvo não o chama de local, pois armazenamento local não comprova geração local.
+
+Três regressões renderizam o painel real em PT/EN/ES, cada uma com Ollama,
+Gemini e Groq configurados. Passaram **63 testes frontend**, build TypeScript
+estrito, paridade do bundle e sintaxe JavaScript. São verificações com fixtures,
+sem chamadas de geração ou alteração de credenciais/configuração.
+
+A inspeção somente leitura da cópia real encontrou **1.695 relatórios sem campo
+de provedor registrado**. O nome do modelo e a configuração atual não comprovam
+por qual serviço cada relatório foi gerado. O próximo recorte deve registrar
+o provedor efetivo de novas gerações e apresentar a ausência no legado,
+preservando os textos e a elegibilidade existentes. Não cabe regravar o acervo
+ou inferir o provedor pelo nome do modelo para completar esse metadado.
