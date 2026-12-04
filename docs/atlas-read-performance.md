@@ -2684,3 +2684,86 @@ terminou com o prefixo restaurado, preservando o arquivo de reversão e sem
 publicar dados. PERF-04 mantém abrangência das demais entradas/fallbacks e custo
 da conferência automática; a prioridade independente volta ao agregado legado
 de Análise de PERF-03, sem criar cache antes de comprovar suas dependências.
+
+## PERF-03 — IDs dos vínculos agrupados nos índices — 04/12/2026
+
+O novo perfil do agregado sem `view` confirmou o histórico global de
+transferências como maior componente isolado: 5,691 s instrumentados em
+`_snapshot_transfer_events`, dos quais 4,098 s nas 119 leituras de vínculos.
+O payload canônico continuou com o SHA conhecido `f72e362a...5ae7f2`. O perfil
+não foi usado como tempo HTTP nem comparado diretamente às rodadas anteriores.
+
+A leitura já usava dois índices de cobertura e um cursor de tuplas. Este corte
+preserva esses índices, o universo de jogadores e o pareamento por rowid, mas
+reduz as linhas que atravessam a fronteira SQLite/Python:
+
+- No índice jogador/corte, `json_group_array(rowid)` e
+  `json_group_array(ea_player_id)` são acumulados **na mesma consulta**. As duas
+  listas representam os mesmos passos do agregador e recompõem o mapa local.
+- No índice clube/corte, agrupar os rowids por `team_ea_id`. O clube mantém seu
+  valor nativo; apenas IDs inteiros locais passam pelo JSON. Cada grupo consulta
+  o mapa por rowid, sem presumir a mesma ordem de dois cursores independentes.
+- Somente os IDs que mudaram de clube seguem para a consulta de identidade,
+  empréstimo e metadados já existente. Ela mantém a ordenação dos eventos e
+  todos os campos observados/derivados.
+
+Não se usa o JSON importado dos jogadores nessa etapa; os arrays são resultados
+transitórios da consulta, liberados no mesmo corte. Não há cache entre chamadas,
+indexação/migração, alteração de schema, modelo ou gravação. O cursor continua
+próprio, sem mudar a fábrica de linhas da conexão. Filtros por clube/jogador
+mantêm seus caminhos anteriores. Ausência de observação não vira transferência,
+clube zero é distinto de nulo e nenhuma observação posterior atravessa o corte.
+
+### Comparação com a versão anterior
+
+A cópia consistente existente de **22.270.554.112 B** foi reutilizada somente
+leitura. Apenas `_snapshot_transfer_events` de `63e8d37` foi reaplicado em memória
+como baseline; todas as outras funções/rotas foram as da candidata. As versões
+alternaram ordem em três ciclos no corte 120, que tem **import_sequence=119**.
+Não havia profiler ou suíte de regressão concorrente durante essas medições.
+
+| Mediana | Anterior (s) | Candidata (s) | Redução observada |
+| --- | ---: | ---: | ---: |
+| Histórico global direto | 3,231 | 2,532 | 21,7% |
+| HTTP Transferências | 3,968 | 3,121 | 21,3% |
+| HTTP Análise, agregado sem `view` | 6,343 | 5,942 | 6,3% |
+
+Foram **dez chamadas diretas** com eventos completos iguais nos cortes
+7/120/127: 159/813/819 eventos, respectivamente. Foram **32 respostas HTTP 200
+integrais iguais em 12 cenários**: agregado, Transferências, todas as temporadas,
+cortes 7/127, Visão geral, Desempenho, Relatório da temporada, Elenco, Temporadas,
+Recordes e Empréstimos. O agregado conserva **1.929.832 bytes HTTP** e SHA
+canônico `f72e362a8e7fb2c82524bf01df6c06b3601435d487524e2858fbaaf7675ae7f2`.
+
+Os protótipos compararam agrupamento por JSON/CSV, objeto JSON e pares/listas de
+IDs antes da escolha. O protótipo usou sequência 120, enquanto a comparação
+final usou o corte 120/seq.119; seus números de candidatos não foram apresentados
+como eventos do corte. A prova de preservação é a comparação integral final.
+O cache do sistema e outras atividades da máquina continuam sem controle;
+três ciclos não comprovam abertura fria, outras carreiras ou causalidade de
+cada diferença HTTP. O ganho de 21,7% do leitor não é o ganho do agregado.
+
+O agregado ainda supera a meta local de 4 s: **PERF-03 permanece aberto** para
+o custo residual, sem retirar movimentos globais ou campos. As demais consultas
+e o filtro/apresentação também custam tempo; uma próxima rodada deve medir o
+estado atual e reutilizar os leitores já entregues.
+
+Tamanho/mtime do banco, configuração explícita, 24 marcadores, mapas de mídia e
+hash integral dos **1.695 relatórios** foram preservados. O servidor HTTP
+temporário foi encerrado e a thread confirmada como terminada. Não houve
+reinício da aplicação do usuário nem retomada da homologação visual interrompida.
+Artefatos privados em `artifacts/perf03-global-residual-2026-12-04/`: perfil,
+protótipos, baseline, candidata, receita/comparação HTTP e provas de preservação.
+
+As regressões existentes confirmam os dois índices de cobertura, agora também
+sem B-tree temporária para o agrupamento, fábrica de linhas preservada, identidade,
+empréstimos, carreira, sequência e consulta renovada após importação. Duas novas
+regressões cobrem rowids negativos/64 bits, IDs de jogador acima de 2^53, clube
+zero/nulo e corte sem observações entre dois elencos. Quinze testes direcionados
+passaram antes da bateria completa. Nenhum frontend foi alterado.
+
+A candidata isolada final passou **675 testes Windows** e **669 Linux com seis
+skips**, com catálogo/matriz consistentes. Código e testes foram conferidos por
+hash contra a candidata, e o commit seletivo mantém os demais trabalhos e o
+índice previamente vazio preservados. Manifestos, logs e conferência de
+preservação estão na pasta privada deste recorte.

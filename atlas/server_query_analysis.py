@@ -214,16 +214,24 @@ class AnalysisQueryMixin:
             # reading both columns together visits the large raw-JSON table.
             # These rowids are local to this snapshot read and never persisted.
             cursor = conn.cursor()
-            # These two-column scans only unpack tuples. Avoid constructing millions
-            # of sqlite3.Row objects, without changing the caller's row factory.
+            # Aggregate only integer IDs inside the covering indexes, avoiding
+            # millions of Python/SQLite row crossings. The first two arrays are
+            # produced in the same scan; club groups still pair by physical rowid,
+            # never by independently assumed cursor order. No imported JSON is read.
             cursor.row_factory = None
             try:
-                players_by_row = dict(cursor.execute(
-                    "SELECT rowid,ea_player_id FROM player_states WHERE snapshot_id=?", (snapshot_id,),
-                ))
-                return {players_by_row[row_id]: team_id for row_id, team_id in cursor.execute(
-                    "SELECT rowid,team_ea_id FROM player_states WHERE snapshot_id=?", (snapshot_id,),
-                )}
+                row_ids, player_ids = cursor.execute(
+                    'SELECT json_group_array(rowid),json_group_array(ea_player_id) '
+                    'FROM player_states WHERE snapshot_id=?', (snapshot_id,),
+                ).fetchone()
+                players_by_row = dict(zip(json.loads(row_ids), json.loads(player_ids)))
+                assignments = {}
+                for team_id, row_ids in cursor.execute(
+                    'SELECT team_ea_id,json_group_array(rowid) FROM player_states '
+                    'WHERE snapshot_id=? GROUP BY team_ea_id', (snapshot_id,),
+                ):
+                    assignments.update(dict.fromkeys(map(players_by_row.__getitem__, json.loads(row_ids)), team_id))
+                return assignments
             finally:
                 cursor.close()
 

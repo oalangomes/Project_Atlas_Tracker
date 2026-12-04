@@ -43,9 +43,11 @@ class SnapshotTransferEventsTests(unittest.TestCase):
                 self.assertEqual([(event['fromSnapshotId'],event['toSnapshotId'],event['player_ea_id'],
                                    event['from_team_ea_id'],event['to_team_ea_id']) for event in actual],
                                  [(40,3,1,10,20),(40,3,2,0,30),(40,3,3,30,0),(3,20,1,20,30)])
-                covering_reads = [sql for sql in statements if sql.startswith('SELECT rowid,')]
+                covering_reads = [sql for sql in statements if 'json_group_array(rowid)' in sql]
                 self.assertEqual(len(covering_reads),6)
                 self.assertTrue(all('COVERING INDEX' in ' '.join(str(tuple(row)) for row in
+                    conn.execute('EXPLAIN QUERY PLAN '+sql)) for sql in covering_reads))
+                self.assertTrue(all('TEMP B-TREE' not in ' '.join(str(tuple(row)) for row in
                     conn.execute('EXPLAIN QUERY PLAN '+sql)) for sql in covering_reads))
                 indexed = [event for player in (1,2,3,4) for event in query._snapshot_transfer_events(
                     conn,1,1,player_id=player,as_of_sequence=3)]
@@ -195,3 +197,36 @@ class SnapshotTransferEventsTests(unittest.TestCase):
             "to_team_ea_id": 200, "to_team_name": "Team 200", "fee": None, "currency": "EUR",
             "source": "snapshot_difference", "source_label": "Derived", "event_status": "Completed",
         })
+
+    def test_grouped_rowids_preserve_large_integer_ids_and_native_club_values(self):
+        with closing(self.database()) as conn:
+            conn.executemany('INSERT INTO snapshots VALUES(?,?,?,?,?)', [
+                (1,1,1,1,'2025-07-01'), (2,1,1,2,'2025-07-02')])
+            players = [2 ** 53 + 1, 2 ** 63 - 2, 11, 12]
+            for sid in (1, 2):
+                for index, pid in enumerate(players):
+                    team = ([2 ** 63 - 1, 0, None, 10] if sid == 1 else [0, 2 ** 63 - 1, 10, None])[index]
+                    row_id = -100 + index if sid == 1 else 2 ** 63 - 100 + index
+                    conn.execute('INSERT INTO player_states(rowid,snapshot_id,ea_player_id,display_name,team_ea_id,'
+                                 "team_name,overall,primary_position,raw_json) VALUES(?,?,?,?,?,NULL,60,'CM','{}')",
+                                 (row_id,sid,pid,f'Player {pid}',team))
+            before = list(conn.iterdump())
+            query = AnalysisQueryMixin()
+            events = query._snapshot_transfer_events(conn, 1, 1)
+            self.assertEqual([event['player_ea_id'] for event in events], players[:2])
+            self.assertEqual([(event['from_team_ea_id'],event['to_team_ea_id']) for event in events],
+                             [(2 ** 63 - 1,0),(0,2 ** 63 - 1)])
+            self.assertEqual(events, [event for pid in players[:2] for event in
+                                      query._snapshot_transfer_events(conn,1,1,player_id=pid)])
+            self.assertEqual(list(conn.iterdump()), before)
+
+    def test_empty_observations_do_not_bridge_a_snapshot_gap(self):
+        with closing(self.database()) as conn:
+            conn.executemany('INSERT INTO snapshots VALUES(?,?,?,?,?)', [
+                (sid,1,1,sid,f'2025-07-0{sid}') for sid in range(1,5)])
+            conn.executemany("INSERT INTO player_states VALUES(?,7,'Player',?,NULL,60,'CM','{}')",
+                             [(1,10),(3,20),(4,30)])
+            query = AnalysisQueryMixin()
+            self.assertEqual(query._snapshot_transfer_events(conn,1,1,as_of_sequence=3), [])
+            events = query._snapshot_transfer_events(conn,1,1,as_of_sequence=4)
+            self.assertEqual([(event['fromSnapshotId'],event['toSnapshotId']) for event in events], [(3,4)])
