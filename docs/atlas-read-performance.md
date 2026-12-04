@@ -1328,7 +1328,8 @@ iguais. Artefato privado: `artifacts/perf04-2026-12-04/eligibility-readonly-resu
 python -m unittest tests.test_dynamics_invalidation tests.test_match_stats_own_goal_linkage -v
 ```
 
-**PERF-04 continua aberto:** faltam importação fora de ordem, configuração e
+**PERF-04 continua aberto:** a importação fora de ordem é complementada pelo
+recorte abaixo; ainda faltam configuração e
 visibilidade entre workspaces, mudanças de outras fontes e a chave completa antes
 de eventual cache ampliado/deduplicação. Esta correção atua em novos eventos de
 vínculo/promoção; não classifica nem repara retroativamente possíveis derivados
@@ -1339,3 +1340,68 @@ partida, importação real, regeneração em massa ou homologação visual.
 Na candidata isolada passaram **520 testes Windows** e **514 Linux com seis skips
 esperados**. O frontend não mudou; sua bateria não foi repetida. Os logs das
 suítes e a conferência de preservação ficam em `artifacts/perf04-2026-12-04/`.
+
+## PERF-04 — dinâmica após importação histórica · 04/12/2026
+
+O importador já reordenava snapshots e corrigia os limites das entidades, mas não
+invalidava a dinâmica persistida contra a ordem anterior. Em reprodução com
+pacotes CSV sintéticos e o importador real, uma observação de lesão foi inserida
+entre dois cortes: o seguinte continuava **apto** pelo cache antigo, enquanto o
+recálculo o colocava em **recuperação, 21 dias restantes**. Essa é uma alteração
+observável da dependência de predecessor, sem mudança de fórmula ou seed.
+
+`SnapshotImporter._resequence` agora compara a sequência salva com a ordenação
+canônica que já usava: temporada, data, jogos concluídos, exportação e ID externo.
+Identifica o primeiro ponto alterado, atualiza as sequências e reutiliza
+`invalidate_player_dynamics` para remover somente os derivados daquele ponto em
+diante **na carreira importada**. A nova observação também entra nessa lista,
+normalmente sem linhas derivadas a excluir. Uma importação ao fim da cronologia
+não invalida estados anteriores, e repetir a reordenação estável não apaga cache.
+Duplicatas continuam saindo antes dessa etapa.
+
+Nesse evento, o trecho posterior inclui temporadas seguintes: uma observação
+juvenil antiga pode mudar a identidade histórica consultada por elas, mesmo sem
+alterar o predecessor da temporada atual. Uma regressão reproduz isso: o corte
+posterior passa a exibir a identidade que antes não estava no derivado. Por isso,
+a regra difere do vínculo de MatchStats, cujo alcance por evidência/temporada é
+mais restrito. Os cortes anteriores ao ponto alterado e outras carreiras ficam
+preservados. Não se deduz elegibilidade apenas de atributos atuais iguais.
+
+Importação, reordenação, invalidação e limites de entidades pertencem à mesma
+transação existente; falha após a invalidação reverte o conjunto. Só se exclui
+dinâmica calculada, mantendo os estados importados dos cortes anteriores e os
+pacotes originais. O mundo continua salvo: a reordenação isolada não muda os fatos
+do snapshot usados por esse produtor, e seu código não usa `import_sequence`
+como entrada. Este recorte não trata uma eventual alteração de fatos globais
+compartilhados por outra operação. Modelo v13 e seed v3 permanecem iguais;
+regeneração segue sob demanda, sem tabela, migração ou cache novo.
+
+Cinco regressões reutilizam os pacotes e o schema completos de OPS-02. Conferem
+o estado de recuperação, igualdade integral da trajetória com geração limpa,
+sequência no mesmo dia e limites da entidade; fatos importados, arquivos, mundo,
+corte anterior e outra carreira preservados; identidade entre temporadas;
+append cronológico; duplicata/idempotência; e rollback após a reordenação.
+
+```powershell
+python -m unittest tests.test_dynamics_import_order tests.test_operational_recovery -v
+```
+
+Na cópia consistente real de 22,27 GB foi feita **somente leitura da cronologia**:
+126 snapshots da carreira 1, todos na sequência canônica, e 123 cortes com algum
+estado dinâmico salvo, sem presumir versão vigente. Tamanho/mtime do arquivo e o
+hash integral dos 1.695 relatórios da Comissão ficaram iguais. Não houve nova
+cópia completa, importação ou regeneração real. Os cenários de importação são os
+pacotes sintéticos citados; não são um benchmark de importação no acervo grande.
+Uma inserção histórica antiga pode invalidar muitos estados posteriores e exigir
+mais geração; esse custo continua sem medição nesta escala. Artefatos privados:
+`artifacts/perf04-order-2026-12-04/baseline-reproduction.json`,
+`chronology-readonly-results.json` e logs da candidata.
+
+O gate de ordem foi coberto para **novas importações**. Configuração/visibilidade,
+outras fontes, elegibilidade completa e auditoria de possíveis derivados legados
+sem assinatura continuam abertos antes de ampliar cache ou deduplicação. Não foi
+executada partida ou validação de navegador neste recorte.
+
+A candidata isolada passou **525 testes Windows** e **519 Linux com seis skips
+esperados**. O frontend não mudou e sua bateria não foi repetida. A alteração
+foi validada sem incluir as mudanças paralelas do launcher, ferramentas ou CI.

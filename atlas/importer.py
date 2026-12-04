@@ -15,6 +15,7 @@ from .db import Database
 from .paths import current_workspace_id, database_path as active_workspace_database_path, load_workspace_registry, save_workspace_registry
 from .manifest import SnapshotValidationError, SnapshotValidator, ValidatedSnapshot
 from .career_identity import CareerIdentityGuard
+from .derived_state import invalidate_player_dynamics
 
 
 def utc_now() -> str:
@@ -547,15 +548,22 @@ class SnapshotImporter:
 
     @staticmethod
     def _resequence(conn: sqlite3.Connection, career_id: int) -> None:
-        rows=conn.execute("""SELECT id,season_index,career_date_sort,managed_completed_fixture_count,
+        rows=conn.execute("""SELECT id,season_index,career_date_sort,managed_completed_fixture_count,import_sequence,
           global_completed_fixture_count,exported_at_utc,external_snapshot_id FROM snapshots
           WHERE career_id=? ORDER BY season_index,career_date_sort,managed_completed_fixture_count,
           global_completed_fixture_count,exported_at_utc,external_snapshot_id""",(career_id,)).fetchall()
+        changed_from = next((seq for seq, row in enumerate(rows, start=1)
+                             if row["import_sequence"] != seq), None)
         same_day: dict[tuple[int,int],int]={}
         for seq,row in enumerate(rows, start=1):
             key=(row["season_index"],row["career_date_sort"])
             same_day[key]=same_day.get(key,0)+1
             conn.execute("UPDATE snapshots SET import_sequence=?,same_day_sequence=? WHERE id=?",(seq,same_day[key],row["id"]))
+        if changed_from is not None:
+            # An inserted historical cut changes smoothing and the identity
+            # history seen by every later cut, including subsequent seasons.
+            # A chronological append has no existing states in this suffix.
+            invalidate_player_dynamics(conn, [row["id"] for row in rows[changed_from - 1:]])
         SnapshotImporter._rebuild_entity_lifetimes(conn, career_id)
 
     @staticmethod
