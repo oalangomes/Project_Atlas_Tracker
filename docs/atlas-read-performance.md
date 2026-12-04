@@ -1567,3 +1567,94 @@ teve nova validação de navegador.
 Na candidata isolada passaram **540 testes Windows** e **534 Linux com seis skips
 esperados**. A matriz gerada está consistente com o catálogo; os logs e a
 conferência de preservação ficam em `artifacts/perf04-alias-2026-12-04/`.
+
+## PERF-04 — auditoria da identidade de fixtures · 04/12/2026
+
+O exportador já inclui competição, data bruta, mandante, visitante, grupo e ID
+na `fixture_key` (`make_fixture_key`). O importador mantém IDs compartilhados em
+`fixtures` e o CSV observado, imutável, em `fixture_observations.raw_json`. Antes
+de ampliar invalidação ou reescrever o consumo desses metadados, o novo
+[auditor de identidade](../scripts/audit_fixture_identity.py) confere essa relação
+de forma reproduzível. Ele referencia a fonte `fixtures` do catálogo existente.
+
+### Operação e significado do resultado
+
+```powershell
+python scripts/audit_fixture_identity.py --database CAMINHO_DA_COPIA --career-id 1 --output artifacts/fixture-identity.json --markdown artifacts/fixture-identity.md
+python -m unittest tests.test_fixture_identity_audit -v
+```
+
+A CLI usa URI `mode=ro`, `query_only=ON` e transação de leitura, com lotes de 500.
+`--career-id` é opcional; uma carreira solicitada precisa existir. JSON e Markdown
+trazem contagens, conflitos, campos ausentes, motivos de falta de comprovação,
+variação de competição estática/estádio, até dez exemplos de conflito e dez de
+identidade sem comprovação. Saídas
+que coincidam com o banco, seus journals ou entre si são recusadas. A execução não
+chama modelos, importadores, reparos ou provedores e não modifica as fontes.
+
+| Estado | Significado |
+| --- | --- |
+| `consistent` | Componentes da chave reconhecida e campos lidos são coerentes no escopo. Não certifica placares, eventos, completude do snapshot ou validade de caches. |
+| `partial` | Há chaves sem identidade completa ou de formato desconhecido, ou um escopo com fixtures e nenhuma observação. Não as promove a partidas identificadas. |
+| `review` | Foi encontrado conflito de identidade/ligação de carreira, payload inválido ou pai ausente. Exemplos apontam fixture/corte/campo sem imprimir o CSV inteiro. |
+| `empty` | Não há fixtures/observações no escopo. Não é aprovação de cobertura. |
+
+Sair com código zero significa **relatório produzido**, não necessariamente
+`consistent`; erros de argumento/leitura/saída usam a falha da CLI. Os campos de
+ID devem ser inteiros. Para identidade completa, competição, data bruta e ambos
+os times precisam ser positivos; a data não ganha validação de calendário neste
+ensaio. Grupo/ID terminal podem ser vazios ou zero conforme o formato exportado.
+Uma chave estruturada com times zero ainda tem seus componentes comparados, mas
+permanece sem participantes identificados. Chaves legadas desconhecidas ficam
+explicitamente sem comprovação. Campos ausentes são separados: uma chave completa
+pode conter informação que a coluna omitiu, sem que o auditor preencha o banco.
+Variação de estádio/competição estática é observação, não conflito automático.
+
+### Conferência real
+
+O ensaio final na cópia consistente de **22.270.554.112 B**, carreira 1, percorreu
+**4.511 fixtures e 463.096 observações**. Resultado **`partial`**, com:
+
+- 3.985 chaves de identidade completa e 428.672 observações correspondentes.
+- 526 chaves estruturadas com ambos os times zero, em 34.424 observações; todas
+  essas observações tinham `is_completed=0` e `managed_team_involved=0`. A ausência
+  de times nessas entradas de calendário não foi classificada como conflito nem
+  como partida jogada sem cobertura.
+- Zero conflitos detectados, formatos desconhecidos, campos de identidade ausentes ou fixtures
+  com variação observada de competição estática/estádio neste recorte.
+
+A conferência adicional de disponibilidade mostrou `competition_id` estático e
+`stadium_id` vazios nas **463.096 observações**. Portanto, zero variação desses
+metadados não comprova que foram capturados. `missingFields` do auditor cobre os
+componentes de identidade; o diagnóstico de disponibilidade foi registrado à
+parte em `metadata-availability-readonly.json`, sem preencher valores ausentes.
+
+Não foi reproduzida uma mudança legítima desses IDs no acervo. A leitura e a
+conferência levaram **8,032 s**, uma execução, sem alegar tempo HTTP ou geração.
+Tamanho/mtime da origem e o hash integral dos **1.695 relatórios da Comissão**
+permaneceram iguais. O resultado não comprova as entradas nem a atualidade dos
+derivados legados. Não houve nova cópia completa ou alteração de dados esportivos.
+Artefatos privados: `artifacts/perf04-fixtures-2026-12-04/audit-real.json`,
+`audit-real.md`, `audit-preservation.json` e execução reproduzível `run-real.py`.
+
+Onze regressões cobrem chave completa/ID zero, fontes preservadas sem geração,
+inconsistência histórica de metadados e observação posterior, campos ausentes,
+formato legado, times não identificados e contradição em chave parcial, variações
+legítimas, payloads ruins, carreira errada, escopo vazio e CLI com proteções de
+saída. As inconsistências legadas são inseridas diretamente na fixture, para que
+o teste de leitura não obrigue um importador futuro a aceitar pacotes ruins.
+
+### Próxima proteção de ingestão
+
+O validador atual de CSV verifica colunas e quantidade; o estágio de fixtures faz
+upsert de IDs compartilhados. A proteção semântica entre chave e colunas ainda
+precisa ser aplicada no caminho de ingestão, preservando entradas de calendário
+sem times e os formatos legados compatíveis. O auditor fornece a distinção entre
+estrutura, identidade completa e conflito para orientar essa mudança. Leitura
+histórica de metadados não codificados na chave e fingerprint/auditoria de caches
+continuam no backlog. O modelo e a política de importação não mudaram nesta
+entrega somente leitura; frontend e navegador não foram alterados/validados.
+
+Na candidata isolada passaram **551 testes Windows** e **545 Linux com seis skips
+esperados**. O frontend não mudou e sua bateria não foi repetida. Logs e hashes
+de preservação estão na mesma pasta privada da auditoria.
