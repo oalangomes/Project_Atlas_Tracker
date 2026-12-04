@@ -157,11 +157,47 @@ desse backup para `lua\scripts`, preservando os nomes. Conferir os hashes contra
 voltará a indicar divergência, como esperado numa reversão. A existência e os
 bytes dos backups foram validados; não foi executada reversão da instalação.
 
-**Falta de OPS-03:** iniciar o AutoCapture atualizado no Hub de uma sessão
-compatível e observar um novo `monitor_started` com 1.1.10 / 1.1.1 / 1.1.2.
-O último evento continua em **01/12/2026 às 10:44:43**, com 1.1.9 / 1.1.0 /
-1.1.2; `runtime.validation=not_validated` permanece correto. Não confundir a
-instalação conferida com código carregado, snapshot novo ou captura completa.
-Os ciclos reais de EXT-01 continuam pendentes. OPS-03 permanece **Homologar**
-por essa diferença operacional, sem repetir a cópia enquanto os arquivos
-instalados conservarem os hashes acima.
+Na conferência da instalação ainda faltava observar o novo monitor carregado.
+Esse gate foi atendido pela evidência posterior abaixo; não repetir a cópia
+enquanto os arquivos instalados conservarem os hashes acima.
+
+## Ativação observada e snapshot importado — 04/12/2026
+
+Consulta somente leitura do log encontrou `monitor_started` em **04/12 às
+09:15:13**, posterior à instalação: AutoCapture **1.1.10**, Snapshot incorporado
+**1.1.1** e MatchStats **1.1.2**. O evento `matchstats_armed` do mesmo horário
+registrou Live Editor **v26.3.5**, `reason=auto_monitor_startup`, resolução de
+core, notas e métricas especiais, sem erro informado. Isso comprova a ativação
+registrada nessa sessão; não informa se o processo continua ativo no instante
+de uma consulta futura nem valida todos os valores resolvidos.
+
+O evento `snapshot_created` anterior apontou o pacote de inicialização
+`20261204T121459Z-02b0fb83f28a81fb`, exportador 1.1.1 e contrato 1.2.0. O watcher
+já o havia movido de `ready` para `imported/1`. O pacote completo, com marcador
+READY, passou pelo validador atual: **21.471 jogadores, 23.420 vínculos de elenco,
+52 contratos, 52 linhas de crescimento, 3.722 fixtures e 732 estatísticas de
+temporada**. Carreira Plymouth, data **05/07/2026**, temporada de índice 2;
+zero partidas concluídas do clube nessa temporada não significa falha de captura.
+
+O Atlas ativo no workspace ARGILA confirmou a importação como **snapshot 128**,
+sequência 127, às **12:15:11 UTC**. Conferência SQLite com `mode=ro`,
+`query_only` e transação de leitura confirmou o hash integral do pacote
+`af0dff58b53d36ecb368a9abbdf7da17bb0e7508dc66242b5351f28eb71c9e1a`,
+a versão 1.1.1 e os mesmos avisos. Estado **degraded**: 78 valores brutos de
+`Profitability` fora da faixa 1–10, todos retidos, sem correção presumida.
+O evento associado é `snapshot_imported`; os 24 arquivos do pacote conservaram
+seus hashes antes/depois da validação. Nenhum Lua foi executado ou recarregado
+por esta conferência; jogo, instalação, configuração e dados foram preservados.
+
+O inventário instalado `--check` retornou **0** novamente, três hashes iguais à
+origem; suas cinco regressões passaram. `runtime.validation=not_validated`
+continua correto: o inventário apresenta um log histórico, sem certificar a
+sessão atual. Evidências privadas em `artifacts/ops03-runtime-2026-12-04/`:
+inventário, resumo do pacote, hashes, validação e confirmação de importação.
+
+**OPS-03 entregue no recorte de distribuição, instalação e ativação observada.**
+O snapshot de inicialização não contém notas/detalhes da última partida e não
+substitui MatchStats completo. EXT-01 mantém os ciclos nativos pós-jogo,
+recibo, vínculo, atualização visual e rearmamento; DAD-02 conserva os cinco
+pares reais faltantes. Não foi alegada homologação de estabilidade ou captura
+completa a partir do evento de armação.
