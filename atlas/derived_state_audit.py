@@ -1,4 +1,4 @@
-"""Read structural evidence of derived states; never certify full input freshness."""
+"""Read structural evidence and explicitly verify recorded generations, without writes."""
 from __future__ import annotations
 
 from collections import Counter
@@ -16,16 +16,22 @@ EXAMPLE_LIMIT = 10
 
 def audit_derived_states(conn: sqlite3.Connection, career_id: int | None = None,
                          snapshot_id: int | None = None, *, settings: dict | None = None,
-                         include_inputs: bool = False) -> dict:
+                         include_inputs: bool = False, verify_receipts: bool = False) -> dict:
     """Use a consistent read and restore the caller's factory/transaction boundary."""
     previous_factory = conn.row_factory
     conn.row_factory = sqlite3.Row
     conn.execute('SAVEPOINT atlas_derived_state_audit')
     try:
-        if include_inputs and (snapshot_id is None or settings is None):
+        if (include_inputs or verify_receipts) and (snapshot_id is None or settings is None):
             raise ValueError('Input fingerprints require one snapshot and explicit settings')
         report = _audit(conn, career_id, snapshot_id, settings)
-        if include_inputs:
+        if verify_receipts:
+            from .derived_receipt_verification import verify_generation_receipts
+            receipts = verify_generation_receipts(conn, snapshot_id, settings=settings, include_inputs=include_inputs)
+            if include_inputs:
+                report['inputFingerprints'] = receipts.pop('currentInputs')
+            report['generationReceipts'] = receipts
+        elif include_inputs:
             from .derived_inputs import derived_input_fingerprints
             report['inputFingerprints'] = derived_input_fingerprints(conn, snapshot_id, settings=settings)
         return report
@@ -150,8 +156,8 @@ def _audit(conn, career_id, snapshot_id, settings):
             'inputFingerprint': 'not_available', 'catalogVersion': CATALOG_VERSION, 'catalogSources': ['dynamics', 'world'],
             'counts': dict(counts), 'cuts': items, 'exampleLimit': EXAMPLE_LIMIT,
             'limitations': ['Alinhamento estrutural não comprova atualidade dos derivados.',
-                            'Sem assinatura completa persistida das entradas, predecessores, aliases e exports não são certificados.',
-                            'Configuração de visibilidade ausente ou legada não comprova a opção usada na geração.',
+                            'A conferência estrutural isolada não certifica entradas, predecessores, aliases ou exports; comprovantes exigem verificação explícita.',
+                            'Configuração de visibilidade ausente ou legada, isoladamente, não comprova a opção usada na geração.',
                             'Contagens de mundo são linhas de clubes/jogadores, não ligas nem pessoas únicas.',
                             'A verificação de identidade reutiliza o gate atual de IDs reciclados; não inspeciona todo JSON do cache.',
                             'Somente snapshots existentes no escopo são examinados; registros sem snapshot pai não são atribuídos a uma carreira.',
@@ -161,7 +167,8 @@ def _audit(conn, career_id, snapshot_id, settings):
 def derived_state_markdown(report: dict) -> str:
     lines = ['# Conferência dos estados derivados', '', f"Estado: **{report['status']}**.", '',
              'Versão/estrutura alinhadas não comprovam atualidade das entradas.', '',
-             f"Contexto de visibilidade: `{report['worldContext']['status']}`; assinatura da geração: indisponível.", '',
+             f"Contexto de visibilidade: `{report['worldContext']['status']}`; comprovantes da geração "
+             + ('conferidos separadamente abaixo.' if report.get('generationReceipts') else 'não conferidos nesta consulta.'), '',
              '| Medida | Quantidade |', '| --- | ---: |']
     lines += [f'| {key} | {value} |' for key, value in report['counts'].items()]
     lines += ['', '## Cortes', '', '| Carreira | Corte | Data | Dinâmica | Atuais / fonte | Mundo | Problemas do mundo |',
@@ -186,5 +193,12 @@ def derived_state_markdown(report: dict) -> str:
             lines.append(f"| {model} (total) | `{inputs[model]['sha256']}` | — |")
             for name, component in inputs[model]['components'].items():
                 lines.append(f"| {model} / {name} | `{component['sha256']}` | {component.get('rows', '—')} |")
+    if receipts := report.get('generationReceipts'):
+        lines += ['', '## Comprovantes da geração', '',
+                  f"Estado da conferência: **{receipts['status']}**; nós conferidos: {receipts['checkedNodes']}.", '',
+                  'Concordância de entradas, saídas e dependências registradas não calibra o modelo nem transforma estimativas em fatos do FC26.', '',
+                  '| Corte | Modelo | Estado | Motivos |', '| ---: | --- | --- | --- |']
+        lines += [f"| {node['snapshotId']} | {node['kind']} | {node['status']} | {', '.join(node['reasons']) or '—'} |"
+                  for node in receipts['nodes']]
     lines += ['', '## Limites', '', *[f'- {value}' for value in report['limitations']], '']
     return '\n'.join(lines)

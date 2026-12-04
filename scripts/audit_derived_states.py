@@ -1,4 +1,4 @@
-"""Audit derived versions/structure in a consistent SQLite copy, without generation."""
+"""Audit derived structure and optional generation receipts, without generation."""
 from __future__ import annotations
 
 import argparse
@@ -22,11 +22,13 @@ def main():
     parser.add_argument('--settings', type=Path, help='Optional explicit JSON settings copy; never discover or migrate live settings')
     parser.add_argument('--input-fingerprints', action='store_true',
                         help='Offline current-input digests for one snapshot; requires --snapshot-id and --settings; not generation receipts')
+    parser.add_argument('--verify-receipts', action='store_true',
+                        help='Offline verification of recorded input/output receipts and dependencies; requires --snapshot-id and --settings')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--markdown', type=Path)
     args = parser.parse_args()
-    if args.input_fingerprints and (args.snapshot_id is None or args.settings is None):
-        parser.error('--input-fingerprints requires --snapshot-id and --settings')
+    if (args.input_fingerprints or args.verify_receipts) and (args.snapshot_id is None or args.settings is None):
+        parser.error('--input-fingerprints / --verify-receipts require --snapshot-id and --settings')
     source = args.database.resolve()
     protected = [source, *(Path(str(source) + suffix) for suffix in ('-wal', '-shm', '-journal'))]
     if args.settings:
@@ -48,7 +50,7 @@ def main():
         with closing(sqlite3.connect(source.as_uri() + '?mode=ro', uri=True)) as conn:
             conn.execute('PRAGMA query_only=ON')
             report = audit_derived_states(conn, args.career_id, args.snapshot_id, settings=settings,
-                                          include_inputs=args.input_fingerprints)
+                                          include_inputs=args.input_fingerprints, verify_receipts=args.verify_receipts)
         if settings_raw is not None:
             report['worldContext']['settingsSha256'] = hashlib.sha256(settings_raw).hexdigest()
         rendered = derived_state_markdown(report)
@@ -59,7 +61,10 @@ def main():
             args.markdown.write_text(rendered, encoding='utf-8')
     except (OSError, ValueError, sqlite3.Error) as exc:
         parser.error(str(exc))
-    print(json.dumps({'status': report['status'], 'meaning': report['meaning'], 'counts': report['counts']}))
+    summary = {'status': report['status'], 'meaning': report['meaning'], 'counts': report['counts']}
+    if args.verify_receipts:
+        summary['receiptStatus'] = report['generationReceipts']['status']
+    print(json.dumps(summary))
 
 
 if __name__ == '__main__':

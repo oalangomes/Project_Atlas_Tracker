@@ -2248,6 +2248,13 @@ predecessor. Nomes, atributos e JSON bruto de jogadores não são duplicados nel
 Os IDs internos e timestamps das saídas ficam fora do hash lógico; os demais
 valores dos modelos continuam cobertos.
 
+Foi escolhido um registro por corte/modelo para evitar repetir o mesmo conjunto
+de entradas em milhares de linhas de jogadores. Acrescentar apenas campos ao
+marcador do mundo não representaria a dinâmica e seu predecessor. A tabela
+separada permite versionar a evidência e tratar ausência legada sem alterar os
+fatos importados. O custo aceito é hashing na geração completa; a conferência
+recursiva permanece explícita e offline para preservar o caminho de cache pronto.
+
 As entradas são capturadas **antes dos cálculos**, sob o escritor já adquirido;
 as saídas e o comprovante são gravados antes do commit. Preferências não são
 reconsultadas ao final para atribuir ao cálculo uma configuração que ele não usou.
@@ -2347,3 +2354,71 @@ As falhas iniciais e as três rodadas do núcleo foram preservadas em logs separ
 O cálculo dos modelos permaneceu idêntico; as correções posteriores atingiram os
 consumidores guardados e a substituição de metadados do registro. Catálogo/matriz
 v4 com 483 definições conferidos, sem alteração de frontend ou nova inspeção nativa.
+
+## PERF-04 — comprovantes no auditor e CLI · 04/12/2026
+
+A conferência de comprovantes está integrada ao auditor existente, com a opção
+explícita `--verify-receipts`, JSON e Markdown. Ela exige **um corte** e **uma cópia
+explícita das preferências**, assim como a opção de assinaturas atuais:
+
+```powershell
+python scripts/audit_derived_states.py --database CAMINHO_DA_COPIA --career-id 1 --snapshot-id 4 --settings COPIA_GLOBAL_SETTINGS.json --verify-receipts --output artifacts/receipts.json --markdown artifacts/receipts.md
+python scripts/audit_derived_states.py --database CAMINHO_DA_COPIA --career-id 1 --snapshot-id 4 --settings COPIA_GLOBAL_SETTINGS.json --input-fingerprints --verify-receipts --output artifacts/inputs-and-receipts.json
+```
+
+Os modos podem ser combinados. A assinatura de cada corte é calculada uma vez
+na leitura consistente e reutilizada internamente pelo verificador. Não se aceita
+digest de uma leitura anterior como prova do estado atual. Sem os flags, o auditor
+conserva sua conferência estrutural; não descobre preferências, gera modelos,
+cria tabela de comprovantes em schema antigo ou altera fontes.
+
+### Leitura dos resultados
+
+| Campo | Escopo |
+| --- | --- |
+| `status`, `meaning`, `counts`, `cuts` | Conferência estrutural existente: versões, cobertura e identidade no corte selecionado. |
+| `inputFingerprint` | Campo legado da conferência estrutural, mantido como `not_available`; não contém o resultado da conferência dos comprovantes. |
+| `inputFingerprints` | Assinaturas das entradas atuais, somente quando solicitadas. |
+| `generationReceipts.status` | Resultado próprio da verificação das gerações registradas e de sua linhagem. |
+| `generationReceipts.nodes` | Estados/motivos dos nós efetivamente examinados; JSON também informa componentes divergentes e dependências. |
+| `receiptStatus` no resumo stdout | Mesmo estado de `generationReceipts.status`, para consulta por ferramentas. |
+
+O prefixo novo, por exemplo, mantém `status=unverified` na parte estrutural e
+retorna `receiptStatus=verified`. Os estados têm significados separados: uma
+estrutura alinhada não era e não passou a ser um comprovante. O Markdown possui
+uma seção **Comprovantes da geração**, com corte, modelo, estado e motivos.
+
+Saída zero continua significando **relatório produzido**. Não significa que os
+comprovantes foram verificados com sucesso: uma automação precisa examinar
+`receiptStatus`. Argumentos/leitura inválidos continuam retornando erro. As
+proteções de banco, journals, preferências e colisão JSON/Markdown permanecem.
+O catálogo agora inclui `derived_generation_receipts` nas persistências das
+fontes de mundo/dinâmica, mantendo **v4, 483 definições e 14 consumidores**.
+
+### Validação real e limites
+
+Na cópia consistente de 22.270.554.112 B, cortes **4 e 127** da carreira 1,
+`--verify-receipts` retornou `pending`: a tabela ainda não existe nesse acervo e
+os dois nós solicitados ficaram `missing`. Não houve criação, backfill ou busca
+de uma geração presumida. Os resultados estruturais dos dois cortes coincidiram
+integralmente com os do auditor anterior.
+
+No prefixo isolado com os oito comprovantes, a CLI combinada retornou `verified`
+para os oito nós e preservou a assinatura conhecida do corte 4. JSON/Markdown
+dos três casos foram produzidos, com stdout coerente. Tempos observados da CLI:
+**7,127 s / 10,393 s** nos dois recortes legados e **13,170 s** no prefixo novo,
+incluindo conferência estrutural. São execuções únicas com cache sem controle e
+possível concorrência das suítes; não são tempos HTTP nem metas de navegação.
+
+Bancos, oito registros do prefixo, configuração explícita, 24 marcadores e
+1.695 relatórios da origem conservaram as evidências de preservação. Não houve
+reinício da aplicação, interação nativa, geração ou migração no banco ativo.
+Artefatos privados em `artifacts/perf04-receipts-cli-2026-12-04/`: candidata,
+JSON/Markdown, logs, resumo de preservação e receita da verificação.
+
+A candidata final integrada passou **646 testes Windows** e **640 Linux com seis
+skips**, catálogo/matriz consistentes. O teste de integração também verifica a
+reutilização por corte, os flags obrigatórios e a preservação do arquivo-fonte.
+PERF-04 mantém a revisão/recuperação controlada do legado, abrangência das demais
+entradas/fallbacks e custo adequado à comparação automática. Não há regeneração
+em lote ou carimbo retroativo autorizado pela presença da nova opção.
