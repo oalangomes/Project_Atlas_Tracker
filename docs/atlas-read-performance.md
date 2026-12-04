@@ -1254,3 +1254,88 @@ calibração por método, `event-reader-parity.json`, respostas/referências HTT
 `measurement-summary.json` e logs das duas baterias. **PERF-03 continua aberto**
 para latência total e abrangência além desse recorte. O próximo trabalho
 independente pode seguir em EXT-04, sem aguardar novos pares de DAD-02.
+
+## PERF-04 — invalidação da dinâmica após vínculo de MatchStats · 04/12/2026
+
+### Falha reproduzida e comportamento esperado
+
+Em banco temporário com o schema real e a fixture temporal existente, o corte 2
+já tinha dinâmica v13 calculada com nota 6,0. Uma revisão vinculada da mesma
+partida passou a ter nota 9,0, mas `analyze` continuava devolvendo 6,0; a nota só
+mudava para 9,0 após excluir o derivado manualmente. Modelo e quantidade de linhas
+continuavam corretos e, portanto, não detectavam a mudança da fonte. Essa falha é
+distinta do risco ainda não reproduzido de mudança de visibilidade.
+
+O vínculo/revínculo de um export ou sua promoção de hub para snapshot confirmado
+precisa tornar pendentes os derivados afetados, preservando fatos importados e
+cortes cuja evidência permanece válida. A regeneração continua sob demanda pelos
+serviços existentes, sem execução de IA, novo cache ou alteração de fórmula/seed.
+
+### Dependências e implementação deste corte
+
+| Derivado/consumidor | Entradas relevantes para elegibilidade/reuso | Situação |
+| --- | --- | --- |
+| Mundo v6 | Snapshot/carreira, temporada e data, equipes/jogadores/elencos, tabelas e estatísticas importadas, catálogo de competições, nomes, visibilidade e seed/modelo. | A execução salva ainda é aceita por `model_version`; não representa fingerprint completo das entradas. |
+| Dinâmica v13 | Fatos do snapshot, mundo, escalação/lesões, capacidades de desenvolvimento, evidência MatchStats elegível por carreira/temporada/corte, identidade e estado anterior da temporada canônica; seed v3. | A invalidação de MatchStats deste recorte complementa a verificação de contagem/modelo e identidade já existente. Não autoriza reusar outra observação só porque seus atributos coincidem. |
+| Finanças do perfil/Elenco | Dinâmica, contrato, contexto do clube/liga, configuração de referência e overrides. | Continuam usando os serviços existentes; o perfil/Elenco garante os derivados necessários. |
+| Finanças da Comparação | Dinâmica já persistida no corte selecionado, contrato e contexto desse corte. | Leitura continua sem geração: se a dinâmica foi invalidada, a estimativa dependente fica ausente até a geração normal, em vez de usar o valor antigo. Salário observado continua separado. |
+| Comissão | Fatos e regras próprios, versão/idioma/modo e elegibilidade do cache. | IA-01 e seu contrato continuam válidos; este corte não apaga nem gera relatórios. |
+
+[derived_state.py](../atlas/derived_state.py) reutiliza `linked_match_export`, o
+mesmo seletor de elegibilidade do consumidor, para comparar a evidência antes e
+depois do vínculo em todos os cortes das carreiras envolvidas. A assinatura inclui
+export, carreira, partida, corte de origem e mapeamento dos times; mudança apenas
+de confiança/método não muda essa assinatura. Isso preserva o export antigo em
+um corte anterior ao sucessor, como exige o contrato temporal v13. Um vínculo
+idêntico também não invalida estados.
+
+Os cortes cuja assinatura mudou são pontos de invalidação. O helper inclui os
+cortes posteriores da mesma carreira que compartilham o `season_index` de
+evidência **ou** a temporada canônica usada pela cadeia de predecessores. Essa
+união acompanha as duas dependências existentes mesmo quando esses campos não
+coincidem. Cortes anteriores e outra carreira não são atingidos; uma temporada
+seguinte independente também não é atingida. Revínculo considera as partidas e
+carreiras antiga/nova. A promoção do hub considera os cortes antigo/confirmado.
+
+Somente linhas derivadas de `player_dynamic_states` desses cortes são excluídas.
+`MatchStatsImporter` executa vínculo, supersessão e invalidação na **mesma
+transação**: se falhar, os três são revertidos. Não há tabela, migração, flag ou
+cache novo; os estados pendentes seguem a geração determinística já existente.
+O mundo não é invalidado por esse evento, pois essa mudança de MatchStats não
+altera suas entradas. A poda de JSONs em uma correção histórica extensa pode ter
+custo de escrita e exigir regeneração de vários cortes; esse custo completo não
+foi medido nem aplicado à base real neste ensaio.
+
+### Verificação e limites
+
+Oito regressões reutilizam as fixtures de dinâmica e finanças, com schema real:
+revisão 6,0 → 9,0; propagação ao corte seguinte e igualdade com recálculo limpo;
+preservação de corte anterior, outra temporada e carreira; idempotência e mudança
+apenas de proveniência; rollback; revisão anexada a corte anterior; dependência
+canônica com índice de temporada diferente; promoção do hub; vínculo manual
+público; e finanças sem reuso do derivado invalidado. O teste de vínculo automático
+com gol contra também passou com o novo contrato de invalidação.
+
+Na cópia consistente real de 22,27 GB, somente a **leitura de elegibilidade** foi
+executada, para as partidas 820/836/1259 da carreira 1 nos 126 cortes. As medianas
+de três amostras após aquecimento foram **2,122 / 2,035 / 2,781 ms** por passagem;
+83/68/116 cortes tinham export elegível, respectivamente. São medições dessa
+leitura, não do vínculo, exclusão, regeneração, HTTP ou interface. Tamanho/mtime
+da origem e o hash integral dos **1.695 relatórios da Comissão** permaneceram
+iguais. Artefato privado: `artifacts/perf04-2026-12-04/eligibility-readonly-results.json`.
+
+```powershell
+python -m unittest tests.test_dynamics_invalidation tests.test_match_stats_own_goal_linkage -v
+```
+
+**PERF-04 continua aberto:** faltam importação fora de ordem, configuração e
+visibilidade entre workspaces, mudanças de outras fontes e a chave completa antes
+de eventual cache ampliado/deduplicação. Esta correção atua em novos eventos de
+vínculo/promoção; não classifica nem repara retroativamente possíveis derivados
+antigos sem assinatura de suas entradas. O risco documentado de refazer mundo
+com dinâmica antiga ainda exige reprodução própria. Não foi executada uma nova
+partida, importação real, regeneração em massa ou homologação visual.
+
+Na candidata isolada passaram **520 testes Windows** e **514 Linux com seis skips
+esperados**. O frontend não mudou; sua bateria não foi repetida. Os logs das
+suítes e a conferência de preservação ficam em `artifacts/perf04-2026-12-04/`.

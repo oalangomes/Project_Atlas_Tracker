@@ -17,6 +17,7 @@ from typing import Any, Iterable
 from .db import Database
 from .paths import read_snapshot_root, database_path as active_workspace_database_path
 from .career_identity import CareerIdentityGuard
+from .derived_state import fixture_evidence_at_cuts, invalidate_player_dynamics
 from .fc26_save_comparison import (
     save_passing_comparison_enabled, save_shooting_defending_comparison_enabled,
     save_shooting_defending_fallback_enabled,
@@ -380,6 +381,19 @@ class MatchStatsImporter:
         conn: sqlite3.Connection, export_id: int, *, career_id: int, fixture_id: int, snapshot_id: int,
         confidence: float, mapping: dict[int, int], method: str,
     ) -> None:
+        before = conn.execute("SELECT * FROM match_stat_exports WHERE id=?", (export_id,)).fetchone()
+        replaced = conn.execute(
+            "SELECT snapshot_id FROM match_stat_exports WHERE fixture_id=? AND id<>? "
+            "AND linkage_status='linked' AND superseded_by_export_id IS NULL",
+            (fixture_id, export_id),
+        ).fetchall()
+        expected = {"career_id": career_id, "fixture_id": fixture_id, "snapshot_id": snapshot_id,
+                    "linkage_status": "linked", "team0_ea_id": mapping.get(0), "team1_ea_id": mapping.get(1),
+                    "superseded_by_export_id": None}
+        changed = before is None or any(before[key] != value for key, value in expected.items())
+        careers = [career_id, before["career_id"] if before is not None else None]
+        fixtures = [fixture_id, before["fixture_id"] if before is not None else None]
+        prior_evidence = fixture_evidence_at_cuts(conn, careers, fixtures) if changed or replaced else {}
         # A changed re-export is a revision of the fixture, never a second match.
         conn.execute(
             "UPDATE match_stat_exports SET superseded_by_export_id=? WHERE fixture_id=? AND id<>? AND superseded_by_export_id IS NULL",
@@ -396,6 +410,10 @@ class MatchStatsImporter:
                 "UPDATE match_team_detailed_stats SET team_ea_id=? WHERE export_id=? AND team_index=?",
                 (team_id, export_id, idx),
             )
+        if changed or replaced:
+            current_evidence = fixture_evidence_at_cuts(conn, careers, fixtures)
+            invalidate_player_dynamics(conn, [cut for cut, evidence in prior_evidence.items()
+                                              if evidence != current_evidence[cut]])
 
     def _hub_result_candidate(self, conn, token: str, fingerprint: str):
         if not re.fullmatch(r"pmc_[0-9]{8}_[0-9]{6}_[0-9a-f]{8}", token) or not fingerprint:
@@ -601,11 +619,16 @@ class MatchStatsImporter:
                      for row in promotions if row["confirmed_snapshot_id"] is not None]
         if confirmed:
             with self.database.transaction() as conn:
-                conn.executemany(
-                    """UPDATE match_stat_exports SET snapshot_id=?,linkage_method='pipeline_capture_verified'
-                       WHERE id=? AND snapshot_id=? AND linkage_method='hub_fixture_verified'""",
-                    confirmed,
-                )
+                sources = []
+                for snapshot_id, export_id, hub_snapshot_id in confirmed:
+                    changed = conn.execute(
+                        """UPDATE match_stat_exports SET snapshot_id=?,linkage_method='pipeline_capture_verified'
+                           WHERE id=? AND snapshot_id=? AND linkage_method='hub_fixture_verified'""",
+                        (snapshot_id, export_id, hub_snapshot_id),
+                    )
+                    if changed.rowcount:
+                        sources.extend((hub_snapshot_id, snapshot_id))
+                invalidate_player_dynamics(conn, sources)
 
     def reconcile_pending(self) -> None:
         self._promote_hub_links()

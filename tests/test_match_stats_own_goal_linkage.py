@@ -25,7 +25,9 @@ class MatchStatsOwnGoalLinkageTests(unittest.TestCase):
         db = MemoryDatabase()
         db.conn.executescript("""
             CREATE TABLE careers (id INTEGER PRIMARY KEY);
-            CREATE TABLE snapshots (id INTEGER PRIMARY KEY, import_sequence INTEGER);
+            CREATE TABLE snapshots (id INTEGER PRIMARY KEY, import_sequence INTEGER,
+                career_id INTEGER, season_index INTEGER, career_date TEXT);
+            CREATE TABLE player_dynamic_states (snapshot_id INTEGER);
             CREATE TABLE fixtures (id INTEGER PRIMARY KEY, career_id INTEGER, fixture_key TEXT,
                                    home_team_ea_id INTEGER, away_team_ea_id INTEGER);
             CREATE TABLE fixture_observations (snapshot_id INTEGER, fixture_id INTEGER,
@@ -38,17 +40,18 @@ class MatchStatsOwnGoalLinkageTests(unittest.TestCase):
             CREATE TABLE match_stat_exports (id INTEGER PRIMARY KEY, fixture_id INTEGER,
                 career_id INTEGER, snapshot_id INTEGER, raw_summary_json TEXT,
                 linkage_status TEXT, linkage_confidence REAL, team0_ea_id INTEGER,
-                team1_ea_id INTEGER, linkage_method TEXT, superseded_by_export_id INTEGER, pipeline_capture_id TEXT);
+                team1_ea_id INTEGER, linkage_method TEXT, superseded_by_export_id INTEGER, pipeline_capture_id TEXT,
+                export_status TEXT);
             CREATE TABLE match_player_detailed_stats (export_id INTEGER, player_ea_id INTEGER,
                 team_index INTEGER);
             CREATE TABLE match_team_detailed_stats (export_id INTEGER, team_index INTEGER,
                 team_ea_id INTEGER, stats_json TEXT);
             INSERT INTO careers VALUES (1);
-            INSERT INTO snapshots VALUES (99, 99);
+            INSERT INTO snapshots VALUES (99, 99, 1, 0, '2026-02-14');
             INSERT INTO fixtures VALUES (309261, 1, 'burnley', 1929, 1796);
             INSERT INTO fixture_observations VALUES (99, 309261, 1, 1, 4, 3, '2026-02-14');
             INSERT INTO match_stat_exports VALUES (46, NULL, NULL, NULL, '{}', 'ambiguous',
-                NULL, NULL, NULL, NULL, NULL, NULL);
+                NULL, NULL, NULL, NULL, NULL, NULL, 'complete_participant_export');
         """)
         db.conn.executemany(
             "INSERT INTO match_team_detailed_stats VALUES (46, ?, NULL, ?)",
