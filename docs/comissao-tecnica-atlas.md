@@ -259,6 +259,44 @@ referências dos casos antigos permanecem evidência da Entrega 5; não houve no
 validação visual nesta etapa. IA-03 e SEG-02 conservam os gates de replay e
 provedor; a revisão não acionou chamadas externas nem corrigiu textos no cache.
 
+## IA-02 — reconferência do acervo ativo · 04/12/2026
+
+Foi executado novamente o auditor existente com a **mesma amostra fixa**, agora
+diretamente no banco ARGILA identificado por `/api/status`: carreira 1 e 127
+snapshots no momento da consulta. O acesso SQLite usou URI `mode=ro`,
+`query_only=ON` e transação consistente. Não houve inicialização de schema,
+chamada a provedor, geração ou alteração de relatório. A aplicação existente
+continuou em execução; nenhuma janela foi operada.
+
+O resultado JSON completo coincidiu com os dois artefatos da revisão de 03/12
+(`quality-cli.json` e `quality-reviewed.json`), incluindo inventário, hashes,
+regras e veredictos registrados. Foram conferidas as **1.695 linhas**, com
+`scanned_rows_sha256`:
+`dd03aedecfa2c2707ddf33a10592e7dffdd91be9188c07776554535e4ac3b901`.
+Esse digest é o do algoritmo do auditor sobre os oito campos ordenados; não
+deve ser comparado a um hash do arquivo SQLite ou a outra serialização do cache.
+
+Continuam **sete casos fixos v37 em cinco modos**, 19 itens que passam pelo
+validador e um rejeitado. Seis casos têm cache elegível; o caso de poucos minutos
+mantém a rejeição já registrada. Isso não constitui nova revisão qualitativa,
+aprovação humana ou prova de qualidade esportiva: os veredictos da amostra
+anterior foram apenas reconferidos contra os mesmos payloads.
+
+Os modos `next_match`, `player_form` e `player_season` continuam sem caso atual:
+há somente o `next_match` legado sem versão e os dois relatórios v34. Os 171
+`match_player` v37 não substituem esses modos. `human_approved` permanece
+`false`. As lacunas de participação como reserva, amostras atuais, revisão
+humana e referências na interface permanecem em IA-02; IA-03/SEG-02 conservam
+seus gates próprios. Não promover um relatório legado a atual por nome do modo
+ou apenas porque seu payload ainda pode ser lido.
+
+Artefato privado da execução atual:
+`artifacts/ia02-refresh-2026-12-04/quality-refresh.json`. A comparação integral
+com os resultados anteriores confirmou que o inventário da cópia continua
+representando este cache, apesar da diferença na contagem de snapshots. Não
+há motivo para refazer a amostra existente ou gerar novo clone completo para
+essas conferências. O restante depende das evidências explicitadas acima.
+
 Foram reexaminadas **1.695 linhas** da cópia real existente, com o mesmo hash
 antes/depois e no inventário da amostra:
 `dd03aedecfa2c2707ddf33a10592e7dffdd91be9188c07776554535e4ac3b901`.
