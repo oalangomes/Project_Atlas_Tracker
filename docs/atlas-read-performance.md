@@ -2852,3 +2852,41 @@ A candidata final passou **675 testes Windows** e **669 Linux com seis skips**;
 catálogo/matriz e destinos documentais conferidos. Código/teste são os mesmos
 da candidata medida, verificados por hash antes do commit seletivo. Os quatro
 arquivos deste recorte são separados dos demais trabalhos preservados.
+
+## PERF-03 — pareamento materializado de vínculos descartado — 04/12/2026
+
+Foi avaliado substituir o pareamento local em Python por junções de relações
+temporárias dos mesmos índices de cobertura, sem novo índice permanente. Não
+houve alteração no leitor de produção, schema ou configuração da instalação.
+
+No SQLite 3.43.1 do Windows, materializar os dois lados produziu `SCAN p` e
+`SCAN t`, sem busca por índice no pareamento. O protótipo somente leitura foi
+encerrado depois de identificado esse plano de custo quadrático; **não existe
+medição completa nem prova de paridade dessa variante**. O ensaio seguinte
+recebeu limite por consulta pelo progress handler, além da inspeção do plano.
+
+Materializar apenas os clubes e manter o índice de jogadores como lado externo
+obteve busca em índice automático transitório, mas ficou pior que o leitor
+atual. Foram dois ciclos em ordem alternada, nos **119 cortes até a sequência
+119**, correspondente ao snapshot 120. Os mapas completos de jogador/clube
+coincidiram por hash em todos os cortes; os 942 candidatos anteriores às guardas
+de identidade/empréstimo também coincidiram. Não são os 813 eventos finais.
+
+| Mediana de dois ciclos | Leitor atual (s) | Uma relação materializada (s) |
+| --- | ---: | ---: |
+| Tempo das leituras | 3,609 | 4,487 |
+| CPU das leituras | 3,203 | 4,078 |
+
+Isso representa **24,3% mais tempo e 27,3% mais CPU** nesta amostra. O tempo de
+hash/paridade foi separado do tempo acumulado das leituras. Não houve HTTP,
+navegador, geração de modelos ou suíte concorrente nessa comparação. Dois
+ciclos e atividade/cache da máquina sem controle não certificam outros motores
+ou ambientes; são suficientes para **não adotar** esta alternativa agora.
+
+A cópia de 22.270.554.112 B manteve tamanho/mtime, 24 marcadores e os hashes das
+1.695 linhas da Comissão conferidos contra a última prova de preservação. Os
+dois protótipos terminaram; o primeiro foi explicitamente encerrado. Artefatos
+privados em `artifacts/perf03-index-pairing-2026-12-04/`: planos, código de ensaio,
+registro do descarte, resultados filtrados e preservação. Não repetir essa
+junção como otimização sem uma mudança demonstrada no plano/custo; PERF-03
+mantém o restante do agregado aberto.
