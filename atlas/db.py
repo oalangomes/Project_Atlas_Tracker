@@ -260,6 +260,12 @@ CREATE TABLE IF NOT EXISTS fixture_observations (
     PRIMARY KEY(snapshot_id, fixture_id)
 );
 CREATE INDEX IF NOT EXISTS idx_fixture_obs_date ON fixture_observations(snapshot_id, date, time);
+-- Keep managed-calendar candidates and completion counts off the large raw rows.
+-- Include the flag in the key for covering reads; pending games must stay indexed
+-- because Hub results and later observations can complete them independently.
+CREATE INDEX IF NOT EXISTS idx_fixture_obs_managed
+ON fixture_observations(snapshot_id, managed_team_involved, is_completed, fixture_id)
+WHERE managed_team_involved=1;
 
 CREATE TABLE IF NOT EXISTS hub_match_results (
     snapshot_id INTEGER NOT NULL,

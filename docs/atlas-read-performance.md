@@ -2890,3 +2890,106 @@ privados em `artifacts/perf03-index-pairing-2026-12-04/`: planos, código de ens
 registro do descarte, resultados filtrados e preservação. Não repetir essa
 junção como otimização sem uma mudança demonstrada no plano/custo; PERF-03
 mantém o restante do agregado aberto.
+
+## PERF-03 — índice parcial das observações do clube · 04/12/2026
+
+O calendário persistido tem **463.096 observações**, das quais **7.449** têm
+`managed_team_involved=1`. A conferência de partidas concluídas e a seleção de
+candidatos ainda buscavam os registros largos pela chave de snapshot, lendo
+centenas de milhares de observações para retornar 58 partidas. O plano anterior
+usava a chave `(snapshot_id, fixture_id)` e precisava acessar a tabela para
+conferir as flags.
+
+`idx_fixture_obs_managed`, adicionado ao `SCHEMA_SQL`, indexa
+`snapshot_id, managed_team_involved, is_completed, fixture_id` somente quando
+`managed_team_involved=1`. A flag redundante na chave permite leitura de
+cobertura nos motores medidos. **Conclusão fica na chave, não no predicado do
+índice**: observações pendentes/nulas também são necessárias aos candidatos e
+ao resultado posterior do Hub. Não se troca a elegibilidade histórica por
+estado mais recente, clubes dos fixtures ou presença de MatchStats.
+
+A inicialização normal cria o índice de forma idempotente; o SQLite o mantém
+nas importações seguintes. A mudança não requer consulta com `INDEXED BY`,
+nova versão do modelo ou regeneração de estados. Bancos antigos em modo
+somente leitura continuam consultáveis sem esse índice. As regressões cobrem
+inicialização aditiva, fatos e trabalho alheio preservados e assinaturas das
+entradas idênticas antes/depois.
+
+### Calibração com subconjunto completo do calendário
+
+O acervo de **22.270.554.112 B** foi mantido somente leitura. Foram copiados
+apenas carreira/snapshots/fixtures e **todas** as observações para um banco de
+**394.571.776 B**: 1 carreira, 126 snapshots, 4.511 fixtures e 463.096
+observações. Todas as colunas e rowids das observações coincidiram por hash com
+a origem, com referências válidas. Esse arquivo é um subconjunto de calibração,
+não um backup completo da instalação.
+
+A primeira criação medida custou **0,639 s** e acrescentou **118.784 B de
+páginas lógicas usadas (116 KiB)**. São medidas desse subconjunto, não tempos de
+inicialização já comprovados no banco ativo. O plano passou a
+`COVERING INDEX idx_fixture_obs_managed` com snapshot/flags na busca.
+
+Para medir o fluxo completo sem copiar novamente o acervo inteiro, a conexão
+de ensaio anexou esse calendário como somente leitura e expôs duas vistas TEMP:
+`fixture_observations` e `current_fixture_observations`. A segunda usa a mesma
+definição da origem; Hub, snapshots e as demais tabelas continuam vindo do
+acervo original. `query_only=ON` protege a execução das rotas. O índice foi
+alternado exclusivamente no subconjunto, entre chamadas encerradas.
+
+Antes da alternância, **15 respostas HTTP da fonte original**, sem vistas TEMP,
+fixaram o resultado esperado. Depois, **38 respostas HTTP 200 com o calendário
+anexado** coincidiram integralmente com essas referências em 15 cenários:
+Análise agregada, Transferências, todas as temporadas, cortes 7/127, Visão geral,
+Desempenho, Relatório da temporada, Elenco, Temporadas, Recordes, Empréstimos e
+Partidas nos cortes 7/120/127. São **53 respostas conferidas**. O agregado
+conserva 1.929.832 bytes HTTP e o SHA canônico
+`f72e362a8e7fb2c82524bf01df6c06b3601435d487524e2858fbaaf7675ae7f2`.
+
+Também coincidiram **20 chamadas diretas** de denominador/relatório detalhado
+nos cortes 7/120/127. Na alternância de três ciclos do corte 120/seq.119:
+
+| Mediana no ensaio com calendário anexado | Sem índice (s) | Com índice (s) | Redução observada |
+| --- | ---: | ---: | ---: |
+| Denominador de partidas | 0,771 | 0,00184 | 99,8% |
+| Relatório detalhado, leitura direta | 1,492 | 0,410 | 72,5% |
+| HTTP Desempenho | 1,384 | 0,984 | 28,9% |
+| HTTP Análise, agregado | 9,477 | 8,559 | 9,7% |
+
+A CPU mediana passou de 0,766 para 0,281 s no relatório detalhado, de 1,281 para
+0,938 s em Desempenho e de 8,203 para 7,047 s no agregado (**14,1%**). A
+granularidade de CPU do Windows não resolve o denominador indexado tão curto;
+zero na coleta desse caso não significa custo computacional zero.
+
+Dois ciclos de inserção SQL de todas as 463.096 linhas em tabela de prova com
+chaves/referências e os mesmos índices básicos terminaram com e sem o índice,
+com rollback dos dados de prova. Tempos sem índice: 5,873/2,113 s; com índice:
+2,537/2,026 s. O primeiro acesso teve efeito forte de cache. Essa rodada não
+isola ganho/penalidade de escrita e **não mede a importação completa de CSVs**;
+não apresentar a aparente melhora como aceleração do importador.
+
+Não havia profiler ou suíte concorrente nas medições. Ainda assim, cache e
+atividade da máquina não foram controlados. As vistas/anexo fazem parte do
+ensaio: seus tempos absolutos não substituem uma nova linha de base nativa nem
+são comparáveis diretamente aos 5,942 s de outra rodada. O ganho do denominador
+não é o ganho da página inteira. A meta de quatro segundos continua aberta.
+
+O banco ativo não recebeu DDL nem foi reiniciado neste recorte. A cópia original
+conservou tamanho/mtime, 24 marcadores, mapas de mídia, configuração e o hash
+integral dos **1.695 relatórios**; o subconjunto conservou todos os fatos/rowids.
+O servidor temporário foi encerrado e a thread confirmada como terminada. O
+índice de prova foi removido do subconjunto ao final; o código da inicialização
+permanece como entrega para a próxima abertura normal da aplicação.
+
+Três regressões novas verificam leitura de cobertura com corte/carreira,
+elegibilidade de qualquer observação histórica, observação pendente com placar
+do Hub e inicialização de banco anterior sem mudança dos inputs. Nove testes
+direcionados passaram; a candidata completa passou **678 testes Windows** e
+**672 Linux com seis skips**, catálogo/matriz consistentes. Não há mudança de
+campo, denominador, fórmula ou frontend.
+
+Artefatos privados em `artifacts/perf03-calendar-index-2026-12-04/`: preparo do
+subconjunto, hashes/planos, comparação da inserção, baseline nativo, comparação
+HTTP/direta, candidata e logs/preservação. A investigação de visibilidade ficou
+em `artifacts/perf03-visibility-2026-12-04/`: conjuntos idênticos em quatro cortes,
+mas sem vantagem incremental consistente da projeção SQL sobre apenas evitar
+parsing redundante. Nenhuma dessas variantes de visibilidade foi adotada.
