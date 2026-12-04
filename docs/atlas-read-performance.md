@@ -1644,17 +1644,77 @@ legítimas, payloads ruins, carreira errada, escopo vazio e CLI com proteções 
 saída. As inconsistências legadas são inseridas diretamente na fixture, para que
 o teste de leitura não obrigue um importador futuro a aceitar pacotes ruins.
 
-### Próxima proteção de ingestão
+### Continuidade da auditoria
 
-O validador atual de CSV verifica colunas e quantidade; o estágio de fixtures faz
-upsert de IDs compartilhados. A proteção semântica entre chave e colunas ainda
-precisa ser aplicada no caminho de ingestão, preservando entradas de calendário
-sem times e os formatos legados compatíveis. O auditor fornece a distinção entre
-estrutura, identidade completa e conflito para orientar essa mudança. Leitura
-histórica de metadados não codificados na chave e fingerprint/auditoria de caches
-continuam no backlog. O modelo e a política de importação não mudaram nesta
-entrega somente leitura; frontend e navegador não foram alterados/validados.
+Este checkpoint foi somente leitura. A proteção semântica na ingestão foi
+implementada depois, conforme a seção seguinte. Leitura histórica de metadados
+não codificados na chave e fingerprint/auditoria de caches continuam no backlog.
+Modelo, frontend e navegador não foram alterados/validados nesta auditoria.
 
 Na candidata isolada passaram **551 testes Windows** e **545 Linux com seis skips
 esperados**. O frontend não mudou e sua bateria não foi repetida. Logs e hashes
 de preservação estão na mesma pasta privada da auditoria.
+
+## PERF-04 — proteção da identidade na ingestão · 04/12/2026
+
+Um pacote sintético READY, conforme o schema existente, reproduziu a lacuna:
+o validador aceitava `fixture_key` com mandante 10 e coluna `home_team_id=99`.
+O upsert poderia então alterar o ID compartilhado usado por cortes anteriores.
+A ingestão agora reutiliza a comparação semântica do auditor antes dessa escrita.
+
+Para chaves reconhecidas de seis componentes, cada coluna de identidade fornecida
+deve concordar com o componente correspondente. Contradições, frações, valores
+não finitos e inteiros fora do intervalo SQLite produzem
+`fixture_identity_mismatch`, com arquivo, linha e campos conflitantes. A verificação
+ocorre tanto no validador dos CSVs declarados no manifesto quanto dentro da
+transação do importador. Assim, também protege `fixtures.csv` presente mas não
+listado no manifesto e um arquivo alterado entre validação e importação. A falha
+desfaz a importação e conserva o pacote arquivado com seu diagnóstico, conforme
+o fluxo operacional existente.
+
+Entradas de calendário com times zero, grupo/ID terminal vazio ou zero e colunas
+ausentes continuam compatíveis. Não se preenchem campos usando a chave. Formatos
+legados opacos permanecem aceitos e sem comprovação de identidade. O payload
+observado permanece original; não há mudança de schema, sementes ou modelos.
+
+A comparação e a gravação de IDs reconhecidos usam inteiros exatos. Uma regressão
+reproduziu que a conversão anterior por `float` gravava `9007199254740992` para
+`9007199254740993`; agora o valor coerente com a chave chega intacto ao SQLite.
+Representações integralmente equivalentes, como `132.0` e `20e0`, são aceitas.
+
+### Evidências e reprodução
+
+```powershell
+python -m unittest tests.test_fixture_identity_ingestion tests.test_fixture_identity_audit -v
+python scripts/generate_indicator_catalog.py --check
+```
+
+As seis regressões novas usam pacotes sintéticos completos do contrato 1.2.0,
+com marcadores READY e importação pelo fluxo público. Cobrem os seis componentes,
+compatibilidade e preservação do CSV, inteiros exatos, rollback após modificação
+do arquivo validado, arquivamento intacto com manifesto listado/não listado e
+arquivo de fixtures vazio. Não simulam uma partida jogada nem certificam arquivos
+reais de exportação ausentes.
+
+A regra também foi reaplicada, somente leitura, aos payloads reais já persistidos
+da cópia de **22.270.554.112 B**: **463.096 observações reconhecidas**, zero rejeições,
+**34.424 com times ainda zero** e **1.389.288 comparações** entre IDs normalizados
+e IDs compartilhados, sem divergências. Foram **10,808 s** em uma execução.
+Isso é replay da regra sobre observações existentes, não reimportação dos pacotes
+originais, tempo HTTP ou geração de modelos. Tamanho/mtime da origem e hash integral
+dos **1.695 relatórios da Comissão** permaneceram iguais. Artefatos privados e
+script reproduzível em `artifacts/perf04-ingestion-2026-12-04/`, especialmente
+`rule-replay-results.json` e `replay-real.py`.
+
+O catálogo documenta esse limite da fonte `fixtures`; as 483 definições e a versão
+v4 permanecem. Este checkpoint não valida calendário/data ISO contra data bruta,
+metadados históricos não codificados na chave ou atualidade de caches. Não repara
+inconsistências antigas nem certifica chaves opacas. Competição estática e estádio
+continuam ausentes no acervo auditado. Essas lacunas permanecem em PERF-04.
+Frontend e navegador não foram alterados neste recorte.
+
+Na candidata isolada passaram **557 testes Windows** e **551 Linux com seis skips
+esperados**. A matriz gerada confere com o catálogo. Logs das duas plataformas,
+manifesto da candidata e hashes de preservação estão na pasta privada desse
+checkpoint. Apenas os oito arquivos do recorte entram no commit local; os demais
+trabalhos permanecem no workspace.

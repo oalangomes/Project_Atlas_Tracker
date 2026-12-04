@@ -7,12 +7,27 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .fixture_identity import check_fixture_identity
+
 
 class SnapshotValidationError(Exception):
     def __init__(self, message: str, *, code: str = "validation_error", details: dict[str, Any] | None = None):
         super().__init__(message)
         self.code = code
         self.details = details or {}
+
+
+def validate_fixture_identity(row: dict[str, Any], row_number: int) -> dict | None:
+    """Raise a bounded diagnostic or return the exact values used for persistence."""
+    normalized, conflicts = check_fixture_identity(row.get('fixture_key'), row)
+    if conflicts:
+        raise SnapshotValidationError(
+            f'fixtures.csv: identity columns contradict fixture_key at row {row_number}.',
+            code='fixture_identity_mismatch',
+            details={'file': 'fixtures.csv', 'row': row_number, 'fixtureKey': row.get('fixture_key'),
+                     'conflicts': conflicts},
+        )
+    return normalized
 
 
 @dataclass(frozen=True)
@@ -194,7 +209,12 @@ class SnapshotValidator:
                         f"Pflichtspalten fehlen in {name}: {', '.join(missing)}",
                         code="required_columns_missing",
                     )
-            count = sum(1 for _ in reader)
+            if name == 'fixtures.csv':
+                count = 0
+                for count, row in enumerate(reader, start=1):
+                    validate_fixture_identity(row, count + 1)
+            else:
+                count = sum(1 for _ in reader)
         return count, warnings
 
     def _profitability_warnings(

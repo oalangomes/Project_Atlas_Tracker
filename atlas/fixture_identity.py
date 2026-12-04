@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Mapping
+from decimal import Decimal, InvalidOperation
 import json
 import re
 import sqlite3
@@ -50,9 +52,43 @@ def unverified_fixture_key_reason(key: Any) -> str:
 
 def _number(value: Any) -> int | None:
     try:
-        return int(str(value)) if value is not None and str(value).strip() else None
-    except (TypeError, ValueError):
+        if _missing(value):
+            return None
+        number = Decimal(str(value).strip())
+        if (not number.is_finite() or number < -(2**63) or number > 2**63 - 1
+                or number != number.to_integral_value()):
+            return None
+        return int(number)
+    except (TypeError, ValueError, InvalidOperation, OverflowError):
         return None
+
+
+def _missing(value: Any) -> bool:
+    return value is None or (isinstance(value, str) and not value.strip())
+
+
+def _check_components(identity: Mapping | None, values: Mapping) -> tuple[dict | None, list[dict]]:
+    if identity is None:
+        return None, []
+    normalized = {}
+    result = []
+    for field in KEY_FIELDS:
+        value = values.get(field)
+        number = None if _missing(value) else _number(value)
+        normalized[field] = number
+        if not _missing(value):
+            if number is None or number != identity[field]:
+                result.append({'field': field, 'expected': identity[field], 'actual': number})
+    return normalized, result
+
+
+def check_fixture_identity(key: Any, values: Mapping) -> tuple[dict | None, list[dict]]:
+    """Return exact provided values and conflicts; unfamiliar keys yield (None, []).
+
+    Missing columns remain None. No value is borrowed from the key or from another
+    observation, including when the key contains unresolved team slots.
+    """
+    return _check_components(_key_components(key), values)
 
 
 def audit_fixture_identity(conn: sqlite3.Connection, career_id: int | None = None) -> dict:
@@ -131,12 +167,10 @@ def audit_fixture_identity(conn: sqlite3.Connection, career_id: int | None = Non
             if identity:
                 for field in KEY_FIELDS:
                     value = raw.get(field)
-                    if value is None or value == '':
+                    if _missing(value):
                         missing['observed.' + field] += 1
-                    else:
-                        number = _number(value)
-                        if number is None or number != identity[field]:
-                            issue('observed_identity_mismatch', fid, sid, field)
+                for conflict in _check_components(identity, raw)[1]:
+                    issue('observed_identity_mismatch', fid, sid, conflict['field'])
             for field in ('competition_id', 'stadium_id'):
                 seen = metadata[(fid, field)]
                 if len(seen) < 2:

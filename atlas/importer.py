@@ -13,7 +13,7 @@ from typing import Any, Iterable
 
 from .db import Database
 from .paths import current_workspace_id, database_path as active_workspace_database_path, load_workspace_registry, save_workspace_registry
-from .manifest import SnapshotValidationError, SnapshotValidator, ValidatedSnapshot
+from .manifest import SnapshotValidationError, SnapshotValidator, ValidatedSnapshot, validate_fixture_identity
 from .career_identity import CareerIdentityGuard
 from .derived_state import invalidate_player_dynamics
 
@@ -461,9 +461,13 @@ class SnapshotImporter:
         path=folder/"fixtures.csv"
         if not path.exists(): return
         observations=[]
-        for r in read_csv_rows(path):
+        for row_number, r in enumerate(read_csv_rows(path), start=2):
             key=r.get("fixture_key")
             if not key: continue
+            identity = validate_fixture_identity(r, row_number)
+            if identity is None:
+                identity = {field: as_int(r.get(field)) for field in
+                            ('competition_object_id', 'home_team_id', 'away_team_id')}
             conn.execute(
                 """INSERT INTO fixtures(
                        career_id,fixture_key,competition_object_id,static_competition_id,stadium_ea_id,
@@ -476,8 +480,8 @@ class SnapshotImporter:
                        home_team_ea_id=COALESCE(excluded.home_team_ea_id,fixtures.home_team_ea_id),
                        away_team_ea_id=COALESCE(excluded.away_team_ea_id,fixtures.away_team_ea_id)""",
                 (
-                    career_id,key,as_int(r.get("competition_object_id")),as_int(r.get("competition_id")),
-                    as_int(r.get("stadium_id")),as_int(r.get("home_team_id")),as_int(r.get("away_team_id")),
+                    career_id,key,identity['competition_object_id'],as_int(r.get("competition_id")),
+                    as_int(r.get("stadium_id")),identity['home_team_id'],identity['away_team_id'],
                 ),
             )
             fixture_id=conn.execute("SELECT id FROM fixtures WHERE career_id=? AND fixture_key=?",(career_id,key)).fetchone()["id"]
