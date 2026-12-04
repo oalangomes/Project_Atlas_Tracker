@@ -117,3 +117,51 @@ OPS-03 permanece **Homologar**: aplicar a atualização numa sessão encerrada,
 conferir hashes e observar o novo monitor carregado. EXT-01 mantém os ciclos
 nativos de captura, importação, vínculo e rearmamento; esta entrega não atesta
 compatibilidade ou estabilidade operacional no FC26.
+
+## Instalação atualizada em sessão encerrada — 04/12/2026
+
+O gate foi reconferido: nenhum processo de FC26/FIFA, Live Editor ou launcher
+foi encontrado antes da preparação, antes de cada substituição e ao finalizar.
+A instalação identificada acima recebeu somente os três Lua distribuídos.
+A revisão das diferenças confirmou versões/PlayStyles em AutoCapture e Snapshot
+e apenas o comentário inicial no MatchStats independente; caminhos de exportação
+e personalizações locais não foram substituídos por uma pasta nova.
+
+| Arquivo | Versão anterior | Instalada após a troca | SHA-256 igual ao repositório |
+| --- | --- | --- | --- |
+| AutoCapture | 1.1.9 | **1.1.10**, Snapshot incorporado 1.1.1 / MatchStats 1.1.2 | `98d5273dbfeba22c2a52f5afe236358ceca2d95b2c4d235577390b493f671a10` |
+| Snapshot independente | 1.1.0 | **1.1.1** | `4c380726ec68e49d836557f10538379d749f5455ba6bf1e5158a49b1f08c19eb` |
+| MatchStats independente | 1.1.1, cabeçalho antigo | **1.1.1**, cabeçalho alinhado | `6b76a33e1a8c8339566370d2588e3066b0145406bb3d56b6dd2b0410cf8a20e6` |
+
+Backup dos três arquivos anteriores, fora da pasta de scripts executáveis:
+`C:\Users\alang\Documents\FC26-Preparacao\LiveEditor-v26.3.5\AtlasExporterBackups\20261204T032121965869Z`.
+O `manifest.json` guarda paths, hashes anteriores/novos e inventário dos arquivos
+que devem permanecer intactos. Os três backups foram comparados por SHA-256 aos
+arquivos anteriores antes e depois da atualização. A substituição ocorreu por
+arquivo temporário e troca no mesmo diretório, com conferência de hashes e de
+sessão antes de cada troca. Foram preservados os **182 demais arquivos** da
+instalação, incluindo configurações, scripts personalizados e backups antigos;
+o monitor CSV manteve o mesmo hash. Não houve execução de Lua ou do jogo,
+alteração de saves, exports ou configurações do Atlas.
+
+O comando de inventário documentado acima, com diretório instalado,
+`--monitor-log` e `--check`, retornou **0** e igualdade de bytes nos três arquivos.
+As cinco regressões existentes do inventário passaram no Windows. Evidências
+locais privadas: `artifacts/ops03-install-2026-12-04/` contém o inventário anterior,
+diferenças revisadas, plano, resultado da cópia e inventário posterior. Não foi
+criado novo instalador de produto nem alterada a lógica dos exportadores.
+
+Para reverter, encerrar novamente jogo/editor e copiar **somente os três Lua**
+desse backup para `lua\scripts`, preservando os nomes. Conferir os hashes contra
+`installedSha256` no manifesto do backup; o inventário contra o repositório atual
+voltará a indicar divergência, como esperado numa reversão. A existência e os
+bytes dos backups foram validados; não foi executada reversão da instalação.
+
+**Falta de OPS-03:** iniciar o AutoCapture atualizado no Hub de uma sessão
+compatível e observar um novo `monitor_started` com 1.1.10 / 1.1.1 / 1.1.2.
+O último evento continua em **01/12/2026 às 10:44:43**, com 1.1.9 / 1.1.0 /
+1.1.2; `runtime.validation=not_validated` permanece correto. Não confundir a
+instalação conferida com código carregado, snapshot novo ou captura completa.
+Os ciclos reais de EXT-01 continuam pendentes. OPS-03 permanece **Homologar**
+por essa diferença operacional, sem repetir a cópia enquanto os arquivos
+instalados conservarem os hashes acima.
