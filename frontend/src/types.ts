@@ -233,6 +233,7 @@ interface ManualDataResponse extends JsonRecord {
   transactions: ManualTransaction[];
   leagueFinishes: ManualLeagueFinish[];
   developments?: JsonRecord[];
+  developmentSeasons?: ManualSeason[];
   changes: JsonRecord[];
   backups: JsonRecord[];
   references: {

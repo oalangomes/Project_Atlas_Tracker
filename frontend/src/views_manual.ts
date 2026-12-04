@@ -41,8 +41,8 @@ function manualFormActions(cancelLabel: string = "Cancel", saveNext: boolean = f
     return `<div class="manual-form-actions"><small>Ctrl+Enter saves${saveNext ? " · Ctrl+Shift+Enter saves and opens the next player" : ""}</small><button type="button" class="button" data-manual-cancel>${esc(cancelLabel)}</button>${saveNext ? `<button type="button" class="button" data-manual-save-next><span data-icon="save"></span>Save & next player</button>` : ""}<button type="submit" class="button primary"><span data-icon="save"></span>Save</button></div>`;
 }
 
-function manualPlayerPicker(name: string = "", playerId: any = ""): string {
-    return `<label class="span-2 manual-player-field"><span>Player</span><div class="manual-player-picker"><input name="displayName" data-manual-player-search required value="${esc(name)}" placeholder="Enter at least two characters" autocomplete="off"><input type="hidden" name="playerEaId" value="${playerId ?? ""}"><div class="manual-player-results" data-manual-player-results hidden></div></div><small data-manual-player-selection>${playerId ? `Linked to EA ID ${num(playerId)}` : "All players in the career are searched; custom names remain possible."}</small></label>`;
+function manualPlayerPicker(name: string = "", playerId: any = "", requireLinked: boolean = false): string {
+    return `<label class="span-2 manual-player-field"><span>Player</span><div class="manual-player-picker"><input name="displayName" data-manual-player-search required value="${esc(name)}" placeholder="Enter at least two characters" autocomplete="off"><input type="hidden" name="playerEaId" value="${playerId ?? ""}"><div class="manual-player-results" data-manual-player-results hidden></div></div><small data-manual-player-selection>${playerId ? `Linked to EA ID ${num(playerId)}` : requireLinked ? "Choose a search result linked to an EA ID to save development." : "All players in the career are searched; custom names remain possible."}</small></label>`;
 }
 
 function manualSeasonForm(season?: ManualSeason): string {
@@ -202,10 +202,11 @@ async function renderManualData(isCurrent: () => boolean): Promise<void> {
     const totals = { seasons: data.seasons.length, competitions: data.competitions.length, stats: data.stats.length, transactions: data.transactions.length, leagueFinishes: data.leagueFinishes.length };
     const seasonEditing = state.manualEditKind === "season" ? data.seasons.find(s => Number(s.id) === Number(state.manualEditId)) : undefined;
     let main = "";
-    if (!season) main = manualSeasonForm(seasonEditing);
+    if (state.manualTab === "development") main = manualDevelopmentEditor(data);
+    else if (!season) main = manualSeasonForm(seasonEditing);
     else if (state.manualEditKind === "season") main = manualSeasonForm(state.manualEditId ? seasonEditing : undefined);
     else {
-        const tabs = [["competitions", "Competitions"], ["league-finishes", "League finishes"], ["stats", "Player statistics"], ["transactions", "Transfers & loans"], ["changes", "Changes"]];
+        const tabs = [["competitions", "Competitions"], ["development", "Development"], ["league-finishes", "League finishes"], ["stats", "Player statistics"], ["transactions", "Transfers & loans"], ["changes", "Changes"]];
         let section = manualCompetitionSection(data, season, competitions);
         if (state.manualTab === "league-finishes") section = manualLeagueFinishesSection(season, leagueFinishes);
         if (state.manualTab === "stats") section = manualStatsSection(data, season, competitions, stats);
@@ -218,11 +219,12 @@ async function renderManualData(isCurrent: () => boolean): Promise<void> {
           <div class="grid metrics manual-completeness">${metric("Competitions", num(competitions.length), "recorded")}${metric("Player", num(uniquePlayers), "with statistics", "green")}${metric("Statistic rows", num(stats.length), "player × competition", "blue")}${metric("Transfers / loans", `${transfers} / ${loans}`, "movements", "amber")}${metric("League finishes", num(leagueFinishes.length), "clubs")}</div>
           <div class="tabbar manual-tabs">${tabs.map(([key, label]) => `<button data-manual-tab="${key}" class="${state.manualTab === key ? "active" : ""}">${label}</button>`).join("")}</div>${section}`;
     }
-    content.innerHTML = `<div class="content-inner wide">${pageHead("Historical data", "Add old seasons manually without changing imported snapshots", `<button class="button" data-manual-backup>Back up database</button><button class="button primary" data-manual-new="season">New season</button>`)}
+    content.innerHTML = `<div class="content-inner wide">${pageHead("Historical data", "Add old seasons manually without changing imported snapshots", `<button class="button" data-manual-tab="${state.manualTab === "development" ? "competitions" : "development"}">${state.manualTab === "development" ? "Historical seasons" : "Development"}</button><button class="button" data-manual-backup>Back up database</button><button class="button primary" data-manual-new="season">New season</button>`)}
       <div class="manual-safety-note card"><strong>Separate data source</strong><span>All entries on this page are marked as manual. Snapshot data remains unchanged.</span><span>${data.backups.length ? `Latest backup: ${esc(data.backups[0].name)}` : "No backup available yet"}</span></div>
       <div class="grid metrics">${metric("Seasons", num(totals.seasons), "maintained manually", "green")}${metric("Competitions", num(totals.competitions), "leagues and cups", "blue")}${metric("Statistic rows", num(totals.stats), "player × competition")}${metric("Movements", num(totals.transactions), "transfers and loans", "amber")}${metric("League finishes", num(totals.leagueFinishes), "clubs")}</div>
-      <div class="manual-layout"><aside class="card manual-season-list"><header class="card-header"><h2>Seasons</h2></header><div class="manual-season-buttons">${data.seasons.map(s => `<button data-manual-season="${s.id}" class="${Number(s.id) === Number(state.manualSeasonId) ? "active" : ""}"><strong>${esc(manualSeasonTitle(s))}</strong><span>${esc(s.managed_team_name || "Club unspecified")}</span><small>${num(s.competition_count)} Competitions · ${num(s.stat_count)} statistics · ${num(s.transaction_count)} movements · ${num(s.league_finish_count)} finishes</small></button>`).join("") || `<span class="muted">No historical season yet.</span>`}</div></aside><main class="manual-main">${main}</main></div>${manualDataLists(data)}</div>`;
+      ${state.manualTab === "development" ? `<main class="manual-main">${main}</main>` : `<div class="manual-layout"><aside class="card manual-season-list"><header class="card-header"><h2>Seasons</h2></header><div class="manual-season-buttons">${data.seasons.map(s => `<button data-manual-season="${s.id}" class="${Number(s.id) === Number(state.manualSeasonId) ? "active" : ""}"><strong>${esc(manualSeasonTitle(s))}</strong><span>${esc(s.managed_team_name || "Club unspecified")}</span><small>${num(s.competition_count)} Competitions · ${num(s.stat_count)} statistics · ${num(s.transaction_count)} movements · ${num(s.league_finish_count)} finishes</small></button>`).join("") || `<span class="muted">No historical season yet.</span>`}</div></aside><main class="manual-main">${main}</main></div>`}${manualDataLists(data)}</div>`;
     bindManualData(data);
+    if (state.manualTab === "development") bindManualDevelopmentEditor(data);
 }
 
 function formPayload(form: HTMLFormElement): JsonRecord {
@@ -314,7 +316,7 @@ function bindManualPlayerPicker(form: HTMLFormElement): void {
 function bindManualData(data: ManualDataResponse): void {
     $$<HTMLButtonElement>("[data-manual-season]", content).forEach(button => button.onclick = async () => { state.manualSeasonId = Number(button.dataset.manualSeason); state.manualEditKind = null; state.manualEditId = null; await render(false); });
     $$<HTMLButtonElement>("[data-manual-tab]", content).forEach(button => button.onclick = async () => { state.manualTab = button.dataset.manualTab || "competitions"; state.manualEditKind = null; state.manualEditId = null; await render(false); });
-    $$<HTMLButtonElement>("[data-manual-new]", content).forEach(button => button.onclick = async () => { state.manualEditKind = button.dataset.manualNew || null; state.manualEditId = null; await render(false); });
+    $$<HTMLButtonElement>("[data-manual-new]", content).forEach(button => button.onclick = async () => { state.manualEditKind = button.dataset.manualNew || null; state.manualEditId = null; if (state.manualEditKind === "season") state.manualTab = "competitions"; await render(false); });
     $$<HTMLButtonElement>("[data-manual-quick-toggle]", content).forEach(button => button.onclick = async () => { state.manualQuickEntry = !state.manualQuickEntry; state.manualEditKind = null; state.manualEditId = null; await render(false); });
     $$<HTMLButtonElement>("[data-manual-edit]", content).forEach(button => button.onclick = async () => { state.manualEditKind = button.dataset.manualEdit || null; state.manualEditId = Number(button.dataset.id); await render(false); });
     $$<HTMLButtonElement>("[data-manual-cancel]", content).forEach(button => button.onclick = async () => { state.manualEditKind = null; state.manualEditId = null; await render(false); });
@@ -384,93 +386,32 @@ function bindManualData(data: ManualDataResponse): void {
     [seasonForm, competitionForm, statForm, leagueFinishForm].forEach(form => { if (form) bindManualKeyboard(form, $<HTMLElement>("[data-manual-save-next]", form)); });
 }
 
-function playerManualEditor(data: any, player: any): string {
-    const editor = data.manualEditor || { seasons: [], competitions: [], stats: [] };
-    if (!editor.seasons.length) return `<section class="card pad"><h3 class="card-title">Add historical statistics</h3><p class="muted">Create a season and its competitions under Historical data first.</p><button class="button" data-route="manual-data">Open historical data</button></section>`;
-    const usableSeasons = editor.seasons.filter((season: any) => editor.competitions.some((competition: any) => Number(competition.manual_season_id) === Number(season.id)));
-    if (!usableSeasons.length) return `<section class="card pad"><h3 class="card-title">Add historical statistics</h3><p class="muted">The available historical seasons do not have competitions yet.</p><button class="button" data-route="manual-data">Create competitions</button></section>`;
-    const prefs = manualPreferences();
-    const firstSeason = usableSeasons.find((season:any)=>Number(season.id)===Number(prefs.playerStatSeasonId)) || usableSeasons[0];
-    const preferredCompetition = editor.competitions.find((competition:any)=>Number(competition.id)===Number(prefs.competitionId) && Number(competition.manual_season_id)===Number(firstSeason.id));
-    return `<section class="card pad manual-editor-card player-manual-editor"><h3 class="card-title">Add statistics directly</h3><p class="muted">The player is already selected. Choose a season and competition, enter values, and save.</p>
-      <form id="playerManualStatForm" class="manual-form"><input type="hidden" name="id"><input type="hidden" name="playerEaId" value="${player.ea_player_id}"><input type="hidden" name="displayName" value="${esc(player.display_name)}">
-        <div class="manual-form-grid"><label><span>Season</span><select name="seasonId">${usableSeasons.map((s: any) => `<option value="${s.id}" ${Number(s.id)===Number(firstSeason.id)?"selected":""}>${esc(manualSeasonTitle(s))}</option>`).join("")}</select></label><label><span>Competition</span><select name="competitionId" required>${editor.competitions.filter((c: any) => Number(c.manual_season_id) === Number(firstSeason.id)).map((c: any) => `<option value="${c.id}" ${Number(c.id)===Number(preferredCompetition?.id)?"selected":""}>${esc(c.competition_name)}</option>`).join("")}</select></label>
-          <label><span>Matches</span><input name="appearances" type="number" min="0" max="999" value="0"></label><label><span>Goals</span><input name="goals" type="number" min="0" max="999" value="0"></label><label><span>Assists</span><input name="assists" type="number" min="0" max="999" value="0"></label><label><span>Clean sheets</span><input name="cleanSheets" type="number" min="0" max="999" value="0"></label><label><span>Avg. rating</span><input name="averageRating" inputmode="decimal" placeholder="7,25"></label><label class="span-2"><span>Notes</span><textarea name="notes" rows="2" maxlength="1000"></textarea></label></div>
-        <div class="manual-form-actions"><small>The selection is remembered for the next player · Ctrl+Enter saves</small><button type="button" class="button" data-player-stat-reset>Clear</button><button type="submit" class="button primary"><span data-icon="save"></span>Save statistics</button></div></form>
-      ${editor.stats.length ? `<div class="player-manual-existing"><h4>Existing manual entries</h4>${table([{ label: "Season" }, { label: "Competition" }, { label: "Apps", cls: "num" }, { label: "G", cls: "num" }, { label: "A", cls: "num" }, { label: "CS", cls: "num" }, { label: "Avg. rating", cls: "num" }, { label: "Actions", sortable: false }], editor.stats.map((s: any) => `<tr><td>${esc(s.season_label)}</td><td>${esc(s.competition_name)}</td><td class="num">${num(s.appearances)}</td><td class="num">${num(s.goals)}</td><td class="num">${num(s.assists)}</td><td class="num">${num(s.clean_sheets)}</td><td class="num">${ratingValue(s.average_rating, true)}</td><td><button class="entity-link" data-player-stat-edit="${s.id}">Edit</button> <button class="entity-link danger-link" data-player-stat-delete="${s.id}">Delete</button></td></tr>`))}</div>` : ""}
-    </section>`;
-}
-
-function bindPlayerManualEditor(data: any, player: any): void {
-    const editor = data.manualEditor || { seasons: [], competitions: [], stats: [] };
-    const form = $<HTMLFormElement>("#playerManualStatForm", content);
-    if (!form) return;
-    const seasonSelect = $<HTMLSelectElement>("[name='seasonId']", form);
-    const competitionSelect = $<HTMLSelectElement>("[name='competitionId']", form);
-    const fillCompetitions = (seasonId: number, selectedId?: number) => {
-        const rows = editor.competitions.filter((c: any) => Number(c.manual_season_id) === seasonId);
-        competitionSelect.innerHTML = rows.map((c: any) => `<option value="${c.id}" ${Number(c.id) === Number(selectedId) ? "selected" : ""}>${esc(c.competition_name)}</option>`).join("");
-    };
-    seasonSelect.onchange = () => { fillCompetitions(Number(seasonSelect.value)); saveManualPreferences({playerStatSeasonId:Number(seasonSelect.value)}); };
-    competitionSelect.onchange = () => saveManualPreferences({competitionId:Number(competitionSelect.value),playerStatSeasonId:Number(seasonSelect.value)});
-    const reset = () => {
-        ($<HTMLInputElement>("[name='id']", form)).value = "";
-        for (const name of ["appearances", "goals", "assists", "cleanSheets"]) ($<HTMLInputElement>(`[name='${name}']`, form)).value = "0";
-        ($<HTMLInputElement>("[name='averageRating']", form)).value = "";
-        ($<HTMLTextAreaElement>("[name='notes']", form)).value = "";
-    };
-    $<HTMLButtonElement>("[data-player-stat-reset]", form).onclick = reset;
-    $$<HTMLButtonElement>("[data-player-stat-edit]", content).forEach(button => button.onclick = () => {
-        const stat = editor.stats.find((s: any) => Number(s.id) === Number(button.dataset.playerStatEdit));
-        if (!stat) return;
-        ($<HTMLInputElement>("[name='id']", form)).value = String(stat.id);
-        seasonSelect.value = String(stat.manual_season_id); fillCompetitions(Number(stat.manual_season_id), Number(stat.manual_competition_id));
-        ($<HTMLInputElement>("[name='appearances']", form)).value = String(stat.appearances || 0);
-        ($<HTMLInputElement>("[name='goals']", form)).value = String(stat.goals || 0);
-        ($<HTMLInputElement>("[name='assists']", form)).value = String(stat.assists || 0);
-        ($<HTMLInputElement>("[name='cleanSheets']", form)).value = String(stat.clean_sheets || 0);
-        ($<HTMLInputElement>("[name='averageRating']", form)).value = stat.average_rating ?? "";
-        ($<HTMLTextAreaElement>("[name='notes']", form)).value = stat.notes || "";
-        form.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-    $$<HTMLButtonElement>("[data-player-stat-delete]", content).forEach(button => button.onclick = async () => {
-        if (!confirm("Delete this manual statistics record?")) return;
-        try { await api(`/api/careers/${state.careerId}/manual-data/stats/delete`, { method: "POST", body: JSON.stringify({ id: Number(button.dataset.playerStatDelete) }) }); clearApiCache(); toast("Statistics deleted"); await render(false); }
-        catch (error) { toast(error instanceof Error ? error.message : String(error)); }
-    });
-    form.onsubmit = async event => {
-        event.preventDefault();
-        try {
-            const payload = formPayload(form);
-            saveManualPreferences({competitionId:Number(payload.competitionId),playerStatSeasonId:Number(payload.seasonId)});
-            const saved = await api<JsonRecord>(`/api/careers/${state.careerId}/manual-data/stats/save`, { method: "POST", body: JSON.stringify(payload) });
-            clearApiCache(); toast(saved.upsertedExisting ? "Existing statistics updated" : "Statistics saved");
-            await render(false);
-        } catch (error) { toast(error instanceof Error ? error.message : String(error)); }
-    };
-    bindManualKeyboard(form);
-}
-
 function developmentStageLabel(row: any): string {
     return row.stage_label || ({season_start:"Season start", season_mid:"Mid-season", season_end:"Season end", custom:"Custom point"} as Record<string,string>)[row.stage] || "Custom point";
 }
 
-function playerDevelopmentEditor(data: any, player: any): string {
-    const editor = data.manualEditor || { seasons: [], development: [] };
+function manualDevelopmentEditor(data: ManualDataResponse): string {
+    const editor = {seasons: data.developmentSeasons || data.seasons, development: data.developments || []};
     if (!editor.seasons?.length) return `<section class="card pad"><h3 class="card-title">Add historical development</h3><p class="muted">No imported or manual season is available for this career yet.</p></section>`;
     const prefs = manualPreferences();
-    return `<section class="card pad manual-editor-card player-development-editor"><h3 class="card-title">Add OVR and POT</h3><p class="muted">Imported and manual seasons are available together. The last season and point selection is remembered.</p>
-      <form id="playerDevelopmentForm" class="manual-form"><input type="hidden" name="id"><input type="hidden" name="playerEaId" value="${player.ea_player_id}"><input type="hidden" name="displayName" value="${esc(player.display_name)}">
-        <div class="manual-form-grid"><label><span>Season</span><select name="seasonSelection">${editor.seasons.map((s:any)=>{const value=s.selection_value||`manual:${s.id}`;return `<option value="${esc(value)}" ${String(value)===String(prefs.developmentSeasonSelection||"")?"selected":""}>${esc(manualSeasonTitle(s))} · ${esc(s.source_label || "Season")}</option>`;}).join("")}</select></label><label><span>Point</span><select name="stage"><option value="season_start" ${prefs.developmentStage==="season_start"?"selected":""}>Season start</option><option value="season_mid" ${prefs.developmentStage==="season_mid"?"selected":""}>Mid-season</option><option value="season_end" ${prefs.developmentStage==="season_end"?"selected":""}>Season end</option><option value="custom" ${prefs.developmentStage==="custom"?"selected":""}>Custom date</option></select></label><label><span>Label</span><input name="stageLabel" maxlength="80" placeholder="e.g. before the winter break"></label><label><span>Effective date</span><input name="effectiveDate" type="date"><small>Optional for standard points.</small></label><label><span>OVR</span><input name="overall" type="number" min="1" max="99" required value="${rawNumber(player.overall)}"></label><label><span>POT</span><input name="potential" type="number" min="1" max="99" required value="${rawNumber(player.potential)}"></label><label class="span-2"><span>Notes</span><textarea name="notes" rows="2" maxlength="1000"></textarea></label></div>
+    return `<section class="card pad manual-editor-card player-development-editor"><h3 class="card-title">Add OVR and POT</h3><p class="muted">Historical maintenance across this career. Choose the player and season explicitly; imported snapshots remain unchanged.</p>
+      <form id="playerDevelopmentForm" class="manual-form"><input type="hidden" name="id">
+        <div class="manual-form-grid">${manualPlayerPicker("", "", true)}<label><span>Season</span><select name="seasonSelection">${editor.seasons.map((s:any)=>{const value=s.selection_value||`manual:${s.id}`;return `<option value="${esc(value)}" ${String(value)===String(prefs.developmentSeasonSelection||"")?"selected":""}>${esc(manualSeasonTitle(s))} · ${esc(s.source_label || "Season")}</option>`;}).join("")}</select></label><label><span>Point</span><select name="stage"><option value="season_start" ${prefs.developmentStage==="season_start"?"selected":""}>Season start</option><option value="season_mid" ${prefs.developmentStage==="season_mid"?"selected":""}>Mid-season</option><option value="season_end" ${prefs.developmentStage==="season_end"?"selected":""}>Season end</option><option value="custom" ${prefs.developmentStage==="custom"?"selected":""}>Custom date</option></select></label><label><span>Label</span><input name="stageLabel" maxlength="80" placeholder="e.g. before the winter break"></label><label><span>Effective date</span><input name="effectiveDate" type="date"><small>Optional for standard points.</small></label><label><span>OVR</span><input name="overall" type="number" min="1" max="99" required value=""></label><label><span>POT</span><input name="potential" type="number" min="1" max="99" required value=""></label><label class="span-2"><span>Notes</span><textarea name="notes" rows="2" maxlength="1000"></textarea></label></div>
         <div class="manual-form-actions"><small>Ctrl+Enter saves</small><button type="button" class="button" data-player-development-reset>Clear</button><button type="submit" class="button primary"><span data-icon="save"></span>Save development</button></div></form>
-      ${editor.development?.length ? `<div class="player-manual-existing"><h4>Manual development points</h4>${table([{label:"Season"},{label:"Point"},{label:"Effective date"},{label:"OVR",cls:"center"},{label:"POT",cls:"center"},{label:"Actions",sortable:false}], editor.development.map((row:any)=>`<tr><td>${esc(row.season_label)}</td><td>${esc(developmentStageLabel(row))}</td><td>${dateText(row.effective_date)}</td><td class="center">${overallBadge(row.overall)}</td><td class="center">${overallBadge(row.potential)}</td><td><button class="entity-link" data-player-development-edit="${row.id}">Edit</button> <button class="entity-link danger-link" data-player-development-delete="${row.id}">Delete</button></td></tr>`))}</div>` : ""}
+      ${editor.development?.length ? `<div class="player-manual-existing"><h4>Manual development points</h4>${table([{label:"Player"},{label:"Season"},{label:"Point"},{label:"Effective date"},{label:"OVR",cls:"center"},{label:"POT",cls:"center"},{label:"Actions",sortable:false}], editor.development.map((row:any)=>`<tr><td>${esc(row.display_name)}<small>${row.player_ea_id?`EA ID ${num(row.player_ea_id)}`:"Manual"}</small></td><td>${esc(row.season_label)}</td><td>${esc(developmentStageLabel(row))}</td><td>${dateText(row.effective_date)}</td><td class="center">${overallBadge(row.overall)}</td><td class="center">${overallBadge(row.potential)}</td><td><button class="entity-link" data-player-development-edit="${row.id}">Edit</button> <button class="entity-link danger-link" data-player-development-delete="${row.id}">Delete</button></td></tr>`))}</div>` : ""}
     </section>`;
 }
 
-function bindPlayerDevelopmentEditor(data: any, player: any): void {
-    const editor = data.manualEditor || { seasons: [], development: [] };
+function bindManualDevelopmentEditor(data: ManualDataResponse): void {
+    const editor = {development: data.developments || []};
     const form = $<HTMLFormElement>("#playerDevelopmentForm", content);
     if (!form) return;
+    bindManualPlayerPicker(form);
+    const setPlayer = (name: string, id: any) => {
+        $<HTMLInputElement>("[name='displayName']", form).value = name;
+        $<HTMLInputElement>("[name='playerEaId']", form).value = id == null ? "" : String(id);
+        $<HTMLElement>("[data-manual-player-selection]", form).textContent = id ? `Linked to EA ID ${num(id)}` : "Manually entered player name";
+    };
     const stageSelect = $<HTMLSelectElement>("[name='stage']", form);
     const labelInput = $<HTMLInputElement>("[name='stageLabel']", form);
     const dateInput = $<HTMLInputElement>("[name='effectiveDate']", form);
@@ -484,11 +425,12 @@ function bindPlayerDevelopmentEditor(data: any, player: any): void {
     seasonSelection.onchange = () => saveManualPreferences({developmentSeasonSelection:seasonSelection.value});
     const reset = () => {
         ($<HTMLInputElement>("[name='id']", form)).value = "";
+        setPlayer("", null);
         stageSelect.value = "season_start";
         labelInput.value = "Season start";
         dateInput.value = "";
-        ($<HTMLInputElement>("[name='overall']", form)).value = String(player.overall || "");
-        ($<HTMLInputElement>("[name='potential']", form)).value = String(player.potential || "");
+        ($<HTMLInputElement>("[name='overall']", form)).value = "";
+        ($<HTMLInputElement>("[name='potential']", form)).value = "";
         ($<HTMLTextAreaElement>("[name='notes']", form)).value = "";
         updateStage();
     };
@@ -497,6 +439,7 @@ function bindPlayerDevelopmentEditor(data: any, player: any): void {
     $$<HTMLButtonElement>("[data-player-development-edit]", content).forEach(button => button.onclick = () => {
         const row = editor.development.find((item:any)=>Number(item.id)===Number(button.dataset.playerDevelopmentEdit));
         if (!row) return;
+        setPlayer(row.display_name || "", row.player_ea_id);
         ($<HTMLInputElement>("[name='id']", form)).value = String(row.id);
         ($<HTMLSelectElement>("[name='seasonSelection']", form)).value = `manual:${row.manual_season_id}`;
         stageSelect.value = row.stage;
@@ -515,6 +458,7 @@ function bindPlayerDevelopmentEditor(data: any, player: any): void {
     });
     form.onsubmit = async event => {
         event.preventDefault();
+        if (!Number($<HTMLInputElement>("[name='playerEaId']", form).value)) { toast("Choose a player linked to an EA ID before saving development."); return; }
         try { const payload=formPayload(form); saveManualPreferences({developmentStage:payload.stage,developmentSeasonSelection:payload.seasonSelection}); const saved=await api<JsonRecord>(`/api/careers/${state.careerId}/manual-data/development/save`,{method:"POST",body:JSON.stringify(payload)}); clearApiCache(); toast(saved.upsertedExisting ? "Existing development point updated" : "Development point saved"); await render(false); }
         catch (error) { toast(error instanceof Error ? error.message : String(error)); }
     };

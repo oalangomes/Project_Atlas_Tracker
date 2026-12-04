@@ -3609,12 +3609,12 @@ async function renderPlayer(isCurrent) {
     if (state.playerTab === "overview")
         body = `<div class="grid split-65"><div class="grid"><section class="card pad"><h3 class="card-title">Current status</h3><div class="grid three-col">${metric("Appearances", num(d.totals.appearances), "across competitions")}${metric("Goals", num(d.totals.goals), "season total", "green")}${metric("Assists", num(d.totals.assists), "season total", "blue")}</div></section><section class="card"><header class="card-header"><h2>Development</h2><button class="entity-link" data-player-tab="development">Details</button></header><div class="card-body">${lineChart(d.history)}</div></section></div><aside class="grid"><section class="card pad"><h3 class="card-title">Player data</h3><div class="list"><div class="list-row"><div class="list-main"><strong>Club</strong></div>${p.team_ea_id ? clubLink(p.team_ea_id, p.team_name) : "–"}</div><div class="list-row"><div class="list-main"><strong>Shirt number</strong></div><b>${r.jersey_number ? `#${num(r.jersey_number)}` : "–"}</b></div><div class="list-row"><div class="list-main"><strong>Age</strong></div><b>${p.age == null ? "–" : `${num(p.age)} years`}</b></div><div class="list-row"><div class="list-main"><strong>Date of birth</strong></div><b>${p.birth_date ? dateText(p.birth_date) : "–"}</b></div><div class="list-row"><div class="list-main"><strong>Height / weight</strong></div><b>${num(p.height)} cm · ${num(p.weight)} kg</b></div><div class="list-row"><div class="list-main"><strong>Nationality</strong></div>${d.nationality ? nationalityFlag(d.nationality, "nationality-flag-small") : "–"}</div><div class="list-row" title="${financialHint(financial, "market")}"><div class="list-main"><strong>Market value</strong></div><b>${money(market.value)}</b></div><div class="list-row" title="${esc(wage.label || "Tracker wage estimate")}"><div class="list-main"><strong>Wage</strong><small>${esc(wage.label || "per week")}</small></div><b>${money(wage.value)} / week<small class="table-subline">${money(wage.annual)} / year</small></b></div><div class="list-row"><div class="list-main"><strong>Foot</strong></div><b>${Number(p.preferred_foot_id) === 1 ? "Right" : Number(p.preferred_foot_id) === 2 ? "Left" : "–"}</b></div><div class="list-row"><div class="list-main"><strong>Contract until</strong></div><b>${esc(p.contract_valid_until || "–")}</b></div></div></section><section class="card pad"><h3 class="card-title">Status</h3><div class="profile-badges">${p.is_captain ? statusBadge("Captain", "blue") : ""}${d.youth ? statusBadge("Youth player", "good") : ""}${d.loan ? statusBadge("Active loan") : ""}${r.injury ? statusBadge("Injured", "bad") : statusBadge("Available", "good")}${wage.value != null ? statusBadge(`${money(wage.value)} / week`) : ""}</div></section></aside></div>`;
     else if (state.playerTab === "stats")
-        body = `<div class="grid">${goalkeeperSeasonView(d.goalkeeperSeason)}${playerDetailedSeasonView(d.detailedSeasonStats)}${detailedSeasonHistoryView(d.detailedSeasonHistory || [])}<section class="card"><header class="card-header"><h2>Official season totals by competition</h2><span class="source-legend">${statusBadge("Imported")} ${statusBadge("Atlas simulation", "blue")} ${statusBadge("Manual", "good")}</span></header>${playerSeasonStatsTable(d.seasonStats || [])}<div class="data-note">Detailed FC26 match data augments the official cumulative season totals. Imported, simulated and manual data remains separate.</div></section>${playerManualEditor(d, p)}</div>`;
+        body = `<div class="grid">${goalkeeperSeasonView(d.goalkeeperSeason)}${playerDetailedSeasonView(d.detailedSeasonStats)}${detailedSeasonHistoryView(d.detailedSeasonHistory || [])}<section class="card"><header class="card-header"><h2>Official season totals by competition</h2><span class="source-legend">${statusBadge("Imported")} ${statusBadge("Atlas simulation", "blue")} ${statusBadge("Manual", "good")}</span></header>${playerSeasonStatsTable(d.seasonStats || [])}<div class="data-note">Detailed FC26 match data augments the official cumulative season totals. Imported, simulated and manual data remains separate.</div></section></div>`;
     else if (state.playerTab === "matches")
         body = `<div class="grid"><section class="card"><header class="card-header"><div><h2>Detailed matches</h2><p>Direct FC26 metrics for each linked match across the career</p></div>${d.detailedMatches?.length ? statusBadge("FC26 Detail", "good") : ""}</header>${detailedPlayerMatchesView(d.detailedMatches || [])}<div class="data-note">Goals, cards, xG/xA, passes, duels, defending and goalkeeper metrics come from the match exporter. Event minutes are not estimated.</div></section>${!d.detailedMatches?.length ? `<section class="card"><header class="card-header"><h2>Fallback: snapshot match data</h2></header>${d.performances.length ? table([{ label: "Date" }, { label: "Match" }, { label: "Competition" }, { label: "Pos.", cls: "center" }, { label: "Min.", cls: "num" }, { label: "Rating", cls: "num" }], d.performances.map((m) => `<tr><td>${dateText(m.date)}</td><td>${m.fixture_id ? matchLink(m.fixture_id, `${m.home_team_name || "?"} – ${m.away_team_name || "?"}`) : esc(m.fixture_key || "Not linked")}</td><td>${esc(m.competition_name || "–")}</td><td class="center">${positionBadge(observedPositionOf(m) ?? m.primary_position)}</td><td class="num">${num(m.minutes_played)}</td><td class="num">${ratingValue(m.rating, false)}</td></tr>`)) : '<div class="card-body muted">No match data available.</div>'}</section>` : ""}</div>`;
     else if (state.playerTab === "development") {
         const development = d.developmentHistory || d.history || [];
-        body = `<div class="grid">${academyJourneyMarkup(d.academyJourney)}<section class="card"><header class="card-header"><h2>OVR and POT</h2><span>${statusBadge("Imported")} ${statusBadge("Manual", "good")}</span></header><div class="card-body">${lineChart(development, ["overall", "potential"], { decimals: 0, min: 1, max: 99, ariaLabel: "OVR and POT development" })}</div></section><section class="card"><header class="card-header"><h2>Market value development</h2><span>estimated</span></header><div class="card-body">${lineChart(development, ["market_value"], { format: "money", ariaLabel: "Estimated market value development" })}</div><div class="data-note">Manual market values use the entry's OVR/POT plus age, position and club from the nearest observed snapshot. Current-state modifiers and remaining contract duration are labelled as assumptions.</div></section><section class="card">${table([{ label: "Season / date" }, { label: "Point in time" }, { label: "Source" }, { label: "Club" }, { label: "OVR", cls: "center" }, { label: "Δ", cls: "num" }, { label: "POT", cls: "center" }, { label: "Market value", cls: "num" }, { label: "Wage", cls: "num" }], development.map((h, i) => `<tr><td><strong>${esc(h.season_label || "Season unknown")}</strong><small class="raw-hint">${dateText(h.effective_date || h.career_date)}${h.career_season_number ? ` · ${num(h.career_season_number)}. Career season` : ""}</small></td><td>${esc(h.stage_label || "Snapshot")}</td><td>${h.source === "manual" ? statusBadge("Manual", "good") : statusBadge("Imported")}</td><td>${h.team_ea_id ? clubLink(h.team_ea_id, h.team_name) : esc(h.team_name || "–")}</td><td class="center">${overallBadge(h.overall)}</td><td class="num">${i && h.overall != null && development[i - 1].overall != null ? delta(Number(h.overall) - Number(development[i - 1].overall)) : "–"}</td><td class="center">${overallBadge(h.potential)}</td><td class="num" title="${financialHint(h.financial, "market")}">${h.market_value == null ? "–" : money(h.market_value)}</td><td class="num">${h.source === "manual" ? "–" : money(h.wage)}</td></tr>`))}</section>${playerDevelopmentEditor(d, p)}</div>`;
+        body = `<div class="grid">${academyJourneyMarkup(d.academyJourney)}<section class="card"><header class="card-header"><h2>OVR and POT</h2><span>${statusBadge("Imported")} ${statusBadge("Manual", "good")}</span></header><div class="card-body">${lineChart(development, ["overall", "potential"], { decimals: 0, min: 1, max: 99, ariaLabel: "OVR and POT development" })}</div></section><section class="card"><header class="card-header"><h2>Market value development</h2><span>estimated</span></header><div class="card-body">${lineChart(development, ["market_value"], { format: "money", ariaLabel: "Estimated market value development" })}</div><div class="data-note">Manual market values use the entry's OVR/POT plus age, position and club from the nearest observed snapshot. Current-state modifiers and remaining contract duration are labelled as assumptions.</div></section><section class="card">${table([{ label: "Season / date" }, { label: "Point in time" }, { label: "Source" }, { label: "Club" }, { label: "OVR", cls: "center" }, { label: "Δ", cls: "num" }, { label: "POT", cls: "center" }, { label: "Market value", cls: "num" }, { label: "Wage", cls: "num" }], development.map((h, i) => `<tr><td><strong>${esc(h.season_label || "Season unknown")}</strong><small class="raw-hint">${dateText(h.effective_date || h.career_date)}${h.career_season_number ? ` · ${num(h.career_season_number)}. Career season` : ""}</small></td><td>${esc(h.stage_label || "Snapshot")}</td><td>${h.source === "manual" ? statusBadge("Manual", "good") : statusBadge("Imported")}</td><td>${h.team_ea_id ? clubLink(h.team_ea_id, h.team_name) : esc(h.team_name || "–")}</td><td class="center">${overallBadge(h.overall)}</td><td class="num">${i && h.overall != null && development[i - 1].overall != null ? delta(Number(h.overall) - Number(development[i - 1].overall)) : "–"}</td><td class="center">${overallBadge(h.potential)}</td><td class="num" title="${financialHint(h.financial, "market")}">${h.market_value == null ? "–" : money(h.market_value)}</td><td class="num">${h.source === "manual" ? "–" : money(h.wage)}</td></tr>`))}</section></div>`;
     }
     else if (state.playerTab === "analysis") {
         const a = d.analysis || {}, performance = a.performance || {}, quality = a.dataQuality || {};
@@ -3664,10 +3664,6 @@ async function renderPlayer(isCurrent) {
     const activeKit = d.teamIdentity?.kits?.find((k) => Number(k.kitType) === (String(p.primary_position).toUpperCase() === "GK" ? 2 : 0));
     content.innerHTML = `<div class="content-inner">${pageHead(p.display_name || tr("playerOverview"), dateText(d.snapshot.career_date), d.roster?.player_ea_id
         ? `<button class="button" data-route="player-comparison" data-compare-player="${rawId(p.ea_player_id)}">${tr("menuComparePlayers")}</button>` : "")}<section class="card profile-hero media-profile-hero player-profile-banner" ${identityStyle(d.teamIdentity)}><div class="profile-media-stage"><div class="profile-kit-display">${activeKit ? kitCard(activeKit) : ""}</div><div class="profile-portrait-display">${playerPortrait(d.media, p.display_name, "player-portrait-large")}</div></div><div class="profile-copy"><div class="profile-club-line">${d.teamIdentity ? identityLogo(d.teamIdentity, p.team_name, "profile-club-logo") : ""}${p.team_ea_id ? clubLink(p.team_ea_id, p.team_name) : "Free agent"}</div><h1>${esc(p.display_name)}</h1><div class="profile-ea-id">EA ID ${num(p.ea_player_id)}</div><div class="profile-badges">${p.is_captain ? statusBadge("Captain", "blue") : ""}${positionBadge(p.primary_position)}${overallBadge(p.overall)}${overallBadge(p.potential)}${d.nationality ? nationalityFlag(d.nationality) : ""}<span class="chip player-age-chip"><b>Age</b>&nbsp; ${p.age == null ? "–" : `${num(p.age)} years`}</span><span class="chip" title="Estimated by Project Atlas Tracker"><b>Market value</b>&nbsp; ${money(market.value)}</span><span class="chip" title="${esc(wage.label || "Tracker wage estimate")} · ${money(wage.annual)} per year"><b>Wage/week</b>&nbsp; ${money(wage.value)}</span><span class="chip">${num(p.height)} cm</span><span class="chip">${num(p.weight)} kg</span>${d.youth ? statusBadge("Youth", "good") : ""}</div><div class="profile-hero-stats"><div><span>Appearances</span><strong>${num(d.totals.appearances)}</strong></div><div><span>Goals</span><strong>${num(d.totals.goals)}</strong></div><div><span>Assists</span><strong>${num(d.totals.assists)}</strong></div><div><span>Avg rating</span><strong>${ratingValue(d.totals.average_rating, true)}</strong></div></div></div><div class="profile-number" aria-label="Shirt number ${r.jersey_number ? num(r.jersey_number) : "not assigned"}">${r.jersey_number ? num(r.jersey_number) : "–"}</div></section><div class="tabbar" style="margin-top:14px">${tabs.map((t) => `<button data-player-tab="${t}" class="${state.playerTab === t ? "active" : ""}">${tabLabels[t]}</button>`).join("")}</div>${body}</div>`;
-    if (state.playerTab === "stats")
-        bindPlayerManualEditor(d, p);
-    if (state.playerTab === "development")
-        bindPlayerDevelopmentEditor(d, p);
 }
 function clubLeagueTable(data, currentTeamId, aliases = new Map()) {
     const items = data?.items || [];
@@ -4449,8 +4445,8 @@ function bindUnknownFee(form) {
 function manualFormActions(cancelLabel = "Cancel", saveNext = false) {
     return `<div class="manual-form-actions"><small>Ctrl+Enter saves${saveNext ? " · Ctrl+Shift+Enter saves and opens the next player" : ""}</small><button type="button" class="button" data-manual-cancel>${esc(cancelLabel)}</button>${saveNext ? `<button type="button" class="button" data-manual-save-next><span data-icon="save"></span>Save & next player</button>` : ""}<button type="submit" class="button primary"><span data-icon="save"></span>Save</button></div>`;
 }
-function manualPlayerPicker(name = "", playerId = "") {
-    return `<label class="span-2 manual-player-field"><span>Player</span><div class="manual-player-picker"><input name="displayName" data-manual-player-search required value="${esc(name)}" placeholder="Enter at least two characters" autocomplete="off"><input type="hidden" name="playerEaId" value="${playerId ?? ""}"><div class="manual-player-results" data-manual-player-results hidden></div></div><small data-manual-player-selection>${playerId ? `Linked to EA ID ${num(playerId)}` : "All players in the career are searched; custom names remain possible."}</small></label>`;
+function manualPlayerPicker(name = "", playerId = "", requireLinked = false) {
+    return `<label class="span-2 manual-player-field"><span>Player</span><div class="manual-player-picker"><input name="displayName" data-manual-player-search required value="${esc(name)}" placeholder="Enter at least two characters" autocomplete="off"><input type="hidden" name="playerEaId" value="${playerId ?? ""}"><div class="manual-player-results" data-manual-player-results hidden></div></div><small data-manual-player-selection>${playerId ? `Linked to EA ID ${num(playerId)}` : requireLinked ? "Choose a search result linked to an EA ID to save development." : "All players in the career are searched; custom names remain possible."}</small></label>`;
 }
 function manualSeasonForm(season) {
     const current = season || {};
@@ -4599,12 +4595,14 @@ async function renderManualData(isCurrent) {
     const totals = { seasons: data.seasons.length, competitions: data.competitions.length, stats: data.stats.length, transactions: data.transactions.length, leagueFinishes: data.leagueFinishes.length };
     const seasonEditing = state.manualEditKind === "season" ? data.seasons.find(s => Number(s.id) === Number(state.manualEditId)) : undefined;
     let main = "";
-    if (!season)
+    if (state.manualTab === "development")
+        main = manualDevelopmentEditor(data);
+    else if (!season)
         main = manualSeasonForm(seasonEditing);
     else if (state.manualEditKind === "season")
         main = manualSeasonForm(state.manualEditId ? seasonEditing : undefined);
     else {
-        const tabs = [["competitions", "Competitions"], ["league-finishes", "League finishes"], ["stats", "Player statistics"], ["transactions", "Transfers & loans"], ["changes", "Changes"]];
+        const tabs = [["competitions", "Competitions"], ["development", "Development"], ["league-finishes", "League finishes"], ["stats", "Player statistics"], ["transactions", "Transfers & loans"], ["changes", "Changes"]];
         let section = manualCompetitionSection(data, season, competitions);
         if (state.manualTab === "league-finishes")
             section = manualLeagueFinishesSection(season, leagueFinishes);
@@ -4621,11 +4619,13 @@ async function renderManualData(isCurrent) {
           <div class="grid metrics manual-completeness">${metric("Competitions", num(competitions.length), "recorded")}${metric("Player", num(uniquePlayers), "with statistics", "green")}${metric("Statistic rows", num(stats.length), "player × competition", "blue")}${metric("Transfers / loans", `${transfers} / ${loans}`, "movements", "amber")}${metric("League finishes", num(leagueFinishes.length), "clubs")}</div>
           <div class="tabbar manual-tabs">${tabs.map(([key, label]) => `<button data-manual-tab="${key}" class="${state.manualTab === key ? "active" : ""}">${label}</button>`).join("")}</div>${section}`;
     }
-    content.innerHTML = `<div class="content-inner wide">${pageHead("Historical data", "Add old seasons manually without changing imported snapshots", `<button class="button" data-manual-backup>Back up database</button><button class="button primary" data-manual-new="season">New season</button>`)}
+    content.innerHTML = `<div class="content-inner wide">${pageHead("Historical data", "Add old seasons manually without changing imported snapshots", `<button class="button" data-manual-tab="${state.manualTab === "development" ? "competitions" : "development"}">${state.manualTab === "development" ? "Historical seasons" : "Development"}</button><button class="button" data-manual-backup>Back up database</button><button class="button primary" data-manual-new="season">New season</button>`)}
       <div class="manual-safety-note card"><strong>Separate data source</strong><span>All entries on this page are marked as manual. Snapshot data remains unchanged.</span><span>${data.backups.length ? `Latest backup: ${esc(data.backups[0].name)}` : "No backup available yet"}</span></div>
       <div class="grid metrics">${metric("Seasons", num(totals.seasons), "maintained manually", "green")}${metric("Competitions", num(totals.competitions), "leagues and cups", "blue")}${metric("Statistic rows", num(totals.stats), "player × competition")}${metric("Movements", num(totals.transactions), "transfers and loans", "amber")}${metric("League finishes", num(totals.leagueFinishes), "clubs")}</div>
-      <div class="manual-layout"><aside class="card manual-season-list"><header class="card-header"><h2>Seasons</h2></header><div class="manual-season-buttons">${data.seasons.map(s => `<button data-manual-season="${s.id}" class="${Number(s.id) === Number(state.manualSeasonId) ? "active" : ""}"><strong>${esc(manualSeasonTitle(s))}</strong><span>${esc(s.managed_team_name || "Club unspecified")}</span><small>${num(s.competition_count)} Competitions · ${num(s.stat_count)} statistics · ${num(s.transaction_count)} movements · ${num(s.league_finish_count)} finishes</small></button>`).join("") || `<span class="muted">No historical season yet.</span>`}</div></aside><main class="manual-main">${main}</main></div>${manualDataLists(data)}</div>`;
+      ${state.manualTab === "development" ? `<main class="manual-main">${main}</main>` : `<div class="manual-layout"><aside class="card manual-season-list"><header class="card-header"><h2>Seasons</h2></header><div class="manual-season-buttons">${data.seasons.map(s => `<button data-manual-season="${s.id}" class="${Number(s.id) === Number(state.manualSeasonId) ? "active" : ""}"><strong>${esc(manualSeasonTitle(s))}</strong><span>${esc(s.managed_team_name || "Club unspecified")}</span><small>${num(s.competition_count)} Competitions · ${num(s.stat_count)} statistics · ${num(s.transaction_count)} movements · ${num(s.league_finish_count)} finishes</small></button>`).join("") || `<span class="muted">No historical season yet.</span>`}</div></aside><main class="manual-main">${main}</main></div>`}${manualDataLists(data)}</div>`;
     bindManualData(data);
+    if (state.manualTab === "development")
+        bindManualDevelopmentEditor(data);
 }
 function formPayload(form) {
     const payload = {};
@@ -4730,7 +4730,8 @@ function bindManualPlayerPicker(form) {
 function bindManualData(data) {
     $$("[data-manual-season]", content).forEach(button => button.onclick = async () => { state.manualSeasonId = Number(button.dataset.manualSeason); state.manualEditKind = null; state.manualEditId = null; await render(false); });
     $$("[data-manual-tab]", content).forEach(button => button.onclick = async () => { state.manualTab = button.dataset.manualTab || "competitions"; state.manualEditKind = null; state.manualEditId = null; await render(false); });
-    $$("[data-manual-new]", content).forEach(button => button.onclick = async () => { state.manualEditKind = button.dataset.manualNew || null; state.manualEditId = null; await render(false); });
+    $$("[data-manual-new]", content).forEach(button => button.onclick = async () => { state.manualEditKind = button.dataset.manualNew || null; state.manualEditId = null; if (state.manualEditKind === "season")
+        state.manualTab = "competitions"; await render(false); });
     $$("[data-manual-quick-toggle]", content).forEach(button => button.onclick = async () => { state.manualQuickEntry = !state.manualQuickEntry; state.manualEditKind = null; state.manualEditId = null; await render(false); });
     $$("[data-manual-edit]", content).forEach(button => button.onclick = async () => { state.manualEditKind = button.dataset.manualEdit || null; state.manualEditId = Number(button.dataset.id); await render(false); });
     $$("[data-manual-cancel]", content).forEach(button => button.onclick = async () => { state.manualEditKind = null; state.manualEditId = null; await render(false); });
@@ -4863,109 +4864,32 @@ function bindManualData(data) {
     [seasonForm, competitionForm, statForm, leagueFinishForm].forEach(form => { if (form)
         bindManualKeyboard(form, $("[data-manual-save-next]", form)); });
 }
-function playerManualEditor(data, player) {
-    const editor = data.manualEditor || { seasons: [], competitions: [], stats: [] };
-    if (!editor.seasons.length)
-        return `<section class="card pad"><h3 class="card-title">Add historical statistics</h3><p class="muted">Create a season and its competitions under Historical data first.</p><button class="button" data-route="manual-data">Open historical data</button></section>`;
-    const usableSeasons = editor.seasons.filter((season) => editor.competitions.some((competition) => Number(competition.manual_season_id) === Number(season.id)));
-    if (!usableSeasons.length)
-        return `<section class="card pad"><h3 class="card-title">Add historical statistics</h3><p class="muted">The available historical seasons do not have competitions yet.</p><button class="button" data-route="manual-data">Create competitions</button></section>`;
-    const prefs = manualPreferences();
-    const firstSeason = usableSeasons.find((season) => Number(season.id) === Number(prefs.playerStatSeasonId)) || usableSeasons[0];
-    const preferredCompetition = editor.competitions.find((competition) => Number(competition.id) === Number(prefs.competitionId) && Number(competition.manual_season_id) === Number(firstSeason.id));
-    return `<section class="card pad manual-editor-card player-manual-editor"><h3 class="card-title">Add statistics directly</h3><p class="muted">The player is already selected. Choose a season and competition, enter values, and save.</p>
-      <form id="playerManualStatForm" class="manual-form"><input type="hidden" name="id"><input type="hidden" name="playerEaId" value="${player.ea_player_id}"><input type="hidden" name="displayName" value="${esc(player.display_name)}">
-        <div class="manual-form-grid"><label><span>Season</span><select name="seasonId">${usableSeasons.map((s) => `<option value="${s.id}" ${Number(s.id) === Number(firstSeason.id) ? "selected" : ""}>${esc(manualSeasonTitle(s))}</option>`).join("")}</select></label><label><span>Competition</span><select name="competitionId" required>${editor.competitions.filter((c) => Number(c.manual_season_id) === Number(firstSeason.id)).map((c) => `<option value="${c.id}" ${Number(c.id) === Number(preferredCompetition?.id) ? "selected" : ""}>${esc(c.competition_name)}</option>`).join("")}</select></label>
-          <label><span>Matches</span><input name="appearances" type="number" min="0" max="999" value="0"></label><label><span>Goals</span><input name="goals" type="number" min="0" max="999" value="0"></label><label><span>Assists</span><input name="assists" type="number" min="0" max="999" value="0"></label><label><span>Clean sheets</span><input name="cleanSheets" type="number" min="0" max="999" value="0"></label><label><span>Avg. rating</span><input name="averageRating" inputmode="decimal" placeholder="7,25"></label><label class="span-2"><span>Notes</span><textarea name="notes" rows="2" maxlength="1000"></textarea></label></div>
-        <div class="manual-form-actions"><small>The selection is remembered for the next player · Ctrl+Enter saves</small><button type="button" class="button" data-player-stat-reset>Clear</button><button type="submit" class="button primary"><span data-icon="save"></span>Save statistics</button></div></form>
-      ${editor.stats.length ? `<div class="player-manual-existing"><h4>Existing manual entries</h4>${table([{ label: "Season" }, { label: "Competition" }, { label: "Apps", cls: "num" }, { label: "G", cls: "num" }, { label: "A", cls: "num" }, { label: "CS", cls: "num" }, { label: "Avg. rating", cls: "num" }, { label: "Actions", sortable: false }], editor.stats.map((s) => `<tr><td>${esc(s.season_label)}</td><td>${esc(s.competition_name)}</td><td class="num">${num(s.appearances)}</td><td class="num">${num(s.goals)}</td><td class="num">${num(s.assists)}</td><td class="num">${num(s.clean_sheets)}</td><td class="num">${ratingValue(s.average_rating, true)}</td><td><button class="entity-link" data-player-stat-edit="${s.id}">Edit</button> <button class="entity-link danger-link" data-player-stat-delete="${s.id}">Delete</button></td></tr>`))}</div>` : ""}
-    </section>`;
-}
-function bindPlayerManualEditor(data, player) {
-    const editor = data.manualEditor || { seasons: [], competitions: [], stats: [] };
-    const form = $("#playerManualStatForm", content);
-    if (!form)
-        return;
-    const seasonSelect = $("[name='seasonId']", form);
-    const competitionSelect = $("[name='competitionId']", form);
-    const fillCompetitions = (seasonId, selectedId) => {
-        const rows = editor.competitions.filter((c) => Number(c.manual_season_id) === seasonId);
-        competitionSelect.innerHTML = rows.map((c) => `<option value="${c.id}" ${Number(c.id) === Number(selectedId) ? "selected" : ""}>${esc(c.competition_name)}</option>`).join("");
-    };
-    seasonSelect.onchange = () => { fillCompetitions(Number(seasonSelect.value)); saveManualPreferences({ playerStatSeasonId: Number(seasonSelect.value) }); };
-    competitionSelect.onchange = () => saveManualPreferences({ competitionId: Number(competitionSelect.value), playerStatSeasonId: Number(seasonSelect.value) });
-    const reset = () => {
-        ($("[name='id']", form)).value = "";
-        for (const name of ["appearances", "goals", "assists", "cleanSheets"])
-            ($(`[name='${name}']`, form)).value = "0";
-        ($("[name='averageRating']", form)).value = "";
-        ($("[name='notes']", form)).value = "";
-    };
-    $("[data-player-stat-reset]", form).onclick = reset;
-    $$("[data-player-stat-edit]", content).forEach(button => button.onclick = () => {
-        const stat = editor.stats.find((s) => Number(s.id) === Number(button.dataset.playerStatEdit));
-        if (!stat)
-            return;
-        ($("[name='id']", form)).value = String(stat.id);
-        seasonSelect.value = String(stat.manual_season_id);
-        fillCompetitions(Number(stat.manual_season_id), Number(stat.manual_competition_id));
-        ($("[name='appearances']", form)).value = String(stat.appearances || 0);
-        ($("[name='goals']", form)).value = String(stat.goals || 0);
-        ($("[name='assists']", form)).value = String(stat.assists || 0);
-        ($("[name='cleanSheets']", form)).value = String(stat.clean_sheets || 0);
-        ($("[name='averageRating']", form)).value = stat.average_rating ?? "";
-        ($("[name='notes']", form)).value = stat.notes || "";
-        form.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-    $$("[data-player-stat-delete]", content).forEach(button => button.onclick = async () => {
-        if (!confirm("Delete this manual statistics record?"))
-            return;
-        try {
-            await api(`/api/careers/${state.careerId}/manual-data/stats/delete`, { method: "POST", body: JSON.stringify({ id: Number(button.dataset.playerStatDelete) }) });
-            clearApiCache();
-            toast("Statistics deleted");
-            await render(false);
-        }
-        catch (error) {
-            toast(error instanceof Error ? error.message : String(error));
-        }
-    });
-    form.onsubmit = async (event) => {
-        event.preventDefault();
-        try {
-            const payload = formPayload(form);
-            saveManualPreferences({ competitionId: Number(payload.competitionId), playerStatSeasonId: Number(payload.seasonId) });
-            const saved = await api(`/api/careers/${state.careerId}/manual-data/stats/save`, { method: "POST", body: JSON.stringify(payload) });
-            clearApiCache();
-            toast(saved.upsertedExisting ? "Existing statistics updated" : "Statistics saved");
-            await render(false);
-        }
-        catch (error) {
-            toast(error instanceof Error ? error.message : String(error));
-        }
-    };
-    bindManualKeyboard(form);
-}
 function developmentStageLabel(row) {
     return row.stage_label || { season_start: "Season start", season_mid: "Mid-season", season_end: "Season end", custom: "Custom point" }[row.stage] || "Custom point";
 }
-function playerDevelopmentEditor(data, player) {
-    const editor = data.manualEditor || { seasons: [], development: [] };
+function manualDevelopmentEditor(data) {
+    const editor = { seasons: data.developmentSeasons || data.seasons, development: data.developments || [] };
     if (!editor.seasons?.length)
         return `<section class="card pad"><h3 class="card-title">Add historical development</h3><p class="muted">No imported or manual season is available for this career yet.</p></section>`;
     const prefs = manualPreferences();
-    return `<section class="card pad manual-editor-card player-development-editor"><h3 class="card-title">Add OVR and POT</h3><p class="muted">Imported and manual seasons are available together. The last season and point selection is remembered.</p>
-      <form id="playerDevelopmentForm" class="manual-form"><input type="hidden" name="id"><input type="hidden" name="playerEaId" value="${player.ea_player_id}"><input type="hidden" name="displayName" value="${esc(player.display_name)}">
-        <div class="manual-form-grid"><label><span>Season</span><select name="seasonSelection">${editor.seasons.map((s) => { const value = s.selection_value || `manual:${s.id}`; return `<option value="${esc(value)}" ${String(value) === String(prefs.developmentSeasonSelection || "") ? "selected" : ""}>${esc(manualSeasonTitle(s))} · ${esc(s.source_label || "Season")}</option>`; }).join("")}</select></label><label><span>Point</span><select name="stage"><option value="season_start" ${prefs.developmentStage === "season_start" ? "selected" : ""}>Season start</option><option value="season_mid" ${prefs.developmentStage === "season_mid" ? "selected" : ""}>Mid-season</option><option value="season_end" ${prefs.developmentStage === "season_end" ? "selected" : ""}>Season end</option><option value="custom" ${prefs.developmentStage === "custom" ? "selected" : ""}>Custom date</option></select></label><label><span>Label</span><input name="stageLabel" maxlength="80" placeholder="e.g. before the winter break"></label><label><span>Effective date</span><input name="effectiveDate" type="date"><small>Optional for standard points.</small></label><label><span>OVR</span><input name="overall" type="number" min="1" max="99" required value="${rawNumber(player.overall)}"></label><label><span>POT</span><input name="potential" type="number" min="1" max="99" required value="${rawNumber(player.potential)}"></label><label class="span-2"><span>Notes</span><textarea name="notes" rows="2" maxlength="1000"></textarea></label></div>
+    return `<section class="card pad manual-editor-card player-development-editor"><h3 class="card-title">Add OVR and POT</h3><p class="muted">Historical maintenance across this career. Choose the player and season explicitly; imported snapshots remain unchanged.</p>
+      <form id="playerDevelopmentForm" class="manual-form"><input type="hidden" name="id">
+        <div class="manual-form-grid">${manualPlayerPicker("", "", true)}<label><span>Season</span><select name="seasonSelection">${editor.seasons.map((s) => { const value = s.selection_value || `manual:${s.id}`; return `<option value="${esc(value)}" ${String(value) === String(prefs.developmentSeasonSelection || "") ? "selected" : ""}>${esc(manualSeasonTitle(s))} · ${esc(s.source_label || "Season")}</option>`; }).join("")}</select></label><label><span>Point</span><select name="stage"><option value="season_start" ${prefs.developmentStage === "season_start" ? "selected" : ""}>Season start</option><option value="season_mid" ${prefs.developmentStage === "season_mid" ? "selected" : ""}>Mid-season</option><option value="season_end" ${prefs.developmentStage === "season_end" ? "selected" : ""}>Season end</option><option value="custom" ${prefs.developmentStage === "custom" ? "selected" : ""}>Custom date</option></select></label><label><span>Label</span><input name="stageLabel" maxlength="80" placeholder="e.g. before the winter break"></label><label><span>Effective date</span><input name="effectiveDate" type="date"><small>Optional for standard points.</small></label><label><span>OVR</span><input name="overall" type="number" min="1" max="99" required value=""></label><label><span>POT</span><input name="potential" type="number" min="1" max="99" required value=""></label><label class="span-2"><span>Notes</span><textarea name="notes" rows="2" maxlength="1000"></textarea></label></div>
         <div class="manual-form-actions"><small>Ctrl+Enter saves</small><button type="button" class="button" data-player-development-reset>Clear</button><button type="submit" class="button primary"><span data-icon="save"></span>Save development</button></div></form>
-      ${editor.development?.length ? `<div class="player-manual-existing"><h4>Manual development points</h4>${table([{ label: "Season" }, { label: "Point" }, { label: "Effective date" }, { label: "OVR", cls: "center" }, { label: "POT", cls: "center" }, { label: "Actions", sortable: false }], editor.development.map((row) => `<tr><td>${esc(row.season_label)}</td><td>${esc(developmentStageLabel(row))}</td><td>${dateText(row.effective_date)}</td><td class="center">${overallBadge(row.overall)}</td><td class="center">${overallBadge(row.potential)}</td><td><button class="entity-link" data-player-development-edit="${row.id}">Edit</button> <button class="entity-link danger-link" data-player-development-delete="${row.id}">Delete</button></td></tr>`))}</div>` : ""}
+      ${editor.development?.length ? `<div class="player-manual-existing"><h4>Manual development points</h4>${table([{ label: "Player" }, { label: "Season" }, { label: "Point" }, { label: "Effective date" }, { label: "OVR", cls: "center" }, { label: "POT", cls: "center" }, { label: "Actions", sortable: false }], editor.development.map((row) => `<tr><td>${esc(row.display_name)}<small>${row.player_ea_id ? `EA ID ${num(row.player_ea_id)}` : "Manual"}</small></td><td>${esc(row.season_label)}</td><td>${esc(developmentStageLabel(row))}</td><td>${dateText(row.effective_date)}</td><td class="center">${overallBadge(row.overall)}</td><td class="center">${overallBadge(row.potential)}</td><td><button class="entity-link" data-player-development-edit="${row.id}">Edit</button> <button class="entity-link danger-link" data-player-development-delete="${row.id}">Delete</button></td></tr>`))}</div>` : ""}
     </section>`;
 }
-function bindPlayerDevelopmentEditor(data, player) {
-    const editor = data.manualEditor || { seasons: [], development: [] };
+function bindManualDevelopmentEditor(data) {
+    const editor = { development: data.developments || [] };
     const form = $("#playerDevelopmentForm", content);
     if (!form)
         return;
+    bindManualPlayerPicker(form);
+    const setPlayer = (name, id) => {
+        $("[name='displayName']", form).value = name;
+        $("[name='playerEaId']", form).value = id == null ? "" : String(id);
+        $("[data-manual-player-selection]", form).textContent = id ? `Linked to EA ID ${num(id)}` : "Manually entered player name";
+    };
     const stageSelect = $("[name='stage']", form);
     const labelInput = $("[name='stageLabel']", form);
     const dateInput = $("[name='effectiveDate']", form);
@@ -4980,11 +4904,12 @@ function bindPlayerDevelopmentEditor(data, player) {
     seasonSelection.onchange = () => saveManualPreferences({ developmentSeasonSelection: seasonSelection.value });
     const reset = () => {
         ($("[name='id']", form)).value = "";
+        setPlayer("", null);
         stageSelect.value = "season_start";
         labelInput.value = "Season start";
         dateInput.value = "";
-        ($("[name='overall']", form)).value = String(player.overall || "");
-        ($("[name='potential']", form)).value = String(player.potential || "");
+        ($("[name='overall']", form)).value = "";
+        ($("[name='potential']", form)).value = "";
         ($("[name='notes']", form)).value = "";
         updateStage();
     };
@@ -4994,6 +4919,7 @@ function bindPlayerDevelopmentEditor(data, player) {
         const row = editor.development.find((item) => Number(item.id) === Number(button.dataset.playerDevelopmentEdit));
         if (!row)
             return;
+        setPlayer(row.display_name || "", row.player_ea_id);
         ($("[name='id']", form)).value = String(row.id);
         ($("[name='seasonSelection']", form)).value = `manual:${row.manual_season_id}`;
         stageSelect.value = row.stage;
@@ -5020,6 +4946,10 @@ function bindPlayerDevelopmentEditor(data, player) {
     });
     form.onsubmit = async (event) => {
         event.preventDefault();
+        if (!Number($("[name='playerEaId']", form).value)) {
+            toast("Choose a player linked to an EA ID before saving development.");
+            return;
+        }
         try {
             const payload = formPayload(form);
             saveManualPreferences({ developmentStage: payload.stage, developmentSeasonSelection: payload.seasonSelection });

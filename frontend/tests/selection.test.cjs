@@ -697,7 +697,7 @@ for (const [language,title,note] of [
         const {run,page,requests}=app();
         page.querySelector=()=>null;
         run(`state.status={settings:{language:${JSON.stringify(language)}}};
-             state.route='player';state.routeData={id:23,tab:'development'};playerDevelopmentEditor=()=>'';`);
+             state.route='player';state.routeData={id:23,tab:'development'};`);
         const point=(date,overall,change)=>({career_date:date,overall,potential:80,primary_position:'CM',
             delta:{overall:change,potential:change==null?null:0}});
         const journey={state:'professional',academy:[point('2025-07-01',60,null),point('2025-08-01',61,1)],
@@ -925,6 +925,81 @@ for (const [language,scope] of [['pt-BR','histórico global visível neste corte
         assert.doesNotMatch(page.innerHTML,/sourceSummary|visible_records/);
     });
 }
+
+test('UX-03 player statistics and development retain readings without maintenance forms', async () => {
+    for (const tab of ['stats','development']) {
+        const {page,requests,run}=app();
+        run(`state.route='player';state.routeData={id:23,tab:${JSON.stringify(tab)}}`);
+        const rendered=run('renderPlayer(()=>true)');
+        requests[0].resolve({snapshot:{career_date:'2025-09-01'},player:{ea_player_id:23,display_name:'Prospect'},
+            totals:{},history:[],performances:[],
+            seasonStats:[{competition_name:'Legacy competition',source:'manual',appearances:3,goals:2}],
+            developmentHistory:[{source:'manual',overall:62,potential:84,effective_date:'2025-08-01',season_label:'Legacy season'}],
+            manualEditor:{seasons:[{id:1}],competitions:[{id:7,manual_season_id:1}],stats:[{id:5}],development:[{id:6}]}});
+        await rendered;
+        assert.equal(requests.length,1);
+        assert.doesNotMatch(page.innerHTML,/<form|data-player-stat-|data-player-development-|Add statistics directly|Add OVR and POT/);
+        assert.match(page.innerHTML,tab==='stats'?/Legacy competition/:/Legacy season/);
+        assert.match(page.innerHTML,/Manual/);
+    }
+});
+
+test('UX-03 Data opens development for imported seasons without creating a manual season first', async () => {
+    const {page,requests,run}=app();
+    run('state.route="manual-data";state.manualTab="development";bindManualData=()=>{};bindManualDevelopmentEditor=()=>{}');
+    const pending=run('render()');
+    requests[0].resolve({seasons:[],competitions:[],stats:[],transactions:[],leagueFinishes:[],
+        developmentSeasons:[{selection_value:'snapshot:0:2025',label:'2025/26',source_label:'Imported season'}],
+        developments:[{id:9,manual_season_id:7,display_name:'<Legacy player>',player_ea_id:23,season_label:'Old season',
+            effective_date:'2024-08-01',overall:62,potential:84}],
+        changes:[],backups:[],references:{teams:[],competitions:[],leagues:[]}});
+    await pending;
+    assert.equal(requests.length,1);
+    assert.match(page.innerHTML,/id="playerDevelopmentForm"/);
+    assert.match(page.innerHTML,/value="snapshot:0:2025"/);
+    assert.match(page.innerHTML,/data-manual-player-search/);
+    assert.match(page.innerHTML,/Choose a search result linked to an EA ID/);
+    assert.match(page.innerHTML,/&lt;Legacy player&gt;/);
+    assert.match(page.innerHTML,/data-player-development-edit="9"/);
+    assert.doesNotMatch(page.innerHTML,/id="manualSeasonForm"|value="undefined"|value="null"/);
+});
+
+test('UX-03 Data development edit, clear and save use the selected player and existing contract', async () => {
+    const {requests,run}=app();
+    run(`const fields=Object.fromEntries(['id','displayName','playerEaId','seasonSelection','stage','stageLabel',
+        'effectiveDate','overall','potential','notes'].map(name=>[name,{value:'',addEventListener(){}}]));
+        fields.stage.value='season_start';fields.seasonSelection.value='snapshot:0:2025';
+        const selection={textContent:''}, results={hidden:true,innerHTML:''}, edit={dataset:{playerDevelopmentEdit:'9'}}, clear={};
+        const form={addEventListener(){},scrollIntoView(){},querySelector(selector){
+            if(selector==='[data-manual-player-search]')return fields.displayName;
+            if(selector==='[data-manual-player-results]')return results;
+            if(selector==='[data-manual-player-selection]')return selection;
+            if(selector==='[data-player-development-reset]')return clear;
+            const name=selector.match(/name='([^']+)'/);return name?fields[name[1]]:null;
+        }};
+        content.querySelector=selector=>selector==='#playerDevelopmentForm'?form:null;
+        content.querySelectorAll=selector=>selector==='[data-player-development-edit]'?[edit]:[];
+        globalThis.FormData=class {forEach(fn){Object.entries(fields).forEach(([name,field])=>fn(field.value,name))}};
+        globalThis.localStorage={getItem:()=>null,setItem(){}};
+        const notices=[];toast=message=>notices.push(message);render=async()=>{};
+        bindManualDevelopmentEditor({developments:[{id:9,manual_season_id:7,display_name:'Legacy player',player_ea_id:23,
+            stage:'custom',stage_label:'Observation',effective_date:'2024-08-01',overall:62,potential:84,notes:'Legacy note'}]});
+        edit.onclick();`);
+    assert.deepEqual(JSON.parse(run('JSON.stringify(Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value])))')),
+        {id:'9',displayName:'Legacy player',playerEaId:'23',seasonSelection:'manual:7',stage:'custom',stageLabel:'Observation',
+            effectiveDate:'2024-08-01',overall:'62',potential:'84',notes:'Legacy note'});
+    run('clear.onclick()');
+    assert.equal(run('fields.playerEaId.value'),'');
+    assert.equal(run('fields.overall.value'),'');
+    await run('form.onsubmit({preventDefault(){}})');
+    assert.equal(requests.length,0,'An unlinked name is not posted as a player');
+    run('edit.onclick();fields.overall.value="63"');
+    const saved=run('form.onsubmit({preventDefault(){}})');
+    assert.equal(requests[0].path,'/api/careers/1/manual-data/development/save');
+    assert.deepEqual(JSON.parse(requests[0].options.body),{id:'9',displayName:'Legacy player',playerEaId:'23',
+        seasonSelection:'manual:7',stage:'custom',stageLabel:'Observation',effectiveDate:'2024-08-01',overall:'63',potential:'84',notes:'Legacy note'});
+    requests[0].resolve({id:9});await saved;
+});
 
 test('UX-03 historical maintenance remains available under Data with the existing editor', async () => {
     const {page,requests,run}=app();
