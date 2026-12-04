@@ -46,6 +46,56 @@ async function renderChronology(isCurrent: () => boolean) { const d = await api(
 async function renderSnapshots(isCurrent: () => boolean) { const careerId = Number(state.careerId), snapshotId = Number(state.snapshotId); const coverage = await api(`/api/snapshots/${snapshotId}/coverage`);
     if (!isCurrent()) return;
     content.innerHTML = `<div class="content-inner">${pageHead("Snapshot timeline", "Immutable career states", `<button class="button primary" data-route="compare">Compare snapshots</button>`)}<div class="grid split-65"><section class="card"><header class="card-header"><h2>Career history</h2></header><div class="card-body timeline">${state.snapshots.slice().sort((a: any, b: any) => a.import_sequence - b.import_sequence).map((s: any) => `<div class="timeline-item ${Number(s.id) === Number(state.snapshotId) ? "current" : ""}"><h3><button class="entity-link" data-snapshot="${s.id}">${dateText(s.career_date)}</button></h3><p>Season ${Number(s.season_index) + 1} · Sequence ${num(s.import_sequence)} · ${esc(s.exporter_version || "")}</p></div>`).join("")}</div></section><aside class="grid"><section class="card pad"><h3 class="card-title">Data coverage for the selected snapshot</h3><div class="grid coverage-grid">${Object.entries(coverage.counts).map(([k, v]: any) => `<div class="coverage-card card"><strong>${num(v)}</strong><small>${esc(k.replaceAll("_", " "))}</small></div>`).join("")}</div></section><section class="card"><header class="card-header"><h2>Imported files</h2></header>${table([{ label: "File" }, { label: "Rows", cls: "num" }, { label: "Size", cls: "num" }, { label: "Status" }], coverage.files.map((f: any) => `<tr><td class="mono">${esc(f.file_name)}</td><td class="num">${num(f.row_count)}</td><td class="num">${compact(f.byte_size)}B</td><td>${statusBadge(f.status || "–", f.status === "ok" ? "good" : "")}</td></tr>`))}</section></aside></div></div>`; const panel = content.querySelector(".coverage-grid")?.parentElement; panel?.insertAdjacentHTML("beforeend", snapshotMatchEvidenceMarkup(coverage.matchEvidence || [])); if (panel) bindSnapshotCoverageAudit(panel, isCurrent, careerId, snapshotId); }
+const importViewLabels = {
+    title: ["Registro de importações", "Import log", "Registro de importaciones"],
+    subtitle: ["Snapshots, pulsos diários/de movimentação e detalhes de partidas do FC26", "Snapshots, daily/transfer pulses and detailed FC26 match data", "Snapshots, pulsos diarios/de traspasos y detalles de partidos de FC26"],
+    scope: ["Operação atual do workspace; os registros não são limitados ao snapshot selecionado.", "Current workspace operation; records are not limited to the selected snapshot.", "Operación actual del workspace; los registros no se limitan al snapshot seleccionado."],
+    scan: ["Verificar agora", "Scan now", "Comprobar ahora"],
+    careerDate: ["Data da carreira", "Career date", "Fecha de la carrera"],
+    full: ["Snapshot completo", "Full snapshot", "Snapshot completo"],
+    pulse: ["Pulso de movimentações", "Transfer pulse", "Pulso de traspasos"],
+    snapshotFrom: ["dados do snapshot de", "snapshot data from", "datos del snapshot del"],
+    unknown: ["Informação indisponível", "Information unavailable", "Información no disponible"],
+    pulses: ["Pulsos diários/de movimentação", "Daily/transfer pulses", "Pulsos diarios/de traspasos"],
+    latest: ["mais recente", "latest", "más reciente"],
+    none: ["Nenhum importado", "None imported yet", "Ninguno importado"],
+    exports: ["Exports MatchStats", "MatchStats exports", "Exports MatchStats"],
+    linked: ["com vínculo inequívoco", "linked unambiguously", "con vínculo inequívoco"],
+    pending: ["Exports sem vínculo", "Unlinked exports", "Exports sin vínculo"],
+    review: ["Mantidos sem vínculo para revisão", "Left unlinked for review", "Sin vínculo, pendientes de revisión"],
+    noPending: ["Nenhuma partida detalhada sem vínculo", "No unlinked detailed matches", "Ningún partido detallado sin vínculo"],
+    detection: ["AutoCapture e detecção de importações", "AutoCapture and import detection", "AutoCapture y detección de importaciones"],
+    detectionHelp: ["O Atlas processa snapshots completos, pulsos diários e MatchStats separadamente.", "Tracker handles full snapshots, lightweight daily pulses and MatchStats separately.", "Atlas procesa snapshots completos, pulsos diarios y MatchStats por separado."],
+    pulseHelp: ["Os pulsos avançam o relógio global da carreira entre snapshots completos e registram transferências e empréstimos. Atributos, estatísticas e elenco continuam vindo dos snapshots completos. MatchStats são importados separadamente de", "Transfer pulses advance the global career clock between full snapshots and record transfers and loans. Full snapshots remain the source for attributes, statistics and squad state. MatchStats are imported separately from", "Los pulsos avanzan el reloj global de la carrera entre snapshots completos y registran traspasos y cesiones. Los atributos, las estadísticas y la plantilla siguen procediendo de snapshots completos. MatchStats se importa por separado desde"],
+    roots: ["Pastas monitoradas do MatchStats", "Watched MatchStats paths", "Carpetas supervisadas de MatchStats"],
+    recent: ["Pulsos diários/de movimentação recentes", "Latest daily/transfer pulses", "Pulsos diarios/de traspasos recientes"],
+    shown: ["exibidos", "shown", "mostrados"],
+    empty: ["Nenhum pulso diário/de movimentação foi importado.", "No daily/transfer pulse has been imported yet.", "No se ha importado ningún pulso diario/de traspasos."],
+    players: ["Jogadores", "Players", "Jugadores"],
+    loans: ["Empréstimos", "Loans", "Cesiones"],
+    imported: ["Importado em", "Imported", "Importado el"],
+    pulseId: ["ID do pulso", "Pulse ID", "ID del pulso"],
+    events: ["Eventos de snapshots e importação", "Snapshot and importer events", "Eventos de snapshots e importación"],
+    time: ["Data e hora", "Date and time", "Fecha y hora"],
+    timeNote: ["Horário local, com fuso em cada registro. Valores sem fuso identificado mantêm o original.", "Local time, with a timezone on each record. Values without an identified timezone retain the original.", "Hora local, con zona horaria en cada registro. Los valores sin zona horaria identificada conservan el original."],
+    level: ["Nível", "Level", "Nivel"],
+    code: ["Código", "Code", "Código"],
+    message: ["Mensagem", "Message", "Mensaje"],
+    reset: ["Redefinir dados da carreira", "Reset career data", "Restablecer datos de la carrera"],
+    resetHelp: ["Para testes ou retomada a partir de um snapshot completo anterior.", "For testing or a clean restart from an earlier full snapshot.", "Para pruebas o para empezar desde un snapshot completo anterior."],
+    destructive: ["Destrutivo", "Destructive", "Destructivo"],
+    resetScope: ["A redefinição mantém os snapshots completos até o alvo selecionado, inclusive. Snapshots posteriores, pulsos, MatchStats e dados do Atlas específicos da carreira são removidos. Configurações globais, referências e mídia são mantidas. O Atlas cria um backup do banco antes de cada redefinição.", "A hard reset keeps all full snapshots up to and including the selected target. Later snapshots, daily/transfer pulses, MatchStats and career-specific Tracker state are removed. Global settings, reference data and media are retained. Tracker creates a database backup before every reset.", "El restablecimiento conserva los snapshots completos hasta el destino seleccionado, inclusive. Se eliminan los snapshots posteriores, pulsos, MatchStats y datos de Atlas específicos de la carrera. Se conservan los ajustes globales, las referencias y los archivos multimedia. Atlas crea una copia de seguridad del banco antes de cada restablecimiento."],
+    target: ["Manter estado de destino", "Keep target state", "Conservar estado de destino"],
+    first: ["primeiro snapshot", "first snapshot", "primer snapshot"],
+    deleteFiles: ["Excluir arquivos brutos permanentemente", "Permanently delete raw files", "Eliminar archivos originales permanentemente"],
+    archive: ["Por padrão, o Atlas move os exports removidos para um arquivo de redefinição e os retira apenas da carreira ativa.", "By default, Tracker moves removed export folders into a reset archive and only removes them from the active career.", "Por defecto, Atlas mueve los exports eliminados a un archivo de restablecimiento y los retira solo de la carrera activa."],
+    resetWarning: ["Redefinição definitiva", "Hard reset", "Restablecimiento definitivo"],
+    recovery: ["Os dados do Atlas específicos da carreira criados após a importação selecionada também são redefinidos. A recuperação depende do backup automático do banco ou do arquivo de redefinição.", "Career-specific Tracker data created after the selected import is also reset. Recovery is possible only from the automatic database backup or the reset archive.", "También se restablecen los datos de Atlas específicos de la carrera creados después de la importación seleccionada. La recuperación depende de la copia de seguridad automática del banco o del archivo de restablecimiento."],
+    resetButton: ["Redefinir até o snapshot selecionado", "Reset to selected snapshot", "Restablecer hasta el snapshot seleccionado"],
+} as const;
+function importViewText(key: keyof typeof importViewLabels): string {
+    return importViewLabels[key][atlasLanguage() === "en-GB" ? 1 : atlasLanguage() === "es-ES" ? 2 : 0];
+}
 async function renderImports(isCurrent: () => boolean) {
     const [rows, clock] = await Promise.all([
         api<JsonRecord[]>("/api/imports"),
@@ -53,16 +103,34 @@ async function renderImports(isCurrent: () => boolean) {
     ]), ms = state.status?.matchStats || {};
     if (!isCurrent()) return;
     if (clock) state.careerClock = clock;
-    const roots = (ms.roots || []).map((root:string)=>`<code>${esc(root)}</code>`).join("<br>") || "–";
+    const t = importViewText;
+    const count = (value: any): number | null => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+    const linked = count(ms.linked), pending = count(ms.pending), pulseCount = count(clock?.pulseCount);
+    const clockNote = clock?.source === "transfer_pulse" ? `${t("pulse")} · ${t("snapshotFrom")} ${dateText(clock.snapshotDate)}`
+        : clock?.source === "snapshot" ? t("full") : t("unknown");
+    const roots = (ms.roots || []).map((root: string) => `<code>${esc(root)}</code>`).join("<br>") || "–";
     const pulses = clock?.recentPulses || [];
-    const resetSnapshots = state.snapshots.slice().sort((a:any,b:any)=>a.import_sequence-b.import_sequence);
-    const resetOptions = resetSnapshots.map((s:any)=>`<option value="${s.id}">${dateText(s.career_date)} · Snapshot #${num(s.import_sequence)}${s.import_sequence===1?" · first snapshot":""}</option>`).join("");
-    content.innerHTML = `<div class="content-inner">${pageHead("Import log", "Snapshots, daily/transfer pulses and detailed FC26 match data", `<button class="button primary" data-action="scan">Scan now</button>`)}
-      <div class="grid metrics">${metric("Career date",clock?.careerDate?dateText(clock.careerDate):"–",clock?.source==="transfer_pulse"?`Transfer pulse · snapshot data from ${dateText(clock.snapshotDate)}`:"Full snapshot","green")}${metric("Daily/transfer pulses",num(clock?.pulseCount||0),pulses.length?`latest ${dateText(pulses[0]?.career_date)}`:"none imported yet","blue")}${metric("MatchStats exports",num(ms.exports||0),`${num(ms.linked||0)} linked unambiguously`,"green")}${metric("Unlinked exports",num(ms.pending||0),Number(ms.pending||0)?"left unlinked for review":"no unlinked detailed matches",Number(ms.pending||0)?"amber":"blue")}</div>
-      <section class="card pad"><div class="card-title-row"><div><h3 class="card-title">AutoCapture and import detection</h3><span>Tracker handles full snapshots, lightweight daily pulses and MatchStats separately.</span></div>${statusBadge("AutoCapture","good")}</div><p class="chart-note">Transfer pulses advance the global career clock between full snapshots and record transfers and loans. Full snapshots remain the source for attributes, statistics and squad state. MatchStats are imported separately from <code>match_stats\\ready</code>.</p><div class="data-note">Watched MatchStats paths:<br>${roots}</div></section>
-      <section class="card"><header class="card-header"><h2>Latest daily/transfer pulses</h2><span>${num(pulses.length)} shown</span></header>${pulses.length?table([{label:"Career date"},{label:"Players",cls:"num"},{label:"Loans",cls:"num"},{label:"Imported"},{label:"Pulse-ID"}],pulses.map((p:any)=>`<tr><td>${dateText(p.career_date)}</td><td class="num">${num(p.player_count)}</td><td class="num">${num(p.loan_count)}</td><td>${dateText(p.imported_at)}</td><td class="mono">${esc(p.public_id||"–")}</td></tr>`)):'<div class="card-body muted">No daily/transfer pulse has been imported yet.</div>'}</section>
-      <section class="card"><header class="card-header"><h2>Snapshot and importer events</h2></header>${table([{ label: "Time" }, { label: "Level" }, { label: "Code" }, { label: "Message" }, { label: "Snapshot" }], rows.map((e: any) => `<tr><td>${esc(e.occurred_at)}</td><td>${statusBadge(e.level, e.level === "error" ? "bad" : e.level === "info" ? "good" : "")}</td><td class="mono">${esc(e.code)}</td><td>${esc(e.message)}</td><td class="mono">${esc(e.snapshot_external_id || "–")}</td></tr>`))}</section>
-      <section class="card pad" style="margin-top:14px"><div class="card-title-row"><div><h3 class="card-title">Reset career data</h3><span>For testing or a clean restart from an earlier full snapshot.</span></div>${statusBadge("destructive","warn")}</div><p class="chart-note">A hard reset keeps all full snapshots up to and including the selected target. Later snapshots, daily/transfer pulses, MatchStats and career-specific Tracker state are removed. Global settings, reference data and media are retained. Tracker creates a database backup before every reset.</p><div class="grid two-col" style="margin-top:12px"><label><span class="card-title">Keep target state</span><select class="filter-select" style="width:100%;margin-top:6px" data-reset-target>${resetOptions}</select></label><label class="setting-toggle" style="margin-top:18px"><input type="checkbox" data-reset-delete-files><span><strong>Permanently delete raw files</strong><small>By default, Tracker moves removed export folders into a reset archive and only removes them from the active career.</small></span></label></div><div class="workspace-warning" style="margin-top:12px"><strong>Hard reset:</strong> Career-specific Tracker data created after the selected import is also reset. Recovery is possible only from the automatic database backup or the reset archive.</div><div class="page-actions" style="margin-top:12px"><button class="button danger" data-reset-career>Reset to selected snapshot</button></div></section></div>`;
+    const resetSnapshots = state.snapshots.slice().sort((a: any, b: any) => a.import_sequence - b.import_sequence);
+    const resetOptions = resetSnapshots.map((s: any) => `<option value="${s.id}">${dateText(s.career_date)} · Snapshot #${num(s.import_sequence)}${s.import_sequence === 1 ? ` · ${t("first")}` : ""}</option>`).join("");
+    content.innerHTML = `<div class="content-inner">${pageHead(t("title"), t("subtitle"), `<button class="button primary" data-action="scan">${t("scan")}</button>`)}
+      <p class="data-note">${t("scope")}</p>
+      <div class="grid metrics">${metric(t("careerDate"), clock?.careerDate ? dateText(clock.careerDate) : "–", clockNote, "green")}
+        ${metric(t("pulses"), num(pulseCount), pulses.length ? `${t("latest")} ${dateText(pulses[0]?.career_date)}` : pulseCount === 0 ? t("none") : t("unknown"), "blue")}
+        ${metric(t("exports"), num(count(ms.exports)), linked == null ? t("unknown") : `${num(linked)} ${t("linked")}`, "green")}
+        ${metric(t("pending"), num(pending), pending == null ? t("unknown") : pending ? t("review") : t("noPending"), pending ? "amber" : "blue")}</div>
+      <section class="card pad"><div class="card-title-row"><div><h3 class="card-title">${t("detection")}</h3><span>${t("detectionHelp")}</span></div>${statusBadge("AutoCapture", "good")}</div>
+        <p class="chart-note">${t("pulseHelp")} <code>match_stats\\ready</code>.</p><div class="data-note">${t("roots")}:<br>${roots}</div></section>
+      <section class="card"><header class="card-header"><h2>${t("recent")}</h2><span>${num(pulses.length)} ${t("shown")}</span></header>${pulses.length ? table([
+        {label: t("careerDate")}, {label: t("players"), cls: "num"}, {label: t("loans"), cls: "num"}, {label: t("imported")}, {label: t("pulseId")},
+      ], pulses.map((p: any) => `<tr><td>${dateText(p.career_date)}</td><td class="num">${num(p.player_count)}</td><td class="num">${num(p.loan_count)}</td>${dateTimeCell(p.imported_at)}<td class="mono">${esc(p.public_id || "–")}</td></tr>`))
+        : `<div class="card-body muted">${pulseCount === 0 ? t("empty") : t("unknown")}</div>`}</section>
+      <section class="card"><header class="card-header"><h2>${t("events")}</h2></header><p class="chart-note" style="padding:0 18px">${t("timeNote")}</p>${table([
+        {label: t("time")}, {label: t("level")}, {label: t("code")}, {label: t("message")}, {label: "Snapshot"},
+      ], rows.map((e: any) => `<tr>${dateTimeCell(e.occurred_at)}<td>${statusBadge(e.level, e.level === "error" ? "bad" : e.level === "info" ? "good" : "")}</td><td class="mono">${esc(e.code)}</td><td>${esc(e.message)}</td><td class="mono">${esc(e.snapshot_external_id || "–")}</td></tr>`))}</section>
+      <section class="card pad" style="margin-top:14px"><div class="card-title-row"><div><h3 class="card-title">${t("reset")}</h3><span>${t("resetHelp")}</span></div>${statusBadge(t("destructive"), "warn")}</div>
+        <p class="chart-note">${t("resetScope")}</p><div class="grid two-col" style="margin-top:12px"><label><span class="card-title">${t("target")}</span><select class="filter-select" style="width:100%;margin-top:6px" data-reset-target>${resetOptions}</select></label>
+        <label class="setting-toggle" style="margin-top:18px"><input type="checkbox" data-reset-delete-files><span><strong>${t("deleteFiles")}</strong><small>${t("archive")}</small></span></label></div>
+        <div class="workspace-warning" style="margin-top:12px"><strong>${t("resetWarning")}:</strong> ${t("recovery")}</div><div class="page-actions" style="margin-top:12px"><button class="button danger" data-reset-career>${t("resetButton")}</button></div></section></div>`;
     const metrics = content.querySelector<HTMLElement>(".grid.metrics");
     if (metrics && state.careerId && state.snapshotId) {
         metrics.insertAdjacentHTML("afterend", '<section class="card pad" data-capture-diagnostics-panel></section>');

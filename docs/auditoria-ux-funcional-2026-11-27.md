@@ -485,3 +485,85 @@ Na cópia real Plymouth, a leitura bruta e a resposta HTTP de Dados conservaram 
 Nenhum formulário foi submetido na cópia real e nenhuma geração de IA foi acionada. Permaneceram iguais as contagens e hashes de temporadas manuais (uma), prêmios (zero), notas (uma), log manual (duas entradas), aliases (zero) e **1.695 caches da Comissão**, SHA-256 `868a1761b8cc38c03c040b0746c0bf29b4caeb9ef348f8e8a97b4885d3197297`. A aba temporária e o servidor isolado foram encerrados. Evidências privadas em `artifacts/ux03-season-review-2026-12-04/` e log `artifacts/ux03-season-review-frontend.log`.
 
 UX-03 fica **entregue neste recorte**, somando movimentos, perfil, nomes de clubes, prêmios e nota em Dados, com contratos e acervo preservados. Tradução completa dos rótulos legados, matriz de largura, teclado/foco e estados gerais continuam em UX-01/02. Outros formatos de fechamento seguem em FUT-04; esta entrega não libera geração histórica, importa dados nem homologa gravações de prêmio na carreira do usuário.
+
+
+### UX-02 · Importações, instantes e estados indisponíveis · 04/12/2026
+
+Na cópia isolada Plymouth, **Dados → Importações** foi inspecionada no Chrome
+em português, carreira 1/corte 127. O corpo ainda mostrava `Import log`,
+`Career date` e outros rótulos em inglês. O horário do primeiro evento aparecia
+como `2026-12-01T21:46:59Z`. Essa é a reprodução visual **anterior** à correção;
+a recarga para conferir o resultado foi interrompida pelo usuário com Esc.
+A verificação visual posterior continua pendente.
+
+A página existente em [views_history.ts](../frontend/src/views_history.ts) agora
+localiza seus textos em PT/EN/ES, incluindo contagens, notas de escopo e os
+rótulos dos controles administrativos. Códigos, mensagens de eventos, IDs e
+pastas continuam sendo dados de origem, com escape, sem tradução inventada.
+São preservados os seletores e handlers de verificar arquivos, diagnosticar
+capturas e redefinir a carreira. Esses controles não foram acionados nesta
+validação; a tradução da página não homologa diálogos destrutivos ou seus
+fluxos. Não houve mudança de endpoints, importação ou lógica de reset.
+
+O escopo fica explícito: a página mostra a **operação atual do workspace**, não
+um histórico limitado ao snapshot selecionado. A data da carreira conserva
+seu produtor e sua origem (`snapshot`/`transfer_pulse`). Uma resposta tardia
+não substitui outra tela nem seu relógio, e a renderização não altera os IDs
+de carreira/snapshot selecionados.
+
+A formatação separa datas de calendário de instantes operacionais:
+
+- `dateText` continua tratando datas da carreira sem deslocar o dia.
+- `timestampDate`, `dateTimeText` e `dateTimeCell`, em
+  [core.ts](../frontend/src/core.ts), reconhecem instantes com `Z` ou offset
+  explícito e exibem data, hora, segundos e **fuso local**.
+- O ISO original permanece em `datetime`/`title`, e a ordenação usa o instante
+  numérico, inclusive época zero, sem ordenar pelo texto localizado.
+- Valor sem fuso, ano isolado ou data inválida permanece original e escapado;
+  não recebe uma zona presumida nem normalização de fevereiro para março.
+- Contagens indisponíveis mostram `–` e informação indisponível; zero registrado
+  continua zero. A ausência do relógio ou da contagem não afirma que não houve
+  pulsos, exports ou partidas pendentes.
+
+### Evidência automatizada do recorte de Importações
+
+A candidata foi construída sobre HEAD com somente os fontes da etapa e o bundle
+correspondente. Passaram **93 testes frontend**, build TypeScript estrito,
+paridade do bundle e sintaxe JavaScript, com o Node Windows existente. Sete
+regressões novas cobrem instantes/calendário em `America/Sao_Paulo`, UTC e
+`Pacific/Kiritimati`, virada do ano, offsets e frações, calendário inválido,
+escape, ordenação numérica, três idiomas, zero/ausência, seletores existentes
+e resposta atrasada. Os cenários usam DOM controlado, não um navegador real.
+
+As respostas integrais de `/api/imports` e `/api/careers/1/clock` foram iguais
+antes/depois. São **165 eventos**, nenhum pulso, relógio do snapshot 127 e,
+no status da mesma cópia, 68 exports MatchStats, 64 vinculados e quatro sem
+vínculo. Não interpretar a contagem de vínculo como garantia de detalhe
+completo. Na VM mínima, os 165 horários foram reconhecidos em cada idioma;
+com carreira 1/snapshot **120** selecionado, o relógio operacional continuou
+identificado como **127**, sem alterar a seleção.
+
+Para o instante real `2026-12-01T21:46:59Z`, com o fuso da VM fixado em
+`America/Sao_Paulo`, as saídas foram:
+
+| Idioma | Saída da VM, não inspeção visual |
+| --- | --- |
+| PT | `01/12/2026, 18:46:59 BRT` |
+| EN | `01/12/2026, 18:46:59 GMT-3` |
+| ES | `01/12/2026, 18:46:59 GMT-3` |
+
+A VM preservou mensagens/IDs dos 165 registros e fez somente os dois GETs
+esperados. O widget de diagnóstico não foi exercitado nesse DOM mínimo;
+conserva as regressões existentes e a consulta sob demanda. Permaneceram os
+126 snapshots e **1.695 caches da Comissão**, com SHA-256 integral
+`868a1761b8cc38c03c040b0746c0bf29b4caeb9ef348f8e8a97b4885d3197297`.
+O servidor isolado foi encerrado graciosamente. Não houve novos comandos
+na interface após Esc nem fechamento automatizado da aba nesse momento.
+
+Artefatos privados em `artifacts/ux-imports-2026-12-04/`: JSONs antes/depois,
+HTMLs renderizados em memória, `real-render-validation.json`, estado da
+validação visual, preservação e log da bateria. **UX-01/02 continuam em
+homologação:** faltam a inspeção visual pós-ajuste, larguras, foco/teclado,
+ordenação real e percursos de ida/volta nos idiomas. Não contabilizar esses
+HTMLs como nova visita de interface ou validação de layout. Estados/fontes
+nas demais superfícies e diálogos legados continuam no backlog.

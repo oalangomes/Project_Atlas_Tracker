@@ -237,6 +237,32 @@ function dateText(value: any) {
     const d = new Date(`${value}T12:00:00`);
     return Number.isNaN(d.getTime()) ? esc(value) : new Intl.DateTimeFormat(atlasLanguage()).format(d);
 }
+function timestampDate(value: any): Date | null {
+    const raw = String(value ?? "").trim();
+    // Operational instants need an explicit offset. Career dates and unknown
+    // timezone strings must not silently become instants in the browser zone.
+    const parts = raw.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/);
+    if (!parts) return null;
+    const [year, month, day, hour, minute, second] = parts.slice(1, 7).map(Number);
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (year < 1 || month < 1 || month > 12 || day < 1 || day > days[month - 1]
+        || hour > 23 || minute > 59 || second > 59) return null;
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+function dateTimeText(value: any): string {
+    const raw = String(value ?? "").trim(), date = timestampDate(raw);
+    if (!date) return raw ? esc(raw) : "–";
+    return new Intl.DateTimeFormat(atlasLanguage(), {year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZoneName: "short"}).format(date);
+}
+function dateTimeCell(value: any): string {
+    const raw = String(value ?? "").trim(), date = timestampDate(raw);
+    // Numeric sort keys keep chronological order after translating the display.
+    return date ? `<td data-sort="${date.getTime()}"><time datetime="${esc(raw)}" title="${esc(raw)}">${dateTimeText(raw)}</time></td>`
+        : `<td>${dateTimeText(raw)}</td>`;
+}
 function timeText(v: any) { return v ? String(v).slice(0, 5) : ""; }
 function initials(value: any) { const p = String(value || "AT").trim().split(/\s+/).filter(Boolean); return p.length > 1 ? `${p[0]?.[0] || ""}${p.at(-1)?.[0] || ""}`.toUpperCase() : (p[0] || "AT").slice(0, 2).toUpperCase(); }
 const positionAliases: Record<string, string> = {

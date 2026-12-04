@@ -188,6 +188,102 @@ function app() {
     return {page, requests, run, networkApi};
 }
 
+test('UX-02 operational instants show local time while career dates keep their calendar day', () => {
+    const originalZone = process.env.TZ;
+    try {
+        for (const [zone, date, time] of [
+            ['America/Sao_Paulo', '31/12/2025', '21:30:00'],
+            ['Pacific/Kiritimati', '01/01/2026', '14:30:00'],
+            ['UTC', '01/01/2026', '00:30:00'],
+        ]) {
+            process.env.TZ = zone;
+            const {run} = app();run('state.status={settings:{language:"pt-BR"}}');
+            const displayed = run('dateTimeText("2026-01-01T00:30:00Z")');
+            assert.ok(displayed.includes(date), displayed);
+            assert.ok(displayed.includes(time), displayed);
+            assert.match(displayed, /(?:GMT|UTC|BRT)/);
+            assert.equal(run('dateText("2026-01-01")'), '01/01/2026');
+            assert.equal(run('timestampDate("2026-01-01T02:30:00.123456+02:00").getTime()'), Date.UTC(2026,0,1,0,30,0,123));
+            const cell = run('dateTimeCell("1970-01-01T00:00:00Z")');
+            assert.match(cell, /data-sort="0"/);
+            assert.match(cell, /datetime="1970-01-01T00:00:00Z" title="1970-01-01T00:00:00Z"/);
+            const earlier = run('timestampDate("2025-12-31T23:59:00Z").getTime()');
+            const later = run('timestampDate("2026-01-01T00:00:00Z").getTime()');
+            assert.ok(earlier < later);
+            assert.equal(run(`parseSortValue({dataset:{sort:"${earlier}"},textContent:"31/12/2025"}).value`),earlier);
+        }
+    } finally {
+        if (originalZone === undefined) delete process.env.TZ; else process.env.TZ = originalZone;
+    }
+});
+
+test('UX-02 timestamps preserve unknown precision, invalid calendar values and escaped source text', () => {
+    const {run} = app();
+    for (const raw of ['2027','2026-01-01','2026-01-01T00:30:00','2025-02-29T00:00:00Z',
+        '2026-02-30T00:00:00Z','2026-01-01T24:00:00Z','2026-01-01T00:00:00+99:00']) {
+        assert.equal(run(`timestampDate(${JSON.stringify(raw)})`),null);
+        assert.equal(run(`dateTimeText(${JSON.stringify(raw)})`),raw);
+        assert.doesNotMatch(run(`dateTimeCell(${JSON.stringify(raw)})`), /data-sort|<time/);
+    }
+    assert.equal(run('timestampDate("2024-02-29T00:00:00Z").getUTCDate()'),29);
+    assert.equal(run('dateTimeText(null)'),'–');
+    assert.equal(run('dateTimeText("")'),'–');
+    const malicious=run('dateTimeCell(\'<img src=x onerror="bad()">\')');
+    assert.match(malicious,/&lt;img/);assert.doesNotMatch(malicious,/<img/);
+});
+
+for (const [language, title, events, pending, sourceScope] of [
+    ['pt-BR','Registro de importações','Eventos de snapshots e importação','Exports sem vínculo','não são limitados ao snapshot'],
+    ['en-GB','Import log','Snapshot and importer events','Unlinked exports','not limited to the selected snapshot'],
+    ['es-ES','Registro de importaciones','Eventos de snapshots e importación','Exports sin vínculo','no se limitan al snapshot'],
+]) {
+    test(`UX-02 Import log uses ${language}, preserves source values and never changes the selected cutoff`, async () => {
+        const {run,page,requests}=app();
+        run(`state.status={settings:{language:${JSON.stringify(language)}},matchStats:{exports:3,linked:2,pending:1,roots:["<root>"]}};
+            state.snapshots=[{id:113,career_date:"2025-12-31",import_sequence:1}];content.querySelector=()=>null;`);
+        const task=run('renderImports(()=>true)');
+        assert.deepEqual(requests.map(r=>r.path),['/api/imports','/api/careers/1/clock']);
+        requests[0].resolve([{occurred_at:'2026-01-01T00:30:00Z',level:'info',code:'source_code',message:'<source message>',snapshot_external_id:'raw-id'}]);
+        requests[1].resolve({careerDate:'2026-01-01',snapshotDate:'2025-12-31',source:'transfer_pulse',pulseCount:1,
+            recentPulses:[{career_date:'2026-01-01',player_count:0,loan_count:null,imported_at:'2026-01-01T00:30:00Z',public_id:'<pulse>'}]});
+        await task;
+        for (const label of [title,events,pending,sourceScope,'source_code','raw-id','&lt;source message&gt;','&lt;root&gt;','&lt;pulse&gt;']) assert.ok(page.innerHTML.includes(label),label);
+        assert.match(page.innerHTML,/datetime="2026-01-01T00:30:00Z" title="2026-01-01T00:30:00Z"/);
+        assert.match(page.innerHTML,/<td class="num">0<\/td><td class="num">–<\/td>/);
+        for (const selector of ['data-action="scan"','data-reset-target','data-reset-delete-files','data-reset-career']) assert.ok(page.innerHTML.includes(selector));
+        assert.equal(run('state.snapshotId'),113);assert.equal(run('state.careerId'),1);
+        assert.equal(run('state.careerClock.source'),'transfer_pulse');
+        assert.equal(requests.length,2);
+    });
+}
+
+test('UX-02 import counts distinguish unavailable data from recorded zero', async () => {
+    for (const known of [false,true]) {
+        const {run,page,requests}=app();
+        run(`state.status={settings:{language:"pt-BR"},matchStats:${known?'{exports:0,linked:0,pending:0}':'{}'}};content.querySelector=()=>null;`);
+        const task=run('renderImports(()=>true)');requests[0].resolve([]);
+        requests[1].resolve(known?{source:'snapshot',careerDate:'2026-01-01',pulseCount:0,recentPulses:[]}:null);
+        await task;
+        const metrics=page.innerHTML.split('<div class="grid metrics">')[1].split('<section class="card pad">')[0];
+        if (known) {
+            assert.match(metrics,/>0<\/strong>/);assert.match(metrics,/Nenhuma partida detalhada sem vínculo/);
+            assert.match(page.innerHTML,/Nenhum pulso diário\/de movimentação foi importado/);
+        } else {
+            assert.doesNotMatch(metrics,/>0<\/strong>/);assert.match(metrics,/Informação indisponível/);
+            assert.doesNotMatch(page.innerHTML,/Nenhuma partida detalhada sem vínculo|Nenhum pulso diário\/de movimentação foi importado/);
+        }
+    }
+});
+
+test('UX-01 late import responses do not replace a newer view or its career clock', async () => {
+    const {run,page,requests}=app();
+    run('state.careerClock={careerDate:"old"};content.querySelector=()=>null');
+    const task=run('renderImports(()=>false)');page.innerHTML='new view';
+    requests[0].resolve([]);requests[1].resolve({careerDate:'late',source:'snapshot'});await task;
+    assert.equal(page.innerHTML,'new view');assert.equal(run('state.careerClock.careerDate'),'old');
+    assert.equal(run('state.snapshotId'),113);
+});
+
 for (const [language,evidence,coverage] of [
     ['pt-BR','Jogos da sequência','partidas com placar e vínculo verificáveis'],
     ['en-GB','Streak matches','matches with verified scores and club links'],
