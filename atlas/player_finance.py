@@ -308,6 +308,8 @@ class PlayerFinanceService:
         ids = sorted(set(int(pid) for pid in player_ids))
         if not ids:
             return {}
+        if not self.player_dynamics.world.visibility_inputs_current(conn, int(snapshot["id"])):
+            return {}
         marks = ",".join("?" for _ in ids)
         args = (snapshot["id"], *ids)
         players = {int(r["ea_player_id"]): r for r in conn.execute(

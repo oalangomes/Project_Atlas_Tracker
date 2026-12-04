@@ -14,6 +14,7 @@ from .competition_rules import league_rule_summary
 from .media_utils import competition_name_key, season_start_from_date
 from .positions import broad_position_group, is_wide_position
 from .server_utils import age_on_date, as_int, parse_raw
+from .derived_state import invalidate_player_dynamics
 
 MODEL_ID = "atlas-world-simulation-v6"
 
@@ -151,6 +152,16 @@ class WorldSimulationService:
         self.database = database
         self.settings = settings
         self.media = media
+
+    def cache_context(self) -> tuple[str, bool]:
+        return self.settings.world_simulation_context(MODEL_ID) if self.settings else (MODEL_ID, False)
+
+    def visibility_inputs_current(self, conn: sqlite3.Connection, snapshot_id: int) -> bool:
+        version, _ = self.cache_context()
+        if version == MODEL_ID:
+            return True  # Legacy compatibility; no recorded visibility transition.
+        run = conn.execute("SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?", (snapshot_id,)).fetchone()
+        return run is not None and run["model_version"] == version
 
     @staticmethod
     def _competition_catalog(conn: sqlite3.Connection, snapshot_id: int) -> list[dict[str, Any]]:
@@ -562,9 +573,10 @@ class WorldSimulationService:
         return results, integrity
 
     def ensure_snapshot(self, snapshot_id: int) -> None:
+        cache_version, hide_womens = self.cache_context()
         with self.database.connect() as probe:
             run = probe.execute("SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?", (snapshot_id,)).fetchone()
-            if run and run["model_version"] == MODEL_ID:
+            if run and run["model_version"] == cache_version:
                 return
 
         with self.database.transaction() as conn:
@@ -572,13 +584,14 @@ class WorldSimulationService:
             if not snapshot:
                 raise ValueError("Snapshot not found.")
             run = conn.execute("SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?", (snapshot_id,)).fetchone()
-            if run and run["model_version"] == MODEL_ID:
+            if run and run["model_version"] == cache_version:
                 return
 
             conn.execute("DELETE FROM atlas_simulated_player_stats WHERE snapshot_id=?", (snapshot_id,))
             conn.execute("DELETE FROM atlas_league_simulations WHERE snapshot_id=?", (snapshot_id,))
 
-            hidden = self.settings.hidden_ids(snapshot_id=snapshot_id) if self.settings and self.settings.hide_womens_football() else {"teams": set(), "players": set(), "leagues": set()}
+            hidden = (self.settings.hidden_ids(snapshot_id=snapshot_id, hide_womens=hide_womens)
+                      if self.settings and hide_womens else {"teams": set(), "players": set(), "leagues": set()})
             aliases = {int(row["ea_team_id"]): str(row["display_name"]) for row in conn.execute(
                 "SELECT ea_team_id,display_name FROM team_name_overrides WHERE career_id=?", (snapshot["career_id"],)
             ).fetchall()}
@@ -925,11 +938,13 @@ class WorldSimulationService:
                         simulated_player_rows += 1
 
             league_row_count = int(conn.execute("SELECT COUNT(*) FROM atlas_league_simulations WHERE snapshot_id=?", (snapshot_id,)).fetchone()[0])
+            # Commit the new world and invalidate its dependent trajectory together.
+            invalidate_player_dynamics(conn, [snapshot_id])
             conn.execute(
                 """INSERT INTO atlas_world_simulation_runs(snapshot_id,model_version,league_row_count,player_row_count,created_at,updated_at)
                    VALUES(?,?,?,?,?,?) ON CONFLICT(snapshot_id) DO UPDATE SET model_version=excluded.model_version,
                    league_row_count=excluded.league_row_count,player_row_count=excluded.player_row_count,updated_at=excluded.updated_at""",
-                (snapshot_id, MODEL_ID, league_row_count, simulated_player_rows, now, now),
+                (snapshot_id, cache_version, league_row_count, simulated_player_rows, now, now),
             )
 
     def simulated_leagues(self, snapshot_id: int) -> list[dict[str, Any]]:

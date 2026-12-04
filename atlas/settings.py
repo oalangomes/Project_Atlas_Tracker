@@ -13,6 +13,7 @@ DEFAULTS = {
 }
 
 LANGUAGES = {"pt-BR", "en-GB", "es-ES"}
+VISIBILITY_CACHE_VERSION = "worldVisibilityCacheVersion"
 
 
 def normalize_language(value: Any) -> str:
@@ -78,8 +79,8 @@ class SettingsService:
         temp.write_text(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n", encoding="utf-8")
         temp.replace(path)
 
-    def get(self) -> dict[str, Any]:
-        value = self._read_global_payload()
+    @staticmethod
+    def _normalized(value: dict[str, Any]) -> dict[str, Any]:
         result = dict(DEFAULTS)
         if "hideWomensFootball" in value:
             try:
@@ -89,8 +90,21 @@ class SettingsService:
         result["language"] = normalize_language(value.get("language", result["language"]))
         return result
 
+    def get(self) -> dict[str, Any]:
+        return self._normalized(self._read_global_payload())
+
+    def world_simulation_context(self, model_id: str) -> tuple[str, bool]:
+        value = self._read_global_payload()
+        hidden = self._normalized(value)["hideWomensFootball"]
+        # Activate on a known visibility change, without claiming provenance for
+        # legacy caches whose input configuration was never recorded.
+        version = (f"{model_id}|visibility-v1:{int(hidden)}"
+                   if value.get(VISIBILITY_CACHE_VERSION) == 1 else model_id)
+        return version, hidden
+
     def save(self, payload: dict[str, Any]) -> dict[str, Any]:
-        current = self.get()
+        stored = self._read_global_payload()
+        current = self._normalized(stored)
         old_visibility = current["hideWomensFootball"]
         if "hideWomensFootball" in payload:
             current["hideWomensFootball"] = input_bool(payload.get("hideWomensFootball"), "Hide women's football")
@@ -99,12 +113,12 @@ class SettingsService:
             if language not in LANGUAGES:
                 raise ValueError("Language must be pt-BR, en-GB or es-ES.")
             current["language"] = language
-        self._write_global_payload(current)
-        # Visibility changes alter derived presentation/simulation state in the
-        # currently open career only; the preference itself is installation-global.
-        if old_visibility != current["hideWomensFootball"]:
-            with self.database.transaction() as conn:
-                conn.execute("DELETE FROM atlas_world_simulation_runs")
+        persisted = dict(current)
+        if stored.get(VISIBILITY_CACHE_VERSION) == 1 or old_visibility != current["hideWomensFootball"]:
+            persisted[VISIBILITY_CACHE_VERSION] = 1
+        self._write_global_payload(persisted)
+        # Each workspace checks its own run against the global context lazily.
+        # Saving a preference never opens or clears another career database.
         return current
 
     @staticmethod
@@ -135,9 +149,10 @@ class SettingsService:
         text = re.sub(r"\s+", " ", str(value or "").casefold()).strip()
         return bool(text and any(marker in text for marker in _WOMEN_MARKERS))
 
-    def hidden_ids(self, *, career_id: int | None = None, snapshot_id: int | None = None) -> dict[str, set[int]]:
+    def hidden_ids(self, *, career_id: int | None = None, snapshot_id: int | None = None,
+                   hide_womens: bool | None = None) -> dict[str, set[int]]:
         result = {"teams": set(), "players": set(), "leagues": set(), "competitions": set()}
-        if not self.hide_womens_football():
+        if not (self.hide_womens_football() if hide_womens is None else hide_womens):
             return result
         with self.database.connect() as conn:
             if snapshot_id is None and career_id is not None:

@@ -69,19 +69,23 @@ pelos serviços, especialmente `atlas/server_query_entities.py:392-393` e
   entre outras (`atlas/world_simulation.py:18-32`,
   `atlas/world_simulation.py:776-776`, `atlas/world_simulation.py:874-874`). Mesmo
   quando os fatos atuais coincidem, a trajetória dinâmica pode mudar.
-- **Versionamento confirmado:** os identificadores atuais são
-  `atlas-dynamic-performance-v12` e `atlas-world-simulation-v6`
+- **Versionamento confirmado:** no recorte original, os identificadores eram
+  `atlas-dynamic-performance-v12` e `atlas-world-simulation-v6`; a dinâmica atual
+  é v13, e o modelo/seed mundial permanece v6.
   (`atlas/player_dynamics.py:18-19`, `atlas/world_simulation.py:18-18`). A camada
-  mundial valida apenas `model_version` na tabela de execução, e a dinâmica
+  mundial legada valida apenas `model_version` na tabela de execução, e a dinâmica
   verifica contagem de jogadores com o modelo vigente
   (`atlas/world_simulation.py:559-570`, `atlas/player_dynamics.py:600-610`). Não há
   impressão digital de todas as entradas nessa decisão.
-- **Risco de invalidação confirmado pelo código, impacto ainda não testado:**
-  mudar a visibilidade apaga `atlas_world_simulation_runs`
-  (`atlas/settings.py:94-108`); a próxima leitura refaz a simulação mundial,
-  enquanto `ensure_snapshot` dinâmico pode retornar pela contagem/modelo já
-  existente (`atlas/player_dynamics.py:595-610`). Uma futura reutilização de
-  cache exigirá versionar também entradas, configuração e dependências anteriores.
+- **Risco identificado na auditoria original, com recorte corrigido em 04/12:**
+  a implementação anterior apagava apenas marcadores mundiais do banco aberto
+  ao mudar a preferência global, e a dinâmica podia permanecer antiga. O
+  [recorte de visibilidade de PERF-04](atlas-read-performance.md#perf-04--visibilidade-global-e-contexto-dos-derivados--04122026)
+  reproduziu a ausência de uma liga ao reexibir futebol feminino em outra base.
+  Novas mudanças conhecidas passam a conferir o contexto por workspace/corte;
+  refazer o mundo invalida a trajetória dinâmica dependente atomicamente.
+  Configuração de caches legados continua sem comprovação e a chave completa
+  ainda exige as demais entradas e dependências anteriores.
 
 ## 3. Problemas comprovados no SQLite original
 

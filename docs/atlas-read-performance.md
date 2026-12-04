@@ -1275,7 +1275,7 @@ serviços existentes, sem execução de IA, novo cache ou alteração de fórmul
 
 | Derivado/consumidor | Entradas relevantes para elegibilidade/reuso | Situação |
 | --- | --- | --- |
-| Mundo v6 | Snapshot/carreira, temporada e data, equipes/jogadores/elencos, tabelas e estatísticas importadas, catálogo de competições, nomes, visibilidade e seed/modelo. | A execução salva ainda é aceita por `model_version`; não representa fingerprint completo das entradas. |
+| Mundo v6 | Snapshot/carreira, temporada e data, equipes/jogadores/elencos, tabelas e estatísticas importadas, catálogo de competições, nomes, visibilidade e seed/modelo. | Legado aceito por `model_version`; o recorte abaixo acrescenta visibilidade após transição conhecida. Continua sem fingerprint completo das entradas. |
 | Dinâmica v13 | Fatos do snapshot, mundo, escalação/lesões, capacidades de desenvolvimento, evidência MatchStats elegível por carreira/temporada/corte, identidade e estado anterior da temporada canônica; seed v3. | A invalidação de MatchStats deste recorte complementa a verificação de contagem/modelo e identidade já existente. Não autoriza reusar outra observação só porque seus atributos coincidem. |
 | Finanças do perfil/Elenco | Dinâmica, contrato, contexto do clube/liga, configuração de referência e overrides. | Continuam usando os serviços existentes; o perfil/Elenco garante os derivados necessários. |
 | Finanças da Comparação | Dinâmica já persistida no corte selecionado, contrato e contexto desse corte. | Leitura continua sem geração: se a dinâmica foi invalidada, a estimativa dependente fica ausente até a geração normal, em vez de usar o valor antigo. Salário observado continua separado. |
@@ -1397,11 +1397,108 @@ mais geração; esse custo continua sem medição nesta escala. Artefatos privad
 `artifacts/perf04-order-2026-12-04/baseline-reproduction.json`,
 `chronology-readonly-results.json` e logs da candidata.
 
-O gate de ordem foi coberto para **novas importações**. Configuração/visibilidade,
-outras fontes, elegibilidade completa e auditoria de possíveis derivados legados
+O gate de ordem foi coberto para **novas importações**. Configuração/visibilidade
+é complementada pelo recorte abaixo; outras fontes, elegibilidade completa e auditoria de possíveis derivados legados
 sem assinatura continuam abertos antes de ampliar cache ou deduplicação. Não foi
 executada partida ou validação de navegador neste recorte.
 
 A candidata isolada passou **525 testes Windows** e **519 Linux com seis skips
 esperados**. O frontend não mudou e sua bateria não foi repetida. A alteração
 foi validada sem incluir as mudanças paralelas do launcher, ferramentas ou CI.
+
+## PERF-04 — visibilidade global e contexto dos derivados · 04/12/2026
+
+A preferência `hideWomensFootball` é global. Antes, salvá-la excluía somente os
+marcadores mundiais do banco aberto. Uma regressão em duas bases temporárias com
+serviços reais reproduziu a consequência: ambas tinham mundo calculado ocultando
+futebol feminino; ao reexibi-lo na base A, a base B já aberta continuava sem a liga
+feminina 53, enquanto a masculina 13 aparecia. Não era ausência de fatos no save.
+
+### Contrato de contexto e adoção
+
+Uma **nova mudança efetiva de visibilidade pelo serviço de configurações** grava
+`worldVisibilityCacheVersion: 1` no JSON global. A chave é interna; GET/save das
+preferências continuam devolvendo apenas as opções públicas. O marcador é mantido
+ao salvar idioma ou a mesma visibilidade. O salvamento agora escreve somente a
+preferência: cada banco permanece intacto até o consumo do respectivo corte.
+
+Com esse marcador, `atlas_world_simulation_runs.model_version` registra a chave
+de cache `atlas-world-simulation-v6|visibility-v1:0` ou `...:1`. O sufixo representa
+`hideWomensFootball`. **O `modelId` público, o modelo nas linhas de resultados e
+o seed permanecem v6**, e a dinâmica permanece v13/seed v3. A chave é verificada
+na leitura rápida e dentro da transação, em qualquer workspace, inclusive um
+serviço que já estava aberto quando outra base mudou a preferência.
+
+O contexto é capturado uma vez no início da geração, incluindo o booleano usado
+para resolver os IDs ocultos. A chave salva corresponde a esse contexto mesmo
+que a preferência seja alterada durante a execução; a leitura seguinte reconhece
+a divergência. Voltar à mesma opção permite reutilizar uma execução que ainda
+represente aquelas entradas, se não houve geração intermediária para outra opção.
+
+Antes de uma transição conhecida, mantém-se o formato legado v6. Esse é um limite
+explícito de compatibilidade: o código **não comprova qual configuração gerou um
+cache antigo**, nem dispara uma conversão geral na instalação. A auditoria desses
+estados continua no backlog. Após a ativação, a opção atual entra na conferência
+também se for lida por uma instância já aberta. Outras entradas do mundo ainda
+precisam de sua própria política de invalidação antes de um cache mais amplo.
+
+### Mundo, dinâmica e Comparação
+
+Toda regeneração mundial remove a dinâmica do corte e dos sucessores dependentes,
+reutilizando `invalidate_player_dynamics`. A nova simulação e essa invalidação
+usam a mesma transação; uma falha restaura tanto o mundo quanto a dinâmica antiga.
+Depois, a geração dinâmica existente reconstrói a cadeia de predecessores. Isso
+resolve o caminho de refazer mundo e conservar dinâmica antiga, sem recalcular
+outras bases durante o salvamento da configuração.
+
+A Comparação continua sendo uma consulta sem geração. Com rastreamento ativo,
+`comparison_many` exige que a execução mundial do corte corresponda à visibilidade
+atual; enquanto isso não ocorrer, a estimativa dependente fica ausente. O serviço
+volta a fornecê-la após geração normal. Salários observados continuam separados.
+Idioma não participa dessa chave e não invalida os derivados.
+
+O [catálogo](indicator-catalog-matrix.md#fontes) registra as regras de mundo,
+dinâmica e finanças. O contrato e as 483 definições permanecem os mesmos; apenas
+a descrição de elegibilidade acompanha os consumidores implementados.
+
+### Evidência e limites
+
+Oito regressões usam duas bases independentes com schema real, duas ligas,
+clubes/jogadores masculinos e femininos e dois cortes. Cobrem reexibição da liga
+na segunda base, ausência de escrita antecipada em ambas, dinâmica e proxy
+atualizados, Comparação sem geração, idioma/idempotência/retorno à mesma opção,
+rollback, preferência alterada durante a geração e compatibilidade legada.
+
+Na cópia consistente real de 22,27 GB foi feita **somente leitura** da configuração
+e dos registros: 24 execuções mundiais v6, contexto legado ocultando futebol
+feminino e 1.695 relatórios da Comissão. Arquivo principal, JSON de configuração e
+hash integral dos relatórios permaneceram iguais. Esse acervo segue com entradas
+legadas sem comprovação, não foi reclassificado como validado pelo novo sufixo.
+Não se mudou a preferência real, importou partida ou gerou modelo no acervo grande.
+As regressões acima são sintéticas; não há homologação de navegador ou benchmark
+de regeneração de toda a carreira. Artefato privado:
+`artifacts/perf04-visibility-2026-12-04/context-readonly-results.json`.
+
+Na mesma cópia, Perfil, Comparação com finanças e Elenco foram servidos por HTTP
+em porta temporária de loopback, usando os handlers/serviços reais e conexões
+somente leitura. As três respostas deram **200** e conservaram o JSON integral
+do baseline legado registrado em ARM-01 (SHA-256 canônico, sem eliminar campos).
+O servidor foi encerrado; origem conservou tamanho/mtime e não houve geração.
+Isso confere compatibilidade desse contexto, não comprova a proveniência antiga
+de todos os caches. Artefato privado: `legacy-http-parity.json` na mesma pasta.
+
+```powershell
+python -m unittest tests.test_visibility_derivatives tests.test_settings tests.test_squad_finance -v
+python scripts/generate_indicator_catalog.py --check
+```
+
+**PERF-04 continua em pesquisa condicionada**: novas mudanças de visibilidade,
+vínculo de MatchStats e importação histórica têm contratos conferidos; ainda faltam
+outras fontes/configurações, fingerprint completo e auditoria do legado antes de
+ampliar cache ou deduplicação. A geração sob demanda pode invalidar vários cortes;
+seu custo no acervo completo ainda não foi medido.
+
+Na candidata isolada passaram **533 testes Windows** e **527 Linux com seis skips
+esperados**. A matriz gerada está consistente com o catálogo. O frontend não
+mudou e sua bateria não foi repetida; arquivos de CI/launcher de outros trabalhos
+permanecem fora desta entrega.
