@@ -2142,3 +2142,92 @@ privadas em `artifacts/perf04-inputs-2026-12-04/`: JSON/Markdown dos dois cortes
 repetição, preservação, comparação da geração sintética, candidata e logs das
 suítes. O backlog mantém PERF-04 aberto para comprovante transacional, revisão do
 legado e política de comparação automática com custo apropriado.
+
+## PERF-04 — geração diante de mudanças concorrentes · 04/12/2026
+
+Antes de registrar um comprovante de geração, foi corrigida uma janela real na
+seleção das entradas da dinâmica. A consulta inicial resolvia identidade e
+predecessor, gerava suas dependências e só depois abria a transação de escrita.
+Uma importação/invalidação nesse intervalo podia deixar o cálculo misturando o
+prefixo antigo com fatos atuais. O `BEGIN IMMEDIATE` já existente protege a escrita,
+mas não tornava válidas as escolhas realizadas antes dele.
+
+Quatro cenários foram reproduzidos com operações reais no schema das fixtures,
+injetadas imediatamente antes da transação, sem depender de temporização de threads:
+
+| Mudança após a consulta inicial | Falha reproduzida antes da correção | Resultado corrigido |
+| --- | --- | --- |
+| Importação histórica com lesão, inserida antes do corte atual | Predecessor antigo; atleta considerado apto | Novo predecessor gerado; recuperação de 21 dias preservada |
+| Observação histórica da academia em outra temporada de futebol | Mesmo ID de predecessor, mas estados invalidados e identidade antiga | Identidade recalculada sob o bloqueio; predecessor recomposto e primeiro corte/data da identidade corretos |
+| Invalidação durante reparo implícito de identidade | Apenas o atleta antes marcado para reparo era gerado, deixando outro ausente | População reconferida; geração completa quando todo o cache ficou ausente |
+| Mudança de visibilidade entre mundo pronto e escrita da dinâmica | Mundo ainda com o contexto anterior | Nova tentativa prepara mundo/predecessor com o contexto conferido antes da escrita |
+
+`ensure_snapshot` mantém a interface e materializa os IDs solicitados uma vez.
+Cada tentativa reutiliza a preparação existente de mundo e predecessor. Dentro
+da transação, antes de gravar dinâmica, reconfere o predecessor canônico, a
+identidade atual e a população existente. No fluxo normal, também exige marcador
+de mundo correspondente ao contexto consultado e predecessor com a população v13
+completa, sem identidade pendente. Quando a conferência falha, a transação é
+abandonada e a preparação é repetida fora dela, sem abrir outro escritor aninhado.
+
+São no máximo **três tentativas**. Mudança persistente retorna erro com orientação
+de tentar novamente, sem publicar parte da dinâmica alvo. Mundo e predecessores
+que tenham sido gerados integralmente em transações anteriores podem permanecer;
+isso não é um rollback global dessas dependências. Erros de cálculo/escrita não
+são confundidos com a mudança de entradas nem repetidos silenciosamente.
+
+Reparo explícito com `recalculate_ids` conserva sua fronteira: não dispara mundo
+ou regeneração completa de atletas sem relação. O caminho de cache já pronto
+continua retornando pela consulta inicial; este avanço não adiciona varredura de
+assinaturas a cada navegação, não carimba legado e não muda fórmulas/modelos/seeds.
+A configuração externa continua sendo consultada por contexto; mudança posterior
+à conferência será vista pela próxima operação, sem alegar transação atômica entre
+arquivo de preferências e SQLite.
+
+### Verificação e custo observado
+
+Cinco regressões novas cobrem os quatro cenários e a interrupção após três
+conferências reprovadas, com rollback. As quatro primeiras falharam na versão
+anterior e passaram na corrigida. Foram reutilizados os importadores, invalidação,
+identidade e fixtures de recuperação existentes. Passaram **29 testes direcionados**,
+**617 Windows** e **611 Linux com seis skips** na candidata isolada. Catálogo/matriz
+v4 com 483 definições aprovados; frontend e interação nativa não foram alterados.
+
+Os fatos consumidos pelos quatro primeiros cortes reais foram copiados para um
+recorte isolado de **231.596.032 B**, sem outro clone integral de 22,27 GB. Ele
+contém os fatos dos cortes 1–4, 85.376 observações de jogadores e 14.660 observações
+de fixtures. Metadados leves dos 126 snapshots e entidades foram mantidos para as
+referências; somente os quatro cortes foram gerados. A ausência de MatchStats
+elegível nesses cortes foi conferida no acervo original. Nenhum fato posterior foi
+incluído como entrada dos geradores.
+
+Versão anterior e candidata geraram, em cópias separadas desse recorte, **151.082
+linhas iguais**: 85.376 estados dinâmicos, 63.290 estatísticas mundiais de jogadores,
+2.412 linhas de clubes e quatro marcadores. Os hashes integrais das saídas são
+iguais, excluindo apenas ID interno e timestamps de geração. Fonte/metadata do
+corte, fórmulas e trajetórias sem concorrência permanecem compatíveis.
+
+Uma geração por versão levou **46,401 s / 47,662 s**; uma consulta já pronta,
+**0,1199 s / 0,1422 s**. Não houve controle do cache do sistema e as suítes podem
+ter concorrido durante parte da validação. Esses tempos não sustentam ganho,
+regressão causal, SLA ou extrapolação para todos os 126 cortes.
+
+A assinatura das entradas atuais do corte 4 foi medida separadamente sobre o
+recorte regenerado: **2,019404 s**, sendo **0,656300 s** até compor o mundo e
+**1,362136 s** para a parte restante da dinâmica. É uma execução aquecida offline,
+sem escrita de comprovante ou verificação recursiva de linhagem. Os dois hashes
+coincidiram com os do relatório anterior do corte 4 na cópia consistente. Isso
+conserva o contrato de entradas; não prova a geração passada dos caches antigos.
+
+Tamanho/mtime da origem de **22.270.554.112 B**, seus **24 marcadores** e os
+**1.695 relatórios** conservaram os hashes. Não houve migração ou geração no banco
+ativo, operação do FC26/Live Editor nem reinício da aplicação. Artefatos privados
+em `artifacts/perf04-generation-races-2026-12-04/`: falhas reproduzidas, logs,
+candidata, recorte reutilizável, hashes de saídas/preservação e perfil por componente.
+
+**Continuidade:** o comprovante transacional de entradas/saídas e sua linhagem
+ainda precisam ser persistidos e conferidos. Deve registrar o contexto efetivamente
+consumido, com política explícita para legado e reparo parcial, sem tratar uma
+assinatura calculada depois como prova retroativa. A barreira corrigida é requisito
+para essa gravação fiel, e o custo medido não autoriza repetir a varredura em cada
+consulta de cache pronto.

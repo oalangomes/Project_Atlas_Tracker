@@ -23,6 +23,10 @@ NOISE_SEED_ID = "atlas-dynamic-performance-v3"  # preserve established career tr
 IDENTITY_VERSION = "recycled-player-estimates-v1"
 
 
+class _GenerationInputsChanged(RuntimeError):
+    """An external writer changed a dependency before the writer slot was held."""
+
+
 def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
@@ -632,6 +636,16 @@ class PlayerDynamicsService:
                 or (raw.get("identity") or {}).get("key") != reused[pid].key}
 
     def ensure_snapshot(self, snapshot_id: int, *, recalculate_ids: Iterable[int] | None = None) -> None:
+        # Materialize once: a retry must not exhaust a caller's ID generator.
+        requested = None if recalculate_ids is None else set(int(pid) for pid in recalculate_ids)
+        for attempt in range(3):
+            try:
+                return self._ensure_snapshot_attempt(snapshot_id, recalculate_ids=requested)
+            except _GenerationInputsChanged as exc:
+                if attempt == 2:
+                    raise RuntimeError('Inputs changed repeatedly before dynamic generation. Try again.') from exc
+
+    def _ensure_snapshot_attempt(self, snapshot_id: int, *, recalculate_ids: Iterable[int] | None = None) -> None:
         requested = None if recalculate_ids is None else set(int(pid) for pid in recalculate_ids)
         if requested == set():
             return
@@ -678,6 +692,17 @@ class PlayerDynamicsService:
             snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             if not snapshot:
                 raise ValueError("Snapshot not found.")
+            # BEGIN IMMEDIATE now excludes other writers. Reconcile the inputs
+            # selected by the earlier read before any state can be published.
+            parent = previous_dynamic_snapshot(conn, snapshot)
+            if (int(parent['id']) if parent else None) != previous_id:
+                raise _GenerationInputsChanged('The canonical predecessor changed')
+            if requested is None:
+                world = conn.execute('SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?',
+                                     (snapshot_id,)).fetchone()
+                if world is None or world['model_version'] != self.world.cache_context()[0]:
+                    raise _GenerationInputsChanged('World inputs changed')
+            identities = self._academy_identities(conn, snapshot)
             existing = conn.execute(
                 "SELECT COUNT(*) FROM player_dynamic_states WHERE snapshot_id=? AND model_version=?",
                 (snapshot_id, MODEL_ID),
@@ -688,6 +713,21 @@ class PlayerDynamicsService:
                 if requested is None and not pending:
                     return
                 targets = requested if requested is not None else pending
+            else:
+                # A concurrent invalidation may have removed the whole cache
+                # after the probe selected a few identity repairs.
+                targets = requested
+
+            if targets is None and previous_id is not None:
+                previous = conn.execute('SELECT * FROM snapshots WHERE id=?', (previous_id,)).fetchone()
+                previous_players = conn.execute('SELECT COUNT(*) FROM player_states WHERE snapshot_id=?',
+                                                (previous_id,)).fetchone()[0]
+                previous_ready = conn.execute('SELECT COUNT(*) FROM player_dynamic_states WHERE snapshot_id=? AND model_version=?',
+                                              (previous_id, MODEL_ID)).fetchone()[0]
+                previous_identities = self._academy_identities(conn, previous)
+                if (previous_ready != previous_players or
+                        self._pending_identity_estimates(conn, previous_id, previous_identities)):
+                    raise _GenerationInputsChanged('Predecessor needs generation')
 
             players = [dict(row) for row in conn.execute("SELECT * FROM player_states WHERE snapshot_id=?", (snapshot_id,)).fetchall()]
             rosters = {int(row["player_ea_id"]): dict(row) for row in conn.execute("SELECT * FROM roster_states WHERE snapshot_id=?", (snapshot_id,)).fetchall()}
