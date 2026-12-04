@@ -664,3 +664,118 @@ estado dos pré-contratos, além da fonte real de resultados da academia. Não
 publicar esses significados em produto nem ativar inferências pela presença de
 um cabeçalho. DAD-02 mantém os cinco pares reais faltantes e não bloqueia este
 inventário.
+
+
+## Conferência por campo entre save e MatchStats — EXT-03 · 04/12/2026
+
+A CLI [audit_save_fields.py](../../scripts/audit_save_fields.py) usa
+[save_field_parity](../../atlas/save_field_parity.py) para gerar JSON
+`atlas-save-field-parity-v1` e Markdown com valores, unidades, cobertura,
+diferenças e motivos por campo. O relatório é de auditoria, sem substituir
+as fontes esportivas da aplicação.
+
+```powershell
+python scripts/audit_save_fields.py --database CAMINHO_DO_BANCO --career-id 1 --snapshot-id 14 --save CAMINHO_DO_SAVE --output artifacts/paridade.json --markdown artifacts/paridade.md
+# Repetir --save para outros arquivos da mesma conferência.
+```
+
+O banco é explícito: carreira ID 1 no histórico Sheffield não é a carreira
+ID 1 do workspace Plymouth. A saída registra o caminho do banco; o snapshot
+precisa pertencer à carreira. Um save é vinculado somente quando uma única
+fixture concluída observada no corte coincide em data, mandante, visitante e
+placar. O export passa por `detailed_match`, com carreira, temporada, sequência
+e supersessão avaliadas no corte. IDs de snapshot fora da ordem cronológica
+não modificam essa regra.
+
+São reutilizados `read_saved_match`, `decode_save_possession`, os coletores
+opcionais de passes/finalizações/defesa e `read_saved_participation`. Os
+argumentos explícitos do decoder valem apenas para os valores em memória desta
+auditoria. **Não são ativadas** `ATLAS_SAVE_PASSING_COMPARISON`,
+`ATLAS_SAVE_SHOOTING_DEFENDING_COMPARISON` ou
+`ATLAS_SAVE_SHOOTING_DEFENDING_FALLBACK`; seus estados efetivos no processo da
+CLI ficam registrados. Nenhum importador, varredura, provedor ou modelo é
+executado. Os indicadores normais e a fórmula de xG permanecem intactos.
+
+### Universo e comparação
+
+| Grupo | Campo e cobertura |
+| --- | --- |
+| Passes | Dez campos declarados por equipe/jogador: passes, completos, taxa, interceptados, impedimentos, passes-chave, cruzamentos tentados/completos, taxa e enfiadas completas incluindo pelo alto. Reutiliza limites, somas e taxas dos produtores existentes; campo rejeitado não vira zero. |
+| Finalizações/defesa | Seis campos por equipe e oito por jogador, reutilizando os cinco campos de fallback e os extras da auditoria. Não significa que o fallback tenha sido ativado. |
+| Participação | Estado direto do MFLP, minutos internos, posição gravada e entrada. Não calcula diferenças de acumulados para inventar titularidade, gols ou aparições. Saltos e resets dos totais de titularidade não alteram o resultado. |
+
+A identidade do jogador usa ID EA e **lado observado no export**, não clube
+cadastral nem índice zero como sinônimo de mandante. IDs duplicados, equipes
+incompatíveis, menos de onze participantes por lado ou participante do export
+sem correspondência no lado do save impedem publicar a comparação.
+Somente participantes do MatchStats elegível recebem linhas individuais de
+passes/finalizações/defesa. Slots adicionais do MXIF ficam em
+`unconfirmedSaveSlotIds`, sem virar atuações. O conjunto MFLP é conferido
+separadamente: diferenças de participantes ficam explícitas, com a união dos
+IDs e ausências por fonte. O relatório não deduz pares de substituição.
+
+Estados por campo: `equal`, `different`, `missing_save`, `missing_matchstats`,
+`missing_both` e `invalid_value`. Zero permanece valor. Não finitos ficam
+explicitamente inválidos, com origem identificada e JSON serializável, sem
+serem promovidos a ausência normal. A diferença numérica usa os valores
+fornecidos pelos produtores; para percentuais, a unidade é **pontos
+percentuais**, conservando o arredondamento já feito em cada produtor.
+
+Os minutos internos do MFLP não são declarados equivalentes ao relógio do
+MatchStats: `comparableDefinition=false`, estado `not_comparable` e motivo
+`different_clock_basis`, mantendo ambos os valores e a diferença numérica.
+Função e posição gravada ficam `no_counterpart`; posição cadastral não é
+substituto de posição de atuação. Entrada não se aplica a titulares
+(`not_applicable`). Se o MFLP não for válido ou não corresponder ao clube
+selecionado, sua ausência/inconsistência permanece explícita. `save_only`
+registra valores coletivos sem export elegível; não prova paridade individual.
+
+### Resultado real, distinto da abrangência das regressões
+
+No banco histórico de 2.243.694.592 bytes, carreira 1/corte 14 em 01/10/2025,
+**Sheffield United–Crystal Palace**, fixture **1593**, export **6**, foi o
+único par elegível entre os sete saves disponíveis. Arquivo:
+`CmMgrC20261111145411197`; MXIF
+`f101af61a36d7ef87a886c7cc675f546ad3176e15a1be7ee9889d958ef1316bf`.
+
+| Grupo e recorte | Valores iguais | Indisponíveis nos dois lados |
+| --- | --- | --- |
+| Passes, duas equipes | 19 | 1 |
+| Passes, 24 participantes | 213 | 27 |
+| Finalizações/defesa, duas equipes | 12 | 0 |
+| Finalizações/defesa, 24 participantes | 192 | 0 |
+
+São **436 valores iguais**, sem divergência nos contadores comparáveis, e
+**28 taxas indisponíveis**: 22 de cruzamentos e seis de passes. Não foram
+preenchidas com zero. Dezesseis slots do save não foram confirmados como
+participantes pelo export. A participação contém onze atletas do Sheffield:
+todos com **90 minutos internos no save e 96 no MatchStats**, diferença
+numérica −6 sem equivalência de relógio estabelecida. Há onze linhas
+`not_comparable`, 22 `no_counterpart` e onze `not_applicable`, totalizando
+508 linhas no relatório, sem apresentar 508 comparações equivalentes.
+
+Dos outros seis saves, quatro não têm fixture correspondente nesse corte e
+dois não passam pela identidade estrutural de partida. O controle negativo
+na cópia Plymouth, carreira 1/corte 127, não associou nenhum dos sete arquivos,
+mesmo com o mesmo número de carreira. As três flags estavam desativadas no
+processo da conferência; os arquivos de save conservaram SHA/tamanho/mtime,
+e ambos os bancos conservaram tamanho/mtime. Nenhuma nova cópia de banco,
+reimportação ou alteração do workspace ativo foi necessária.
+
+Nove regressões novas cobrem campo divergente, fonte de um só lado, zero,
+taxa indefinida, valores inválidos, troca dos índices das equipes/mando,
+identidades, corte/supersessão/temporada, fixture ambígua, transação, saltos e
+reset de acumulados ignorados, trocas simultâneas sem par inventado e CLI
+JSON/Markdown com proteção das entradas. A regressão preexistente de
+participação continua verificando minutos, conjunto completo e pares
+ambíguos. Passaram **503 testes Windows** e **497 Linux com seis skips
+esperados**, na candidata isolada. A candidata reproduziu integralmente o
+JSON real e seu Markdown. Casos sintéticos não são novos pares reais.
+
+Artefatos privados em `artifacts/ext03-2026-12-04/`: relatórios da candidata
+histórica e do controle Plymouth, preservação, descoberta e logs das baterias.
+**EXT-03 continua em homologação** para outros pares reais, mando fora,
+substituições e limites de layout, além de eventual normalização comprovada
+dos relógios. As conferências anteriores de Wycombe continuam históricas;
+não foram reexecutadas nem somadas como nova amostra. DAD-02 mantém suas
+cinco células faltantes: nenhuma equivalência de xG é estabelecida aqui.
