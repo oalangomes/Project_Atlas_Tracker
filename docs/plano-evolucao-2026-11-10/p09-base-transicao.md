@@ -115,3 +115,77 @@ Artefatos privados: `artifacts/fut03-2026-12-03/check_real.py`,
 e logs de testes. Produção e configurações preservadas. FUT-03 permanece
 em homologação para a passagem completa base → profissional no perfil e
 outras transições/carreiras; EXT-07 mantém a pesquisa de partidas da base.
+
+## FUT-03 — trajetória no perfil · 03/12/2026
+
+A aba **Evolução** do perfil existente passa a incluir **Da academia ao
+profissional**, em PT/EN/ES. O campo opcional `academyJourney` vem da leitura
+comum `youth_trajectory.academy_journey`, no mesmo contexto de identidade,
+carreira e corte do perfil. Sem observação juvenil dessa pessoa, o campo é
+nulo e a seção não aparece. Gráficos, tabela de evolução, atributos, contrato
+e histórico existentes são preservados; não foi criada outra tela de perfil.
+
+A seção mostra as observações de GER/POT e posição cadastrada por fase.
+Academia usa `youth_player_states`; profissional usa presença no elenco do
+clube gerido naquele snapshot, excluindo os IDs ainda presentes na academia.
+A ausência juvenil sozinha não cria observação profissional. Se não estiver
+em nenhuma dessas fases no corte, o estado é `outside_observed_stages`, sem
+afirmar que o atleta deixou de ser profissional em outro clube.
+
+Em cada fase, a última importação de uma data prevalece. A primeira data
+não tem delta; as seguintes comparam somente valores disponíveis com a data
+anterior **da mesma fase**, preservando zero e ausência. A passagem observada
+delimita a última observação juvenil anterior à primeira presença profissional.
+`exact_promotion_date` permanece nulo: os snapshots não comprovam o instante
+da promoção. Datas iguais nos dois lados continuam observações distintas por
+sequência, sem inventar dia ou hora. Não se classifica empréstimo ou venda
+pela simples ausência de cadastro.
+
+Partida, data e minutos vêm do leitor de atuações profissionais entregue no
+recorte anterior. O rótulo permanece **primeira atuação neste histórico
+capturado**, sem transformá-la em estreia absoluta ou desempenho da base.
+Nome/birthdate/nacionalidade e limites de ID reutilizado são os contratos
+existentes de `player_identity`; observações futuras, de outra carreira ou
+de uma pessoa anterior não entram na trajetória. Não há escrita de dados,
+alteração de contratos ou chamada de IA nessa leitura.
+
+### Evidência desta etapa
+
+A cópia real foi lida em `mode=ro`/`query_only`, nos cortes 1/7/120/127.
+No corte 127, Brandão tem 44 datas juvenis e 39 profissionais: última base
+no snapshot 78 e primeiro profissional no 79, ambos **01/01/2026**.
+Stepanović tem 65 datas juvenis e 23 profissionais: **14/02/2026** no snapshot
+98 e **17/02/2026** no 99. Permanecem as atuações capturadas de 31/90 minutos
+do recorte anterior. Vargas tem só uma data juvenil; Bucuane conserva 57.
+No corte 120, o ocupante do ID 460011 não tem trajetória juvenil dessa
+identidade; a leitura retorna nulo. Esses resultados não provam datas exatas
+de promoção nem cobertura de outras carreiras.
+
+O perfil HTTP real de Stepanović no **corte 1** respondeu com uma observação
+juvenil, deltas nulos e nenhuma fase profissional. No Chrome, Base → jogador
+→ Evolução mostrou **01/07/2025, GER 60/POT 77**, traços nos dois deltas,
+aviso de promoção não datada e ausência profissional explícita. Os gráficos
+e a tabela anteriores continuaram visíveis. Sem nova geração, edição,
+coleta de console ou medição de renderização; aba e servidor isolados fechados.
+
+O perfil completo exige estimativas derivadas antes de responder. A cópia
+tem quatro cortes em dinâmica v13 e 119 em v12; esta etapa usou o corte 1 já
+atualizado e **não iniciou um lote de recálculo** para abrir perfis tardios.
+A visita real ao perfil com passagem/atuação positiva permanece pendente;
+esses cenários foram verificados na leitura real e na renderização de contrato
+em PT/EN/ES. Não apresentar o teste de tela como visita a um profissional real.
+
+Quatro regressões integradas novas cobrem fases datadas, saves no mesmo dia,
+primeira observação sem delta, intervalo de passagem, ausência/clubes distintos,
+ID reutilizado, importação futura, outra carreira e temporada seguinte com
+atuação vinculada. A regressão do perfil existente também confere a identidade
+do campo novo. Três testes frontend renderizam a aba existente nos três idiomas.
+Passaram **472 testes Windows**, **466 Linux com seis skips esperados**,
+**72 frontend**, compilação Python, TypeScript estrito/paridade e sintaxe JS.
+O cache de 1.695 relatórios continua com o SHA do recorte anterior.
+
+Artefatos privados: `artifacts/fut03-profile-2026-12-03/real-journeys.json`,
+`check_journeys.py`, `profile-1-stepanovic.json`, `after-ui.json` e logs.
+FUT-03 continua aberto para o percurso profissional real no perfil, outras
+transições/carreiras e abrangência dos atributos; esta etapa entrega a seção
+e seu contrato sem reabrir o relatório coletivo de atributos de FUT-05.

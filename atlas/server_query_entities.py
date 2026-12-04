@@ -12,6 +12,7 @@ from typing import Any
 from .media_utils import competition_name_key, season_start_from_date
 from .positions import broad_position_group, trusted_actual_position
 from .player_identity import compatible_player_record, player_identities
+from .youth_trajectory import academy_journey
 from .team_strength import live_squad_strength
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
@@ -415,6 +416,7 @@ class EntityQueryMixin:
             if not state:
                 raise ValueError("Player not found in the selected snapshot.")
             identity = player_identities(conn, snap, [player_id])[player_id]
+            youth_journey = academy_journey(conn, snap, state, identity)
             stats = conn.execute(
                 """SELECT * FROM season_stat_states WHERE snapshot_id=? AND player_ea_id=?
                    ORDER BY competition_name""",
@@ -793,6 +795,7 @@ class EntityQueryMixin:
             "detailedSeasonHistory": detailed_season_history,
             "history": history_items,
             "developmentHistory": development_history,
+            "academyJourney": youth_journey,
             "financial": financial,
             "roster": clean_raw(roster),
             "contract": contract_item,

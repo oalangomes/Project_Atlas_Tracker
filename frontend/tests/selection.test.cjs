@@ -662,6 +662,38 @@ test("opening another player returns to Overview with his recorded minutes, rati
     assert.match(page.innerHTML, />RB</);
 });
 
+for (const [language,title,note] of [
+    ['pt-BR','Da academia ao profissional','a data exata da promoção não está registrada'],
+    ['en-GB','From academy to senior squad','the exact promotion date is not recorded'],
+    ['es-ES','De la cantera al profesional','no se registra la fecha exacta de promoción'],
+]) {
+    test(`FUT-03 existing development tab renders observed stages and captured appearance (${language})`,async()=>{
+        const {run,page,requests}=app();
+        page.querySelector=()=>null;
+        run(`state.status={settings:{language:${JSON.stringify(language)}}};
+             state.route='player';state.routeData={id:23,tab:'development'};playerDevelopmentEditor=()=>'';`);
+        const point=(date,overall,change)=>({career_date:date,overall,potential:80,primary_position:'CM',
+            delta:{overall:change,potential:change==null?null:0}});
+        const journey={state:'professional',academy:[point('2025-07-01',60,null),point('2025-08-01',61,1)],
+            professional:[point('2025-08-02',62,null),point('2025-09-01',62,0)],
+            transition:{last_academy:{date:'2025-08-01'},first_senior:{date:'2025-08-02'},exact_promotion_date:null},
+            first_captured_appearance:{fixture_id:20,date:'2025-08-20',minutes_played:17,
+                home_team_name:'Home',away_team_name:'<Away>'}};
+        const rendered=run('renderPlayer(()=>true)');
+        requests[0].resolve({snapshot:{career_date:'2025-09-01'},player:{ea_player_id:23,display_name:'Prospect'},
+            totals:{},history:[],performances:[],academyJourney:journey});
+        await rendered;
+        assert.equal(requests.length,1);
+        assert.ok(page.innerHTML.includes(title));assert.ok(page.innerHTML.includes(note));
+        assert.match(page.innerHTML,/17 min/);assert.match(page.innerHTML,/data-match="20"/);
+        assert.match(page.innerHTML,/&lt;Away&gt;/);
+        assert.match(page.innerHTML,/OVR and POT/,'Existing development section is preserved');
+        assert.equal(run('academyJourneyMarkup(null)'),'');
+        const firstOnly=run(`academyJourneyMarkup(${JSON.stringify({state:'academy',academy:[point('2025-07-01',60,null)],professional:[],transition:null})})`);
+        assert.doesNotMatch(firstOnly,/ min|data-match|class="delta|promotion_date/);
+    });
+}
+
 test("FUT-02 player profile renders fixture goalkeeper context regardless of current position", async () => {
     for (const position of ['CB',null]) {
         for (const mode of ['eligible','multiple','absent']) {

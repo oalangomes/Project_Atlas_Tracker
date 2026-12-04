@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 from .player_identity import compatible_player_record
 from .positions import trusted_actual_position
+from .server_utils import as_int
 
 
 def professional_appearances(
@@ -52,3 +53,69 @@ def professional_appearances(
         item['source'] = 'managed_team_match_players'
         result.setdefault(player_id, []).append(item)
     return result
+
+
+def academy_journey(conn: Any, snapshot: Any, player: Any, identity: Any) -> dict[str, Any] | None:
+    """Describe observed stages; a missing youth row alone never proves promotion."""
+    player_id = int(player['ea_player_id'])
+    scope = (snapshot['career_id'], player_id, snapshot['import_sequence'],
+             snapshot['import_sequence'], snapshot['id'], snapshot['career_date'])
+    cutoff = """s.career_id=? AND p.{player_column}=?
+        AND (s.import_sequence<? OR (s.import_sequence=? AND s.id<=?)) AND s.career_date<=?"""
+    academy = conn.execute(
+        """SELECT p.snapshot_id,p.overall,p.potential,p.primary_position,
+                  s.career_date,s.import_sequence,s.season_index,s.managed_team_ea_id
+           FROM youth_player_states p JOIN snapshots s ON s.id=p.snapshot_id WHERE """
+        + cutoff.format(player_column='player_ea_id') + " ORDER BY s.import_sequence,s.id", scope,
+    ).fetchall()
+    academy = [dict(row) for row in academy if identity.includes(row['snapshot_id'])]
+    if not academy:
+        return None
+    senior = conn.execute(
+        """SELECT p.snapshot_id,p.overall,p.potential,p.primary_position,
+                  s.career_date,s.import_sequence,s.season_index,s.managed_team_ea_id
+           FROM player_states p JOIN snapshots s ON s.id=p.snapshot_id
+           JOIN roster_states r ON r.snapshot_id=p.snapshot_id AND r.player_ea_id=p.ea_player_id
+             AND r.team_ea_id=s.managed_team_ea_id
+           WHERE """ + cutoff.format(player_column='ea_player_id') + """
+             AND NOT EXISTS (SELECT 1 FROM youth_player_states y
+                             WHERE y.snapshot_id=p.snapshot_id AND y.player_ea_id=p.ea_player_id)
+           ORDER BY s.import_sequence,s.id""", scope,
+    ).fetchall()
+    senior = [dict(row) for row in senior if identity.includes(row['snapshot_id'])]
+
+    def points(rows: list[dict[str, Any]], stage: str) -> list[dict[str, Any]]:
+        # Keep the latest import on each career date, without counting two saves
+        # of the same day as two dated development observations.
+        dated = {row['career_date']: row for row in rows if row['career_date']}
+        result = []
+        previous = None
+        for row in sorted(dated.values(), key=lambda item: (item['import_sequence'],item['snapshot_id'])):
+            point = {key:row[key] for key in ('snapshot_id','career_date','season_index','overall',
+                                              'potential','primary_position','managed_team_ea_id')}
+            point['stage'] = stage
+            point['delta'] = {field:(as_int(row[field])-as_int(previous[field])
+                if previous is not None and as_int(row[field]) is not None and as_int(previous[field]) is not None
+                else None) for field in ('overall','potential')}
+            result.append(point)
+            previous = row
+        return result
+
+    first_senior = next((row for row in senior if any(
+        (point['import_sequence'],point['snapshot_id']) < (row['import_sequence'],row['snapshot_id'])
+        for point in academy)), None)
+    transition = None
+    if first_senior is not None:
+        last_academy = max((row for row in academy if
+            (row['import_sequence'],row['snapshot_id']) < (first_senior['import_sequence'],first_senior['snapshot_id'])),
+            key=lambda row:(row['import_sequence'],row['snapshot_id']))
+        transition = {'last_academy':{'snapshot_id':last_academy['snapshot_id'],'date':last_academy['career_date']},
+                      'first_senior':{'snapshot_id':first_senior['snapshot_id'],'date':first_senior['career_date']},
+                      'exact_promotion_date':None}
+    matches = professional_appearances(conn,snapshot,{player_id:player},{player_id:identity}).get(player_id,[])
+    current = ('academy' if any(row['snapshot_id']==snapshot['id'] for row in academy)
+               else 'professional' if any(row['snapshot_id']==snapshot['id'] for row in senior)
+               else 'outside_observed_stages')
+    return {'state':current,'academy':points(academy,'academy'),'professional':points(senior,'professional'),
+            'transition':transition,'first_captured_appearance':matches[0] if matches else None,
+            'appearance_scope':'selected_snapshot_history','identity':identity.public()}
