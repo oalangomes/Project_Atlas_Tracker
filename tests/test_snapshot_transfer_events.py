@@ -2,11 +2,67 @@ import sqlite3
 import unittest
 from contextlib import closing
 import json
+from pathlib import Path
+import tempfile
 
+from atlas.db import Database
 from atlas.server_query_analysis import AnalysisQueryMixin
 
 
 class SnapshotTransferEventsTests(unittest.TestCase):
+    def test_covering_assignments_pair_by_rowid_with_full_schema_and_refresh_after_import(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Database(Path(folder) / 'assignments.sqlite3')
+            with database.transaction() as conn:
+                conn.execute("INSERT INTO careers(id,public_id,fingerprint_candidate,display_name,created_at,updated_at) "
+                             "VALUES(1,'c1','f1','Career','x','x')")
+                for snapshot,sequence in ((40,1),(3,2),(20,3)):
+                    conn.execute("""INSERT INTO snapshots(id,career_id,external_snapshot_id,schema_version,season_index,
+                        career_date,career_date_sort,managed_team_ea_id,managed_team_name,exported_at_utc,
+                        content_hash,import_status,source_path,imported_at,import_sequence)
+                        VALUES(?,1,?,'1',1,'2025-07-01',20250701,10,'Club','x',?,'valid','x','x',?)""",
+                        (snapshot,f's{snapshot}',f'h{snapshot}',sequence))
+                for player in (1,2,3,4):
+                    conn.execute("INSERT INTO entities VALUES(?,1,'player',?,40,20)",(player,str(player)))
+                # Player order, team order and physical rowids deliberately differ.
+                rows = [(901,40,3,30),(31,40,1,10),(508,40,4,None),(42,40,2,0),
+                        (16,3,4,10),(700,3,2,30),(200,3,1,20),(800,3,3,0),
+                        (6,20,1,30),(9,20,2,30),(2,20,3,None)]
+                for row_id,snapshot,player,team in rows:
+                    conn.execute("""INSERT INTO player_states(rowid,snapshot_id,entity_id,ea_player_id,display_name,
+                        team_ea_id,team_name,overall,primary_position,raw_json) VALUES(?,?,?,?,?,?,?,60,'CM','{}')""",
+                        (row_id,snapshot,player,player,f'Player {player}',team,f'Team {team}'))
+            with database.connect() as conn:
+                statements = []
+                conn.set_trace_callback(statements.append)
+                query = AnalysisQueryMixin()
+                actual = query._snapshot_transfer_events(conn,1,1,as_of_sequence=3)
+                self.assertEqual([(event['fromSnapshotId'],event['toSnapshotId'],event['player_ea_id'],
+                                   event['from_team_ea_id'],event['to_team_ea_id']) for event in actual],
+                                 [(40,3,1,10,20),(40,3,2,0,30),(40,3,3,30,0),(3,20,1,20,30)])
+                covering_reads = [sql for sql in statements if sql.startswith('SELECT rowid,')]
+                self.assertEqual(len(covering_reads),6)
+                self.assertTrue(all('COVERING INDEX' in ' '.join(str(tuple(row)) for row in
+                    conn.execute('EXPLAIN QUERY PLAN '+sql)) for sql in covering_reads))
+                indexed = [event for player in (1,2,3,4) for event in query._snapshot_transfer_events(
+                    conn,1,1,player_id=player,as_of_sequence=3)]
+                sequence = {40:1,3:2,20:3}
+                indexed.sort(key=lambda event:(sequence[event['toSnapshotId']],event['player_ea_id']))
+                self.assertEqual(actual,indexed)
+                # A fresh import must not retain physical IDs or old assignments.
+                conn.execute("""INSERT INTO snapshots(id,career_id,external_snapshot_id,schema_version,season_index,
+                    career_date,career_date_sort,managed_team_ea_id,managed_team_name,exported_at_utc,
+                    content_hash,import_status,source_path,imported_at,import_sequence)
+                    VALUES(8,1,'s8','1',1,'2025-07-01',20250701,10,'Club','x','h8','valid','x','x',4)""")
+                conn.execute("""INSERT INTO player_states(rowid,snapshot_id,entity_id,ea_player_id,display_name,
+                    team_ea_id,team_name,overall,primary_position,raw_json)
+                    VALUES(1000,8,1,1,'Player 1',40,'Team 40',60,'CM','{}')""")
+                refreshed = query._snapshot_transfer_events(conn,1,1,as_of_sequence=4)
+                self.assertEqual(refreshed[-1]['to_team_ea_id'],40)
+                self.assertEqual((refreshed[-1]['fromSnapshotId'],refreshed[-1]['toSnapshotId']),(20,8))
+                self.assertEqual(query._snapshot_transfer_events(conn,1,1,as_of_sequence=3),actual)
+                self.assertEqual(query._snapshot_transfer_events(conn,1,1,as_of_sequence=2),actual[:3])
+
     def database(self):
         conn = sqlite3.connect(":memory:")
         conn.row_factory = sqlite3.Row

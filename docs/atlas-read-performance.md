@@ -1076,3 +1076,90 @@ e `http-summary.json`, na pasta privada acima. **PERF-03 permanece aberto:**
 o agregado ainda leva 23,240 s de mediana neste ensaio. A calibração identifica
 transferências globais como próximo custo material; não justifica retirar
 movimentos do contrato nem criar cache antes do contrato de PERF-04.
+
+## PERF-03 — vínculos globais pelos índices existentes · 03/12/2026
+
+Após reduzir os empréstimos, a calibração localizou o custo residual material
+do agregado nas transferências globais. A seleção compacta de candidatos já
+existia; ela continua sendo usada, com os mesmos guardas de identidade,
+empréstimos e sequência. O problema restante era ler, em cada snapshot, ID e
+clube juntos na tabela `player_states`, cujas linhas contêm JSON volumoso.
+
+O schema atual é uma tabela SQLite com `rowid`, chave `(snapshot_id,
+ea_player_id)` e índice `(snapshot_id, team_ea_id)`. As duas consultas
+`SELECT rowid,ea_player_id` e `SELECT rowid,team_ea_id`, restritas ao mesmo
+snapshot, são atendidas integralmente por esses índices. O leitor associa
+explicitamente pelo `rowid`; a ordem dos dois cursores pode ser diferente.
+Esse identificador físico é usado apenas durante a leitura do snapshot,
+nunca como identidade de jogador, chave de cache, resultado externo ou dado
+persistido. O mapa final continua sendo ID EA → clube. Uma eventual mudança
+de `player_states` para `WITHOUT ROWID` exigirá revisar este leitor junto do
+schema; não foi realizada migração nesta etapa.
+
+Não há novo índice, índice forçado por nome, tabela, cache entre requisições
+ou varredura de JSON para montar o mapa. A lista de candidatos continua vindo
+da diferença entre snapshots consecutivos; somente depois são consultados os
+metadados grandes e aplicados os guardas anteriores. Os caminhos por clube e
+por jogador conservam suas consultas específicas. A ordenação pública dos
+eventos permanece explícita na consulta dos candidatos, independente da
+ordem dos índices usados para obter o mapa.
+
+O protótipo somente leitura verificou mapas completos iguais nos cortes
+7/120/127, três execuções por forma e corte, e confirmou `COVERING INDEX`
+nas duas consultas pelo plano real. Uma regressão adicional com schema
+completo usa ordens de jogador/clube/rowid diferentes, IDs de snapshots fora
+da cronologia, clube nulo e zero, lacunas e nova importação. Ela compara os
+eventos com o caminho individual, verifica os planos e confirma que consultar
+um corte anterior após nova importação conserva o resultado. As regressões
+anteriores mantêm empréstimos, identidade incompatível, correções e muitos
+candidatos; nenhum gatilho de imutabilidade é desativado.
+
+### Paridade e medições do leitor e do HTTP
+
+Na mesma cópia consistente, carreira 1/temporada 1/sequência 119, as versões
+foram alternadas dentro de uma transação somente leitura. Os **813 eventos
+completos** coincidiram, com datas, nomes, IDs, fontes e ordenação. Anterior:
+21,017; 10,626; 6,365 s; nova: 3,801; 4,047; 3,990 s.
+Mediana direta **10,626 → 3,990 s**, −62,4% observado. A dispersão anterior
+mostra por que essa comparação não deve ser tratada como SLA ou cache frio.
+Também coincidiram 159 eventos no corte inicial, 819 no final e 16 no caminho
+do clube. O jogador usado nesse controle não tinha transferência; outra
+carreira e temporada ficaram vazias. Casos populados de identidade, empréstimo,
+lacuna e várias temporadas continuam cobertos pelas regressões existentes.
+
+HTTP sem profiler foi medido antes e depois, com reinício entre versões,
+na mesma cópia e porta 8877. Todas as amostras foram mantidas; o cache do
+sistema e outras atividades da máquina não são controlados. As baterias
+completas ficaram entre as duas séries, sem execução simultânea às amostras.
+
+| Resposta, carreira 1/corte 120/temporada 1 | Anterior, três amostras (s) | Nova, três amostras (s) | Mediana e redução observada |
+| --- | --- | --- | --- |
+| Análise completa, sem `view` | 21,450; 22,176; 22,921 | 7,622; 7,334; 6,816 | **22,176 → 7,334 s**, −66,9% |
+| Transferências completas | 17,550; 6,599; 6,751 | 4,406; 4,173; 4,381 | **6,751 → 4,381 s**, −35,1% |
+
+Foram **24 respostas HTTP integrais em seis casos**, sem remover campos
+da comparação: agregado, agregado com todas as temporadas, Visão geral e
+Transferências nos cortes 7/120/127. O agregado conservou 1.903.824 bytes e
+SHA canônico `bce4333e15a40316d9e0658cbc420c85c8994b7d0789658bae01a59b53c12863`.
+Transferências conservou 633.109 bytes e
+`bd51063053a9fac6773ed32b49db923e9120ad11d72c666e435ade5a06c8d504` no corte
+120, incluindo mídia, valores ausentes, filtros de apresentação e resumos.
+Treze entradas, três saídas, 764 registros globais visíveis e 16 taxas
+desconhecidas permanecem iguais. Os 813 eventos brutos do leitor são outro
+universo, anterior aos filtros de apresentação.
+
+Passaram **465 testes Windows**, **459 Linux com seis skips esperados**,
+**66 frontend**, compilação Python, build TypeScript estrito/paridade,
+sintaxe JavaScript e whitespace. A conferência de interface de Transferências
+nas etapas anteriores é histórica; nesta etapa a validação nova foi HTTP e
+SQL reais e regressões, sem nova medição DOM/frame ou visita de interface.
+Produção e configurações preservadas; instância isolada encerrada ao final.
+
+Artefatos privados em `artifacts/perf03-transfer-index-2026-12-03/`:
+`covering-prototype.json`, `compare_events.py`, `event-reader-parity.json`,
+`analysis-{before,after}-http.json`, `transfers-{before,after}-http.json`,
+`http-summary.json` e logs de testes. Os coletores HTTP das etapas anteriores
+foram reutilizados. **PERF-03 permanece aberto para o custo residual do
+agregado e abrangência das jornadas:** a leitura ampla agora mede 7,334 s
+nesse cenário, não desempenho universal. Não usar a melhoria para antecipar
+cache de PERF-04 nem retirar os movimentos globais do contrato.

@@ -208,10 +208,16 @@ class AnalysisQueryMixin:
         previous_teams: dict[int, int | None] | None = None
 
         def team_assignments(snapshot_id: int) -> dict[int, int | None]:
-            return dict(conn.execute(
-                """SELECT ea_player_id,team_ea_id FROM player_states
-                   WHERE snapshot_id=? ORDER BY ea_player_id""", (snapshot_id,),
+            # The existing (snapshot, player) and (snapshot, team) indexes each
+            # cover one half plus rowid. Pair by rowid, never by cursor order:
+            # reading both columns together visits the large raw-JSON table.
+            # These rowids are local to this snapshot read and never persisted.
+            players_by_row = dict(conn.execute(
+                "SELECT rowid,ea_player_id FROM player_states WHERE snapshot_id=?", (snapshot_id,),
             ))
+            return {players_by_row[row_id]: team_id for row_id, team_id in conn.execute(
+                "SELECT rowid,team_ea_id FROM player_states WHERE snapshot_id=?", (snapshot_id,),
+            )}
 
         for before, after in zip(ordered, ordered[1:]):
             # Return only movements from SQLite. Most player rows have large
