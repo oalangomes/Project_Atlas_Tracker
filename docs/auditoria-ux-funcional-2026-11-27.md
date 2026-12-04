@@ -459,3 +459,13 @@ Na cópia isolada real, a API forneceu **724 clubes visíveis**, zero overrides 
 Contagens e hashes de `team_name_overrides` (zero), `manual_change_log` (duas entradas), `manual_player_development` (zero) e cache da Comissão (**1.695 entradas**, SHA-256 `868a1761b8cc38c03c040b0746c0bf29b4caeb9ef348f8e8a97b4885d3197297`) permaneceram iguais antes/depois. Evidências privadas em `artifacts/ux03-club-names-2026-12-03/` e log frontend `artifacts/ux03-club-names-frontend.log`.
 
 **Diferença restante de UX-03:** prêmios e nota da temporada. O editor de nomes não precisa ser reconstruído nem recolocado no perfil.
+
+### UX-03 · Contrato administrativo de prêmios e nota · 04/12/2026
+
+O GET existente `/api/careers/{id}/manual-data` acrescenta quatro campos para reutilizar a manutenção de prêmios e nota: `reportSeasons`, `seasonAwards`, `seasonReports` e `awardCategories`. Os campos anteriores permanecem iguais. A leitura é da carreira inteira, independente do corte global; não cria temporada manual ou overlay, não altera snapshot e não gera IA.
+
+`reportSeasons` reaproveita o resolvedor de temporadas importadas/manuais e preserva todos os IDs manuais legados, inclusive temporadas distintas com o mesmo ano. Cada opção tem `selection_value` (`snapshot:<índice>:<ano>` ou `manual:<id>`), `awardsAllowed` e `awardsReason`. O sinal de bloqueio chama a mesma regra `_season_awards_allowed` usada pelo POST de prêmios, considerando as observações atuais da carreira. Essa mudança não amplia a homologação de fechamento em formatos distintos de FUT-04.
+
+`seasonAwards` conserva ID, categoria, nome, jogador, vínculo de transferência e motivo, com identificação de fonte manual e campos da transferência relacionada; `seasonReports` conserva a nota por `manual_season_id`. Categorias continuam definidas pela mesma tabela de opções do serviço. Registros de outras carreiras ficam fora da resposta. A manutenção usa os POSTs já existentes: `manual-data/awards/save`, `awards/delete` e `season-report/save`, com `seasonId` para uma temporada manual explícita ou `seasonIndex` para uma importada sem overlay. O esquema de persistência e os payloads antigos continuam disponíveis.
+
+Quatro testes dirigidos em `tests/test_manual_season_review.py` verificam leitura sem criar overlay, bloqueio da temporada atual com rollback, nota editável antes do fechamento, editar/excluir prêmio preservando a nota, isolamento de carreira e temporadas legadas distintas do mesmo ano. Os ensaios usam bancos temporários com o schema real e gravações efetivas; não são gravações na carreira do usuário. A interface é reconciliada no recorte seguinte.

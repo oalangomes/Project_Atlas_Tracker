@@ -143,6 +143,29 @@ class ManualDataService:
                 (career_id,),
             ).fetchall()]
             development_seasons = self._editor_seasons(conn, career_id)
+            # Reuse the editor's imported/manual choices without creating an
+            # overlay on read. Keep every legacy manual ID, including duplicate
+            # calendar years that the development picker merges for display.
+            report_seasons = [dict(row) for row in development_seasons]
+            report_ids = {row.get("id") for row in report_seasons}
+            report_seasons.extend({**row, "selection_value": f"manual:{row['id']}",
+                                   "source_label": "Manual season"}
+                                  for row in seasons if row["id"] not in report_ids)
+            report_seasons.sort(key=lambda row: (row["start_year"], row["season_index"], row.get("id") or 0))
+            for row in report_seasons:
+                allowed, reason = self._season_awards_allowed(conn, career_id, row)
+                row.update({"awardsAllowed": allowed, "awardsReason": reason})
+            season_awards = [dict(row) for row in conn.execute(
+                """SELECT a.*,t.from_team_name,t.to_team_name,t.fee,t.currency,
+                          'Manager award' source_label
+                   FROM manual_season_awards a JOIN manual_seasons s ON s.id=a.manual_season_id
+                   LEFT JOIN manual_transactions t ON t.id=a.related_transaction_id
+                   WHERE s.career_id=? ORDER BY a.id""", (career_id,),
+            ).fetchall()]
+            season_reports = [dict(row) for row in conn.execute(
+                """SELECT r.* FROM manual_season_reports r JOIN manual_seasons s ON s.id=r.manual_season_id
+                   WHERE s.career_id=? ORDER BY r.manual_season_id""", (career_id,),
+            ).fetchall()]
             changes = [dict(row) for row in conn.execute(
                 """SELECT * FROM manual_change_log WHERE career_id=?
                    ORDER BY id DESC LIMIT 100""",
@@ -162,6 +185,11 @@ class ManualDataService:
             "leagueFinishes": league_finishes,
             "developments": developments,
             "developmentSeasons": development_seasons,
+            "reportSeasons": report_seasons,
+            "seasonAwards": season_awards,
+            "seasonReports": season_reports,
+            "awardCategories": [{"key": key, "label": label} for key, label in self.AWARD_CATEGORIES.items()]
+                + [{"key": "custom", "label": "Custom award"}],
             "changes": changes,
             "backups": self.database.list_backups(),
             "references": self.references(career_id),
