@@ -2022,6 +2022,32 @@ test('FUT-04 standings coverage keeps legacy and malformed metadata unknown',()=
     }
 });
 
+for (const [language, label, mismatch, unknown] of [
+    ['pt-BR','Clubes na tabela/cadastro do corte','têm participantes diferentes','Não foi possível conferir os participantes'],
+    ['en-GB','Clubs in table/cutoff registry','contain different participants','Participants could not be checked'],
+    ['es-ES','Clubes en tabla/registro del corte','contienen participantes diferentes','No se pudieron comprobar los participantes'],
+]) {
+    test(`FUT-04 participant coverage separates registered scope and unavailable ranks in ${language}`, () => {
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const coverage={completedFixtures:1,eligibleCompletedFixtures:1,excludedCompletedFixtures:0,unresolvedTieTeams:0};
+        const population={source:'captured_league_registry',status:'matched_registry',registeredTeams:4,tableTeams:4,
+            missingTeamIds:[],unexpectedTeamIds:[]};
+        const render=participants=>run(`standingsCoverageMarkup(${JSON.stringify({...coverage,participants})})`);
+        assert.ok(render(population).includes(`${label}: 4/4.`));
+        const partial=render({...population,status:'registry_mismatch',tableTeams:2,missingTeamIds:[3,4]});
+        assert.ok(partial.includes(`${label}: 2/4.`));assert.ok(partial.includes(mismatch));
+        const extra=render({...population,status:'registry_mismatch',tableTeams:6,unexpectedTeamIds:[5,6]});
+        assert.ok(extra.includes(`${label}: 6/4.`));assert.ok(extra.includes(mismatch));
+        assert.ok(render({...population,status:'unavailable',registeredTeams:null}).includes(unknown));
+        for(const invalid of [undefined,{}, {...population,source:'unknown'}, {...population,tableTeams:'4'},
+            {...population,registeredTeams:0}, {...population,missingTeamIds:[1]},
+            {...population,status:'registry_mismatch',tableTeams:3,missingTeamIds:[1,1]}]) {
+            const html=render(invalid);
+            assert.ok(!html.includes(label));assert.ok(!html.includes(mismatch));assert.ok(!html.includes(unknown));
+        }
+    });
+}
+
 test('FUT-04 empty results differ from known zero scores and unresolved ties',()=>{
     const {run}=app();run('state.status={settings:{language:"pt-BR"}}');
     const empty=run('standingsCoverageMarkup({completedFixtures:0,eligibleCompletedFixtures:0,excludedCompletedFixtures:0,unresolvedTieTeams:0})');

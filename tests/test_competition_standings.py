@@ -109,7 +109,7 @@ class CompetitionStandingsApiTests(unittest.TestCase):
             team_brief=lambda team: {'teamId': team},
             competition_identity=lambda competition, **kwargs: {'competitionObjectId': competition}))
         self.api._enrich_fixtures = lambda rows, *args: rows
-        self.api._competition_format = lambda *args: {'type': self.kind, 'hasTable': self.kind != 'knockout', 'leaguePhaseGroups': [1] if self.kind == 'hybrid' else []}
+        self.api._competition_format = lambda *args: {'type': self.kind, 'hasTable': self.kind != 'knockout', 'leaguePhaseGroups': [1] if self.kind == 'hybrid' else [], 'participantLeagueId':13 if self.kind=='league' else None}
         self.kind = 'league'
         with self.db.transaction() as conn:
             conn.execute("INSERT INTO entities(career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id) VALUES(1,'competition','9000',30,30)")
@@ -151,6 +151,49 @@ class CompetitionStandingsApiTests(unittest.TestCase):
         cup = self.api._competition(30, 9000)
         self.assertEqual(cup['standings'], [])
         self.assertEqual(cup['standingsCoverage']['status'], 'not_applicable')
+
+    def test_missing_registered_clubs_block_page_and_current_position_without_writes(self):
+        self.observe(101,100,200,1,0)
+        with self.db.transaction() as conn:
+            conn.executemany("INSERT INTO team_league_states(snapshot_id,team_ea_id,league_ea_id,raw_json) VALUES(30,?,13,'{}')",
+                             [(team,) for team in (100,200,300,400)])
+        with self.db.connect() as conn:
+            before=list(conn.iterdump())
+        data=self.api._competition(30,9000)
+        self.assertEqual(data['standingsCoverage']['participants']['missingTeamIds'],[300,400])
+        self.assertTrue(all(row['position'] is None for row in data['standings']))
+        with self.db.connect() as conn:
+            self.assertIsNone(self.api._current_league_position(conn,30,100))
+            self.assertEqual(list(conn.iterdump()),before)
+
+    def test_confirmed_captured_population_keeps_current_position(self):
+        self.observe(101,100,200,1,0)
+        with self.db.transaction() as conn:
+            conn.executemany("INSERT INTO team_league_states(snapshot_id,team_ea_id,league_ea_id,raw_json) VALUES(30,?,13,'{}')",
+                             [(100,),(200,)])
+        data=self.api._competition(30,9000)
+        self.assertEqual(data['standingsCoverage']['participants']['status'],'matched_registry')
+        with self.db.connect() as conn:
+            self.assertEqual(self.api._current_league_position(conn,30,100)['position'],1)
+
+    def test_hybrid_population_is_not_assumed_to_be_the_domestic_league(self):
+        self.kind='hybrid'
+        self.observe(101,100,200,1,0)
+        data=self.api._competition(30,9000)
+        self.assertEqual(data['standingsCoverage']['participants']['reason'],'league_identity_unverified')
+        self.assertTrue(all(row['position'] is None for row in data['standings']))
+
+    def test_participant_inference_cannot_certify_its_own_league_identity(self):
+        with self.db.transaction() as conn:
+            conn.execute("INSERT OR REPLACE INTO reference_leagues(ea_league_id,league_name) VALUES(13,'Known League')")
+        self.api.state.media._participant_league_id=lambda *args:(13,1.0)
+        inferred=QueryApiMixin._competition_format(self.api,30,9000,'Renamed League',None,[])
+        self.assertEqual(inferred['staticCompetitionId'],13)
+        self.assertIsNone(inferred['participantLeagueId'])
+        exact=QueryApiMixin._competition_format(self.api,30,9000,'Known League',None,[])
+        self.assertEqual(exact['participantLeagueId'],13)
+        cup=QueryApiMixin._competition_format(self.api,30,9000,'Champions League',13,[])
+        self.assertIsNone(cup['participantLeagueId'])
 
 
 if __name__ == '__main__':

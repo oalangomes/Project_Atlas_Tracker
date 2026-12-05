@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
+from .competition_population import captured_league_population
 from .fixture_identity import observed_fixture_metadata
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
@@ -147,7 +148,8 @@ class QueryBaseMixin:
                     fixture for fixture in fixtures
                     if as_int(fixture.get("match_group_id")) in phase_groups
                 ]
-            table = aggregate_standings(table_fixtures)
+            population = captured_league_population(conn, snapshot_id, format_info.get('participantLeagueId'))
+            table = aggregate_standings(table_fixtures, participant_population=population)
             row = next((item for item in table if as_int(item.get("team_id")) == int(team_id)), None)
             if row:
                 if row['position'] is None:

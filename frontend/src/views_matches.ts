@@ -782,6 +782,10 @@ function standingsCoverageMarkup(coverage: any): string {
             ties: "Empate em pontos, saldo e gols: posição indisponível sem desempate confirmado. A ordem de exibição não define posição.",
             unplayed: "Clubes do calendário ainda sem resultados válidos",
             zeros: "Os zeros representam somente os resultados válidos disponíveis no corte.",
+            population: "Clubes na tabela/cadastro do corte",
+            populationScope: "As posições se referem a este conjunto registrado.",
+            populationMismatch: "A tabela e o cadastro deste corte têm participantes diferentes. As posições ficam indisponíveis; os totais válidos permanecem.",
+            populationUnknown: "Não foi possível conferir os participantes com o cadastro deste corte. As posições ficam indisponíveis; os totais válidos permanecem.",
         },
         "en-GB": {
             scope: "Reconstructed from results available at the selected cutoff.",
@@ -790,6 +794,10 @@ function standingsCoverageMarkup(coverage: any): string {
             ties: "Tied on points, goal difference and goals scored: position unavailable without a confirmed tie-break. Display order does not determine position.",
             unplayed: "Calendar clubs with no valid results yet",
             zeros: "Zero totals represent only valid results available at the selected cutoff.",
+            population: "Clubs in table/cutoff registry",
+            populationScope: "Positions refer to this registered set.",
+            populationMismatch: "The table and cutoff registry contain different participants. Positions are unavailable; valid totals remain.",
+            populationUnknown: "Participants could not be checked against the cutoff registry. Positions are unavailable; valid totals remain.",
         },
         "es-ES": {
             scope: "Reconstrucción a partir de los resultados disponibles en el corte.",
@@ -798,12 +806,33 @@ function standingsCoverageMarkup(coverage: any): string {
             ties: "Empate en puntos, diferencia de goles y goles a favor: posición no disponible sin desempate confirmado. El orden visual no determina la posición.",
             unplayed: "Clubes del calendario sin resultados válidos todavía",
             zeros: "Los ceros representan solo los resultados válidos disponibles en el corte.",
+            population: "Clubes en tabla/registro del corte",
+            populationScope: "Las posiciones se refieren a este conjunto registrado.",
+            populationMismatch: "La tabla y el registro del corte contienen participantes diferentes. Las posiciones no están disponibles; se mantienen los totales válidos.",
+            populationUnknown: "No se pudieron comprobar los participantes con el registro del corte. Las posiciones no están disponibles; se mantienen los totales válidos.",
         },
     };
     const labels = translations[atlasLanguage() as keyof typeof translations] || translations["pt-BR"];
     const notes = [labels.scope, completed ? `${labels.scores}: ${num(eligible)}/${num(completed)}.` : labels.empty];
     if (valid(coverage.teamsWithoutResults) && coverage.teamsWithoutResults > 0) {
         notes.push(`${labels.unplayed}: ${num(coverage.teamsWithoutResults)}. ${labels.zeros}`);
+    }
+    const population = coverage.participants;
+    if (population?.source === "captured_league_registry" && valid(population.tableTeams)) {
+        if (population.status === "unavailable" && population.registeredTeams == null) notes.push(labels.populationUnknown);
+        else if (valid(population.registeredTeams) && population.registeredTeams > 0) {
+            const ids = (values: any) => Array.isArray(values) && values.every((id: any) => Number.isSafeInteger(id) && id > 0) && new Set(values).size === values.length;
+            const missing = population.missingTeamIds, unexpected = population.unexpectedTeamIds;
+            if (ids(missing) && ids(unexpected) && !missing.some((id: number) => unexpected.includes(id))
+                && population.tableTeams - unexpected.length + missing.length === population.registeredTeams
+                && unexpected.length <= population.tableTeams && missing.length <= population.registeredTeams) {
+                if (population.status === "matched_registry" && !missing.length && !unexpected.length) {
+                    notes.push(`${labels.population}: ${num(population.tableTeams)}/${num(population.registeredTeams)}. ${labels.populationScope}`);
+                } else if (population.status === "registry_mismatch" && (missing.length || unexpected.length)) {
+                    notes.push(`${labels.population}: ${num(population.tableTeams)}/${num(population.registeredTeams)}. ${labels.populationMismatch}`);
+                }
+            }
+        }
     }
     if (excluded) notes.push(labels.partial);
     if (tied) notes.push(labels.ties);

@@ -5,6 +5,7 @@ import json
 from typing import Any
 
 from .team_strength import live_squad_strength
+from .competition_population import captured_league_population
 
 
 def _prior_league_table(conn: Any, career_id: int, snapshot_id: int, snapshot_date: str,
@@ -14,9 +15,10 @@ def _prior_league_table(conn: Any, career_id: int, snapshot_id: int, snapshot_da
         "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('fixtures','fixture_observations')")}
     if present != {"fixtures", "fixture_observations"}:
         return {}
-    team_ids = {int(row[0]) for row in conn.execute(
-        "SELECT ea_team_id FROM team_states WHERE snapshot_id=? AND league_ea_id=?",
-        (snapshot_id, league_id))}
+    population = captured_league_population(conn, snapshot_id, league_id)
+    if population['status'] != 'available':
+        return {}
+    team_ids = set(population['teamIds'])
     if len(team_ids) < 4:
         return {}
     rows = [dict(row) for row in conn.execute(
@@ -29,7 +31,7 @@ def _prior_league_table(conn: Any, career_id: int, snapshot_id: int, snapshot_da
     if any(row['home_team_ea_id'] not in team_ids or row['away_team_ea_id'] not in team_ids for row in rows):
         return {}
     from .server_utils import aggregate_standings
-    table = aggregate_standings(rows)
+    table = aggregate_standings(rows, participant_population=population)
     if any(row.get('position_status') == 'partial_results' for row in table):
         return {}
     if len(table) != len(team_ids) or not table:

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
+from .competition_population import captured_league_population
 from .server_utils import (
     reconstruct_standings,
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
@@ -65,6 +66,7 @@ class CompetitionQueryMixin:
                     (static_competition_id,),
                 ).fetchone())
 
+        independent_league = static_is_league
         # Last-resort league evidence for renamed/localized leagues: if most
         # fixture participants belong to one league, treat the competition as
         # that league rather than defaulting to knockout.
@@ -91,6 +93,8 @@ class CompetitionQueryMixin:
             static_is_league=static_is_league,
         )
         info["staticCompetitionId"] = resolved_static_id
+        # Participant inference cannot independently prove its own population.
+        info["participantLeagueId"] = resolved_static_id if independent_league and info['type'] == 'league' else None
         return info
 
     def _competitions(self, snapshot_id: int) -> dict[str, Any]:
@@ -193,7 +197,10 @@ class CompetitionQueryMixin:
                 fixture for fixture in fixtures
                 if as_int(fixture.get("match_group_id")) in phase_groups
             ]
-        standings = reconstruct_standings(table_fixtures if format_info.get("hasTable") else [])
+        with self.state.database.connect() as conn:
+            population = captured_league_population(conn, snapshot_id, format_info.get('participantLeagueId'))
+        standings = reconstruct_standings(table_fixtures if format_info.get("hasTable") else [],
+                                         participant_population=population if format_info.get('hasTable') else None)
         if not format_info.get('hasTable'):
             standings['coverage']['status'] = 'not_applicable'
         table = standings['rows']

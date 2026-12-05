@@ -292,7 +292,7 @@ def competition_format_info(
 
     return {"type": "knockout", "label": "Knockout competition", "source": "fixture_structure", "confidence": 0.82, "hasTable": False, "leaguePhaseGroups": []}
 
-def reconstruct_standings(fixtures: list[dict[str, Any]]) -> dict[str, Any]:
+def reconstruct_standings(fixtures: list[dict[str, Any]], *, participant_population: dict[str, Any] | None = None) -> dict[str, Any]:
     """Include pending participants; sum valid results within the observed calendar."""
     table: dict[int, dict[str, Any]] = {}
     excluded: Counter[str] = Counter()
@@ -372,14 +372,28 @@ def reconstruct_standings(fixtures: list[dict[str, Any]]) -> dict[str, Any]:
     )
     ties = Counter((row['points'], row['goal_difference'], row['goals_for']) for row in result)
     partial = bool(excluded)
+    participants = None
+    population_unknown = False
+    if participant_population is not None:
+        expected = set(participant_population['teamIds'])
+        observed = {row['team_id'] for row in result}
+        available = participant_population['status'] == 'available'
+        missing, unexpected = expected - observed, observed - expected
+        participants = {key: value for key, value in participant_population.items() if key not in ('teamIds', 'status')}
+        participants.update(status='matched_registry' if available and not missing and not unexpected
+                            else 'registry_mismatch' if available else 'unavailable',
+                            registeredTeams=len(expected) if available else None, tableTeams=len(observed),
+                            missingTeamIds=sorted(missing) if available else [],
+                            unexpectedTeamIds=sorted(unexpected) if available else [])
+        population_unknown = participants['status'] != 'matched_registry'
     for index, row in enumerate(result, start=1):
         tied = ties[(row['points'], row['goal_difference'], row['goals_for'])] > 1
         row['display_order'] = index
         row['tie_break_unresolved'] = tied
-        row['position_status'] = 'partial_results' if partial else 'unresolved_tie' if tied else 'reconstructed'
-        row['position'] = None if partial or tied else index
+        row['position_status'] = 'partial_results' if partial else 'participant_coverage' if population_unknown else 'unresolved_tie' if tied else 'reconstructed'
+        row['position'] = None if partial or tied or population_unknown else index
     excluded_count = sum(excluded.values())
-    return {'rows': result, 'coverage': {
+    coverage = {
         'source': 'reconstructed_fixture_results', 'scope': 'observed_fixtures',
         'status': 'partial' if partial else 'observed_results' if completed else 'empty',
         'fixtureCount': len(fixtures), 'completedFixtures': completed,
@@ -388,12 +402,15 @@ def reconstruct_standings(fixtures: list[dict[str, Any]]) -> dict[str, Any]:
         'teamsWithoutResults': sum(row['played'] == 0 for row in result),
         'rankedTeams': sum(row['position'] is not None for row in result),
         'unresolvedTieTeams': sum(row['tie_break_unresolved'] for row in result),
-    }}
+    }
+    if participants is not None:
+        coverage['participants'] = participants
+    return {'rows': result, 'coverage': coverage}
 
 
-def aggregate_standings(fixtures: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def aggregate_standings(fixtures: list[dict[str, Any]], *, participant_population: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Compatibility projection used by competition and prior-match consumers."""
-    return reconstruct_standings(fixtures)['rows']
+    return reconstruct_standings(fixtures, participant_population=participant_population)['rows']
 
 def youth_potential_range(potential: Any, variance: Any, swing_low: Any) -> tuple[int | None, int | None]:
     """Return the two visible youth-potential bounds exported by EA FC.

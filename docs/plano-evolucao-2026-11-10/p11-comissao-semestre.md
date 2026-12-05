@@ -278,3 +278,82 @@ FUT-04 segue **Homologar**: identificar a rodada/fase oficial continua dependend
 de fonte e calibração reais, assim como regulamentos de desempate, formatos
 híbridos, origem simulada e fechamento em outros formatos. O aviso e a origem
 agora preservam essa lacuna em vez de atribuir significado esportivo ao código.
+
+## FUT-04 — conferência da população registrada por corte · 04/12/2026
+
+A presença de todos os clubes que já jogaram não comprova cobertura dos
+participantes registrados. Foi reproduzido o caso com quatro clubes no cadastro
+e somente um jogo entre dois deles: a versão anterior publicava posições 1/2;
+a nova mantém os mesmos jogos/pontos, com posições desconhecidas e dois clubes
+ausentes explicitados. Não cria linhas com zeros para clubes sem fixture elegível.
+Clubes com pendência explícita continuam entrando conforme a entrega anterior.
+
+`captured_league_population` lê `team_states` e `team_league_states` somente no
+snapshot/liga selecionados. Havendo duas fontes com dados nesse corte, os
+conjuntos devem concordar; divergência não escolhe uma fonte preferida. Banco
+legado com uma única fonte disponível usa esse cadastro com a origem explícita.
+ID inválido, cadastro ausente, liga não identificada ou falta de vínculo deixam
+a conferência indisponível. Nada é buscado em outro corte/carreira/temporada.
+
+O formato acrescenta `participantLeagueId` somente para liga reconhecida por
+identidade/referência, nome exato ou ID estático validado. O reconhecimento
+heurístico pelo próprio conjunto de participantes conserva o formato existente,
+mas não pode certificar sua própria população. Formatos híbridos não recebem
+automaticamente o cadastro de uma liga doméstica como população da fase.
+
+Os três consumidores de reconstrução usam a mesma conferência: ficha da
+competição, posição atual calculada e tabela pré-jogo. O contrato aditivo
+`standingsCoverage.participants` contém origem, snapshot, liga, cadastros usados,
+motivo, quantidades e IDs faltantes/inesperados. Estados:
+
+- `matched_registry`: todas as linhas de participantes elegíveis da tabela
+  correspondem ao conjunto registrado no corte; posição ainda depende dos
+  placares válidos e dos critérios de empate já existentes.
+- `registry_mismatch`: há clube registrado sem linha elegível ou clube extra na
+  tabela; todas as posições calculadas ficam indisponíveis, com totais preservados.
+- `unavailable`: não há conferência utilizável; quantidade registrada é `null`,
+  sem inventar zero ou importar o universo de outra fonte/fase.
+
+`position_status=participant_coverage` identifica o bloqueio pelo conjunto;
+`partial_results` continua tendo precedência quando há resultado inválido.
+A projeção de baixo nível sem contexto continua limitada aos participantes
+observados; todos os consumidores de produção passam o contexto explicitamente.
+Posições registradas no FC26 não são alteradas e continuam disponíveis onde o
+fluxo existente permite a fonte observada. A tela explica tabela/cadastro e o
+motivo da indisponibilidade em PT/EN/ES, sem inferir cobertura para payload legado
+ou metadados inconsistentes. Catálogo/matriz incluem as duas dependências da
+reconstrução, conservando 483 definições e 14 consumidores.
+
+Evidências na candidata isolada:
+
+- **707 testes Windows**, **707 Linux com seis skips** e **132 frontend**
+  aprovados, com tipos/bundle e catálogo consistentes. Doze regressões backend
+  novas cobrem conjunto completo com pendentes, clubes ausentes/extras, fontes
+  divergentes, IDs inválidos, origem única legada, corte/ligas separados, estado
+  de jogo desconhecido, consumidores e identidade inferida/fase híbrida. Três
+  testes frontend novos cobrem os estados e metadados legados/inconsistentes
+  nos três idiomas.
+- A reprodução antes/depois confirma `[1,2] → [null,null]` para o cadastro de
+  quatro clubes com apenas duas linhas na tabela, preservando exatamente
+  `(clube, jogos, pontos) = (100,1,3), (200,1,0)`.
+- **15 respostas HTTP reais**: os campos anteriores completos permanecem iguais,
+  com novas informações apenas no formato e na cobertura da competição.
+  League One (827), cortes 7/120/127, tem **24/24** e duas fontes concordantes;
+  Vertu Trophy (749), corte 120, continua sem tabela nem população de liga.
+  Dashboard, listas e cinco detalhes mantêm integralmente os payloads anteriores.
+- **75 renderizações em VM** conferem os novos avisos; removido só o novo texto
+  de população, o HTML anterior completo é igual. As 10.410 conferências de
+  fixtures mantêm placares, pendências e sete disputas reais por pênaltis.
+- Origem somente leitura de 22.270.554.112 B, mtime, quatro vínculos de mídia,
+  preferências e hash integral dos 1.695 relatórios preservados. Servidores
+  temporários encerrados, sem geração/migração/reinício do Atlas ativo.
+  Evidências privadas em `artifacts/fut04-population-2026-12-04/`.
+
+O estado `matched_registry` comprova concordância com o **cadastro capturado**,
+não a extração de todos os clubes possíveis. Um clube ausente simultaneamente
+das duas fontes e do calendário continua indetectável por esse cruzamento.
+Cobertura global por fonte independente/calibrada, critérios oficiais de
+desempate, população/fases híbridas, outros formatos e homologação visual nativa
+após o Esc continuam abertos em FUT-04. Não se força o quantitativo de uma regra
+oficial sobre um save modificado nem se usa status `ok` do manifest como prova
+de completude.
