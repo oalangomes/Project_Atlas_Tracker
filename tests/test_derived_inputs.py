@@ -60,7 +60,10 @@ class DerivedInputTests(unittest.TestCase):
         before = self.fingerprint()
         with self.db.connect() as conn:
             legacy = _recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='atlas-derived-inputs-v1')
-            self.assertEqual(_recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='atlas-derived-inputs-v2'),before)
+            self.assertEqual(_recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='atlas-derived-inputs-v3'),before)
+            v2 = _recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='atlas-derived-inputs-v2')
+            self.assertEqual(v2['world']['sha256'],'f88baffb491c1a7f32ce56d5894dd2bcdea2cd3a8352dcd17244b6a324e8bddb')
+            self.assertEqual(v2['dynamics']['sha256'],'af5860a12d6b9e5ccc0e1f1b682b0dc02f147edfdb0927ce999b6d4198fa507b')
             with self.assertRaisesRegex(ValueError,'Unsupported archived input contract'):
                 _recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='unrecognized')
         # Captured by the committed c1e3381 v1 reader, independently of this adapter.
@@ -81,6 +84,14 @@ class DerivedInputTests(unittest.TestCase):
             conn.execute("UPDATE team_name_overrides SET note='another note',updated_at='later'")
         self.assertEqual(renamed, self.fingerprint(settings=SETTINGS | {'language': 'es-ES'}))
         self.assertNotEqual(self.hashes(renamed), self.hashes(self.fingerprint(settings=SETTINGS | {'hideWomensFootball': True})))
+
+    def test_league_name_policy_is_signed_by_world_and_inherited_by_dynamics(self):
+        before=self.fingerprint()
+        self.assertIn('league-name-policy',before['world']['components'])
+        with patch('atlas.derived_inputs.LEAGUE_NAME_POLICY_ID','another-policy'):
+            after=self.fingerprint()
+        self.assertNotEqual(before['world']['sha256'],after['world']['sha256'])
+        self.assertNotEqual(before['dynamics']['sha256'],after['dynamics']['sha256'])
 
     def test_current_player_sources_are_hashed_while_unconsumed_contracts_are_excluded(self):
         before = self.fingerprint()

@@ -9,6 +9,7 @@ from .derived_receipt_verification import verify_generation_receipt_scope
 from .derived_receipts import receipt_storage_available
 from .derived_state import dependent_dynamic_cuts, previous_dynamic_snapshot
 from .team_strength import SQUAD_RANK_POLICY_ID
+from .world_simulation import LEAGUE_NAME_POLICY_ID
 
 VERSION = 'atlas-derived-recovery-plan-v1'
 WORLD_TABLES = ('atlas_league_simulations', 'atlas_simulated_player_stats', 'atlas_world_simulation_runs')
@@ -92,7 +93,7 @@ def _plan(conn, career_id, snapshot_id, settings):
         'execution': 'preview_only', 'status': 'recovery_required' if dynamics else 'no_recovery_needed',
         'meaning': 'scoped_regeneration_impact_not_recovery_or_restore_validation',
         'models': {'world': WORLD_MODEL, 'dynamics': DYNAMIC_MODEL},
-        'inputVersion': INPUT_VERSION, 'squadRankPolicy': SQUAD_RANK_POLICY_ID,
+        'inputVersion': INPUT_VERSION, 'squadRankPolicy': SQUAD_RANK_POLICY_ID, 'leagueNamePolicy': LEAGUE_NAME_POLICY_ID,
         'settingsPayloadSha256': _value(settings)['sha256'], 'receiptStorageAvailable': available,
         'cutsWithoutObservedPlayers': [sid for sid in ids if not players.get(sid)],
         'prerequisites': cuts, 'generation': {'world': world, 'dynamics': dynamics},
@@ -124,7 +125,7 @@ def _counts(conn, table, snapshot_ids, *, kind=None):
 def derived_recovery_markdown(report):
     lines = ['# Prévia de recuperação dos derivados', '',
              f"Carreira {report['careerId']} · corte {report['snapshotId']} · `{report['status']}`", '',
-             f"Contrato de entradas: `{report['inputVersion']}`; desempate: `{report['squadRankPolicy']}`.", '',
+             f"Contrato de entradas: `{report['inputVersion']}`; desempate: `{report['squadRankPolicy']}`; nomes de liga: `{report['leagueNamePolicy']}`.", '',
              'Somente leitura. Esta prévia não aplica, não faz backup e não comprova restauração.', '',
              f"Comprovantes: `{report['generationReceipts']['status']}`; "
              f"{report['generationReceipts']['checkedNodes']} nós conferidos.", '',

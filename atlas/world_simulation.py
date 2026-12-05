@@ -7,7 +7,7 @@ import random
 import sqlite3
 from collections import defaultdict
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Iterable
 
 from .finance_core import utc_now
 from .competition_rules import league_rule_summary
@@ -18,6 +18,13 @@ from .derived_state import invalidate_player_dynamics
 from .team_strength import squad_rank_key
 
 MODEL_ID = "atlas-world-simulation-v6"
+LEAGUE_NAME_POLICY_ID = "captured-name-consensus-v1"
+
+
+def fallback_league_name(league_id: int, names: Iterable[Any]) -> str:
+    """Use a captured name only on consensus; ambiguous/missing labels stay generic."""
+    captured = {str(name) for name in names if name is not None and str(name).strip()}
+    return next(iter(captured)) if len(captured) == 1 else f"Liga {league_id}"
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -629,12 +636,6 @@ class WorldSimulationService:
                 league_id = as_int(team.get("league_ea_id"))
                 if league_id is not None and league_id not in hidden.get("leagues", set()):
                     league_teams[league_id].append(team_id)
-                    if league_id not in leagues:
-                        leagues[league_id] = {
-                            "ea_league_id": league_id,
-                            "league_name": team.get("league_name") or f"Liga {league_id}",
-                            "raw_json": "{}",
-                        }
             for player in players:
                 team_id = as_int(player.get("team_ea_id"))
                 if team_id is not None:
@@ -655,7 +656,8 @@ class WorldSimulationService:
                 if len(team_ids) < 2:
                     continue
                 league = leagues.get(league_id) or {}
-                league_name = str(league.get("league_name") or teams[team_ids[0]].get("league_name") or f"Liga {league_id}")
+                league_name = str(league.get("league_name") or fallback_league_name(
+                    league_id, (teams[team_id].get("league_name") for team_id in team_ids)))
                 deeper = self._matching_deeper_competition(league_id, league_name, competitions, team_ids)
                 if deeper:
                     continue

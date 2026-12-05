@@ -79,8 +79,8 @@ class RecoveryExecutionTests(unittest.TestCase):
         self.legacy()
         before = self.tables()
         current = self.preview()
-        self.assertEqual(current['inputVersion'],'atlas-derived-inputs-v2')
-        historical = {key:value for key,value in current.items() if key not in ('inputVersion','squadRankPolicy','planSha256')}
+        self.assertEqual(current['inputVersion'],'atlas-derived-inputs-v3')
+        historical = {key:value for key,value in current.items() if key not in ('inputVersion','squadRankPolicy','leagueNamePolicy','planSha256')}
         historical['planSha256'] = _value(historical)['sha256']
         with self.assertRaisesRegex(ValueError,'plan changed'):
             self.recover(historical)
@@ -107,6 +107,21 @@ class RecoveryExecutionTests(unittest.TestCase):
         after = self.tables()
         self.assertEqual(after.pop('derived_generation_receipts'), [])
         self.assertEqual(before, after)
+
+    def test_v2_archive_guard_remains_reversible_without_authorizing_a_v3_plan(self):
+        from atlas.derived_inputs import _value
+        self.legacy()
+        before=self.tables()
+        historical={key:value for key,value in self.preview().items() if key not in ('leagueNamePolicy','planSha256')}
+        historical['inputVersion']='atlas-derived-inputs-v2'
+        historical['planSha256']=_value(historical)['sha256']
+        with self.assertRaisesRegex(ValueError,'plan changed'):
+            self.recover(historical)
+        with patch('atlas.derived_recovery_execution.plan_derived_recovery',return_value=historical):
+            self.assertTrue(self.recover(historical)['applied'])
+        self.assertEqual(self.restore(apply=False)['status'],'restore_ready')
+        self.assertTrue(self.restore()['restored'])
+        self.assertEqual(self.tables(),before)
 
     def test_ready_cache_noop_has_no_archive_or_generation(self):
         before = self.tables()

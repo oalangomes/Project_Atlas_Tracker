@@ -17,9 +17,10 @@ from .player_dynamics import IDENTITY_VERSION, MODEL_ID as DYNAMIC_MODEL, NOISE_
 from .settings import SettingsService, VISIBILITY_CACHE_VERSION
 from .tracker_context import development_capabilities
 from .team_strength import SQUAD_RANK_POLICY_ID
-from .world_simulation import MODEL_ID as WORLD_MODEL
+from .world_simulation import MODEL_ID as WORLD_MODEL, LEAGUE_NAME_POLICY_ID
 
-VERSION = 'atlas-derived-inputs-v2'
+VERSION = 'atlas-derived-inputs-v3'
+PREVIOUS_VERSION = 'atlas-derived-inputs-v2'
 LEGACY_VERSION = 'atlas-derived-inputs-v1'
 SOURCE_TABLES = ('team_states', 'league_states', 'player_states', 'roster_states',
                  'competition_states', 'season_stat_states', 'team_league_states')
@@ -97,20 +98,22 @@ def derived_input_fingerprints(conn: sqlite3.Connection, snapshot_id: int, *, se
 
 def _recovery_input_fingerprints(conn, snapshot_id, *, settings, input_version):
     """Reproduce an archived guard, never certify or generate a legacy receipt."""
-    if input_version not in (VERSION, LEGACY_VERSION):
+    if input_version not in (VERSION, PREVIOUS_VERSION, LEGACY_VERSION):
         raise ValueError('Unsupported archived input contract')
     result = derived_input_fingerprints(conn, snapshot_id, settings=settings)
-    if input_version == LEGACY_VERSION:
-        # v2 only added the rank-policy component. Preserve v1 undo guards while
-        # normal verification still rejects v1 generation receipts.
+    if input_version != VERSION:
+        # Undo reproduces the archived contract; verification never certifies it.
         world = dict(result['world']['components'])
-        world.pop('squad-rank-policy')
+        world.pop('league-name-policy')
+        if input_version == LEGACY_VERSION:
+            world.pop('squad-rank-policy')
         result['world'] = _model(world)
         dynamics = dict(result['dynamics']['components'])
-        dynamics.pop('squad-rank-policy')
+        if input_version == LEGACY_VERSION:
+            dynamics.pop('squad-rank-policy')
         dynamics['world-inputs'] = _value({'sha256': result['world']['sha256']})
         result['dynamics'] = _model(dynamics)
-        result['version'] = LEGACY_VERSION
+        result['version'] = input_version
     return result
 
 
@@ -122,6 +125,7 @@ def _world_inputs(conn, snapshot_id, context, hidden):
     world['snapshot'] = _value(dict(cut))
     world['context'] = _value({'model': WORLD_MODEL, 'cacheVersion': context, 'hideWomensFootball': hidden})
     world['squad-rank-policy'] = _value(SQUAD_RANK_POLICY_ID)
+    world['league-name-policy'] = _value(LEAGUE_NAME_POLICY_ID)
     world['aliases'] = _rows(conn, 'SELECT ea_team_id,display_name FROM team_name_overrides '
                             'WHERE career_id=? ORDER BY ea_team_id', (cut['career_id'],))
     # The competition catalog and hidden-ID reader consume shared fixture IDs.

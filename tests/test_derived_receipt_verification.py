@@ -49,15 +49,16 @@ class ReceiptVerificationTests(unittest.TestCase):
         self.assertEqual(self.dump(), before)
 
     def test_old_input_contract_is_preserved_but_not_certified_or_regenerated(self):
-        with self.db.transaction() as conn:
-            conn.execute("UPDATE derived_generation_receipts SET input_version='atlas-derived-inputs-v1' WHERE snapshot_id=2 AND kind='dynamics'")
-        before = self.dump()
-        with patch('atlas.derived_inputs.derived_input_fingerprints',side_effect=AssertionError('no automatic input migration')):
-            report = self.verify()
-            self.service.ensure_snapshot(2)
-        self.assertEqual(report['dynamics']['status'],'incompatible')
-        self.assertEqual(report['dynamics']['reasons'],['unsupported_receipt_contract_or_model'])
-        self.assertEqual(self.dump(),before)
+        for version in ('atlas-derived-inputs-v1','atlas-derived-inputs-v2'):
+            with self.db.transaction() as conn:
+                conn.execute("UPDATE derived_generation_receipts SET input_version=? WHERE snapshot_id=2 AND kind='dynamics'",(version,))
+            before = self.dump()
+            with patch('atlas.derived_inputs.derived_input_fingerprints',side_effect=AssertionError('no automatic input migration')):
+                report = self.verify()
+                self.service.ensure_snapshot(2)
+            self.assertEqual(report['dynamics']['status'],'incompatible')
+            self.assertEqual(report['dynamics']['reasons'],['unsupported_receipt_contract_or_model'])
+            self.assertEqual(self.dump(),before)
 
     def test_missing_ancestor_receipt_blocks_verification_of_an_unchanged_child(self):
         with self.db.transaction() as conn:

@@ -3306,3 +3306,80 @@ skips**, incluindo as quatro regressões novas e os consumidores de Análise,
 relatórios, comparação, identidade e recuperação. Catálogo/matriz consistentes.
 As suítes foram iniciadas depois de encerrar o servidor da medição. Não houve
 mudança de frontend ou teste visual novo alegado para esse recorte.
+
+## PERF-04 — nome de liga determinístico e entradas v3 · 04/12/2026
+
+Uma nova reprodução de `reverse_unordered_selects` encontrou a mesma assinatura
+de entradas do mundo com duas saídas diferentes. Sem uma linha de liga, o
+gerador usava o nome da primeira equipe retornada pelo SQLite. Equipes da mesma
+liga com rótulos diferentes, ou uma primeira equipe sem rótulo, podiam mudar o
+nome da liga e das estatísticas simuladas pela ordem de leitura. O cenário
+controlado usa os mesmos dois clubes e 24 jogadores da regressão de ranks;
+nenhum dado real foi alterado para reproduzir o caso.
+
+A política `captured-name-consensus-v1` conserva a prioridade de `league_states`.
+No fallback, usa um nome capturado pelos clubes quando há um único valor não
+vazio distinto; ausências não anulam esse consenso. Se todos faltam ou há
+conflito, usa o rótulo genérico existente `Liga <ID>`. Nenhum clube é escolhido
+como autoridade do nome. O fallback considera somente os clubes que já passaram
+pelo filtro de visibilidade da geração e não consulta nova referência externa.
+O nome também participa da seleção de competição; essa política pode mudar o
+fallback por nome em cadastros ambíguos. Identificação explícita e campos
+capturados continuam com sua prioridade, e a nova decisão é assinada antes de
+registrar a saída gerada.
+
+Essa decisão faz parte das entradas assinadas. O contrato passa de
+`atlas-derived-inputs-v2` para **`atlas-derived-inputs-v3`**, com o componente
+`league-name-policy` do mundo; a dinâmica herda sua assinatura em `world-inputs`.
+Modelos, fórmulas, sementes e política de rank permanecem v6/v13 e
+`overall-name-ea-id-v1`. Planos novos incluem `leagueNamePolicy` no conteúdo
+revisável, SHA e Markdown. Não houve mudança de schema, recarimbo, invalidação
+global ou geração automática de todo o acervo.
+
+Comprovantes v1/v2 continuam armazenados e ficam incompatíveis na verificação
+atual, mesmo se as saídas parecerem iguais. Cache pronto mantém o comportamento
+de leitura existente, sem hashing/migração ao navegar. Recuperação explícita
+reavalia o plano atual antes do writer; o SHA antigo não autoriza nova recuperação.
+A rotina privada de reversão reproduz os componentes históricos v1/v2, removendo
+somente as políticas que ainda não existiam e recalculando a dependência do
+mundo. Contrato desconhecido é recusado. Isso preserva a guarda dos arquivos
+antigos sem certificar suas gerações como v3.
+
+Validação na candidata isolada:
+
+- **722 testes Windows**, **722 Linux com seis skips** e catálogo/matriz
+  consistentes. Quatro novas regressões cobrem consenso/ambiguidade/ausência,
+  geradores completos com leitura invertida (incluindo nome explícito e cadastro
+  vazio), política assinada/herdada e plano/arquivo v2. O teste de incompatibilidade
+  agora cobre v1 e v2 sem migração automática. A versão original da reprodução
+  produziu hashes de saída diferentes para a mesma entrada; após a correção,
+  mundo e dinâmica inteiros coincidem nas duas ordens.
+- Hashes v1 e v2 congelados antes da alteração continuam iguais no adaptador de
+  undo, sem serem produzidos pelo próprio adaptador como resultado esperado.
+  Arquivos reais do protocolo, produzidos pelo código **c1e3381/v1** e
+  **95dfda4/v2** em fixtures controladas, foram restaurados pelo leitor v3 com
+  igualdade de todas as linhas, integridade e FKs. Alteração posterior de alias
+  foi recusada nos dois arquivos antes de restaurar.
+- Auditoria somente leitura dos cortes reais 7/120/127 encontrou **138 grupos
+  capturados de liga**, sem grupo com dois ou mais clubes que precisasse desse
+  fallback. O inventário é anterior ao filtro de elegibilidade do gerador;
+  não se apresenta o defeito sintético como divergência encontrada no save real.
+  Tamanho/mtime da origem de 22.270.554.112 B e hash dos 1.695 relatórios
+  permaneceram iguais.
+- Uma cópia apenas do prefixo isolado 1–4, preservando sua origem v2, foi
+  recuperada com os geradores/guardas existentes: **oito comprovantes v3/nós
+  verificados** e todas as saídas normalizadas do mundo/dinâmica iguais às
+  anteriores, incluindo 85.376 dinâmicas. Os dados desse prefixo não exercitavam
+  o fallback conflitante. Integridade/FKs aprovadas; o arquivo de undo foi
+  produzido sem alterar o prefixo v2 original. Plano pronto passou como no-op
+  sem chamar geração nem criar outro arquivo. A cópia não é um clone do acervo
+  de 22 GB nem autorização para regenerá-lo.
+
+As políticas e o contrato v3 passam a ser a referência dos novos ensaios. O
+prefixo v2 histórico permanece preservado. Isso não encerra a auditoria de
+outras dependências/ordens/fallbacks, custo de hashing, população/fases reais ou
+recuperação em escala. IA-03, OPS-02 e a homologação visual mantêm seus gates.
+Evidências privadas em `artifacts/perf04-league-name-order-2026-12-04/`: reprodução
+anterior, hashes v2 congelados, planos/arquivos v1/v2 e verificações, inventário
+de nomes, testes e candidata isolada. Nenhum provedor, jogo ou navegador foi
+acionado por esse recorte.
