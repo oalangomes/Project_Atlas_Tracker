@@ -15,6 +15,7 @@ from .media_utils import competition_name_key, season_start_from_date
 from .positions import broad_position_group, is_wide_position
 from .server_utils import age_on_date, as_int, parse_raw
 from .derived_state import invalidate_player_dynamics
+from .team_strength import squad_rank_key
 
 MODEL_ID = "atlas-world-simulation-v6"
 
@@ -640,7 +641,7 @@ class WorldSimulationService:
                     squads[team_id].append(player)
             ranks: dict[int, tuple[int, int]] = {}
             for squad in squads.values():
-                ordered = sorted(squad, key=lambda item: (-(as_int(item.get("overall")) or 0), str(item.get("display_name") or "")))
+                ordered = sorted(squad, key=squad_rank_key)
                 for index, player in enumerate(ordered, 1):
                     ranks[int(player["ea_player_id"])] = (index, len(ordered))
 

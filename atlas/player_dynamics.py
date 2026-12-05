@@ -13,7 +13,7 @@ from .tracker_context import development_capabilities
 from .match_stats import linked_match_exports, reconstruct_match_stats
 from .media_utils import season_start_from_date
 from .server_utils import age_on_date, as_int, parse_raw
-from .team_strength import live_squad_strength
+from .team_strength import live_squad_strength, squad_rank_key
 from .world_simulation import WorldSimulationService
 from .player_identity import compatible_player_record, player_identities
 from .derived_state import previous_dynamic_snapshot
@@ -757,7 +757,7 @@ class PlayerDynamicsService:
                     squads[int(player["team_ea_id"])].append(player)
             ranks: dict[int, tuple[int, int]] = {}
             for squad in squads.values():
-                ordered = sorted(squad, key=lambda item: (-(as_int(item.get("overall")) or 0), str(item.get("display_name") or "")))
+                ordered = sorted(squad, key=squad_rank_key)
                 for index, item in enumerate(ordered, 1):
                     ranks[int(item["ea_player_id"])] = (index, len(ordered))
 

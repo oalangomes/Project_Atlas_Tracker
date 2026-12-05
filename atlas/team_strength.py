@@ -4,6 +4,15 @@ import sqlite3
 from typing import Any
 
 from .positions import broad_position_group
+from .server_utils import as_int
+
+
+SQUAD_RANK_POLICY_ID = "overall-name-ea-id-v1"
+
+
+def squad_rank_key(player: dict[str, Any]) -> tuple[int, str, int]:
+    """Keep rating/name priorities, resolving exact ties independently of SQLite order."""
+    return (-(as_int(player.get("overall")) or 0), str(player.get("display_name") or ""), int(player["ea_player_id"]))
 
 
 def live_squad_players(

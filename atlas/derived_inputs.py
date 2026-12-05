@@ -16,9 +16,11 @@ from .match_stats import MODEL_ID as DELTA_MODEL, _season_snapshots, linked_matc
 from .player_dynamics import IDENTITY_VERSION, MODEL_ID as DYNAMIC_MODEL, NOISE_SEED_ID, PlayerDynamicsService
 from .settings import SettingsService, VISIBILITY_CACHE_VERSION
 from .tracker_context import development_capabilities
+from .team_strength import SQUAD_RANK_POLICY_ID
 from .world_simulation import MODEL_ID as WORLD_MODEL
 
-VERSION = 'atlas-derived-inputs-v1'
+VERSION = 'atlas-derived-inputs-v2'
+LEGACY_VERSION = 'atlas-derived-inputs-v1'
 SOURCE_TABLES = ('team_states', 'league_states', 'player_states', 'roster_states',
                  'competition_states', 'season_stat_states', 'team_league_states')
 TABLES = (*SOURCE_TABLES, 'fixture_observations', 'player_match_performances',
@@ -93,6 +95,25 @@ def derived_input_fingerprints(conn: sqlite3.Connection, snapshot_id: int, *, se
         conn.row_factory = factory
 
 
+def _recovery_input_fingerprints(conn, snapshot_id, *, settings, input_version):
+    """Reproduce an archived guard, never certify or generate a legacy receipt."""
+    if input_version not in (VERSION, LEGACY_VERSION):
+        raise ValueError('Unsupported archived input contract')
+    result = derived_input_fingerprints(conn, snapshot_id, settings=settings)
+    if input_version == LEGACY_VERSION:
+        # v2 only added the rank-policy component. Preserve v1 undo guards while
+        # normal verification still rejects v1 generation receipts.
+        world = dict(result['world']['components'])
+        world.pop('squad-rank-policy')
+        result['world'] = _model(world)
+        dynamics = dict(result['dynamics']['components'])
+        dynamics.pop('squad-rank-policy')
+        dynamics['world-inputs'] = _value({'sha256': result['world']['sha256']})
+        result['dynamics'] = _model(dynamics)
+        result['version'] = LEGACY_VERSION
+    return result
+
+
 def _world_inputs(conn, snapshot_id, context, hidden):
     cut = conn.execute('SELECT * FROM snapshots WHERE id=?', (snapshot_id,)).fetchone()
     if cut is None or snapshot_id <= 0:
@@ -100,6 +121,7 @@ def _world_inputs(conn, snapshot_id, context, hidden):
     world = {table: _table(conn, table, [snapshot_id]) for table in SOURCE_TABLES}
     world['snapshot'] = _value(dict(cut))
     world['context'] = _value({'model': WORLD_MODEL, 'cacheVersion': context, 'hideWomensFootball': hidden})
+    world['squad-rank-policy'] = _value(SQUAD_RANK_POLICY_ID)
     world['aliases'] = _rows(conn, 'SELECT ea_team_id,display_name FROM team_name_overrides '
                             'WHERE career_id=? ORDER BY ea_team_id', (cut['career_id'],))
     # The competition catalog and hidden-ID reader consume shared fixture IDs.
@@ -135,6 +157,7 @@ def _fingerprints(conn, snapshot_id, settings):
     previous_id = previous['id'] if previous else None
     dynamics = {table: world[table] for table in ('player_states', 'roster_states', 'team_states', 'team_league_states', 'season_stat_states')}
     dynamics['snapshot'] = world['snapshot']
+    dynamics['squad-rank-policy'] = world['squad-rank-policy']
     dynamics['model'] = _value({'model': DYNAMIC_MODEL, 'noiseSeed': NOISE_SEED_ID,
                                'identity': IDENTITY_VERSION, 'delta': DELTA_MODEL,
                                'capabilities': development_capabilities(conn, cut['career_id']),

@@ -55,6 +55,21 @@ class DerivedInputTests(unittest.TestCase):
         self.assertIn('Não comprovam as entradas usadas na geração', derived_state_markdown(report))
         self.assertNotIn('First', json.dumps(one))  # Player names/raw attributes are never emitted.
 
+    def test_archived_v1_guard_matches_pre_change_hashes_without_certifying_a_receipt(self):
+        from atlas.derived_inputs import _recovery_input_fingerprints
+        before = self.fingerprint()
+        with self.db.connect() as conn:
+            legacy = _recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='atlas-derived-inputs-v1')
+            self.assertEqual(_recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='atlas-derived-inputs-v2'),before)
+            with self.assertRaisesRegex(ValueError,'Unsupported archived input contract'):
+                _recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='unrecognized')
+        # Captured by the committed c1e3381 v1 reader, independently of this adapter.
+        self.assertEqual(legacy['world']['sha256'],'dfc17e28e33161416c69a36b4971c96a27c4a3189f7090fe01bc8afd83746148')
+        self.assertEqual(legacy['dynamics']['sha256'],'fb035591a4046426964c63691d85b757d005b492174ffd7507f3a957610fb62a')
+        self.assertEqual(legacy['version'],'atlas-derived-inputs-v1')
+        self.assertEqual(legacy['generationReceipt'],'not_available')
+        self.assertEqual(self.fingerprint(),before)
+
     def test_alias_and_visibility_inputs_change_but_notes_and_language_do_not(self):
         before = self.fingerprint()
         with self.db.transaction() as conn:

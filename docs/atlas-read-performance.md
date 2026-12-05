@@ -2053,6 +2053,8 @@ de saídas versus banco/journals/configuração continuam aplicáveis.
 
 ### Contrato e mapa de entradas
 
+**Atualização:** o contrato vigente é `atlas-derived-inputs-v2`; ver [desempate estável e reversão v1](#perf-04--desempate-estável-e-contrato-de-entradas-v2--04122026). O registro a seguir descreve a entrega inicial v1.
+
 O JSON acrescenta `inputFingerprints`, contrato `atlas-derived-inputs-v1`, com
 SHA-256 total de mundo/dinâmica e hashes por componente, contagens, colunas,
 predecessor e IDs dos exports selecionados. O Markdown apresenta os hashes e
@@ -3120,3 +3122,107 @@ fingerprints preservados e fallback para índice inadequado/parcial. As
 regressões anteriores agora conferem também a leitura coberta, o fallback,
 IDs grandes e refresh do índice após nova importação. Matriz de indicadores
 consistente com o catálogo. O frontend não foi alterado neste recorte.
+
+
+## PERF-04 — desempate estável e contrato de entradas v2 — 04/12/2026
+
+A conferência das fontes encontrou uma dependência implícita de execução: os
+modelos classificavam o elenco por overall e nome, deixando empates exatos na
+ordem recebida do SQLite. A assinatura ordenava as fontes por chave primária,
+portanto não distinguia duas execuções com dados iguais e rankings diferentes.
+A reprodução anterior à correção, com `reverse_unordered_selects`, gerou a
+mesma assinatura de entradas e duas assinaturas de saídas diferentes; os dois
+jogadores trocaram `squadRank`. Isso é uma falha de reprodutibilidade, sem
+necessidade de atribuí-la à fórmula ou a um dado novo do jogo.
+
+A inspeção somente leitura do acervo encontrou um grupo empatado no corte 7,
+com posições 9/10, e nenhum nos cortes 120/127. O grupo real não atravessa as
+faixas 11/16/22 de uso esperado; não se afirma que tenha alterado minutagem ou
+OVR esportivo. A regressão controlada com dois clubes/24 jogadores inclui
+empates que atravessam faixas e exercita os produtores completos do mundo e
+da dinâmica, mantendo entradas/saídas iguais nas duas direções de leitura.
+
+### Decisão e contrato
+
+[team_strength.py](../atlas/team_strength.py) fornece `squad_rank_key` aos dois
+produtores: overall decrescente, nome na ordem já usada e **EA ID inteiro como
+último desempate**. Só o empate exato muda de regra; não se alteram prioridades
+de rating/nome, fórmulas, limites, modelos v13/v6 ou sementes existentes. A
+política recebe `overall-name-ea-id-v1` e entra como componente
+`squad-rank-policy` nas duas assinaturas.
+
+O contrato de entradas passa a **`atlas-derived-inputs-v2`**. Modelos e sementes
+continuam representando as fórmulas/trajetórias existentes; o contrato de
+entradas identifica a nova garantia de desempate. Comprovante v1 continua
+armazenado e é identificado como **incompatible** pelo auditor, sem certificar
+retroativamente a execução antiga. Isso não significa que seus valores estejam
+errados. Cache pronto v13/v6 continua compatível para leitura; não há invalidação,
+retrocarimbo ou regeneração automática na navegação.
+
+Novos planos de recuperação incluem `inputVersion` e `squadRankPolicy` no JSON,
+Markdown e SHA de revisão, mesmo quando faltam comprovantes. Assim, o hash de
+um plano anterior não autoriza a geração com a regra nova. A recuperação segue
+explícita, offline, com backup/revisão de escopo e o gate de capacidade existente.
+Não se altera a versão do envelope de arquivo apenas por acrescentar esses
+campos ao plano.
+
+### Reversão de arquivos anteriores
+
+Rejeitar comprovantes v1 para certificação não pode inutilizar arquivos de undo.
+`_recovery_input_fingerprints` reproduz **somente para a guarda da reversão** a
+assinatura v1: remove o componente novo e recompõe o vínculo world→dynamics
+com o hash anterior. Planos antigos, sem `inputVersion`, usam esse contrato;
+planos novos usam v2. Versão desconhecida é recusada. Essa leitura não gera
+comprovantes v1 nem altera a política do verificador normal.
+
+A projeção histórica foi comparada com hashes capturados pelo código c1e3381,
+em fixture independente. Além das regressões, o código c1e3381 produziu um
+arquivo de reversão real em seed controlado; a candidata final leu esse arquivo,
+recusou a restauração diante de um alias posterior e, após retirar somente essa
+alteração do seed, restaurou **todas as linhas anteriores**. A sequência global
+SQLite conserva o contrato monotônico já existente. Não foi necessário editar
+arquivo, manifesto ou comprovante para fazê-lo passar.
+
+### Validação com o prefixo real
+
+Reutilizou-se o prefixo anterior de 678.625.280 B como origem somente leitura;
+uma cópia isolada, via backup SQLite, foi a bancada. Não houve outro clone
+completo do acervo de 22 GB.
+
+- Os oito comprovantes v1 foram classificados como incompatíveis, sem writes.
+- O executor de recuperação existente foi aplicado aos cortes 1–4 nessa bancada,
+  com plano explícito, capacidade, arquivo de reversão e guardas. Não se criou
+  outro executor ou lote sobre os 126 cortes do acervo completo.
+- **Oito comprovantes v2 verificados**. Todas as saídas normalizadas de mundo e
+  dinâmica nos quatro cortes são iguais às anteriores, incluindo os 85.376
+  estados dinâmicos. Os comprovantes e suas referências são novos, não cópias
+  retroativas das evidências antigas.
+- A candidata final reconferiu os oito nós; seu plano inclui contrato/política
+  e resulta em `no_recovery_needed`. A aplicação desse no-op não chama os
+  geradores nem cria arquivo.
+- Integridade/FK e tamanho/mtime da origem do prefixo preservados. Banco ativo,
+  cópia lacrada completa, preferências globais e cache de Comissão não foram
+  usados como bancada nem regenerados.
+
+Evidências locais: `artifacts/perf04-input-order-2026-12-04/` conserva a reprodução,
+a inspeção dos empates e a geração do prefixo; `artifacts/perf04-rank-policy-2026-12-04/`
+contém a candidata final e a conferência de compatibilidade. A geração do prefixo
+ocorreu na candidata inicial; os produtores e o contrato de entradas são iguais
+na final, que acrescenta metadados ao plano e preservação da guarda v1. O arquivo
+desse ensaio inicial permanece ligado à sua candidata de origem; o suporte ao
+protocolo publicado v1 foi conferido separadamente com o arquivo de c1e3381.
+
+Esse recorte não encerra toda a auditoria de ordem/entradas/fallbacks, calibração
+dos modelos ou recuperação/restauração em escala de OPS-02. O custo de uma
+conferência completa continua fora da navegação normal. A próxima bancada para
+comprovantes atuais é o prefixo v2 isolado, preservando a origem v1 histórica.
+
+
+Na candidata final, **692 testes Windows aprovados; Linux: 686 aprovados e seis
+skips**, incluindo consumidores de geração, auditoria, arquivo, plano, aplicação
+e undo. Cinco regressões novas cobrem prioridade/tie inteiro, os dois produtores
+sob leituras invertidas, comprovante v1 sem migração automática, hash histórico
+independente e rejeição de plano velho/reversão com guarda v1. Matriz de
+indicadores consistente. Os vetores congelados de sementes da simulação
+continuam aprovados; não há teste de frontend ou homologação visual alegado
+por este recorte de backend.

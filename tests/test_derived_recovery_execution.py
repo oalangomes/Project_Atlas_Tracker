@@ -74,6 +74,31 @@ class RecoveryExecutionTests(unittest.TestCase):
         self.assertEqual(self.tables(), before)
         self.assertIsNone(self.adapter.active)
 
+    def test_legacy_plan_guard_can_undo_but_its_review_hash_cannot_authorize_new_recovery(self):
+        from atlas.derived_inputs import _value
+        self.legacy()
+        before = self.tables()
+        current = self.preview()
+        self.assertEqual(current['inputVersion'],'atlas-derived-inputs-v2')
+        historical = {key:value for key,value in current.items() if key not in ('inputVersion','squadRankPolicy','planSha256')}
+        historical['planSha256'] = _value(historical)['sha256']
+        with self.assertRaisesRegex(ValueError,'plan changed'):
+            self.recover(historical)
+        self.assertFalse(self.archive.exists())
+        # Simulate the old plan shape when capturing its guard. Both recovery
+        # and restore still execute the actual guarded writer and archive paths.
+        with patch('atlas.derived_recovery_execution.plan_derived_recovery',return_value=historical):
+            self.assertTrue(self.recover(historical)['applied'])
+        self.assertEqual(self.restore(apply=False)['status'],'restore_ready')
+        with self.db.transaction() as conn:
+            conn.execute("INSERT INTO team_name_overrides(career_id,ea_team_id,display_name,created_at,updated_at) VALUES(1,100,'Changed','now','now')")
+        with self.assertRaisesRegex(ValueError,'sources or dependencies changed'):
+            self.restore(apply=False)
+        with self.db.transaction() as conn:
+            conn.execute('DELETE FROM team_name_overrides WHERE career_id=1 AND ea_team_id=100')
+        self.assertTrue(self.restore()['restored'])
+        self.assertEqual(self.tables(),before)
+
     def test_missing_receipt_schema_is_additive_and_retained_empty_after_undo(self):
         self.legacy(missing_table=True)
         before = self.tables()

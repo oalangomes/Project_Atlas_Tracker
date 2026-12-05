@@ -6,7 +6,7 @@ from pathlib import Path
 import shutil
 import sqlite3
 
-from .derived_inputs import _rows, _value, derived_input_fingerprints
+from .derived_inputs import _rows, _value, _recovery_input_fingerprints, LEGACY_VERSION as LEGACY_INPUT_VERSION
 from .derived_recovery import VERSION as PLAN_VERSION, plan_derived_recovery
 from .derived_recovery_archive import (TABLES, create_archive, open_archive, update_archive,
                                        table_schema, scoped_state, predicate, select_rows, quoted)
@@ -82,7 +82,8 @@ def _input_state(conn, plan, snapshot_ids, settings):
               'snapshots': _rows(conn, 'SELECT * FROM snapshots WHERE career_id=? ORDER BY id', (plan['careerId'],)),
               'cuts': {}}
     for sid in snapshot_ids:
-        fingerprint = derived_input_fingerprints(conn, sid, settings=settings)
+        fingerprint = _recovery_input_fingerprints(conn, sid, settings=settings,
+                                                  input_version=plan.get('inputVersion', LEGACY_INPUT_VERSION))
         result['cuts'][str(sid)] = {kind: fingerprint[kind]['sha256'] for kind in ('world', 'dynamics')}
     return result
 
