@@ -20,9 +20,9 @@ async function renderMatchList(mode: any, isCurrent: () => boolean) {
         <td data-sort="${esc(m.date || "")}">${dateText(m.date)} <span class="muted">${esc(timeText(m.time))}</span></td>
         <td><span class="inline-identity">${identityLogo(m.competitionIdentity, m.competition_name, "inline-logo")}${competitionLink(m.competition_object_id, m.competition_name)}</span></td>
         <td><span class="inline-identity">${identityLogo(m.homeIdentity, m.home_team_name, "table-club-logo")}${clubLink(m.home_team_ea_id, m.home_team_name)}</span></td>
-        <td class="center"><b>${m.is_completed ? `${num(m.home_score)} : ${num(m.away_score)}` : "–"}</b></td>
+        <td class="center"><b>${fixtureScoreText(m)}</b></td>
         <td><span class="inline-identity">${identityLogo(m.awayIdentity, m.away_team_name, "table-club-logo")}${clubLink(m.away_team_ea_id, m.away_team_name)}</span></td>
-        <td class="center">${m.is_completed ? resultPill(m.managed_team_result) : statusBadge(matchHistoryLabels().scheduled)}${m.detailedStatsAvailable ? `<small class="table-subline">${statusBadge("FC26 Detail","good")}</small>` : ""}</td>
+        <td class="center">${fixtureResult(m).completed ? resultPill(m.managed_team_result) : statusBadge(fixtureResult(m).pending ? matchHistoryLabels().scheduled : matchHistoryLabels().unavailable)}${m.detailedStatsAvailable ? `<small class="table-subline">${statusBadge("FC26 Detail","good")}</small>` : ""}</td>
         <td>${matchLink(m.fixture_id, tr("openFixture"))}</td>
       </tr>`))}</section></div>`;
     $("#matchCompetition", content).onchange = (e: any) => { state.matchCompetition = e.target.value; void render(false); };
@@ -486,13 +486,17 @@ async function renderMatch(isCurrent: () => boolean) {
     const snapshotId = observation ? Number(observation.id) : state.snapshotId;
     const d = await api(`/api/snapshots/${snapshotId}/matches/${Number(routeData.id)}`), m = d.match;
     if (!isCurrent()) return;
-    if (!m.is_completed) {
+    if (!fixtureResult(m).completed && !fixtureResult(m).pending) {
+        content.innerHTML = `<div class="content-inner">${pageHead(`${m.home_team_name || "–"} × ${m.away_team_name || "–"}`, dateText(m.date))}${emptyState(tr("fixtureStatus"), matchHistoryLabels().unavailable, `<button class="button" data-route="match-center">${matchHistoryLabels().center}</button>`)}</div>`;
+        return;
+    }
+    if (!fixtureResult(m).completed) {
         content.innerHTML = renderMatchPreview(d, Number(snapshotId));
         return;
     }
     const detailed=d.detailedStats||{}, hasDetailed=!!detailed.available;
     const stadiumSection = matchStadiumMarkup(d);
-    const hero = `<section class="card fixture-hero" id="p0-match-result"><div class="fixture-meta"><span class="inline-identity">${identityLogo(d.competitionIdentity,m.competition_name,"inline-logo")}${competitionLink(m.competition_object_id,m.competition_name)}</span> · ${m.is_completed?"COMPLETED":matchHistoryLabels().scheduled}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(d.homeIdentity,m.home_team_name,"fixture-club-logo")}<h2>${clubLink(m.home_team_ea_id,m.home_team_name)}</h2></div><div class="fixture-score">${m.is_completed?`${num(m.home_score)} : ${num(m.away_score)}`:"VS"}<small>${m.home_penalties!=null||m.away_penalties!=null?`Penalty shoot-out ${num(m.home_penalties)}:${num(m.away_penalties)}`:esc(m.managed_team_result||"")}</small></div><div class="fixture-club">${identityLogo(d.awayIdentity,m.away_team_name,"fixture-club-logo")}<h2>${clubLink(m.away_team_ea_id,m.away_team_name)}</h2></div></div></section>`;
+    const hero = `<section class="card fixture-hero" id="p0-match-result"><div class="fixture-meta"><span class="inline-identity">${identityLogo(d.competitionIdentity,m.competition_name,"inline-logo")}${competitionLink(m.competition_object_id,m.competition_name)}</span> · ${fixtureResult(m).completed?"COMPLETED":matchHistoryLabels().scheduled}</div><div class="fixture-scoreboard"><div class="fixture-club">${identityLogo(d.homeIdentity,m.home_team_name,"fixture-club-logo")}<h2>${clubLink(m.home_team_ea_id,m.home_team_name)}</h2></div><div class="fixture-score">${fixtureScoreText(m, " : ", "VS")}<small>${m.home_penalties!=null||m.away_penalties!=null?`Penalty shoot-out ${num(fixtureScoreValue(m.home_penalties))}:${num(fixtureScoreValue(m.away_penalties))}`:esc(m.managed_team_result||"")}</small></div><div class="fixture-club">${identityLogo(d.awayIdentity,m.away_team_name,"fixture-club-logo")}<h2>${clubLink(m.away_team_ea_id,m.away_team_name)}</h2></div></div></section>`;
     const teamById=new Map<number,any>((detailed.teams||[]).map((t:any)=>[Number(t.teamEaId),t] as [number,any]));
     const savedTeamStats = d.saveShootingDefendingFallback;
     const homeStats=teamById.get(Number(m.home_team_ea_id))?.stats||savedTeamStats?.home||{};
@@ -682,20 +686,23 @@ function competitionFixtureTable(fixtures: any) {
     return table(
       [{ label: "Date" }, { label: "Home" }, { label: "Result", cls: "center" }, { label: "Away" }, { label: "Status" }, { label: "", sortable: false }],
       fixtures.map((m: any) => {
+        const result = fixtureResult(m);
         const advanced = Number(m.advanced_team_id);
-        const homeAdvanced = Number.isFinite(advanced) && advanced === Number(m.home_team_ea_id);
-        const awayAdvanced = Number.isFinite(advanced) && advanced === Number(m.away_team_ea_id);
-        const homeWon = m.is_completed && Number(m.home_score) > Number(m.away_score);
-        const awayWon = m.is_completed && Number(m.away_score) > Number(m.home_score);
+        const homeAdvanced = result.completed && advanced > 0 && advanced === Number(m.home_team_ea_id);
+        const awayAdvanced = result.completed && advanced > 0 && advanced === Number(m.away_team_ea_id);
+        const homeWon = result.validScore && result.home! > result.away!;
+        const awayWon = result.validScore && result.away! > result.home!;
         const decision = m.decision_label || "Advanced";
-        const scoreExtra = m.aggregate_score ? `<small class="aggregate-note">Aggregate ${esc(m.aggregate_score)}</small>` : (m.penalty_home_score != null || m.penalty_away_score != null ? `<small class="aggregate-note">${num(m.penalty_home_score)}:${num(m.penalty_away_score)} pens</small>` : "");
+        const homePenalties = fixtureScoreValue(m.home_penalties ?? m.penalty_home_score);
+        const awayPenalties = fixtureScoreValue(m.away_penalties ?? m.penalty_away_score);
+        const scoreExtra = !result.completed ? "" : m.aggregate_score ? `<small class="aggregate-note">Aggregate ${esc(m.aggregate_score)}</small>` : (homePenalties != null || awayPenalties != null ? `<small class="aggregate-note">${num(homePenalties)}:${num(awayPenalties)} pens</small>` : "");
         const teamCell = (side: any, isAdvanced: any, isWinner: any) => {
           const identity = side === "home" ? m.homeIdentity : m.awayIdentity;
           const id = side === "home" ? m.home_team_ea_id : m.away_team_ea_id;
           const name = side === "home" ? m.home_team_name : m.away_team_name;
           return `<span class="inline-identity knockout-team ${isAdvanced ? "knockout-advanced" : isWinner ? "match-winner" : ""}">${identityLogo(identity, name, "table-club-logo")}${clubLink(id, name)}${isAdvanced ? statusBadge(decision, decision === "Cup winner" ? "winner" : "good") : ""}</span>`;
         };
-        return `<tr class="${homeAdvanced || awayAdvanced ? "knockout-decided" : ""}"><td data-sort="${esc(m.date || "")}">${dateText(m.date)}</td><td>${teamCell("home", homeAdvanced, homeWon)}</td><td class="center"><b>${m.is_completed ? `${num(m.home_score)}:${num(m.away_score)}` : "–"}</b>${scoreExtra}</td><td>${teamCell("away", awayAdvanced, awayWon)}</td><td>${m.is_completed ? statusBadge("Completed", "good") : statusBadge("Scheduled")}</td><td>${matchLink(m.fixture_id, "Details")}</td></tr>`;
+        return `<tr class="${homeAdvanced || awayAdvanced ? "knockout-decided" : ""}"><td data-sort="${esc(m.date || "")}">${dateText(m.date)}</td><td>${teamCell("home", homeAdvanced, homeWon)}</td><td class="center"><b>${fixtureScoreText(m, ":")}</b>${scoreExtra}</td><td>${teamCell("away", awayAdvanced, awayWon)}</td><td>${result.completed ? statusBadge("Completed", "good") : result.pending ? statusBadge(matchHistoryLabels().scheduled) : statusBadge(matchHistoryLabels().unavailable)}</td><td>${matchLink(m.fixture_id, "Details")}</td></tr>`;
       })
     );
 }

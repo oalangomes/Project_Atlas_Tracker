@@ -804,3 +804,68 @@ reprodução anterior, `candidate-tests.log`, `build-check.log`,
 A VM prova o fluxo e a estabilidade dos objetos, não o comportamento físico de
 teclado/IME, foco nativo ou layout. A homologação visual permanece pendente após
 o Esc; não houve nova ação de navegador, reinício ou alteração do banco ativo.
+
+## UX-02 — placares parciais e pênaltis nas partidas · 04/12/2026
+
+A tabela da competição usava `Number` diretamente na comparação de placares.
+Assim, `2:null` podia destacar o mandante como vencedor, tratando ausência como
+zero. A formatação também arredondava um placar fracionário como `1.5` para `2`.
+Dois testes reproduziram essas falhas e o estado legado `is_completed="0"`, que
+era tratado como concluído por ser uma string não vazia.
+
+A apresentação reutiliza `fixtureScoreValue`, `fixtureResult` e
+`fixtureScoreText` em Dashboard, cartões de partidas, lista de resultados/agenda,
+detalhe e tabela da competição. Os valores numéricos devem ser inteiros seguros
+e não negativos; strings decimais inteiras legadas continuam aceitas, sem coerção
+de campos vazios, booleanos, frações, valores não finitos ou notação hexadecimal.
+Um componente ausente/inválido permanece `–`; zero válido continua `0`.
+
+Só os estados explícitos `1`/`true`/`"1"` mostram resultado. `0`/`false`/`"0"`
+indicam pendência e não exibem placar, agregado ou classificação eliminatória,
+mesmo que o payload contenha esses campos. Estado ausente/desconhecido não é
+convertido em resultado ou partida agendada: o detalhe mostra indisponibilidade
+e não abre a prévia com sugestão de XI. Rótulos existentes de agenda e ausência
+são reaproveitados em PT/EN/ES. Corte, identidade, links e resultado do clube
+registrado na origem permanecem; não se calcula uma vitória a partir de um par
+parcial de placares. Decisão eliminatória explicitamente registrada em jogo
+concluído permanece separada do destaque calculado de vencedor pelo placar.
+
+A tabela da competição também lia apenas `penalty_home_score`/`penalty_away_score`,
+enquanto a API real entrega `home_penalties`/`away_penalties`. Passa a priorizar
+os campos da API, com compatibilidade para os nomes legados. Pênaltis ficam em
+nota própria; não são somados ao placar nem geram classificação por inferência.
+Zero é preservado e componente ausente não vira zero. O detalhe usa a mesma
+validação numérica para a nota de disputa por pênaltis.
+
+Evidência na árvore isolada:
+
+- **129 testes frontend aprovados**, sete novos: vencedor com placar inválido,
+  pendência legada com dados contraditórios, valores inválidos/zero, campos de
+  pênaltis atuais/legados e decisão registrada, detalhe parcial, estado de
+  conclusão ausente e consumidores Dashboard/lista. Os dois primeiros foram
+  executados antes da implementação e falharam, como esperado.
+- TypeScript estrito, bundle e matriz do catálogo aprovados. Backend, definições
+  de indicadores e persistência não mudaram; a suíte Python do passo anterior
+  não foi repetida como se fosse nova evidência deste recorte.
+- **15 respostas HTTP reais integralmente iguais** antes/depois: competições,
+  Dashboard e partidas nos cortes 7/120/127, com cinco detalhes cobrindo
+  concluídas e pendentes. As quatro respostas de competição também coincidem
+  com o baseline da entrega de participantes de FUT-04.
+- **75 renderizações em VM**, três idiomas, abas resultados/calendário e Central
+  de partidas: uma requisição por tela, corte preservado e HTML anterior igual
+  nas superfícies fora da competição. **10.410 conferências de fixtures**
+  validaram placar/pendência. A copa real contém **sete disputas por pênaltis**,
+  agora exibidas; foram verificadas 42 vezes entre idiomas e abas, sem alterar
+  o placar do jogo. Não havia placar inválido na amostra real: os cenários de
+  ausência/fração foram validados nas regressões controladas.
+- Origem somente leitura de 22.270.554.112 B, mtime, quatro vínculos de mídia,
+  preferências e hash integral dos 1.695 relatórios da Comissão preservados.
+  Servidores temporários encerrados, sem geração, migração ou reinício do Atlas.
+
+Evidências privadas em `artifacts/ux02-fixture-scores-2026-12-04/`: árvore
+candidata, testes/build, respostas antes/depois, verificação de preservação e
+renderizações. A reprodução vermelha e a primeira rodada dos testes foram
+registradas em `artifacts/fut04-pending-teams-2026-12-04/ux02-*-tests.log`.
+VM não homologa layout, teclado ou foco nativos; essa validação segue pendente
+após o Esc. A exibição de pênaltis não comprova a semântica de xG de DAD-02,
+que continua dependendo dos pares reais de save/MatchStats faltantes.

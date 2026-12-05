@@ -313,6 +313,26 @@ function positionOrder(value: any, explicitId: any = null) {
 function overallClass(v: any) { const n = Number(v); return n >= 75 ? "overall-high" : n >= 68 ? "overall-mid" : "overall-low"; }
 function resultCode(v: any) { const s = String(v || "").toUpperCase(); return s.startsWith("W") ? "W" : s.startsWith("D") ? "D" : s.startsWith("L") ? "L" : "–"; }
 function resultPill(v: any) { const c = resultCode(v); return `<span class="result-pill ${c}">${c}</span>`; }
+function fixtureScoreValue(value: any): number | null {
+    // API scores are numbers; older payloads may contain decimal integer strings.
+    // Reject coercions (empty strings, booleans, fractions) before formatting.
+    if (typeof value === "string") {
+        if (!/^[+-]?\d+(?:\.0*)?$/.test(value.trim())) return null;
+    } else if (typeof value !== "number") return null;
+    const number = Number(value);
+    return Number.isSafeInteger(number) && number >= 0 ? number : null;
+}
+function fixtureResult(fixture: any) {
+    const completed = [1, true, "1"].includes(fixture?.is_completed);
+    const pending = [0, false, "0"].includes(fixture?.is_completed);
+    const home = completed ? fixtureScoreValue(fixture?.home_score) : null;
+    const away = completed ? fixtureScoreValue(fixture?.away_score) : null;
+    return {completed, pending, home, away, validScore: home != null && away != null};
+}
+function fixtureScoreText(fixture: any, separator = " : ", pending = "–"): string {
+    const result = fixtureResult(fixture);
+    return result.completed ? `${num(result.home)}${separator}${num(result.away)}` : pending;
+}
 function boolText(v: any) { return Number(v) === 1 ? "Yes" : Number(v) === 0 ? "No" : "–"; }
 function entityMark(name: any, kind: any = "club") { return `<span class="entity-mark ${kind}">${esc(initials(name))}</span>`; }
 function mediaImg(asset: any, alt: any, cls: any = "media-image", thumb: any = true) {

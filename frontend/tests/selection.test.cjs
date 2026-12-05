@@ -931,6 +931,107 @@ test("a basic result renders its score and separates unknown appearances without
     assert.doesNotMatch(page.innerHTML, /data-coach-diary|data-commission-followup/);
 });
 
+test('UX-02 competition never infers a winner from missing or invalid scores', () => {
+    const {run}=app();
+    for (const value of [null, '', ' ', -1, 1.5, '1.5', true, 'Infinity', '0x1']) {
+        const fixture={fixture_id:17,is_completed:1,home_team_ea_id:1,away_team_ea_id:2,
+            home_team_name:'Home',away_team_name:'Away',home_score:2,away_score:value};
+        const html=run(`competitionFixtureTable([${JSON.stringify(fixture)}])`);
+        assert.doesNotMatch(html,/match-winner/);
+        assert.match(html,/<b>2:–<\/b>/);
+    }
+    const html=run('competitionFixtureTable([{is_completed:1,home_score:2,away_score:0}])');
+    assert.match(html,/<b>2:0<\/b>/); assert.match(html,/match-winner/);
+});
+
+test('UX-02 pending legacy string state does not expose scores or knockout decisions', () => {
+    const {run}=app();
+    const fixture={fixture_id:17,is_completed:'0',home_team_ea_id:1,away_team_ea_id:2,
+        home_team_name:'Home',away_team_name:'Away',home_score:2,away_score:0,
+        advanced_team_id:1,aggregate_score:'3:1',penalty_home_score:4,penalty_away_score:3};
+    const html=run(`competitionFixtureTable([${JSON.stringify(fixture)}])`);
+    assert.match(html,/<b>–<\/b>/);
+    assert.doesNotMatch(html,/match-winner|knockout-advanced|knockout-decided|Aggregate|pens|Completed/);
+    const cards=run(`renderMatchRows([${JSON.stringify(fixture)}])`);
+    assert.match(cards,/Open/);assert.doesNotMatch(cards,/result-pill|<b>2<\/b>/);
+});
+
+test('UX-02 shared fixture presentation retains exact zero and rejects invalid numbers', () => {
+    const {run}=app();
+    for (const value of [0, '0', '00', '0.0', 2, '2', ' 2 ']) {
+        const score=run(`fixtureScoreText({is_completed:1,home_score:${JSON.stringify(value)},away_score:0})`);
+        assert.equal(score,`${Number(value)} : 0`);
+    }
+    for (const value of [null, '', ' ', false, true, [], {}, -1, '1.2', 1.5, 'NaN', 'Infinity', '0x1', '1.00000000000000001']) {
+        const fixture={is_completed:1,home_score:value,away_score:0};
+        assert.equal(run(`fixtureScoreText(${JSON.stringify(fixture)})`),'– : 0');
+        const cards=run(`renderMatchRows([${JSON.stringify(fixture)}])`);
+        assert.match(cards,/<b>–<\/b>/); assert.match(cards,/<b>0<\/b>/);
+    }
+    for (const status of [0, false, '0', null, '', 'unknown', 2]) {
+        assert.equal(run(`fixtureScoreText({is_completed:${JSON.stringify(status)},home_score:2,away_score:0})`),'–');
+    }
+    assert.equal(run('fixtureScoreValue(Number.POSITIVE_INFINITY)'),null);
+    assert.equal(run('fixtureScoreValue(Number.NaN)'),null);
+    assert.equal(run('fixtureScoreValue(9007199254740992)'),null);
+});
+
+test('UX-02 recorded shootout stays separate from result and supports API and legacy fields', () => {
+    const {run}=app();
+    for (const penalties of [{home_penalties:0,away_penalties:3}, {penalty_home_score:0,penalty_away_score:3}]) {
+        const fixture={is_completed:1,home_score:1,away_score:1,...penalties};
+        const html=run(`competitionFixtureTable([${JSON.stringify(fixture)}])`);
+        assert.match(html,/<b>1:1<\/b>/); assert.match(html,/0:3 pens/);
+        assert.doesNotMatch(html,/match-winner|knockout-advanced/);
+    }
+    const fixture={is_completed:1,home_score:1,away_score:null,home_team_ea_id:1,
+        advanced_team_id:1,decision_label:'Recorded decision'};
+    const html=run(`competitionFixtureTable([${JSON.stringify(fixture)}])`);
+    assert.match(html,/knockout-advanced/); assert.match(html,/Recorded decision/);
+    assert.doesNotMatch(html,/match-winner/);
+});
+
+test('UX-02 match detail keeps a partial score unavailable and does not round it', async () => {
+    const {run,page,requests}=app(); page.querySelectorAll=()=>[];
+    run('state.route="match";state.routeData={id:17}');
+    const task=run('renderMatch(()=>true)');
+    requests[0].resolve({snapshot:{id:113}, match:{fixture_id:17,is_completed:1,
+        home_score:1.5,away_score:0,home_team_name:'Home',away_team_name:'Away'}, performances:[]});
+    await task;
+    assert.match(page.innerHTML,/fixture-score">– : 0/);
+    assert.doesNotMatch(page.innerHTML,/fixture-score">2 : 0/);
+    assert.equal(requests.length,1);
+});
+
+test('UX-02 missing completion state does not become a result or match preview', async () => {
+    const {run,page,requests}=app();
+    run('state.route="match";state.routeData={id:17}');
+    const task=run('renderMatch(()=>true)');
+    requests[0].resolve({snapshot:{id:113}, match:{fixture_id:17,is_completed:null,
+        home_score:2,away_score:0,home_team_name:'<Home>',away_team_name:'Away'},
+        preMatch:{selectionContext:{},suggestedLineup:{players:[]}}});
+    await task;
+    assert.match(page.innerHTML,/Sem registro/);assert.match(page.innerHTML,/&lt;Home&gt;/);
+    assert.doesNotMatch(page.innerHTML,/fixture-score|match-preview|data-mode="next_match"|Agendado/);
+    assert.equal(requests.length,1);
+});
+
+test('UX-02 dashboard and result list share partial scores without rounding or inventing zeros', async () => {
+    const {run,page,requests}=app();
+    page.querySelector=()=>({});
+    const fixture={fixture_id:17,is_completed:1,home_score:1.5,away_score:0,
+        home_team_name:'Home',away_team_name:'Away'};
+    const dashboard=run('renderOverview(()=>true)');
+    requests[0].resolve({snapshot:{id:113},recent:[fixture],upcoming:[],competitions:[],topPlayers:[],leaders:[],timeline:[]});
+    await dashboard;
+    assert.match(page.innerHTML,/Home – × 0 Away/);
+    const list=run('renderMatchList("results",()=>true)');
+    requests[1].resolve({snapshot:{id:113},completed:[fixture],upcoming:[],competitions:[]});
+    await list;
+    assert.match(page.innerHTML,/<b>– : 0<\/b>/);
+    assert.doesNotMatch(page.innerHTML,/<b>2 : 0<\/b>/);
+});
+
 for (const [language,label,paused] of [
     ['pt-BR','Provedor configurado','provedor indisponível'],
     ['en-GB','Configured provider','provider is unavailable'],
