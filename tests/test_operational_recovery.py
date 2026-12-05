@@ -8,12 +8,14 @@ import sqlite3
 import tempfile
 import threading
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from atlas.career_reset import CareerResetService
 from atlas.db import ClosingConnection, Database
 from atlas.importer import SnapshotImporter
-from atlas.manifest import SnapshotValidationError, ValidatedSnapshot
+from atlas.manifest import SnapshotValidationError, ValidatedSnapshot, SnapshotValidator
+from atlas.match_stats_importer import matchstats_content_hash, PARTICIPANTS_FILE, TEAMS_FILE, SUMMARY_FILE
 
 
 class OperationalRecoveryTests(unittest.TestCase):
@@ -64,6 +66,12 @@ class OperationalRecoveryTests(unittest.TestCase):
     def packages(self):
         return {p.relative_to(self.root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in (self.root / 'packages').rglob('*') if p.is_file()}
+
+    def raw_snapshot_identity(self, folder, external_id='raw-packet'):
+        files={p.name:{} for p in folder.iterdir() if p.is_file() and p.name!='manifest.json'}
+        (folder/'manifest.json').write_text(json.dumps({'snapshotId':external_id,
+            'files':[{'name':name} for name in files]}),encoding='utf-8')
+        return {'content_hash':SnapshotValidator._content_hash(folder,files), 'external_snapshot_id':external_id}
 
     def test_backup_and_restore_include_committed_wal_while_a_reader_holds_an_older_cut(self):
         packages = self.packages()
@@ -204,9 +212,10 @@ class OperationalRecoveryTests(unittest.TestCase):
         local = configured / 'imported' / '1' / 'package'
         local.mkdir(parents=True)
         (local / 'marker').write_text('local', encoding='utf-8')
+        identity=self.raw_snapshot_identity(local)
         with patch('atlas.career_reset.read_snapshot_root', return_value=configured):
             result = CareerResetService(self.db)._handle_raw_files(career_id=1,
-                later_snapshots=[{'source_path': str(external)}], removed_match_exports=[],
+                later_snapshots=[{'source_path': str(external), **identity}], removed_match_exports=[],
                 removed_pulses=[], delete_raw_files=False)
         self.assertEqual(result['rawFilesMoved'], 1)
         self.assertEqual((external / 'marker').read_text(encoding='utf-8'), 'original')
@@ -220,6 +229,110 @@ class OperationalRecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'does not belong'):
                 CareerResetService(self.db).reset_to_snapshot(self.a1.career_id, self.b1.database_snapshot_id)
         self.assertEqual(self.facts(), original)
+
+    def test_same_name_different_snapshot_content_is_preserved_for_archive_and_delete(self):
+        configured=self.root/'shared'/'Snapshots'
+        local=configured/'imported'/'1'/'same-name'
+        local.mkdir(parents=True)
+        (local/'players.csv').write_text('player_id\n999\n',encoding='utf-8')
+        (local/'manifest.json').write_text(json.dumps({'snapshotId':'expected','files':[{'name':'players.csv'}]}),encoding='utf-8')
+        before={p.name:p.read_bytes() for p in local.iterdir()}
+        for delete in (False,True):
+            with patch('atlas.career_reset.read_snapshot_root',return_value=configured):
+                result=CareerResetService(self.db)._handle_raw_files(career_id=1,
+                    later_snapshots=[{'source_path':str(self.root/'missing'/'same-name'),
+                        'content_hash':'0'*64,'external_snapshot_id':'expected'}],
+                    removed_match_exports=[],removed_pulses=[],delete_raw_files=delete)
+            self.assertTrue(local.is_dir())
+            self.assertEqual({p.name:p.read_bytes() for p in local.iterdir()},before)
+            self.assertEqual(result['rawFilesMoved']+result['rawFilesDeleted'],0)
+            self.assertTrue(result['rawFileWarnings'])
+
+    def test_hash_and_snapshot_id_are_both_required_before_raw_removal(self):
+        configured=self.root/'shared'/'Snapshots'
+        local=configured/'ready'/'packet';local.mkdir(parents=True)
+        (local/'players.csv').write_text('player_id\n7\n',encoding='utf-8')
+        identity=self.raw_snapshot_identity(local)
+        before={p.name:p.read_bytes() for p in local.iterdir()}
+        for changed in ({'content_hash':None},{'external_snapshot_id':'other'},{'content_hash':'f'*64}):
+            with patch('atlas.career_reset.read_snapshot_root',return_value=configured):
+                result=CareerResetService(self.db)._handle_raw_files(career_id=1,
+                    later_snapshots=[{'source_path':str(local),**identity,**changed}],
+                    removed_match_exports=[],removed_pulses=[],delete_raw_files=True)
+            self.assertEqual(result['rawFilesDeleted'],0)
+            self.assertEqual({p.name:p.read_bytes() for p in local.iterdir()},before)
+            self.assertTrue(result['rawFileWarnings'])
+
+    def test_mismatching_first_candidate_does_not_hide_a_matching_local_copy(self):
+        configured=self.root/'shared'/'Snapshots'
+        wrong=configured/'ready'/'packet';right=configured/'imported'/'1'/'packet'
+        for folder,value in ((wrong,'wrong'),(right,'correct')):
+            folder.mkdir(parents=True);(folder/'marker').write_text(value,encoding='utf-8')
+        self.raw_snapshot_identity(wrong)
+        identity=self.raw_snapshot_identity(right)
+        with patch('atlas.career_reset.read_snapshot_root',return_value=configured):
+            result=CareerResetService(self.db)._handle_raw_files(career_id=1,
+                later_snapshots=[{'source_path':str(wrong),**identity}],
+                removed_match_exports=[],removed_pulses=[],delete_raw_files=False)
+        self.assertEqual(result['rawFilesMoved'],1)
+        self.assertEqual((wrong/'marker').read_text(),'wrong')
+        self.assertFalse(right.exists())
+        self.assertEqual((Path(result['resetArchive'])/'Snapshots'/'packet'/'marker').read_text(),'correct')
+
+    def test_snapshot_file_list_cannot_read_outside_package_during_identity_check(self):
+        local=self.root/'packet';local.mkdir()
+        for name in ('../private.csv','C:\\private.csv','nested/file.csv','nested\\file.csv'):
+            (local/'manifest.json').write_text(json.dumps({'snapshotId':'packet','files':[{'name':name}]}),encoding='utf-8')
+            with patch.object(SnapshotValidator,'_content_hash',side_effect=AssertionError('No external read')):
+                error=CareerResetService._raw_identity_error('Snapshots',{'external_snapshot_id':'packet','content_hash':'0'*64},local)
+            self.assertEqual(error,'unsafe or ambiguous snapshot file list')
+
+    def test_matchstats_directory_and_zip_use_the_importers_byte_identity(self):
+        configured=self.root/'shared'/'Snapshots';configured.mkdir(parents=True)
+        match_root=configured.parent/'MatchStats'/'ready';match_root.mkdir(parents=True)
+        files={name:f'field\n{number}\n'.encode() for number,name in enumerate((PARTICIPANTS_FILE,TEAMS_FILE,SUMMARY_FILE))}
+        digest=matchstats_content_hash(files)
+        for zipped in (False,True):
+            local=match_root/('packet.zip' if zipped else 'packet')
+            if zipped:
+                with zipfile.ZipFile(local,'w') as archive:
+                    for name,data in files.items():archive.writestr('export/'+name,data)
+            else:
+                local.mkdir()
+                for name,data in files.items():(local/name).write_bytes(data)
+            with patch('atlas.career_reset.read_snapshot_root',return_value=configured):
+                service=CareerResetService(self.db)
+                result=service._handle_raw_files(career_id=1,later_snapshots=[],removed_pulses=[],
+                    removed_match_exports=[{'source_path':str(local),'content_hash':'0'*64}],delete_raw_files=True)
+                self.assertEqual(result['rawFilesDeleted'],0);self.assertTrue(local.exists())
+                result=service._handle_raw_files(career_id=1,later_snapshots=[],removed_pulses=[],
+                    removed_match_exports=[{'source_path':str(local),'content_hash':digest}],delete_raw_files=True)
+            self.assertEqual(result['rawFilesDeleted'],1);self.assertFalse(local.exists())
+
+    def test_unverifiable_legacy_family_is_preserved_inside_shared_root(self):
+        configured=self.root/'shared'/'Snapshots';configured.mkdir(parents=True)
+        local=configured.parent/'legacy-pulse';local.write_text('captured bytes',encoding='utf-8')
+        with patch('atlas.career_reset.read_snapshot_root',return_value=configured):
+            result=CareerResetService(self.db)._handle_raw_files(career_id=1,later_snapshots=[],removed_match_exports=[],
+                removed_pulses=[{'source_path':str(local),'content_hash':hashlib.sha256(local.read_bytes()).hexdigest()}],
+                delete_raw_files=True)
+        self.assertEqual(result['rawFilesDeleted'],0)
+        self.assertEqual(local.read_text(),'captured bytes')
+        self.assertTrue(any('verification unavailable' in warning for warning in result['rawFileWarnings']))
+
+    def test_malformed_snapshot_manifest_preserves_files_and_returns_a_warning(self):
+        configured=self.root/'shared'/'Snapshots'
+        local=configured/'ready'/'packet';local.mkdir(parents=True)
+        for payload in ('[]','null','42','{invalid'):
+            with self.subTest(payload=payload):
+                (local/'manifest.json').write_text(payload,encoding='utf-8')
+                with patch('atlas.career_reset.read_snapshot_root',return_value=configured):
+                    result=CareerResetService(self.db)._handle_raw_files(career_id=1,
+                        later_snapshots=[{'source_path':str(local),'external_snapshot_id':'packet','content_hash':'0'*64}],
+                        removed_match_exports=[],removed_pulses=[],delete_raw_files=True)
+                self.assertEqual(result['rawFilesDeleted'],0)
+                self.assertEqual((local/'manifest.json').read_text(),payload)
+                self.assertTrue(result['rawFileWarnings'])
 
     def test_insufficient_disk_is_rejected_before_backup_or_mutation(self):
         original, packages = self.facts(), self.packages()

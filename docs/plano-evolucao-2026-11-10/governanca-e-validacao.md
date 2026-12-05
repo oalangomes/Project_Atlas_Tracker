@@ -114,8 +114,9 @@ caminhos e só arquiva/exclui fontes dentro da pasta configurada da família
 Snapshots, MatchStats ou TransferPulses. A própria raiz é preservada.
 Snapshots usa `snapshotRoot`, MatchStats usa `MatchStats` na raiz do exportador
 e TransferPulses usa essa raiz compartilhada. Uma origem
-externa gera `rawFileWarnings`; se existir uma cópia local com o mesmo nome em
-ready/imported, ela pode ser arquivada e o original externo permanece intacto.
+externa gera `rawFileWarnings`; se existir uma cópia local em ready/imported,
+ela pode ser arquivada após conferir a identidade importada, conforme a proteção
+de 04/12 abaixo. O nome sozinho não basta e o original externo permanece intacto.
 O resultado e o evento `career_reset` mantêm os avisos. A confirmação da interface
 explica esse limite e o toast informa a quantidade de avisos.
 
@@ -124,7 +125,7 @@ a mesma raiz do exportador. Antes de homologar reset de uma branch com fontes
 reais, conferir essa raiz e separar os pacotes descartáveis. Ausência de pasta
 não comprova preservação de um arquivo que existia.
 
-Oito regressões em `tests/test_operational_recovery.py` executam o schema completo
+Na rodada de 03/12, oito regressões em `tests/test_operational_recovery.py` executaram o schema completo
 e os serviços reais em bancos/pacotes **sintéticos e descartáveis**. Os pacotes
 entram na etapa posterior à validação; não se alega validação contratual de um
 export nativo do FC26. Foram conferidos:
@@ -157,6 +158,91 @@ Passaram 414 testes Windows, 408 Linux com seis skips esperados, 53 frontend e
 build TypeScript estrito/paridade do bundle. A mudança dos avisos da interface
 foi compilada e coberta pela suíte existente; não foi executado reset pelo
 navegador nesta etapa.
+
+### OPS-02 — identidade dos pacotes e restauração isolada · 04/12/2026
+
+Foi reproduzida uma colisão de nomes: sem a origem antiga disponível, o reset
+arquivava uma pasta local com o mesmo nome, mesmo contendo bytes diferentes.
+Antes: `preserved=false, moved=1`; depois: `preserved=true, moved=0`, com aviso.
+O teste inicialmente falhou contra a implementação anterior.
+
+Antes de mover ou excluir um candidato dentro da raiz configurada, o serviço
+confere a identidade que foi persistida na importação:
+
+- Snapshot exige `external_snapshot_id` igual ao `snapshotId` do manifest e
+  `content_hash` igual ao cálculo existente de `SnapshotValidator._content_hash`.
+  A lista de arquivos deve existir, ter nomes simples e não conter duplicatas,
+  travessia de diretório ou referência que resolva para fora do pacote. Manifest
+  inválido ou JSON sem objeto resulta em preservação com aviso, sem exceção que
+  esconda um reset do banco já concluído.
+- MatchStats, em diretório ou ZIP, usa o leitor existente e a função compartilhada
+  `matchstats_content_hash`. O cálculo de importação foi apenas extraído para
+  reuso: nomes ordenados, separador e bytes permanecem os mesmos. Em diretório,
+  os três arquivos também precisam resolver dentro do pacote.
+- Hash ausente/inválido, conteúdo diferente ou família sem conferência disponível
+  é preservado com `rawFileWarnings`. TransferPulses legados ficam nesse último
+  caso; não foi inventado um algoritmo de identidade nem removido seu acervo.
+- Um candidato divergente não encerra a busca: uma cópia local posterior com
+  identidade correspondente ainda pode ser arquivada. A raiz e as origens
+  externas continuam protegidas pelo resolvedor existente.
+
+O reset do banco pode concluir com arquivos preservados e avisos. O retorno e
+evento existentes registram esse resultado; não há novo modo destrutivo, mudança
+de configuração ou promessa de limpeza integral de artefatos legados.
+
+A árvore final passou **714 testes Windows** e **714 Linux com seis skips**;
+catálogo/matriz consistentes. `tests/test_operational_recovery.py` tem **15
+regressões**, sete novas: colisão com arquivo/exclusão, hash e ID obrigatórios,
+candidato divergente seguido de cópia correta, travessia na lista do manifest,
+MatchStats em diretório/ZIP, família legada sem prova e manifest malformado.
+A regressão anterior de fallback agora usa identidade de conteúdo correspondente.
+Frontend e payload do resultado não mudaram; não houve nova homologação visual.
+
+#### Ensaio com um pacote real e controles explícitos
+
+Foi reutilizado o export de inicialização 1.1.1 de 04/12, pacote
+`20261204T121459Z-02b0fb83f28a81fb`, já validado em OPS-03. Seus **24 arquivos**
+conservam os hashes anteriores; conteúdo
+`af0dff58b53d36ecb368a9abbdf7da17bb0e7508dc66242b5351f28eb71c9e1a`.
+O original compartilhado foi lido e uma cópia foi preparada dentro dos artefatos
+descartáveis. Não houve reset, importação ou backup do banco ativo.
+
+O banco isolado tem **61.321.216 B** e recebeu esse pacote pelo importador real:
+**21.471 jogadores, 23.420 vínculos de elenco, 52 contratos, 3.722 observações de
+fixtures e 732 estatísticas de temporada**. O aviso dos 78 valores brutos de
+Profitability fora de faixa foi preservado. Dois controles são deliberadamente
+sintéticos, posteriores à validação: um prefixo da mesma carreira para servir
+de alvo e uma segunda carreira para testar isolamento. Não representam duas
+novas capturas nativas nem paridade de temporadas diferentes.
+
+O fluxo executado foi importação → backup consistente → reset ao prefixo →
+arquivamento da cópia correspondente → restauração do backup → reposição da
+cópia local a partir do arquivo. Foram verificados:
+
+- remoção apenas do snapshot posterior da carreira alvo, com a segunda carreira
+  integralmente preservada no reset;
+- origem externa intacta e uma pasta sintética de mesmo nome, conteúdo diferente,
+  preservada; somente a cópia correta, com os mesmos 24 hashes, foi arquivada;
+- backup e banco restaurado com dump lógico integral idêntico ao anterior:
+  **77.777 instruções**, SHA-256
+  `1757feae58f7f560191bc187c67bbd322745adab405e417cf273f9a6e98279c4`;
+- `integrity_check=ok`, ausência de violações de chaves estrangeiras e os mesmos
+  24 hashes na cópia local recolocada após a restauração;
+- nenhum watcher, provedor, jogo ou interface nativa iniciado pelo ensaio.
+
+Evidências privadas em `artifacts/ops02-package-identity-2026-12-04/`: candidata,
+reprodução antes/depois, `exercise-real.py`, `real-verification.json`, hashes do
+dump, arquivos de backup/arquivo e logs. A receita usa caminhos resolvidos sob
+um diretório próprio e recusa repetir sobre um diretório de ensaio existente.
+
+Esse recorte valida um pacote real existente em raiz isolada. **OPS-02 continua
+em homologação**: resta o banco de 22 GB com capacidade suficiente, outros
+pacotes/famílias e o compartilhamento entre workspaces. Pacotes idênticos podem
+continuar referenciados por mais de um workspace; o hash prova identidade, não
+uso exclusivo. Separar as cópias e a raiz antes de qualquer reset nesses casos.
+O mutex coordena a mesma instância de Database; não coordena processos externos
+que alterem arquivos durante o tratamento. Não houve exclusão do pacote nativo
+original, limpeza para obter espaço ou nova cópia integral do acervo.
 
 ## Liberação e limites externos
 

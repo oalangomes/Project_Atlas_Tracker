@@ -2,15 +2,19 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .db import Database
 from .paths import read_snapshot_root
+from .manifest import SnapshotValidator
+from .match_stats_importer import MatchStatsImporter, matchstats_content_hash, PARTICIPANTS_FILE, TEAMS_FILE, SUMMARY_FILE
 
 
 def utc_now() -> str:
@@ -372,6 +376,49 @@ class CareerResetService:
             if missing:
                 conn.executemany("DELETE FROM entities WHERE id=?", missing)
 
+    @staticmethod
+    def _raw_identity_error(kind: str, row: dict[str, Any], source: Path) -> str | None:
+        """A name/root match cannot authorize removal of different captured bytes."""
+        expected = str(row.get('content_hash') or '')
+        if not re.fullmatch(r'[a-fA-F0-9]{64}', expected):
+            return 'imported content hash unavailable'
+        try:
+            if kind == 'Snapshots':
+                manifest_path = source / 'manifest.json'
+                if not manifest_path.resolve().is_relative_to(source):
+                    return 'manifest points outside package'
+                manifest = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
+                if not isinstance(manifest, dict):
+                    return 'snapshot manifest is not an object'
+                external_id = str(row.get('external_snapshot_id') or '')
+                if not external_id or manifest.get('snapshotId') != external_id:
+                    return 'snapshot ID differs from imported package'
+                files = manifest.get('files')
+                if not isinstance(files, list) or not files:
+                    return 'snapshot file list unavailable'
+                entries = {}
+                for item in files:
+                    name = item.get('name') if isinstance(item, dict) else None
+                    if (not isinstance(name, str) or not name or '/' in name or '\\' in name
+                            or name in ('.', '..') or Path(name).name != name
+                            or not (source / name).resolve().is_relative_to(source) or name in entries):
+                        return 'unsafe or ambiguous snapshot file list'
+                    entries[name] = item
+                if not any((source / name).is_file() and name not in {'manifest.json','manifest.csv','export_log.txt'} for name in entries):
+                    return 'snapshot payload unavailable'
+                actual = SnapshotValidator._content_hash(source, entries)
+            elif kind == 'MatchStats':
+                if source.is_dir():
+                    for name in (PARTICIPANTS_FILE, TEAMS_FILE, SUMMARY_FILE):
+                        if not (source / name).resolve().is_relative_to(source):
+                            return 'MatchStats file points outside package'
+                actual = matchstats_content_hash(MatchStatsImporter._read_files(source))
+            else:
+                return 'content verification unavailable for this package family'
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, zipfile.BadZipFile):
+            return 'package identity could not be read'
+        return None if actual == expected.lower() else 'package content differs from imported hash'
+
     def _handle_raw_files(
         self,
         *,
@@ -426,6 +473,10 @@ class CareerResetService:
                         reason = "export root itself" if resolved == allowed_root else "source outside configured export folder"
                         warnings.append(f"Preserved {kind} {reason}: {resolved}")
                         outside.add(resolved)
+                    continue
+                identity_error = self._raw_identity_error(kind, row, resolved)
+                if identity_error:
+                    warnings.append(f"Preserved {kind} {identity_error}: {resolved}")
                     continue
                 source = resolved
                 break

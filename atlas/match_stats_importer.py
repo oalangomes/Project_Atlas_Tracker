@@ -75,6 +75,14 @@ def _rows(raw: bytes) -> list[dict[str, Any]]:
     return [{str(k): _coerce(v) for k, v in row.items()} for row in csv.DictReader(io.StringIO(text))]
 
 
+def matchstats_content_hash(files: dict[str, bytes]) -> str:
+    """The persisted byte identity, shared by import and raw-package recovery."""
+    digest = hashlib.sha256()
+    for name in sorted(files):
+        digest.update(name.encode()); digest.update(b"\0"); digest.update(files[name])
+    return digest.hexdigest()
+
+
 _VOLATILE_SEMANTIC_FIELDS = {
     "snapshot_id", "tracker_capture_id", "pipeline_capture_id", "post_match_capture_id",
     "trigger", "exported_at", "exported_at_utc", "source_path", "status", "export_status",
@@ -264,7 +272,8 @@ class MatchStatsImporter:
         self.last_results = results
         return results
 
-    def _read_files(self, path: Path) -> dict[str, bytes]:
+    @staticmethod
+    def _read_files(path: Path) -> dict[str, bytes]:
         required = (PARTICIPANTS_FILE, TEAMS_FILE, SUMMARY_FILE)
         if path.is_dir():
             return {name: (path / name).read_bytes() for name in required}
@@ -274,10 +283,7 @@ class MatchStatsImporter:
 
     def import_export(self, path: Path) -> MatchStatsImportResult:
         files = self._read_files(path)
-        digest = hashlib.sha256()
-        for name in sorted(files):
-            digest.update(name.encode()); digest.update(b"\0"); digest.update(files[name])
-        content_hash = digest.hexdigest()
+        content_hash = matchstats_content_hash(files)
         with self.database.connect() as conn:
             existing = conn.execute("SELECT id,fixture_id FROM match_stat_exports WHERE content_hash=?", (content_hash,)).fetchone()
         if existing:
