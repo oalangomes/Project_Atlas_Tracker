@@ -38,15 +38,45 @@ class CompetitionStandingsTests(unittest.TestCase):
 
     def test_coverage_counts_only_finished_valid_games_and_keeps_exact_zero(self):
         data = reconstruct_standings([game(hs='1e0', aw='0.0'), game(3, 4, 5, 0, is_completed=0)])
-        self.assertEqual([(row['position'], row['played'], row['points']) for row in data['rows']], [(1, 1, 3), (2, 1, 0)])
+        self.assertEqual([(row['team_id'], row['position'], row['played'], row['points']) for row in data['rows']],
+                         [(1, 1, 1, 3), (3, None, 0, 0), (4, None, 0, 0), (2, 4, 1, 0)])
         self.assertEqual(data['coverage']['completedFixtures'], 1)
         self.assertEqual(data['coverage']['eligibleCompletedFixtures'], 1)
-        self.assertEqual(data['coverage']['unresolvedTieTeams'], 0)
+        self.assertEqual(data['coverage']['unresolvedTieTeams'], 2)
         partial = reconstruct_standings([game(), game(hs=None), game(home=0)])
         self.assertEqual(partial['coverage']['excludedReasons'], {'invalid_score': 1, 'invalid_teams': 1})
         self.assertEqual(partial['coverage']['excludedCompletedFixtures'], 2)
         self.assertEqual(partial['coverage']['rankedTeams'], 0)
         self.assertEqual(reconstruct_standings([])['coverage']['status'], 'empty')
+
+    def test_pending_calendar_includes_clubs_without_counting_unplayed_scores(self):
+        data = reconstruct_standings([game(1, 2, 7, 3, is_completed=0),
+                                      game(2, 3, None, None, is_completed='0')])
+        self.assertEqual([row['team_id'] for row in data['rows']], [1, 2, 3])
+        self.assertTrue(all(row['played'] == row['points'] == row['goals_for'] == row['goals_against'] == 0
+                            and row['position'] is None for row in data['rows']))
+        self.assertEqual(data['coverage']['completedFixtures'], 0)
+        self.assertEqual(data['coverage']['status'], 'empty')
+        self.assertEqual(data['coverage']['coveredTeams'], 3)
+        self.assertEqual(data['coverage']['teamsWithoutResults'], 3)
+
+    def test_invalid_pending_participants_do_not_create_phantom_clubs(self):
+        for home, away in ((0, 2), (1, None), (1, 1), (1, 2.5), ('NaN', 2)):
+            with self.subTest(home=home, away=away):
+                data = reconstruct_standings([game(home, away, is_completed=0)])
+                self.assertEqual(data['rows'], [])
+                self.assertEqual(data['coverage']['excludedCompletedFixtures'], 0)
+        for status in (None, '', 'unknown', 2):
+            with self.subTest(status=status):
+                self.assertEqual(reconstruct_standings([game(is_completed=status)])['rows'], [])
+
+    def test_pending_order_does_not_change_results_or_rank_and_partial_stays_unknown(self):
+        played, pending = game(), game(3, 4, is_completed=0)
+        self.assertEqual(reconstruct_standings([played, pending]), reconstruct_standings([pending, played]))
+        data = reconstruct_standings([played, pending, game(5, 6, hs=None)])
+        self.assertEqual({row['team_id'] for row in data['rows']}, {1, 2, 3, 4})
+        self.assertTrue(all(row['position'] is None for row in data['rows']))
+        self.assertEqual(data['coverage']['excludedCompletedFixtures'], 1)
 
     def test_prior_match_context_does_not_drop_missing_results_before_ranking(self):
         with closing(sqlite3.connect(':memory:')) as conn:

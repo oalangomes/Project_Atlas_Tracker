@@ -144,6 +144,62 @@ nenhum banco esportivo foi migrado. Artefatos privados e receita reproduzível e
 conferência de preservação, renderização em VM e logs. Catálogo/matriz mantêm
 483 definições e versão v4, documentando o limite dessa reconstrução.
 
+## FUT-04 — participantes com jogos pendentes · 04/12/2026
+
+A reconstrução descartava fixtures pendentes antes de identificar seus clubes.
+Uma vitória de A contra B, com C–D ainda pendente, mostrava somente A/B e dava
+ao perdedor a segunda posição. Agora os quatro clubes entram no universo
+observado: A fica em primeiro, C/D têm posição indisponível por empate e B fica
+em quarto. São posições dentro do calendário capturado, sem certificação da
+classificação oficial ou da população completa da competição.
+
+`reconstruct_standings` e sua projeção `aggregate_standings` reutilizam a
+validação integral de IDs também para fixtures explicitamente pendentes. Os dois
+clubes devem ter IDs positivos e distintos. Seus placares são ignorados, mesmo
+quando preenchidos: não somam jogos, pontos, gols ou vitórias. Estado de conclusão
+ausente/desconhecido não comprova pendência. Jogos concluídos inválidos continuam
+sem criar clubes falsos e mantêm todas as posições indisponíveis. Não se alteram
+posições registradas pelo FC26, cortes, fases nem relatórios salvos.
+
+`standingsCoverage.teamsWithoutResults` conta as linhas sem jogos válidos
+concluídos. O aviso em PT/EN/ES explica que seus zeros são totais dos resultados
+válidos disponíveis no corte. O campo é aditivo: payload legado ou valor inválido
+não recebe contagem inferida. `status=empty` continua significando ausência de
+resultados concluídos, mesmo com participantes conhecidos no calendário.
+
+Validação na árvore isolada, preservando os trabalhos paralelos:
+
+- Três regressões backend novas e uma ampliada: clubes pendentes, placares
+  preenchidos ignorados, IDs/estados inválidos, independência da ordem das fixtures,
+  empates e resultado parcial. Os três casos novos/reformulados que dependem da
+  inclusão dos pendentes falharam antes da implementação.
+- **695 testes Windows**, **695 Linux com seis skips** e **122 frontend**
+  aprovados; tipos, bundle e matriz do catálogo consistentes. Três regressões
+  frontend novas cobrem aviso e compatibilidade nos três idiomas.
+- Quatro respostas HTTP reais: League One, objeto 827 nos cortes 7/120/127, e
+  Vertu Trophy, objeto 749 no corte 120. No corte 7, os 552 jogos pendentes passam
+  a mostrar 24 clubes com totais zero e posição desconhecida. Os mesmos 24 IDs
+  aparecem em `team_states` e `team_league_states` desse corte; os manifests de
+  `teams.csv`/`team_leagues.csv` registram 817 linhas e status `ok` cada.
+- Nos cortes 120/127 os resultados, totais e posições anteriores permanecem
+  iguais. A copa permanece sem tabela. Os quatro payloads integrais foram
+  comparados, excluindo somente as linhas/contadores alterados no corte inicial
+  e o novo contador. **24 renderizações em VM** verificaram os três idiomas e as
+  abas de resultados/calendário, incluindo 24 posições desconhecidas e zeros.
+- Tamanho/mtime da origem de 22.270.554.112 B, quatro vínculos de mídia e hash
+  integral dos 1.695 relatórios da Comissão permaneceram iguais. Servidores
+  temporários encerrados; nenhuma migração, regeneração ou reinicialização do
+  Atlas ativo. Evidências privadas em `artifacts/fut04-pending-teams-2026-12-04/`.
+
+A concordância desses três conjuntos confirma este recorte real. Não torna o
+status do manifest uma garantia universal de extração completa, nem detecta um
+clube ausente simultaneamente do calendário e dos cadastros. A conferência global
+da população segue aberta: exige fonte independente/calibrada por competição,
+carreira e corte, distinguindo ligas, fases híbridas e saves modificados. Os
+quantitativos do catálogo de regulamentos são referências e não devem substituir
+automaticamente o universo registrado no save. Layout, foco e interação nativa
+permanecem pendentes após o Esc anterior.
+
 FUT-04 segue **Homologar** para regulamentos específicos de desempate, cobertura
 global de participantes, calibração real de formatos híbridos/fases e rodada
 oficial, origem simulada e fechamento em outros formatos. A nova cobertura é dos

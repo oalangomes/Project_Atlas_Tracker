@@ -293,7 +293,7 @@ def competition_format_info(
     return {"type": "knockout", "label": "Knockout competition", "source": "fixture_structure", "confidence": 0.82, "hasTable": False, "leaguePhaseGroups": []}
 
 def reconstruct_standings(fixtures: list[dict[str, Any]]) -> dict[str, Any]:
-    """Sum observed valid results; never use alphabetic order as a tie-breaker."""
+    """Include pending participants; sum valid results within the observed calendar."""
     table: dict[int, dict[str, Any]] = {}
     excluded: Counter[str] = Counter()
     completed = 0
@@ -315,13 +315,23 @@ def reconstruct_standings(fixtures: list[dict[str, Any]]) -> dict[str, Any]:
         return table[team_id]
 
     for fixture in fixtures:
-        if fixture.get("is_completed") not in (1, True, "1"):
+        finished = fixture.get("is_completed") in (1, True, "1")
+        pending = fixture.get("is_completed") in (0, False, "0")
+        if not finished and not pending:
             continue
-        completed += 1
+        if finished:
+            completed += 1
         home_id = parse_fixture_integer(fixture.get("home_team_ea_id"))
         away_id = parse_fixture_integer(fixture.get("away_team_ea_id"))
         if home_id is None or away_id is None or home_id <= 0 or away_id <= 0 or home_id == away_id:
-            excluded['invalid_teams'] += 1
+            if finished:
+                excluded['invalid_teams'] += 1
+            continue
+        if pending:
+            # Scores on unfinished fixtures are not results. Keep their clubs in
+            # the observed population so played clubs are not ranked above them.
+            entry(home_id, fixture.get("home_team_name"))
+            entry(away_id, fixture.get("away_team_name"))
             continue
         hs = parse_fixture_integer(fixture.get("home_score"))
         aw = parse_fixture_integer(fixture.get("away_score"))
@@ -375,6 +385,7 @@ def reconstruct_standings(fixtures: list[dict[str, Any]]) -> dict[str, Any]:
         'fixtureCount': len(fixtures), 'completedFixtures': completed,
         'eligibleCompletedFixtures': completed - excluded_count, 'excludedCompletedFixtures': excluded_count,
         'excludedReasons': dict(excluded), 'coveredTeams': len(result),
+        'teamsWithoutResults': sum(row['played'] == 0 for row in result),
         'rankedTeams': sum(row['position'] is not None for row in result),
         'unresolvedTieTeams': sum(row['tie_break_unresolved'] for row in result),
     }}

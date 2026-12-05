@@ -3369,22 +3369,31 @@ function standingsCoverageMarkup(coverage) {
             scores: "Placares válidos entre as partidas concluídas", empty: "Ainda não há resultados concluídos no recorte.",
             partial: "Há partidas concluídas com placar ou equipes sem validação. Os totais incluem somente os jogos válidos; as posições ficam indisponíveis.",
             ties: "Empate em pontos, saldo e gols: posição indisponível sem desempate confirmado. A ordem de exibição não define posição.",
+            unplayed: "Clubes do calendário ainda sem resultados válidos",
+            zeros: "Os zeros representam somente os resultados válidos disponíveis no corte.",
         },
         "en-GB": {
             scope: "Reconstructed from results available at the selected cutoff.",
             scores: "Valid scores among completed fixtures", empty: "No completed results are available in this scope yet.",
             partial: "Some completed fixtures lack a valid score or teams. Totals include valid games only; positions are unavailable.",
             ties: "Tied on points, goal difference and goals scored: position unavailable without a confirmed tie-break. Display order does not determine position.",
+            unplayed: "Calendar clubs with no valid results yet",
+            zeros: "Zero totals represent only valid results available at the selected cutoff.",
         },
         "es-ES": {
             scope: "Reconstrucción a partir de los resultados disponibles en el corte.",
             scores: "Marcadores válidos entre los partidos terminados", empty: "Todavía no hay resultados terminados en este período.",
             partial: "Hay partidos terminados sin marcador o equipos válidos. Los totales incluyen solo los partidos válidos; las posiciones no están disponibles.",
             ties: "Empate en puntos, diferencia de goles y goles a favor: posición no disponible sin desempate confirmado. El orden visual no determina la posición.",
+            unplayed: "Clubes del calendario sin resultados válidos todavía",
+            zeros: "Los ceros representan solo los resultados válidos disponibles en el corte.",
         },
     };
     const labels = translations[atlasLanguage()] || translations["pt-BR"];
     const notes = [labels.scope, completed ? `${labels.scores}: ${num(eligible)}/${num(completed)}.` : labels.empty];
+    if (valid(coverage.teamsWithoutResults) && coverage.teamsWithoutResults > 0) {
+        notes.push(`${labels.unplayed}: ${num(coverage.teamsWithoutResults)}. ${labels.zeros}`);
+    }
     if (excluded)
         notes.push(labels.partial);
     if (tied)

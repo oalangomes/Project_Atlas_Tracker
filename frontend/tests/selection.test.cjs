@@ -1930,6 +1930,21 @@ test('FUT-04 empty results differ from known zero scores and unresolved ties',()
     assert.doesNotMatch(tied,/placar ou equipes sem validação/);
 });
 
+for (const [language, label, zeros] of [
+    ['pt-BR', 'Clubes do calendário ainda sem resultados válidos', 'Os zeros representam somente'],
+    ['en-GB', 'Calendar clubs with no valid results yet', 'Zero totals represent only'],
+    ['es-ES', 'Clubes del calendario sin resultados válidos todavía', 'Los ceros representan solo'],
+]) {
+    test(`FUT-04 explains calendar clubs without results in ${language}`, () => {
+        const {run}=app(); run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const metadata={completedFixtures:0,eligibleCompletedFixtures:0,excludedCompletedFixtures:0,unresolvedTieTeams:3};
+        const render = count => run(`standingsCoverageMarkup(${JSON.stringify({...metadata, teamsWithoutResults:count})})`);
+        const markup=render(3);
+        assert.ok(markup.includes(`${label}: 3.`)); assert.ok(markup.includes(zeros));
+        for (const count of [undefined, null, 0, '3', -1, 1.5]) assert.ok(!render(count).includes(label));
+    });
+}
+
 for (const [language, calendar, matchday, round, stage, note, count] of [
     ['pt-BR','Grupo do calendário','Rodada','Rodada','Código de fase','não comprovam a rodada ou a fase oficial','agrupamentos do calendário'],
     ['en-GB','Calendar group','Matchday','Round','Stage code','do not establish the official round or phase','calendar groups'],
