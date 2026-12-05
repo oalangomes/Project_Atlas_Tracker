@@ -3,9 +3,11 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from atlas.db import Database
 from atlas.server_http import ApiHandler
+from atlas.manual_data import ManualDataService
 
 
 class AnalysisFixtureScopeTests(unittest.TestCase):
@@ -76,6 +78,48 @@ class AnalysisFixtureScopeTests(unittest.TestCase):
             self.api._analysis(2,8,view='overview')
         with self.db.connect() as conn:
             self.assertEqual(self.api._analysis_fixture_rows(conn,1,[],6),[])
+
+    def test_aggregate_reuses_its_fixture_scope_in_season_comparison(self):
+        self.api.server.state.manual=ManualDataService(self.db)
+        with patch.object(self.api,'_analysis_fixture_rows',wraps=self.api._analysis_fixture_rows) as reads:
+            data=self.api._analysis(1,12,1)
+        self.assertEqual(data['metrics']['matches'],4)
+        self.assertEqual(data['seasonComparison'][0]['matches'],4)
+        self.assertEqual(reads.call_count,1)
+
+    def test_cross_season_fixture_correction_keeps_independent_season_samples(self):
+        with self.db.transaction() as conn:
+            for snapshot,completed,score in ((4,1,2),(8,0,0)):
+                conn.execute("""INSERT INTO fixture_observations(snapshot_id,fixture_id,fixture_key,date,
+                    managed_team_involved,is_completed,home_score,away_score,raw_json)
+                    VALUES(?,40,'f40','2025-08-01',1,?,?,0,'{}')""",(snapshot,completed,score))
+        data=self.api._analysis(1,8,-1)
+        self.assertEqual(data['metrics']['matches'],5)
+        self.assertEqual([(r['season_index'],r['matches']) for r in data['seasonComparison']],[(1,5),(2,1)])
+
+    def test_empty_shared_scope_is_not_a_miss_and_other_career_or_cut_is_not_reused(self):
+        with self.db.connect() as conn:
+            options=self.api._season_options(conn,1,as_of_sequence=1,include_manual=False)
+            with patch.object(self.api,'_analysis_fixture_rows',side_effect=AssertionError('Already read this empty scope')):
+                empty=self.api._season_comparison(conn,1,options,[],{},fixture_rows_by_scope={(1,1,1):[]})
+            self.assertEqual(empty[0]['matches'],0)
+            with patch.object(self.api,'_analysis_fixture_rows',wraps=self.api._analysis_fixture_rows) as reads:
+                data=self.api._season_comparison(conn,1,options,[],{},fixture_rows_by_scope={(2,1,1):[],(1,1,2):[]})
+            self.assertEqual(reads.call_count,1)
+            self.assertEqual(data[0]['matches'],3)
+
+    def test_narrow_rank_recovers_full_winning_observation_with_large_rowid(self):
+        payload='{"marker":"'+('captured '*256)+'"}'
+        with self.db.transaction() as conn:
+            conn.execute("""INSERT INTO fixture_observations(rowid,snapshot_id,fixture_id,fixture_key,date,
+                managed_team_involved,is_completed,home_score,away_score,raw_json)
+                VALUES(?,9,10,'f10','2025-08-01',1,1,13,0,?)""",(2**62+101,payload))
+        with self.db.connect() as conn:
+            row=next(row for row in self.api._analysis_fixture_rows(conn,1,[1],4) if row['fixture_id']==10)
+        self.assertEqual((row['snapshot_id'],row['import_sequence'],row['home_score']),(9,4,13))
+        self.assertEqual(row['raw_json'],payload)
+        self.assertEqual(row['fixture_id:1'],10)
+        self.assertNotIn('observation_rowid',row.keys())
 
 
 if __name__=='__main__':

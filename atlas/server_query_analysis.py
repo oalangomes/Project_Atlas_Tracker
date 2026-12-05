@@ -1061,20 +1061,27 @@ class AnalysisQueryMixin:
                    JOIN scoped_snapshots s ON s.id=fo.snapshot_id
                    WHERE fo.managed_team_involved=1
                ), ranked AS (
-                   SELECT fo.*,f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,s.managed_team_ea_id,
-                          s.season_index,s.import_sequence,
+                   SELECT fo.rowid observation_rowid,
                           ROW_NUMBER() OVER (PARTITION BY fo.fixture_id ORDER BY s.import_sequence DESC) rn
                    FROM fixture_observations fo
                    JOIN scoped_snapshots s ON s.id=fo.snapshot_id
                    JOIN fixtures f ON f.id=fo.fixture_id
                    WHERE fo.fixture_id IN (SELECT fixture_id FROM managed_candidates)
-               ) SELECT * FROM ranked WHERE rn=1 AND is_completed=1 AND managed_team_involved=1""",
+               ), selected AS (
+                   SELECT fo.*,f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,
+                          s.managed_team_ea_id,s.season_index,s.import_sequence,ranked.rn
+                   FROM ranked JOIN fixture_observations fo ON fo.rowid=ranked.observation_rowid
+                   JOIN fixtures f ON f.id=fo.fixture_id
+                   JOIN scoped_snapshots s ON s.id=fo.snapshot_id
+                   WHERE ranked.rn=1 AND fo.is_completed=1 AND fo.managed_team_involved=1
+               ) SELECT * FROM selected""",
             (career_id, *values, as_of_sequence),
         ).fetchall()
 
     def _season_comparison(
         self, conn: Any, career_id: int, options: list[dict[str, Any]], league_history: list[dict[str, Any]],
         movements_by_season: dict[int, tuple[list[dict[str, Any]], list[dict[str, Any]]]],
+        *, fixture_rows_by_scope: dict[tuple[int, int, int], list[Any]] | None = None,
     ) -> list[dict[str, Any]]:
         history_by_index = {int(item["season_index"]): item for item in league_history}
         result: list[dict[str, Any]] = []
@@ -1086,7 +1093,9 @@ class AnalysisQueryMixin:
                 (career_id, index, sequence),
             ).fetchall()
             latest = season_snapshots[-1] if season_snapshots else None
-            match_rows = self._analysis_fixture_rows(conn, career_id, [index], sequence)
+            scope = (career_id, index, sequence)
+            match_rows = (fixture_rows_by_scope[scope] if fixture_rows_by_scope is not None and scope in fixture_rows_by_scope
+                          else self._analysis_fixture_rows(conn, career_id, [index], sequence))
             wins = draws = losses = goals_for = goals_against = 0
             for row in match_rows:
                 code = str(row["managed_team_result"] or "")
@@ -1708,7 +1717,13 @@ class AnalysisQueryMixin:
             deep_squad = self._deep_squad_analysis(conn, career_id, snapshots, selected_options) if view != "overview" else {}
             all_performance = deep_squad.pop("_allPerformance", [])
             records = self._record_catalog(list(match_rows), all_performance, all_transfers, selected_label) if view != "overview" else {}
-            season_comparison = self._season_comparison(conn, career_id, options, league_history, movements_by_season) if view is None else []
+            # A multi-season union ranks each fixture across seasons. Its rows
+            # cannot replace the independently ranked sample of each season.
+            fixture_rows_by_scope = {(career_id, selected_indices[0], sequence): match_rows} if len(selected_indices) == 1 else {}
+            season_comparison = self._season_comparison(
+                conn, career_id, options, league_history, movements_by_season,
+                fixture_rows_by_scope=fixture_rows_by_scope,
+            ) if view is None else []
 
             unknown_fees = sum(event.get("fee") is None for event in all_transfers if event.get("direction") != "Global")
             quality_items = [

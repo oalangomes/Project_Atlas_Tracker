@@ -3226,3 +3226,83 @@ independente e rejeição de plano velho/reversão com guarda v1. Matriz de
 indicadores consistente. Os vetores congelados de sementes da simulação
 continuam aprovados; não há teste de frontend ou homologação visual alegado
 por este recorte de backend.
+
+## PERF-03 — observações de partidas estreitas e reaproveitadas · 04/12/2026
+
+O perfil nativo do agregado no corte 120, com os índices existentes na cópia
+consistente, atribuiu 0,823 s a duas chamadas de `_analysis_fixture_rows` na
+execução instrumentada. A janela já estava limitada aos candidatos do clube,
+mas ainda carregava todas as colunas, incluindo `raw_json`, para ordenar as
+observações históricas. A comparação de temporadas repetia a leitura do recorte
+que o agregado acabara de obter. Tempos de profiler servem à localização do
+custo; não são uma mediana HTTP nem medição de abertura fria.
+
+A consulta agora ordena somente o `rowid` da observação e seu número na janela.
+Depois de escolher a observação mais recente, recupera a linha completa por
+chave inteira. Conclusão e vínculo do clube continuam aplicados **após** o
+ranking: uma correção posterior para pendente/fora do clube não ressuscita o
+resultado antigo. A projeção mantém todos os campos anteriores, incluindo os
+nomes de colunas duplicadas da CTE; o identificador interno não é exposto.
+
+O plano observado usa o índice composto existente de observações como cobertura
+do ranking e busca as linhas escolhidas pela chave inteira. Candidatos, período,
+clubes, fontes e regras de métricas permanecem iguais. Não há índice, migração,
+cache persistente ou redução da resposta. O protótipo conferiu `EXPLAIN QUERY
+PLAN` antes da execução e usou limite de progresso para interromper uma consulta
+que ultrapassasse o orçamento do ensaio.
+
+A comparação de temporadas aceita opcionalmente as observações já obtidas no
+mesmo pedido, identificadas por **carreira, temporada e sequência do corte**.
+Escopo vazio é um resultado válido e não dispara outra leitura. Chave diferente
+usa a consulta existente. O agregado só oferece essa reutilização para uma única
+temporada: uma união de temporadas escolhe a última observação de cada fixture
+entre elas e não substitui a amostra independente de cada temporada. A tela
+específica de comparação conserva suas consultas independentes.
+
+Quatro regressões novas em `tests/test_analysis_fixture_scope.py` cobrem:
+agregado com uma leitura e contagens iguais na comparação; correção da mesma
+fixture na mudança de temporada (união com cinco jogos versus amostras 5/1);
+escopo vazio e isolamento de carreira/corte; leitura completa da observação
+vencedora com `rowid > 2^62`, incluindo JSON e metadados originais. O teste de
+reutilização falhou antes da implementação com duas consultas em vez de uma.
+
+O experimento usa a origem nativa somente leitura de 22.270.554.112 B, sem os
+adaptadores de calendário/vínculos das rodadas anteriores. O protótipo isolou a
+consulta e preservou integralmente as linhas nos cortes 7/120/127 e escopo vazio.
+O efeito total foi conferido em servidor HTTP temporário, alternando a versão
+anterior (`68c9d15`) e a candidata no mesmo processo. Ciclo inicial separado das
+medianas; cache de sistema sem controle. Não se usa primeira leitura como prova
+de ganho aquecido, nem se compara diretamente ao adaptador de 3,273 s anterior.
+
+| Recorte aquecido | Antes: parede / CPU | Depois: parede / CPU |
+| --- | --- | --- |
+| Leitor de fixtures, corte 120 | 0,3775 / 0,3750 s | 0,3346 / 0,3281 s |
+| HTTP agregado, corte 120 | 4,9704 / 4,9688 s | 4,4665 / 4,4844 s |
+
+No agregado, parede caiu **10,1%** e CPU **9,7%** nesta amostra. São três ciclos
+medianos após o primeiro ciclo, com ordem alternada; não se atribui o tempo da
+página inteira apenas ao ganho do leitor. Foram conferidas **12 chamadas diretas**
+nos cortes 7/120/127 (2/58/69 jogos) e **30 respostas HTTP completas iguais em 12
+cenários**: agregado, todas as temporadas, cortes inicial/final, overview,
+performance, season-report, squad, seasons, records, Transferências e Empréstimos.
+O JSON integral do agregado conserva **1.929.832 bytes**, sem retirar movimentos,
+relatórios, referências ou somas para atingir a medição.
+
+Tamanho/mtime da origem, preferências e hashes integrais dos **1.695 relatórios**,
+24 marcadores de mundo e mapas de mídia foram preservados. Servidor temporário
+encerrado. Não houve DDL no banco ativo, migração, regeneração, criação de cópia
+integral do acervo nem medição concorrente com as suítes de testes. Artefatos
+privados em `artifacts/perf03-residual-profile-2026-12-04/`: perfil nativo,
+protótipo, planos SQL, comparação, respostas integrais e candidata isolada.
+
+PERF-03 permanece aberto: a mediana nativa desse cenário ainda excede a meta
+local de 4 s, o banco da medição não recebeu os índices novos e falta validar
+inicialização/escrita e demais jornadas com sua configuração efetiva. A bancada
+com adaptadores já documentada é outro cenário. Frontend e contratos de saída
+permanecem iguais; não foi retomada a interação nativa após o Esc.
+
+Na candidata final passaram **718 testes Windows** e **718 Linux com seis
+skips**, incluindo as quatro regressões novas e os consumidores de Análise,
+relatórios, comparação, identidade e recuperação. Catálogo/matriz consistentes.
+As suítes foram iniciadas depois de encerrar o servidor da medição. Não houve
+mudança de frontend ou teste visual novo alegado para esse recorte.
