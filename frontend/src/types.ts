@@ -101,6 +101,7 @@ interface AtlasHistoryEntry {
   reportContext?: TemporalContext | null;
   attributeReportContext?: AttributeReportContext | null;
   matchCompetition?: string;
+  chronologyFilters?: {query: string; type: string};
 }
 
 interface AtlasState {

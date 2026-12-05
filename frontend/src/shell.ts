@@ -172,6 +172,7 @@ function rememberHistoryEntry(trigger?: HTMLElement) {
         entry.attributeReportContext = attributeReportContext;
     }
     if (entry.route === "results" || entry.route === "schedule") entry.matchCompetition = state.matchCompetition;
+    if (entry.route === "chronology") entry.chronologyFilters = {query: state.chronologyQuery, type: state.chronologyType};
     if (entry.route === "match") {
         entry.performanceTeam = content.querySelector<HTMLElement>("[data-match-performance-team].active")?.dataset.matchPerformanceTeam;
     }
@@ -255,6 +256,10 @@ function goHistory(delta: number) {
         attributeReportContext = e.attributeReportContext ?? null;
     }
     if (e.matchCompetition !== undefined) state.matchCompetition = e.matchCompetition;
+    if (e.route === "chronology") {
+        state.chronologyQuery = e.chronologyFilters?.query ?? "";
+        state.chronologyType = e.chronologyFilters?.type ?? "all";
+    }
     state.route = e.route;
     state.routeData = { ...(e.data || {}) };
     setActiveNav();

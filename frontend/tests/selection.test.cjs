@@ -188,6 +188,101 @@ function app() {
     return {page, requests, run, networkApi};
 }
 
+function chronologyDom(page, events) {
+    const harness={mounts:0,active:null,cards:[],groups:[],controls:{},html:""};
+    Object.defineProperty(page,'innerHTML',{get(){return harness.html},set(html){
+        harness.mounts++;harness.html=html;harness.active=null;
+        const query={value:(html.match(/id="chronologyQuery"[^>]*value="([^"<>]*)"/)||[])[1]||'',selectionStart:0,selectionEnd:0,
+            focus(){harness.active=this}};
+        const type={value:(html.match(/<option value="([^"<>]*)" selected/)||[])[1]||'all'};
+        harness.controls={'#chronologyQuery':query,'#chronologyType':type,'[data-chronology-visible]':{textContent:''},
+            '[data-chronology-events]':{hidden:/data-chronology-events hidden/.test(html)},'[data-chronology-empty]':{hidden:/data-chronology-empty hidden/.test(html)}};
+        const months=new Map();
+        harness.cards=events.map((event,index)=>{
+            const tag=(html.match(new RegExp('<article[^>]*data-chronology-event="'+index+'"[^>]*>'))||[])[0]||'';
+            const card={dataset:{chronologyEvent:String(index)},hidden:/\bhidden(?:\s|>)/.test(tag),link:{dataset:{match:String(event.fixture_id||'')},closest(){return null},onclick(){},focus(){harness.active=this;this.focused=true}}};
+            const key=/^\d{4}-\d{2}-\d{2}$/.test(event.date||'')?event.date.slice(0,7):'no-date';
+            if(!months.has(key))months.set(key,[]);months.get(key).push(card);return card;
+        });
+        harness.groups=[...months.values()].map(cards=>({hidden:cards.every(card=>card.hidden),count:{textContent:''},
+            querySelector(){return this.count},querySelectorAll(selector){return selector.includes(':not')?cards.filter(card=>!card.hidden):cards}}));
+    },configurable:true});
+    page.querySelector=selector=>harness.controls[selector]||null;
+    page.querySelectorAll=selector=>selector==='[data-chronology-event]'?harness.cards:selector==='[data-chronology-month]'?harness.groups:selector.startsWith('[data-match=')?harness.cards.map(card=>card.link).filter(link=>selector===`[data-match="${link.dataset.match}"]`):[];
+    return harness;
+}
+
+test('UX-01 chronology typing preserves its controls and selection without another fetch',async()=>{
+    const {run,page,requests}=app();
+    const events=[{type:'match',date:'2025-03-01',title:'Vitória de Álvaro',description:'Recorded',precision:'exact'},
+        {type:'loan',date:'2025-03-02',title:'Empréstimo',description:'Álvaro',precision:'exact'},
+        {type:'contract',date:'2025-04-01',title:'Contrato de João',description:'Recorded',precision:'exact'}];
+    const dom=chronologyDom(page,events);
+    run('state.route="chronology";state.status={settings:{language:"pt-BR"}}');
+    const task=run('renderChronology(()=>true)');requests[0].resolve({summary:{event_count:3,exact:3,by_type:{match:1,loan:1,contract:1}},events});await task;
+    const q=dom.controls['#chronologyQuery'],type=dom.controls['#chronologyType'],link=dom.cards[0].link.onclick;
+    q.focus();q.selectionStart=q.selectionEnd=3;
+    for(const value of ['a','al','alvaro']){q.value=value;q.oninput();}
+    assert.equal(requests.length,1);assert.equal(dom.mounts,1);assert.equal(dom.active,q);
+    assert.equal(q.selectionStart,3);assert.equal(dom.cards[0].link.onclick,link);
+    assert.deepEqual(dom.cards.map(card=>card.hidden),[false,false,true]);
+    assert.equal(dom.groups[1].hidden,true);assert.match(dom.controls['[data-chronology-visible]'].textContent,/2/);
+    type.value='match';type.onchange();assert.deepEqual(dom.cards.map(card=>card.hidden),[false,true,true]);
+    q.value='absent';q.oninput();assert.ok(dom.cards.every(card=>card.hidden));assert.equal(dom.controls['[data-chronology-empty]'].hidden,false);
+    q.value='';type.value='all';q.oninput();assert.ok(dom.cards.every(card=>!card.hidden));
+    assert.equal(dom.controls['[data-chronology-empty]'].hidden,true);assert.equal(dom.controls['[data-chronology-events]'].hidden,false);
+    assert.equal(requests.length,1);assert.equal(dom.mounts,1);assert.equal(run('state.snapshotId'),113);
+});
+
+test('UX-01 chronology keeps a selected event type visible when the selected cutoff has zero such events',async()=>{
+    const {run,page,requests}=app(),events=[{type:'snapshot',date:'2025-03-01',title:'Capture',precision:'snapshot'}];
+    const dom=chronologyDom(page,events);
+    run('state.status={settings:{language:"pt-BR"}};state.chronologyType="loan"');
+    const task=run('renderChronology(()=>true)');requests[0].resolve({summary:{event_count:1,snapshot_based:1,by_type:{snapshot:1}},events});await task;
+    assert.match(page.innerHTML,/<option value="loan" selected>Empréstimo \(0\)<\/option>/);
+    assert.equal(dom.controls['#chronologyType'].value,'loan');assert.equal(dom.cards[0].hidden,true);
+    dom.controls['#chronologyQuery'].value='';dom.controls['#chronologyQuery'].oninput();
+    assert.equal(run('state.chronologyType'),'loan');assert.equal(dom.controls['[data-chronology-empty]'].hidden,false);
+    assert.equal(requests.length,1);assert.equal(run('state.snapshotId'),113);
+});
+
+test('UX-01 chronology filters from a superseded view cannot change another view',async()=>{
+    const {run,page,requests}=app(),events=[{type:'match',date:'2025-03-01',title:'Original',precision:'exact'}];
+    const dom=chronologyDom(page,events);let current=true;
+    const task=run('renderChronology')( ()=>current );
+    requests[0].resolve({summary:{event_count:1,exact:1,by_type:{match:1}},events});await task;
+    current=false;const q=dom.controls['#chronologyQuery'];q.value='stale';q.oninput();
+    assert.equal(run('state.chronologyQuery'),'');assert.equal(requests.length,1);assert.equal(dom.mounts,1);assert.equal(dom.cards[0].hidden,false);
+});
+
+test('UX-01 back and forward recover each chronology query, type, cutoff and point of return',async()=>{
+    const {run,page,requests}=app();
+    const events=[{type:'match',date:'2025-03-01',title:'Álvaro',precision:'exact',fixture_id:9},
+        {type:'contract',date:'2025-04-01',title:'João',precision:'exact'}];
+    const payload={summary:{event_count:2,exact:2,by_type:{match:1,contract:1}},events};
+    const dom=chronologyDom(page,events),settle=()=>new Promise(resolve=>setImmediate(resolve));
+    run(`const CSS={escape:value=>value};closeSearch=setActiveNav=renderBreadcrumbs=updateSystemUi=()=>{};
+        renderMatch=async()=>{};state.status={settings:{language:"pt-BR"}};navigate("chronology")`);
+    requests[0].resolve(payload);await settle();
+    dom.controls['#chronologyQuery'].value='alvaro';dom.controls['#chronologyQuery'].oninput();
+    dom.controls['#chronologyType'].value='match';dom.controls['#chronologyType'].onchange();page.scrollTop=420;
+    run('navigate')( 'match',{id:9},true,dom.cards[0].link );await settle();
+    run('selectSnapshot(119)');await settle();run('navigate("chronology")');
+    requests[1].resolve(payload);await settle();
+    dom.controls['#chronologyQuery'].value='joao';dom.controls['#chronologyQuery'].oninput();
+    dom.controls['#chronologyType'].value='contract';dom.controls['#chronologyType'].onchange();page.scrollTop=73;
+    run('goHistory(-2)');requests[2].resolve(payload);await settle();
+    assert.equal(run('state.snapshotId'),113);assert.equal(run('state.chronologyQuery'),'alvaro');assert.equal(run('state.chronologyType'),'match');
+    assert.equal(dom.controls['#chronologyQuery'].value,'alvaro');assert.equal(dom.controls['#chronologyType'].value,'match');
+    assert.deepEqual(dom.cards.map(card=>card.hidden),[false,true]);assert.equal(page.scrollTop,420);assert.equal(dom.cards[0].link.focused,true);
+    run('goHistory(2)');requests[3].resolve(payload);await settle();
+    assert.equal(run('state.snapshotId'),119);assert.equal(run('state.chronologyQuery'),'joao');assert.equal(run('state.chronologyType'),'contract');
+    assert.deepEqual(dom.cards.map(card=>card.hidden),[true,false]);assert.equal(page.scrollTop,73);
+    run('delete state.history[0].chronologyFilters;goHistory(-2)');requests[4].resolve(payload);await settle();
+    assert.equal(run('state.chronologyQuery'),'');assert.equal(run('state.chronologyType'),'all');
+    assert.deepEqual(requests.map(request=>request.path),[113,119,113,119,113].map(id=>`/api/careers/1/chronology?snapshot_id=${id}`));
+});
+
 test('UX-02 operational instants show local time while career dates keep their calendar day', () => {
     const originalZone = process.env.TZ;
     try {
@@ -395,11 +490,11 @@ test('UX-02 chronology groups unknown dates safely and retains filter selection 
         {type:'match',date:'not-a-date',source:null,title:'Unknown day',description:'Original'},
         {type:'contract',date:'2025-12-31',precision:'exact',title:'Filtered contract'},
     ]};
-    run('content.querySelector=()=>({})');
+    const dom=chronologyDom(page,payload.events);
     let task=run('renderChronology(()=>true)');requests[0].resolve(payload);await task;
     assert.match(page.innerHTML,/<h2>Data indisponível<\/h2>/);
     assert.match(page.innerHTML,/value="match" selected/);assert.match(page.innerHTML,/value="partida"/);
-    assert.match(page.innerHTML,/Unknown day/);assert.doesNotMatch(page.innerHTML,/Filtered contract/);
+    assert.match(page.innerHTML,/Unknown day/);assert.equal(dom.cards[1].hidden,true);assert.equal(dom.cards[0].hidden,false);
     assert.equal(run('state.chronologyType'),'match');assert.equal(run('state.chronologyQuery'),'partida');
     task=run('renderChronology(()=>false)');page.innerHTML='Newer view';requests[1].resolve(payload);await task;
     assert.equal(page.innerHTML,'Newer view');assert.equal(requests.length,2);assert.equal(run('state.snapshotId'),113);

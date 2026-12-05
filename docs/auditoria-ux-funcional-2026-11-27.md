@@ -747,3 +747,60 @@ Validação na candidata isolada deste recorte:
 - Banco de origem somente leitura, tamanho/mtime, 1.695 relatórios, 24 marcadores,
   mídia e preferências preservados; nenhum provedor ou geração acionado e
   servidor temporário encerrado.
+
+
+### UX-01 · Busca local e retorno na Linha do tempo · 04/12/2026
+
+O campo de busca chamava `render(false)` a cada tecla, refazendo a requisição
+de cronologia e substituindo o conteúdo completo. Uma digitação de três etapas
+foi reproduzida com **quatro requisições** (carga inicial + três buscas). O
+renderizador geral não restaurava o campo/seleção nessa substituição. Além disso,
+o histórico guardava corte/rolagem, mas não a consulta e o tipo de evento de
+cada visita à Linha do tempo.
+
+[views_history.ts](../frontend/src/views_history.ts) reutiliza a estratégia dos
+relatórios temporal e de atributos: renderiza os eventos recebidos uma vez e
+filtra localmente com `hidden`, mantendo controles e links montados. A busca
+usa os textos traduzidos e legados já existentes, com normalização de acentos;
+nenhum dado da fonte é alterado. Eventos, meses sem resultado e estado vazio
+são atualizados juntos; o contador visível tem `role=status`/`aria-live=polite`.
+O feed da carreira continua separado dos eventos datados.
+
+As regras específicas de `[hidden]` em
+[styles.css](../atlas/static/styles.css) mantêm a ocultação mesmo no contêiner
+com `display:grid`, sem modificar o comportamento das outras telas. Não há
+reconstrução de DOM, chamada de foco, alteração de seleção ou novo GET durante
+busca/tipo. Uma ação pertencente a uma renderização superada não muda o estado
+da tela atual. Um tipo selecionado permanece no seletor com contagem zero se
+não existir nesse corte; o navegador não troca silenciosamente para “Todos”.
+
+[shell.ts](../frontend/src/shell.ts) guarda uma cópia de `{query, type}` na
+entrada de histórico, junto ao contexto já existente. Voltar/avançar recupera
+os filtros da visita correspondente, corte, rolagem e botão de retorno. Entrada
+legada sem filtros usa consulta vazia/todos, sem herdar o filtro de outra visita.
+O estado permanece em memória; não se adicionou persistência ou dependência.
+
+Validação na candidata isolada:
+
+- **119 testes frontend aprovados**, quatro novos cenários de interação:
+  digitação/acentos/seleção e DOM estável; tipo com zero ocorrências; ação de
+  tela superada; duas visitas com filtros/cortes diferentes e voltar/avançar,
+  inclusive entrada legada. O teste de filtragem anterior agora confere
+  ocultação do card, preservando a fonte carregada.
+- **TypeScript estrito e paridade do bundle aprovados**. Backend não alterado
+  neste recorte; não se repetiu a suíte de modelos sem mudança correspondente.
+- Seis leituras HTTP reais em cortes 7/120/127 e JSON completo igual ao baseline
+  anterior, inclusive `presentation`, com **55/257/279 eventos**.
+- **18 renderizações em VM**, três cortes × três idiomas × dois fusos:
+  contagem por tipo igual à API, busca sem resultado, nome capturado sem acentos
+  e limpeza do filtro. Cada percurso manteve uma requisição e uma montagem;
+  objetos de controles/seleção e carreira/corte preservados. API e fonte intactas.
+- Origem, 1.695 relatórios, 24 marcadores, mídia e preferências preservados por
+  hashes; servidor temporário encerrado. Nenhum relatório ou derivado gerado.
+
+Evidências locais: `artifacts/ux01-chronology-filter-2026-12-04/`, com teste de
+reprodução anterior, `candidate-tests.log`, `build-check.log`,
+`real-api-validation.json`, `prior-api-parity.json` e `real-render-validation.json`.
+A VM prova o fluxo e a estabilidade dos objetos, não o comportamento físico de
+teclado/IME, foco nativo ou layout. A homologação visual permanece pendente após
+o Esc; não houve nova ação de navegador, reinício ou alteração do banco ativo.

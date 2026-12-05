@@ -178,23 +178,56 @@ function careerFeedMarkup(feed: any): string {
 async function renderChronology(isCurrent: () => boolean) {
     const d = await api(`/api/careers/${state.careerId}/chronology?snapshot_id=${state.snapshotId}`);
     if (!isCurrent()) return;
-    const t = chronologyText, types = Object.keys(d.summary.by_type || {}).sort();
-    const query = state.chronologyQuery.toLowerCase();
-    const events = d.events.filter((event: any) => (state.chronologyType === "all" || event.type === state.chronologyType)
-        && (!query || `${chronologyEventText(event).title} ${chronologyEventText(event).description} ${event.title} ${event.description} ${chronologyTypeText(event.type)}`.toLowerCase().includes(query)));
-    const groups = new Map<string, any[]>();
-    for (const event of events) {
-        const key = chronologyCalendarDate(event.date) ? event.date.slice(0, 7) : "no-date";
+    const t = chronologyText;
+    const types = [...new Set([...Object.keys(d.summary.by_type || {}),
+        ...(state.chronologyType === "all" ? [] : [state.chronologyType])])].sort();
+    const normalize = (value: string) => value.toLocaleLowerCase(atlasLanguage()).normalize("NFD").replace(/\p{M}/gu, "");
+    const events = d.events.map((event: any, index: number) => {
+        const text = chronologyEventText(event);
+        return {event, index, text, search: normalize(`${text.title} ${text.description} ${event.title} ${event.description} ${chronologyTypeText(event.type)}`)};
+    });
+    const matching = (query: string, type: string): Set<number> => {
+        const search = normalize(query.trim());
+        return new Set(events.filter((item: any) => (type === "all" || item.event.type === type)
+            && item.search.includes(search)).map((item: any) => item.index));
+    };
+    const visible = matching(state.chronologyQuery, state.chronologyType);
+    const groups = new Map<string, typeof events>();
+    for (const item of events) {
+        const key = chronologyCalendarDate(item.event.date) ? item.event.date.slice(0, 7) : "no-date";
         if (!groups.has(key)) groups.set(key, []);
-        groups.get(key)!.push(event);
+        groups.get(key)!.push(item);
     }
     content.innerHTML = `<div class="content-inner">${pageHead(t("title"), t("subtitle"), `<button class="button" data-route="compare">${t("compare")}</button>`)}
         <div class="grid metrics">${metric(t("events"), num(d.summary.event_count), t("scope"))}${metric(t("exact"), num(d.summary.exact), t("exactHint"), "green")}${metric(t("snapshot"), num(d.summary.snapshot_based), t("snapshotHint"), "blue")}${metric(t("estimated"), num(d.summary.estimated), t("estimatedHint"), "amber")}${d.summary.unknown > 0 ? metric(t("noDate"), num(d.summary.unknown), t("unknownHint"), "amber") : ""}</div>
-        ${careerFeedMarkup(d.saveCareerFeed)}<div class="filter-row"><input id="chronologyQuery" class="filter-input" value="${esc(state.chronologyQuery)}" placeholder="${t("search")}" aria-label="${t("search")}"><select id="chronologyType" class="filter-select" aria-label="${t("events")}"><option value="all">${t("all")}</option>${types.map(type => `<option value="${esc(type)}" ${type === state.chronologyType ? "selected" : ""}>${esc(chronologyTypeText(type))} (${num(d.summary.by_type[type])})</option>`).join("")}</select><span class="chip">${num(events.length)} ${t("visible")}</span></div>
-        ${events.length ? `<div class="career-chronology">${[...groups.entries()].map(([month, monthEvents]) => `<section class="chronology-month"><header><h2>${month === "no-date" ? t("noDate") : new Intl.DateTimeFormat(atlasLanguage(), {month: "long", year: "numeric", timeZone: "UTC"}).format(chronologyCalendarDate(`${month}-15`)!)}</h2><span>${num(monthEvents.length)} ${t("events").toLowerCase()}</span></header><div class="chronology-line">${monthEvents.map(event => `<article class="chronology-event type-${esc(event.type)} importance-${num(event.importance)}"><div class="chronology-marker">${chronologyIcon(event.type)}</div><div class="chronology-card card"><div class="chronology-meta">${chronologyDateMarkup(event.date)}${statusBadge(chronologyTypeText(event.type))}${chronologyPrecisionMarkup(event)}</div><h3>${esc(chronologyEventText(event).title)}</h3><p>${esc(chronologyEventText(event).description)}</p><footer>${chronologySourceMarkup(event.source)}${chronologyEntityLink(event)}</footer></div></article>`).join("")}</div></section>`).join("")}</div>` : emptyState(t("empty"), t("adjust"))}</div>`;
-    const q = $("#chronologyQuery", content), type = $("#chronologyType", content);
-    q.oninput = () => { state.chronologyQuery = q.value; void render(false); };
-    type.onchange = () => { state.chronologyType = type.value; void render(false); };
+        ${careerFeedMarkup(d.saveCareerFeed)}<div class="filter-row"><input id="chronologyQuery" class="filter-input" value="${esc(state.chronologyQuery)}" placeholder="${t("search")}" aria-label="${t("search")}"><select id="chronologyType" class="filter-select" aria-label="${t("events")}"><option value="all">${t("all")}</option>${types.map(type => `<option value="${esc(type)}" ${type === state.chronologyType ? "selected" : ""}>${esc(chronologyTypeText(type))} (${num(d.summary.by_type?.[type] ?? d.events.filter((event: any) => event.type === type).length)})</option>`).join("")}</select><span class="chip" data-chronology-visible role="status" aria-live="polite" aria-atomic="true">${num(visible.size)} ${t("visible")}</span></div>
+        <div class="career-chronology" data-chronology-events ${visible.size ? "" : "hidden"}>${[...groups.entries()].map(([month, items]) => {
+            const count = items.filter((item: any) => visible.has(item.index)).length;
+            return `<section class="chronology-month" data-chronology-month ${count ? "" : "hidden"}><header><h2>${month === "no-date" ? t("noDate") : new Intl.DateTimeFormat(atlasLanguage(), {month: "long", year: "numeric", timeZone: "UTC"}).format(chronologyCalendarDate(`${month}-15`)!)}</h2><span data-chronology-month-count>${num(count)} ${t("events").toLowerCase()}</span></header><div class="chronology-line">${items.map(({event, index, text}: any) => `<article class="chronology-event type-${esc(event.type)} importance-${num(event.importance)}" data-chronology-event="${index}" ${visible.has(index) ? "" : "hidden"}><div class="chronology-marker">${chronologyIcon(event.type)}</div><div class="chronology-card card"><div class="chronology-meta">${chronologyDateMarkup(event.date)}${statusBadge(chronologyTypeText(event.type))}${chronologyPrecisionMarkup(event)}</div><h3>${esc(text.title)}</h3><p>${esc(text.description)}</p><footer>${chronologySourceMarkup(event.source)}${chronologyEntityLink(event)}</footer></div></article>`).join("")}</div></section>`;
+        }).join("")}</div><div data-chronology-empty ${visible.size ? "hidden" : ""}>${emptyState(t("empty"), t("adjust"))}</div></div>`;
+    const q = $<HTMLInputElement>("#chronologyQuery", content), type = $<HTMLSelectElement>("#chronologyType", content);
+    const filter = () => {
+        if (!isCurrent()) return;
+        state.chronologyQuery = q.value;
+        state.chronologyType = type.value;
+        const matches = matching(q.value, type.value);
+        // Keep controls and entity links mounted: typing must not replace focus,
+        // selection or an in-progress composition, nor refetch the same data.
+        for (const card of $$<HTMLElement>("[data-chronology-event]", content)) {
+            card.hidden = !matches.has(Number(card.dataset.chronologyEvent));
+        }
+        for (const group of $$<HTMLElement>("[data-chronology-month]", content)) {
+            const count = group.querySelectorAll("[data-chronology-event]:not([hidden])").length;
+            group.hidden = count === 0;
+            const label = group.querySelector<HTMLElement>("[data-chronology-month-count]");
+            if (label) label.textContent = `${num(count)} ${t("events").toLowerCase()}`;
+        }
+        $("[data-chronology-events]", content).hidden = matches.size === 0;
+        $("[data-chronology-empty]", content).hidden = matches.size !== 0;
+        $("[data-chronology-visible]", content).textContent = `${num(matches.size)} ${t("visible")}`;
+    };
+    q.oninput = filter;
+    type.onchange = filter;
 }
 async function renderSnapshots(isCurrent: () => boolean) { const careerId = Number(state.careerId), snapshotId = Number(state.snapshotId); const coverage = await api(`/api/snapshots/${snapshotId}/coverage`);
     if (!isCurrent()) return;
