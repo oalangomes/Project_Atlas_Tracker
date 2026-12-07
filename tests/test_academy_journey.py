@@ -116,6 +116,78 @@ class AcademyJourneyTests(unittest.TestCase):
                           journey['first_captured_appearance']['minutes_played']),(1,17))
         self.assertEqual(journey['appearance_scope'],'selected_snapshot_history')
 
+    def prospect_registration(self,conn,team_id,roster_team=10):
+        conn.execute("INSERT INTO entities VALUES(4,1,'player','303',40,15)")
+        conn.execute("INSERT INTO entities VALUES(5,1,'team','20',40,15)")
+        conn.execute("""INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,team_ea_id,
+            overall,potential,primary_position,raw_json) VALUES(40,4,303,'Second prospect',10,50,75,'CM','{}')""")
+        conn.execute("INSERT INTO youth_player_states VALUES(40,303,'Second prospect',50,75,'CM','{}')")
+        conn.execute("""INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,team_ea_id,
+            overall,potential,primary_position,raw_json) VALUES(15,4,303,'Second prospect',?,60,80,'CM','{}')""",(team_id,))
+        conn.execute("""INSERT INTO roster_states(snapshot_id,player_entity_id,team_entity_id,player_ea_id,
+            team_ea_id,raw_json) VALUES(15,4,?,303,?,'{}')""",(2 if roster_team==10 else 5,roster_team))
+
+    def foreign_registration(self,conn,*,day='2025-10-01'):
+        self.snapshot(conn,100,6,day)
+        conn.execute("""INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,team_ea_id,
+            overall,potential,primary_position,raw_json) VALUES(100,1,101,'Prospect',20,66,83,'CM','{}')""")
+        conn.execute("""INSERT INTO roster_states(snapshot_id,player_entity_id,team_entity_id,player_ea_id,
+            team_ea_id,raw_json) VALUES(100,1,2,101,10,'{}')""")
+
+    def test_conflicting_club_registration_does_not_prove_first_professional_stage(self):
+        with self.db.transaction() as conn:self.prospect_registration(conn,20)
+        journey=self.read(15,303)
+        self.assertEqual(journey['state'],'outside_observed_stages')
+        self.assertEqual(journey['professional'],[]);self.assertIsNone(journey['transition'])
+        self.assertEqual(journey['academy'][0]['overall'],50)
+        self.assertIsNone(journey['first_captured_appearance'])
+
+    def test_explicit_foreign_club_point_does_not_replace_confirmed_history(self):
+        before=self.read(15)
+        with self.db.transaction() as conn:self.foreign_registration(conn)
+        current=self.read(100)
+        self.assertEqual(current['state'],'outside_observed_stages')
+        for field in ('academy','professional','transition'):
+            self.assertEqual(current[field],before[field])
+        self.assertNotIn(66,[row['overall'] for row in current['professional']])
+
+    def test_same_day_conflict_keeps_earlier_confirmed_observation_and_previous_cut(self):
+        before=self.read(15)
+        with self.db.transaction() as conn:self.foreign_registration(conn,day='2025-09-01')
+        self.assertEqual(self.read(15),before)
+        current=self.read(100)
+        self.assertEqual(current['state'],'outside_observed_stages')
+        self.assertEqual(current['professional'],before['professional'])
+        self.assertEqual(current['professional'][-1]['snapshot_id'],15)
+
+    def test_missing_player_club_is_not_an_explicit_conflict_with_managed_roster(self):
+        with self.db.transaction() as conn:self.prospect_registration(conn,None)
+        journey=self.read(15,303)
+        self.assertEqual(journey['state'],'professional')
+        self.assertEqual(journey['professional'][0]['snapshot_id'],15)
+        self.assertEqual(journey['transition']['first_senior']['snapshot_id'],15)
+
+    def test_foreign_roster_does_not_become_managed_stage_from_player_registration_alone(self):
+        with self.db.transaction() as conn:self.prospect_registration(conn,10,roster_team=20)
+        journey=self.read(15,303)
+        self.assertEqual(journey['state'],'outside_observed_stages')
+        self.assertEqual(journey['professional'],[]);self.assertIsNone(journey['transition'])
+
+    def test_captured_earlier_appearance_survives_current_club_conflict(self):
+        with self.db.transaction() as conn:
+            self.foreign_registration(conn)
+            conn.execute("INSERT INTO fixtures(id,career_id,fixture_key,home_team_ea_id,away_team_ea_id) VALUES(1,1,'past-match',20,10)")
+            conn.execute("""INSERT INTO fixture_observations(snapshot_id,fixture_id,fixture_key,date,home_team_name,
+                away_team_name,is_completed,managed_team_involved,raw_json)
+                VALUES(100,1,'past-match','2025-09-01','Rival','Home',1,1,'{}')""")
+            conn.execute("""INSERT INTO player_match_performances(snapshot_id,artificial_key,fixture_key,join_status,
+                player_ea_id,display_name,date,minutes_played,raw_json)
+                VALUES(100,'past-match','past-match','joined_by_date',101,'Prospect','2025-09-01',17,'{"managed_team_id":10}')""")
+        journey=self.read(100)
+        self.assertEqual(journey['state'],'outside_observed_stages')
+        self.assertEqual((journey['first_captured_appearance']['fixture_id'],journey['first_captured_appearance']['minutes_played']),(1,17))
+        self.assertEqual(journey['transition']['first_senior']['snapshot_id'],8)
+
 
 if __name__ == '__main__':
     unittest.main()

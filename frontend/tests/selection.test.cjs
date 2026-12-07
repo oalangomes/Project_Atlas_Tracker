@@ -1318,6 +1318,22 @@ test("opening another player returns to Overview with his recorded minutes, rati
     assert.match(page.innerHTML, />RB</);
 });
 
+for (const [language,outside,empty,transition] of [
+    ['pt-BR','Fora das fases observadas neste corte','Sem observação profissional comprovada neste corte.','Passagem observada'],
+    ['en-GB','Outside the observed stages at this cutoff','No confirmed senior-squad observation at this cutoff.','Observed transition'],
+    ['es-ES','Fuera de las etapas observadas en este corte','Sin observación profesional comprobada en este corte.','Transición observada'],
+]) {
+    test(`FUT-03 unconfirmed professional registration stays neutral without invented transition (${language})`,()=>{
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const journey={state:'outside_observed_stages',academy:[{career_date:'2025-07-01',overall:50,potential:75,
+            primary_position:'CM',delta:{overall:null,potential:null}}],professional:[],transition:null,first_captured_appearance:null};
+        const markup=run(`academyJourneyMarkup(${JSON.stringify(journey)})`);
+        assert.ok(markup.includes(outside));assert.ok(markup.includes(empty));
+        assert.ok(!markup.includes(`<h3>${transition}</h3>`));assert.doesNotMatch(markup,/data-match=/);
+        assert.match(markup,/>50<\/td>/);
+    });
+}
+
 for (const [language,title,note] of [
     ['pt-BR','Da academia ao profissional','a data exata da promoção não está registrada'],
     ['en-GB','From academy to senior squad','the exact promotion date is not recorded'],

@@ -56,7 +56,7 @@ def professional_appearances(
 
 
 def academy_journey(conn: Any, snapshot: Any, player: Any, identity: Any) -> dict[str, Any] | None:
-    """Describe observed stages; a missing youth row alone never proves promotion."""
+    """Describe observed stages; absence or conflicting club registrations never prove promotion."""
     player_id = int(player['ea_player_id'])
     scope = (snapshot['career_id'], player_id, snapshot['import_sequence'],
              snapshot['import_sequence'], snapshot['id'], snapshot['career_date'])
@@ -78,6 +78,7 @@ def academy_journey(conn: Any, snapshot: Any, player: Any, identity: Any) -> dic
            JOIN roster_states r ON r.snapshot_id=p.snapshot_id AND r.player_ea_id=p.ea_player_id
              AND r.team_ea_id=s.managed_team_ea_id
            WHERE """ + cutoff.format(player_column='ea_player_id') + """
+             AND (p.team_ea_id IS NULL OR p.team_ea_id=s.managed_team_ea_id)
              AND NOT EXISTS (SELECT 1 FROM youth_player_states y
                              WHERE y.snapshot_id=p.snapshot_id AND y.player_ea_id=p.ea_player_id)
            ORDER BY s.import_sequence,s.id""", scope,
