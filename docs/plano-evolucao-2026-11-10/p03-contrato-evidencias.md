@@ -779,3 +779,66 @@ substituições e limites de layout, além de eventual normalização comprovada
 dos relógios. As conferências anteriores de Wycombe continuam históricas;
 não foram reexecutadas nem somadas como nova amostra. DAD-02 mantém suas
 cinco células faltantes: nenhuma equivalência de xG é estabelecida aqui.
+
+## EXT-05 — inventário do contrato de snapshot e fontes do save · 07/12/2026
+
+O [contrato ativo v1.2.0](../../schemas/FC26_CareerTracker_Snapshot_Contract_v1.2.0.json)
+e o `SnapshotValidator` foram confrontados com os leitores `fc26_save_*`
+existentes. Este é um inventário da implementação: não houve nova extração de
+save, criação de pacote, ingestão ou homologação de substituição do Lua.
+
+O mínimo estrutural contém **quatro arquivos obrigatórios e 25 colunas de
+cabeçalho**. Esse número não mede cobertura semântica nem quantidade de valores
+de negócio recuperados. Nenhum dos leitores revisados produz integralmente um
+desses quatro arquivos como snapshot independente.
+
+| Arquivo obrigatório | Colunas | Aproveitamento existente | Lacuna para produzir o arquivo completo |
+| --- | --- | --- | --- |
+| `career_metadata.csv` | 2: `key`, `value` | A estrutura chave/valor já tem contrato. O vínculo atual dos complementos usa carreira/corte previamente importados. | Decodificação independente dos valores que identificam a carreira, temporada e data atual; escrever dois cabeçalhos não fornece esses valores. |
+| `players.csv` | 9 | `fc26_save_playstyles` lê `player_id` pelo campo `ykFq`, máscaras de traits e, quando presentes, nascimento/nacionalidade. | `display_name`, `team_id`, `overall`, `potential`, `primary_position_id`, `primary_position`, `player_join_team_date_raw` e `player_join_team_date` não são fornecidos como linha completa por esse leitor. Traits e identidade parcial não comprovam os atributos atuais. |
+| `teams.csv` | 7 | `fc26_save_career_setup` confirma um `team_id` gerenciado, condicionado às equipes da fixture. | Estado global de clubes: `team_name`, `league_id`, `domestic_prestige`, `international_prestige`, `profitability` e `club_worth`, além da população completa de IDs. |
+| `rosters.csv` | 7 | Os presets gravados fornecem IDs de jogadores do XI e o clube gerenciado; complementam `player_id`/`team_id` nesse escopo. | Relações globais, `jersey_number`, `teamsheet_slot_raw`, `teamsheet_slot_label`, `primary_position_id` e `primary_position` no contrato do elenco. A posição da vaga tática não deve preencher posição natural nem ser tomada como slot do elenco exportado. |
+
+O manifest exige `schemaVersion`, `snapshotId`, `status`, `career` e `ordering`.
+A identidade temporal precisa de `career.fingerprintCandidate`, `seasonIndex`,
+`careerDate` e `careerDateSort`; a ordenação exige temporada/data, contagens de
+fixtures concluídas gerenciadas/globais, `exportedAtUtc` e `snapshotId`. A data
+atual da carreira e a temporada não podem ser deduzidas do último jogo ou do
+mtime do save. O instante da exportação pode ser gerado pelo extrator, mas não
+substitui a data da carreira. Os leitores revisados ainda não estabelecem esse
+conjunto de forma independente do snapshot Lua.
+
+Além do mínimo obrigatório, o contrato espera cinco arquivos de funcionalidades:
+`fixtures.csv`, `managed_team_matches.csv`, `season_stats.csv`,
+`match_ratings.csv` e `managed_team_match_players.csv`. MXIF/MHAM e os leitores
+de participação, posse e comparação recuperam complementos de uma partida;
+isso não produz calendário global nem acumulados de temporada por competição.
+Contratos/salários/prazos, empréstimos e academia também integram o aceite de
+EXT-05, embora seus arquivos sejam opcionais no validador estrutural. Fontes
+normalizadas já importadas no Atlas podem servir de controle, mas não de
+produtor independente do save. Reutilizar o [inventário EXT-04](#inventário-de-gestão--ext-04--04122026)
+para os layouts de gestão ainda sem semântica comprovada.
+
+O próximo incremento depende da calibração dos campos de identidade temporal
+e das tabelas de jogadores, clubes e vínculos. Reutilizar `_career_tables`,
+leitores delimitados, máscaras/IDs e conferências já existentes; não criar um
+segundo parser para os blocos conhecidos. Só materializar famílias cuja
+identidade, significado, unidade e população estejam comprovados, sem preencher
+ausências com zero, copiar valores do banco para simular a fonte ou reduzir a
+versão do contrato. A aprovação estrutural de um pacote não constitui paridade funcional.
+
+O gate de liberação permanece: ingestão genuína em base isolada e comparação
+do mesmo recorte entre fontes, cobrindo identidade, calendário, elenco,
+contratos, empréstimos, base e temporada por competição, em carreiras e
+temporadas distintas. [EXT-03](#conferência-por-campo-entre-save-e-matchstats--ext-03--04122026)
+mantém seus próprios pares reais e limites; MatchStats continua complementar.
+Nenhuma flag de fonte ou caminho de importação foi alterado nesta etapa.
+
+Conferência documental: lista e contagem das colunas confrontadas com o JSON
+do contrato e campos do manifest com o validador; leitores existentes revisados
+por responsabilidade. Inventário privado em
+`artifacts/ext05-contract-inventory-2026-12-07/contract-inventory.json`, identificado
+como inventário de implementação, com `ingestionExecuted=false` e
+`replacementReleased=false`. **EXT-05 continua como pesquisa condicionada**:
+o inventário obrigatório foi concluído, a decodificação completa e sua paridade
+ainda não foram demonstradas.
