@@ -1,10 +1,10 @@
 # Catálogo de indicadores e fontes — DAD-01
 
-O catálogo `atlas-indicator-catalog-v4` descreve os indicadores das consultas
+O catálogo `atlas-indicator-catalog-v5` descreve os indicadores das consultas
 esportivas automáticas e os modelos que as complementam. A referência estruturada
 é [atlas/indicator_catalog.py](../atlas/indicator_catalog.py); a
-[matriz completa](indicator-catalog-matrix.md) relaciona **483 definições em 25
-famílias**, **14 consumidores** e suas fontes. Esta entrega amplia o contrato de
+[matriz completa](indicator-catalog-matrix.md) relaciona **488 definições em 26
+famílias**, **15 consumidores** e suas fontes. Esta entrega amplia o contrato de
 [evidência por fixture](plano-evolucao-2026-11-10/p03-contrato-evidencias.md), sem
 substituir leitores, acumuladores, modelos ou telas existentes.
 
@@ -20,6 +20,15 @@ evidência de carreira real no snapshot 127, separada do inventário de definiç
 
 A v4 acompanha DAD-03: `position.registeredFamily` e `position.observedFamily`
 descrevem as famílias canônicas de exibição, com posição desconhecida explícita.
+
+A v5 inclui o consumidor `competition`, da rota capturada de competições, e a
+família `competition-leaders`: quatro definições com fonte em
+`season_stat_states` no snapshot/competição exatos, sem fallback do World.
+World ganha a definição do mínimo de jogos com nota e explicita as guardas de
+contadores já entregues em [UX-02/FUT-04](plano-evolucao-2026-11-10/p11-comissao-semestre.md#ux-02fut-04--contadores-elegíveis-e-zero-jogos-nos-líderes--07122026).
+A lista `snapshot.tables` agora inclui a tabela de temporada realmente usada.
+Os IDs anteriores permanecem; a versão do catálogo muda, não os modelos,
+sementes, comprovantes de derivados ou o estado de qualquer carreira.
 
 ## Contrato e uso
 
@@ -166,6 +175,37 @@ CAT-01 em DAD-06 foi publicada em `a96447b`, com os três jobs da CI aprovados.
 [Publicação e evidências da Comparação](player-comparison.md). A inspeção visual
 real de DAD-06 foi posteriormente concluída no corte 127: valores atuais 67/70
 e referência de crescimento 62/64 para Oseni/Pepple, separados e com data-base
-desconhecida explícita. O catálogo atual v4 contém 483 definições e 14
+desconhecida explícita. Na entrega v4, o catálogo continha 483 definições e 14
 consumidores; sua matriz gerada foi reconferida. Isso não preenche as cinco
 células reais faltantes da pesquisa de xG em DAD-02.
+
+## Consumidores dos líderes e guardas — v5 · 07/12/2026
+
+A revisão de UX-02/FUT-04 encontrou uma lacuna do inventário: o consumidor
+World estava declarado, mas a rota capturada
+`/api/snapshots/{snapshotId}/competitions/{competitionId}` não tinha entrada
+própria. A v5 descreve seus `topScorers`, `topAssists`, `topRatings` e
+`ratingMinimumAppearances`, com referência a `_competition`/`renderCompetition`.
+Essas linhas têm origem derivada de fatos observados; não recebem `modelId`
+World. A matriz existente é regenerada, sem outro catálogo paralelo.
+
+As definições distinguem contador principal desconhecido de zero, exclusão de
+zero jogos explícito, jogos ausentes preservados, contador secundário ausente
+e amostra baseada em jogos com nota. São as regras do leitor já entregue,
+sem inferir cobertura global ou regulamento oficial. World mantém o contexto
+capturado/estimado por clube; seu mínimo aparece apenas no consumidor World.
+
+A nova regressão cruza as quatro definições capturadas com uma resposta do
+produtor executado em banco descartável com dados controlados e confere
+fonte/origem separadas do modelo.
+**26 testes direcionados** do catálogo e dos dois leitores aprovados, incluindo
+a rota HTTP estática, rejeição de parâmetros de cobertura e proibição de acesso
+ao banco/geração nesse endpoint. Definições não comprovam cobertura da carreira.
+
+Na candidata isolada final, **759 testes Windows** e **759 Linux com oito
+skips** aprovados; matriz consistente. A comparação com a v4 preservou os
+**483 IDs anteriores**, todos os consumidores anteriores e `producerVersions`.
+Há cinco definições novas e quatro fórmulas World esclarecidas. Evidências
+privadas em `artifacts/dad01-leader-consumers-2026-12-07/`. A validação de dados
+reais e renderização pertence ao recorte UX-02/FUT-04 acima; esta ampliação do
+catálogo não reabre a instalação, os provedores ou os modelos.

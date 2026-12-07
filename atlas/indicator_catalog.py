@@ -21,7 +21,7 @@ from .player_attribute_reports import VALUE_KEYS
 from .report_player_statistics import SAVE_PASS_FIELDS
 
 
-VERSION = "atlas-indicator-catalog-v4"
+VERSION = "atlas-indicator-catalog-v5"
 
 # A consumer is an API contract, with its existing presentation entry point.
 # Membership means that the API can carry the field; it does not promise that
@@ -39,6 +39,7 @@ CONSUMERS = {
     "attributes": ("/api/careers/{careerId}/sporting-reports/attributes", "atlas/player_attribute_reports.py", "build_attribute_report", "frontend/src/views_attribute_report.ts", "renderAttributeReport"),
     "squad": ("/api/snapshots/{snapshotId}/squad", "atlas/player_finance.py", "PlayerFinanceService", "frontend/src/views_overview.ts", "renderSquad"),
     "world": ("/api/snapshots/{snapshotId}/world-leagues/{leagueId}", "atlas/world_simulation.py", "WorldSimulationService", "frontend/src/views_matches.ts", "renderWorldCompetition"),
+    "competition": ("/api/snapshots/{snapshotId}/competitions/{competitionId}", "atlas/server_query_competitions.py", "_competition", "frontend/src/views_matches.ts", "renderCompetition"),
     "commercial": ("/api/careers/{careerId}/commercial", "atlas/commercial.py", "CommercialService", "", ""),
     "preview": ("/api/snapshots/{snapshotId}/matches/{fixtureId}", "atlas/pre_match_selection.py", "selection_evidence", "frontend/src/views_matches.ts", "renderMatchPreview"),
 }
@@ -48,7 +49,7 @@ SOURCES = {
     "save": {"tables": ["fc26_save_possession", "fc26_save_passes", "fc26_save_player_passes", "fc26_save_passing_comparison"], "origin": "observed", "eligibility": "FC26 mxif/mham identity reconciled to fixture; source snapshot and mxifSha256; availability differs by field and side; shooting/defending fallback is opt-in"},
     "appearances": {"tables": ["player_match_performances", "fixture_observations", "match_player_detailed_stats"], "origin": "observed", "eligibility": "fixture identity and selected observation; detailed contributions can validate short form appearances; no invented starts or substitute minutes"},
     "season-delta": {"tables": ["season_stat_states", "fixture_observations"], "origin": "derived", "eligibility": "successive snapshots with exactly one new completed fixture and coherent competition counters"},
-    "snapshot": {"tables": ["player_states", "youth_player_states", "roster_states", "contract_states", "loan_states"], "origin": "observed", "eligibility": "same career and season, observed snapshot no later than selected career date/import sequence"},
+    "snapshot": {"tables": ["player_states", "youth_player_states", "roster_states", "contract_states", "loan_states", "season_stat_states"], "origin": "observed", "eligibility": "same career and season, observed snapshot no later than selected career date/import sequence"},
     "fixtures": {"tables": ["fixture_observations", "fixtures", "team_states", "team_league_states"], "origin": "observed", "eligibility": "completed managed fixtures in the selected snapshot; known results only; competition category preserved; ingestion rejects provided identity columns that contradict a recognized six-part fixture key, preserving exact integer IDs; unresolved calendar slots and missing fields remain allowed without inference; match list/detail read static competition and stadium IDs only from the selected observation, with any club stadium fallback separately labeled; calendar groups retain their actual grouping field and exact integral code (including zero), with match_group_id and stage_id never promoted to an official round or phase and mixed/legacy sources kept neutral; reconstructed standings include distinct identified clubs in explicitly pending calendar fixtures with zero captured-result totals and separate teamsWithoutResults coverage; completed results require two distinct identified teams and nonnegative integral scores, with unavailable ranks for partial results or unresolved points/GD/GF ties; production reconstructed ranks also require an independently identified league and matching selected-cut captured registry population, with disagreement/unavailable or phase population left unranked and valid totals preserved; registry agreement does not certify full capture; opaque legacy keys and historical caches remain unverified"},
     "season": {"tables": ["season_stat_states", "team_league_states"], "origin": "observed", "eligibility": "snapshot totals by player/team and competition; cumulative totals cannot supply missing fixture values"},
     "growth-reference": {"tables": ["player_growth_states"], "origin": "historical_reference", "eligibility": "separate growthAttributes at selected snapshot; recordedCareerDate dates the record only; baselineDate stays null and no current value or delta is inferred"},
@@ -286,6 +287,16 @@ def indicator_catalog() -> dict:
         ("loans", "recorded parent/loan club, end date and option", "record"),
     ):
         add("contract", field, "snapshot", formula, unit, "player at selected cutoff", "snapshot", ("attributes",), "atlas/player_attribute_reports.py:_contract", origin="derived" if field in {"annualWage", "remaining"} else "observed", guard="Zero, absent and expired are distinct. Duration is not remaining time; role is not an Atlas playing-time promise.")
+    for field, formula, unit in (
+        ("topScorers", "Rank available exact nonnegative goals descending, then known assists descending, name and integer player ID; at most five players", "ranked player records"),
+        ("topAssists", "Rank available exact nonnegative assists descending, then known goals descending, name and integer player ID; at most five players", "ranked player records"),
+        ("topRatings", "Rank valid average_rating after weighting disjoint club partitions by rated appearances; ratedAppearances must reach ratingMinimumAppearances", "ranked player records / rating"),
+        ("ratingMinimumAppearances", "max(3, round(maximum available player appearances * 0.25)); three when no appearances are available", "rated appearances"),
+    ):
+        add("competition-leaders", field, "snapshot", formula, unit,
+            "player totals from season_stat_states at the exact selected snapshot and competition_object_id",
+            "snapshot", ("competition",), "atlas/server_query_competitions.py:_competition", origin="derived",
+            guard="Aggregate disjoint represented-club partitions first; no World estimate fallback in this captured consumer. Missing primary counter is ineligible only for its own board; recorded zero remains eligible unless appearances is explicitly zero. Unknown appearances are not zero. Known secondary counters precede missing ones in a primary tie, without replacing missing values. Ratings use ratedAppearances, not unqualified games. This defines observed-data presentation, not complete coverage or an official sporting tie-break.")
     return {"version": VERSION, "coverageMeaning": "definitions_only_not_career_coverage",
             "producerVersions": {"detail": match_stats.DETAILED_MODEL_ID, "season-delta": match_stats.MODEL_ID,
                                  "evidence": evidence.EVIDENCE_VERSION, "goalkeeper": goalkeeper.MODEL_ID,
@@ -317,7 +328,7 @@ def _model_indicators() -> list[dict]:
          ("market_value.value", "weekly_wage.value"),
          "Versioned EA-transition profile coefficients/thresholds; approximate control model, not a value read from FC26.", "currency / currency per week", "player / legacy control estimate"),
         ("world", world_id, "atlas/world_simulation.py:WorldSimulationService", ("world", "commission"),
-         ("items", "topScorers", "topAssists", "topRatings"), "Table prefers imported FC26 aggregates when present (tableSource=fc_aggregate); otherwise seeded world model. Player rankings aggregate disjoint represented-club partitions within this competition and snapshot; captured rows replace only same-club estimates. representedTeams preserves clubs, counts and source (fc26/atlas_simulation), mixed is explicit, ratings are weighted by rated appearances with a rated-sample gate, and equal ranks use integer player ID. Missing count partitions stay unavailable; do not treat model rows as recorded fixtures.", "table / season counts or rating", "world league or player, with source context"),
+         ("items", "topScorers", "topAssists", "topRatings", "ratingMinimumAppearances"), "Table prefers imported FC26 aggregates when present (tableSource=fc_aggregate); otherwise seeded world model. Player rankings aggregate disjoint represented-club partitions within this competition and snapshot; captured rows replace only same-club estimates. representedTeams preserves clubs, counts and source (fc26/atlas_simulation), mixed is explicit, ratings are weighted by rated appearances with a rated-sample gate, and equal ranks use integer player ID. Missing count partitions stay unavailable. Counter boards require their own exact nonnegative primary total and exclude explicitly zero appearances; unknown appearances are not zero, and a missing secondary counter does not block a known primary. Known secondary totals precede missing ones in a primary tie. ratingMinimumAppearances = max(3, round(maximum available appearances * 0.25)), three for empty samples; ratings require this many ratedAppearances. Do not treat model rows as recorded fixtures.", "table / season counts or rating", "world league or player, with source context"),
         ("commercial", commercial_id, "atlas/commercial.py:CommercialService", ("commercial",),
          ("offers", "contracts"), "Model-generated sponsor/supplier bands, seeded offers and accepted local contracts; not imported FC26 income.", "currency and contract records", "Atlas commercial scenario"),
     )
@@ -327,9 +338,11 @@ def _model_indicators() -> list[dict]:
             field_unit = unit
             if source == "finance":
                 field_unit = "currency/year" if "annual" in field else "currency/week" if field.startswith(("wage.", "weekly_wage")) else "currency"
+            if source == "world" and field == "ratingMinimumAppearances":
+                field_unit = "rated appearances"
             result.append({"id": f"model.{model}.{field}", "family": "model", "field": field, "source": source,
                            "origin": "observed_or_estimate" if field in {"wage.display", "wage.annualDisplay"} else "observed_or_simulation" if source == "world" else SOURCES[source]["origin"],
                            "modelId": model, "formula": formula, "unit": field_unit, "universe": universe, "cutoff": "model",
-                           "consumers": list(consumers), "reference": reference,
+                           "consumers": ["world"] if source == "world" and field == "ratingMinimumAppearances" else list(consumers), "reference": reference,
                            "guard": "Definition only. Does not generate states, prove accuracy, calibrate model or replace observed sporting totals."})
     return result
