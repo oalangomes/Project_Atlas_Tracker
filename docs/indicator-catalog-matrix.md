@@ -2,7 +2,7 @@
 
 Gerada por `python scripts/generate_indicator_catalog.py`. Não editar à mão.
 
-Contrato `atlas-indicator-catalog-v5` · **488 definições**, **15 consumidores**. Definição não comprova cobertura em uma carreira.
+Contrato `atlas-indicator-catalog-v6` · **490 definições**, **15 consumidores**. Definição não comprova cobertura em uma carreira.
 
 [Escopo, validação e lacunas](indicator-catalog.md) · [Backlog](backlog-consolidado.md)
 
@@ -61,7 +61,7 @@ API é o contrato consumidor; apresentação é o ponto de entrada relacionado, 
 - **goalkeeper:** `atlas-goalkeeper-context-v1`
 - **defense:** `atlas-defense-context-v1`
 - **rotation:** `atlas-rotation-continuity-v1`
-- **commissionMetrics:** `5`
+- **commissionMetrics:** `6`
 - **commissionReports:** `37`
 
 ## appearance (3)
@@ -113,7 +113,7 @@ API é o contrato consumidor; apresentação é o ponto de entrada relacionado, 
 | `vision` / `attribute.vision` | snapshot / observed | current recorded value; delta = current - initial only with two distinct dated observations / **attribute points** | professional/youth/loan/season scopes; current availability explicit / development | attributes | `atlas/player_attribute_reports.py:_comparison`; No growth-table baseline; no carry-forward as current for departed players. Period filters monthly detail, not current contract or seasonal baseline. |
 | `volleys` / `attribute.volleys` | snapshot / observed | current recorded value; delta = current - initial only with two distinct dated observations / **attribute points** | professional/youth/loan/season scopes; current availability explicit / development | attributes | `atlas/player_attribute_reports.py:_comparison`; No growth-table baseline; no carry-forward as current for departed players. Period filters monthly detail, not current contract or seasonal baseline. |
 
-## commission-player (11)
+## commission-player (13)
 
 | Campo / ID | Fonte / origem | Fórmula / unidade | Universo / corte | Consumidores | Referência / limite |
 | --- | --- | --- | --- | --- | --- |
@@ -122,11 +122,13 @@ API é o contrato consumidor; apresentação é o ponto de entrada relacionado, 
 | `functional_rival` / `commission-player.functional_rival` | appearances / derived | eligible same observed role; reliable own and peer minutes/games required / **comparison record** | managed players / observation-backed form and roles / period | commission | `atlas/commission.py:analyze_players`; No formal hierarchy or youth readiness inferred; thresholds are not the detailed-stat sample thresholds. |
 | `minutes` / `commission-player.minutes` | appearances / derived | sum nonnegative recorded appearance minutes / **minutes** | managed players / observation-backed form and roles / period | commission | `atlas/commission.py:analyze_players`; No formal hierarchy or youth readiness inferred; thresholds are not the detailed-stat sample thresholds. |
 | `moment` / `commission-player.moment` | appearances / derived | insufficient unless usable; recent_delta >=0.3 rising, <=-0.3 falling, otherwise stable / **classification** | managed players / observation-backed form and roles / period | commission | `atlas/commission.py:analyze_players`; No formal hierarchy or youth readiness inferred; thresholds are not the detailed-stat sample thresholds. |
+| `pass_accuracy_pct` / `commission-player.pass_accuracy_pct` | matchstats / derived | 100 * sum(passes_completed) / sum(passes); both components required in every detailed appearance / **%** | managed player / complete component coverage across detailed appearances / period | commission | `atlas/commission.py:_sum_stats`; Reuse MatchStats complete-component rate gate. Missing components or zero denominator keep rate unavailable; known zero numerator with positive denominator remains 0%. Recorded count totals remain available independently; no imputation across appearances. |
 | `position_comparisons` / `commission-player.position_comparisons` | appearances / derived | eligible registered-position cohorts; existing minimum sample and peer guards apply / **comparison record** | managed players / observation-backed form and roles / period | commission | `atlas/commission.py:analyze_players`; No formal hierarchy or youth readiness inferred; thresholds are not the detailed-stat sample thresholds. |
 | `recent_delta` / `commission-player.recent_delta` | appearances / derived | recent_rating - season_rating / **rating points** | managed players / observation-backed form and roles / period | commission | `atlas/commission.py:analyze_players`; No formal hierarchy or youth readiness inferred; thresholds are not the detailed-stat sample thresholds. |
 | `recent_rating` / `commission-player.recent_rating` | appearances / derived | same minute-weighted rating, last five valid appearances ordered by fixture / **rating** | managed players / observation-backed form and roles / period | commission | `atlas/commission.py:analyze_players`; No formal hierarchy or youth readiness inferred; thresholds are not the detailed-stat sample thresholds. |
 | `sample` / `commission-player.sample` | appearances / derived | usable >= 3 valid games and 300 min; reliable >= 5 and 450 / **sample classification** | managed players / observation-backed form and roles / period | commission | `atlas/commission.py:analyze_players`; No formal hierarchy or youth readiness inferred; thresholds are not the detailed-stat sample thresholds. |
 | `season_rating` / `commission-player.season_rating` | appearances / derived | sum(rating * minutes) / rated minutes across valid form appearances / **rating** | managed players / observation-backed form and roles / period | commission | `atlas/commission.py:analyze_players`; No formal hierarchy or youth readiness inferred; thresholds are not the detailed-stat sample thresholds. |
+| `shot_accuracy_pct` / `commission-player.shot_accuracy_pct` | matchstats / derived | 100 * sum(shots_on_target) / sum(shots); both components required in every detailed appearance / **%** | managed player / complete component coverage across detailed appearances / period | commission | `atlas/commission.py:_sum_stats`; Reuse MatchStats complete-component rate gate. Missing components or zero denominator keep rate unavailable; known zero numerator with positive denominator remains 0%. Recorded count totals remain available independently; no imputation across appearances. |
 | `valid_form_games` / `commission-player.valid_form_games` | appearances / derived | count appearances with >=15 minutes OR a recorded goal/assist contribution / **matches** | managed players / observation-backed form and roles / period | commission | `atlas/commission.py:analyze_players`; No formal hierarchy or youth readiness inferred; thresholds are not the detailed-stat sample thresholds. |
 
 ## commission-team (10)

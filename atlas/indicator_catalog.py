@@ -21,7 +21,7 @@ from .player_attribute_reports import VALUE_KEYS
 from .report_player_statistics import SAVE_PASS_FIELDS
 
 
-VERSION = "atlas-indicator-catalog-v5"
+VERSION = "atlas-indicator-catalog-v6"
 
 # A consumer is an API contract, with its existing presentation entry point.
 # Membership means that the API can carry the field; it does not promise that
@@ -229,6 +229,9 @@ def indicator_catalog() -> dict:
         ("functional_rival", "eligible same observed role; reliable own and peer minutes/games required", "comparison record"),
     ):
         add("commission-player", field, "matchstats" if field == "function_comparisons" else "appearances", formula, unit, "managed players / observation-backed form and roles", "period", ("commission",), "atlas/commission.py:analyze_players", origin="derived", guard="No formal hierarchy or youth readiness inferred; thresholds are not the detailed-stat sample thresholds.")
+    for field, numerator, denominator in (("pass_accuracy_pct", "passes_completed", "passes"),
+                                           ("shot_accuracy_pct", "shots_on_target", "shots")):
+        add("commission-player", field, "matchstats", f"100 * sum({numerator}) / sum({denominator}); both components required in every detailed appearance", "%", "managed player / complete component coverage across detailed appearances", "period", ("commission",), "atlas/commission.py:_sum_stats", origin="derived", guard="Reuse MatchStats complete-component rate gate. Missing components or zero denominator keep rate unavailable; known zero numerator with positive denominator remains 0%. Recorded count totals remain available independently; no imputation across appearances.")
     team_fields = {"passes_per_match": "passes", "dribbles_completed_per_match": "dribbles_completed",
                    "crosses_attempted_per_match": "crosses_attempted", "through_passes_per_match": "tracker_completed_through_passes_including_lobbed",
                    "shots_per_match": "shots", "npk_xg_per_match": "npk_expected_goals", "tackles_per_match": "tackles", "interceptions_per_match": "interceptions"}

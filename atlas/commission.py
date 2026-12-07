@@ -37,7 +37,7 @@ MIN_USABLE_MINUTES = 300
 MIN_USABLE_GAMES = 3
 RELIABLE_MINUTES = 450
 RELIABLE_GAMES = 5
-METRIC_VERSION = 5
+METRIC_VERSION = 6
 REPORT_VERSION = 37
 MATCH_PLAYER_REPORT_CONTRACT = 9
 MATCH_CONTEXT_REPORT_CONTRACT = 1
@@ -384,8 +384,13 @@ def _sum_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
         out[dest] = round(out[source] * 90 / mins, 2) if mins and out.get(source) is not None else None
     out["minutes"] = mins
     out["appearances"] = len(rows)
-    out["pass_accuracy_pct"] = round(out["passes_completed"] * 100 / out["passes"], 1) if out.get("passes") else None
-    out["shot_accuracy_pct"] = round(out["shots_on_target"] * 100 / out["shots"], 1) if out.get("shots") else None
+    # Reuse MatchStats' complete-component gate: marginal totals from different
+    # appearances cannot support a rate, even when both sums happen to exist.
+    from .match_stats import _recalculate_rates
+    rates = {**out, "metricCoverage": dict(counts), "matches": len(rows)}
+    _recalculate_rates(rates)
+    out["pass_accuracy_pct"] = rates["pass_accuracy_pct_derived"]
+    out["shot_accuracy_pct"] = rates["shot_accuracy_pct"]
     out["average_rating"] = round(sum(float(r["rating"]) for r in rows if r.get("rating") is not None) / len([r for r in rows if r.get("rating") is not None]), 2) if any(r.get("rating") is not None for r in rows) else None
     out["valid_games"] = valid_games
     out["sample"] = assess_sample(mins, valid_games)

@@ -1089,6 +1089,24 @@ for (const [language,label,missing,saved,fresh] of [
     });
 }
 
+for (const language of ['pt-BR','en-GB','es-ES']) {
+    test(`UX-02 Commission keeps unsupported rates unavailable and observed zero visible (${language})`,()=>{
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        for (const [passing,shooting,expected] of [[null,null,'N/D'],[0,0,language==='en-GB'?'0.0 %':'0,0 %']]) {
+            const data={snapshot_id:113,selectedSeasonIndex:1,players:[{player_ea_id:7,display_name:'Rate canary',position:'CM',
+                metrics:{appearances:2,passes:30,passes_completed:8,shots:10,pass_accuracy_pct:passing,shot_accuracy_pct:shooting}}]};
+            const markup=run(`technicalCommission(${JSON.stringify(data)},{state:'missing'})`);
+            const cells=[...markup.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].filter(match=>match[1].includes('Rate canary'))
+                .map(match=>[...match[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(cell=>cell[1]))
+                .find(row=>row.length===16);
+            assert.ok(cells,'professional metrics row');
+            assert.equal(cells[10],expected);
+            assert.ok(cells[9].includes(expected==='N/D'?'N/D':language==='en-GB'?'0.0 %':'0,0 %'));
+            assert.doesNotMatch(cells[10],/26[,.]7/);
+        }
+    });
+}
+
 function savedCommissionCard(harness, {sourceSnapshot=113, collective=true}={}) {
     const node=()=>({textContent:'',innerHTML:'',hidden:false,disabled:false,isConnected:true,dataset:{},
         querySelector(){return null},querySelectorAll(){return []}});
