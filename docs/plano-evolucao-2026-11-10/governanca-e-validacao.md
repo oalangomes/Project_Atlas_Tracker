@@ -353,6 +353,63 @@ anterior, candidata, logs das suítes e resumo nativo sem segredos. Este recorte
 não homologa o reset de 22 GB, referências fora do cadastro, processos externos
 nem a interface nativa. Reutiliza as proteções e limites operacionais anteriores.
 
+### OPS-02 — enfileiramento da Comissão e isolamento de carreira · 07/12/2026
+
+Uma reprodução fixada em `66e3217`, com banco descartável e partida controlada,
+confirmou perda de um pedido aceito: após a cópia inicial do reset, o launcher
+gravava um job com duas tarefas e respondia `queued`; a restauração descartava
+o job e as tabelas de replay criadas naquele intervalo. A submissão ao executor
+foi interceptada: não houve relatório, replay ou provedor executado.
+
+`start_retroactive_commission_reports` agora adquire a `Database.write_guard`
+antes de abrir a conexão e a conserva até commit/fechamento. Criação de schema,
+busca de job retomável, reativação de tarefas e inserção do novo job ficam no
+mesmo trecho protegido. A submissão ao executor permanece **depois** do commit
+e da liberação da guarda. Um pedido que aguardou o reset usa o snapshot já
+retido; estados ligados a snapshots posteriormente removidos continuam sujeitos
+à exclusão intencional do reset. Não há promessa de conservar toda fila antiga.
+
+O registro de falha inesperada em `_run_retroactive_commission_reports_guarded`
+também espera a guarda antes da leitura/atualização dos metadados. Outra
+reprodução confirmou que esse handler atualizava um job de outra carreira
+quando a rotina principal rejeitava a combinação carreira/job. Agora SELECT e
+UPDATE exigem **job_id e career_id**. Um job ausente ou de outra carreira não
+é modificado nem recriado. A geração fica fora dessa nova guarda de metadados;
+esta alteração não acrescenta um lock ao redor da chamada ao provedor.
+
+Quatro regressões em `tests/test_commission_write_coordination.py` reutilizam
+o schema, importador, reset e backups dos testes operacionais existentes:
+
+- Nova fila aguarda uma barreira depois da cópia do reset; ao submeter ao
+  executor interceptado, outro leitor já encontra o job e **duas tarefas**
+  no snapshot retido. Uma segunda chamada reutiliza o mesmo job persistido.
+- Retomada de job retido conserva a mudança para `queued`, limpa erro/tentativas
+  da tarefa falha e ajusta contadores depois do reset.
+- Falha de worker simulada aguarda o reset e conserva status/erro persistidos,
+  sem executar a função de replay.
+- Carreira incorreta conserva o dump integral do banco. O teste falhou antes
+  do filtro de carreira e passou depois. Os três casos concorrentes também
+  conferem integridade/FKs, snapshot da outra carreira retido e encerramento
+  das threads.
+
+**13 testes direcionados**, **763 testes Windows** e **763 Linux com oito
+skips** aprovados na candidata final; matriz do catálogo consistente. Evidências privadas em
+`artifacts/ops02-replay-enqueue-2026-12-07/`: reprodução anterior com duas tarefas,
+controle negativo de carreira, candidata, logs e preservação. Não houve acesso
+ao banco ativo, interface nativa, credenciais ou provedores reais. Adaptadores
+sem `write_guard` mantêm compatibilidade, sem receber garantia de coordenação.
+A garantia continua limitada à mesma instância de `Database`.
+
+**Dependência restante de OPS-02/IA-03:** os trechos de progresso normal em
+`run_retroactive_commission_reports` e a publicação do cache em
+`get_commission_report` ainda precisam de conferência própria diante do reset.
+Há conexões comuns com escrita e trechos longos de geração; esta varredura
+estática e os quatro testes não os certificam. O próximo corte deve separar
+metadados/publicação de geração, preservar carreira/corte/fonte e medir espera,
+sem segurar a guarda de escrita durante o provedor por conveniência. Não
+liberar replay histórico por inferência desta correção. Escala de 22 GB,
+capacidade, demais famílias e coordenação externa mantêm os limites anteriores.
+
 ## Liberação e limites externos
 
 Testes reais cloud precisam de provedor configurado, escopo controlado e consentimento aplicável ao envio. Sem chave ou conexão, executar a cobertura simulada e registrar o teste real pendente; manter modo offline funcional.

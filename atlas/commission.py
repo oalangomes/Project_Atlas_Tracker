@@ -13,6 +13,7 @@ import urllib.request
 import uuid
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass
 from threading import Lock
@@ -4730,23 +4731,25 @@ def _run_retroactive_commission_reports_guarded(database: Any, career_id: int, j
         run_retroactive_commission_reports(database, career_id, job_id, language, model)
     except Exception as exc:
         detail = f"{exc.__class__.__name__}: {str(exc)[:240]}"
-        with database.connect() as conn:
-            row = conn.execute("SELECT errors_json FROM technical_commission_replay_runs WHERE job_id=?",
-                               (job_id,)).fetchone()
+        with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
+            row = conn.execute("SELECT errors_json FROM technical_commission_replay_runs WHERE job_id=? AND career_id=?",
+                               (job_id, career_id)).fetchone()
             if not row:
                 return
             errors = json.loads(row["errors_json"] or "[]")
             errors.append({"stage": "worker", "message": detail})
             conn.execute("""UPDATE technical_commission_replay_runs
                            SET status='failed',current_task=NULL,errors_json=?,updated_at=CURRENT_TIMESTAMP
-                           WHERE job_id=?""", (json.dumps(errors, ensure_ascii=False), job_id))
+                           WHERE job_id=? AND career_id=?""", (json.dumps(errors, ensure_ascii=False), job_id, career_id))
 
 
 def start_retroactive_commission_reports(database: Any, career_id: int, season_index: int,
                                          model: str, language: str, backup_path: str = "") -> dict[str, str]:
     """Persist an ordered run and its tasks before scheduling local model work."""
     job_id = uuid.uuid4().hex
-    with database.connect() as conn:
+    # Acquire before opening the connection and retain through its commit/close.
+    # A reset must not replace the database after accepting this persisted job.
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
         _ensure_replay_schema(conn)
         resumable = _find_resumable_replay(conn, career_id, season_index, model)
         if resumable:
