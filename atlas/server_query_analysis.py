@@ -12,7 +12,7 @@ from typing import Any, Iterable
 from .media_utils import competition_crosswalk_name_key, season_start_from_date
 from .positions import broad_position_group
 from .server_utils import age_on_date, as_int, parse_raw, rows_to_dicts
-from .match_stats import detailed_analysis
+from .match_stats import ManagedFixtureScope, detailed_analysis, managed_fixture_scope
 from .fc26_save_possession import season_save_possession
 from .metric_evidence import possession_summary, saved_possession_pct
 from .rotation_analysis import rotation_continuity
@@ -1060,10 +1060,18 @@ class AnalysisQueryMixin:
 
     def _analysis_fixture_rows(
         self, conn: Any, career_id: int, season_indices: Iterable[int], as_of_sequence: int,
+        *, fixture_scope: ManagedFixtureScope | None = None,
     ) -> list[Any]:
         clause, values = self._indices_clause(season_indices)
         if not values:
             return []
+        candidates = """SELECT DISTINCT fo.fixture_id FROM fixture_observations fo
+                   JOIN scoped_snapshots s ON s.id=fo.snapshot_id
+                   WHERE fo.managed_team_involved=1"""
+        candidate_args: tuple = ()
+        if fixture_scope is not None and fixture_scope.matches(career_id, values, as_of_sequence):
+            candidates = "SELECT value fixture_id FROM json_each(?)"
+            candidate_args = (json.dumps(fixture_scope.fixture_ids),)
         # Candidate IDs reduce the calendar window; rank every observation
         # of those IDs before applying final completion and club flags.
         return conn.execute(
@@ -1071,9 +1079,7 @@ class AnalysisQueryMixin:
                    SELECT id,managed_team_ea_id,season_index,import_sequence FROM snapshots
                    WHERE career_id=? AND season_index IN ({clause}) AND import_sequence<=?
                ), managed_candidates AS (
-                   SELECT DISTINCT fo.fixture_id FROM fixture_observations fo
-                   JOIN scoped_snapshots s ON s.id=fo.snapshot_id
-                   WHERE fo.managed_team_involved=1
+                   {candidates}
                ), ranked AS (
                    SELECT fo.rowid observation_rowid,
                           ROW_NUMBER() OVER (PARTITION BY fo.fixture_id ORDER BY s.import_sequence DESC) rn
@@ -1089,7 +1095,7 @@ class AnalysisQueryMixin:
                    JOIN scoped_snapshots s ON s.id=fo.snapshot_id
                    WHERE ranked.rn=1 AND fo.is_completed=1 AND fo.managed_team_involved=1
                ) SELECT * FROM selected""",
-            (career_id, *values, as_of_sequence),
+            (career_id, *values, as_of_sequence, *candidate_args),
         ).fetchall()
 
     def _season_comparison(
@@ -1552,8 +1558,14 @@ class AnalysisQueryMixin:
                 "selectedSeasonIndex": -1 if requested_season == -1 else selected_indices[0],
                 "selectedSeasonLabel": selected_label,
             }
+            # Reuse candidates, not latest-result rows: coverage intentionally
+            # counts any eligible observation even when a later result is corrected.
+            fixture_scope = managed_fixture_scope(
+                conn, career_id, selected_indices, as_of_import_sequence=sequence,
+            ) if view in {None, "overview", "season-report"} and int(latest["import_sequence"]) == sequence else None
             match_intelligence = detailed_analysis(
                 conn, career_id, selected_indices, managed_team_id, as_of_import_sequence=int(latest["import_sequence"]),
+                **({"fixture_scope": fixture_scope} if fixture_scope is not None else {}),
             ) if view != "records" else None
             defense = defense_context(
                 conn, career_id, selected_indices, managed_team_id, as_of_import_sequence=int(latest["import_sequence"]),
@@ -1576,7 +1588,7 @@ class AnalysisQueryMixin:
                 return {**scope, "matchIntelligence": match_intelligence,
                         "seasonComparison": self._season_comparison(conn, career_id, options, league_history, {})}
 
-            match_rows = self._analysis_fixture_rows(conn, career_id, selected_indices, sequence)
+            match_rows = self._analysis_fixture_rows(conn, career_id, selected_indices, sequence, fixture_scope=fixture_scope)
             if view in {None, "season-report"}:
                 possession = season_save_possession(conn, snapshot, selected_indices)
                 scope["possessionShare"] = possession_summary(

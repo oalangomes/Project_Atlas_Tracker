@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
+from dataclasses import dataclass
 from typing import Any
 
 from .media_utils import season_start_from_date
@@ -773,8 +774,52 @@ def detailed_player_season_summary(
     }
 
 
+@dataclass(frozen=True)
+class ManagedFixtureScope:
+    """Request-local candidates and any-eligible-observation coverage, never latest-result rows."""
+    career_id: int
+    seasons: tuple[int, ...]
+    sequence: int | None
+    fixture_ids: tuple[int, ...]
+    completed_matches: int
+    completed_by_season: tuple[tuple[int, int], ...]
+
+    def matches(self, career_id: int, season_indices: list[int], sequence: int | None) -> bool:
+        return (self.career_id == career_id and self.seasons == tuple(sorted(set(season_indices)))
+                and self.sequence == sequence)
+
+
+def managed_fixture_scope(conn: sqlite3.Connection, career_id: int, season_indices: list[int],
+                          *, as_of_import_sequence: int | None = None) -> ManagedFixtureScope:
+    """Read managed candidates once for ranking and coverage with distinct eligibility rules."""
+    seasons = tuple(sorted(set(season_indices)))
+    candidates: set[int] = set()
+    completed: set[int] = set()
+    by_season: dict[int, int] = defaultdict(int)
+    if seasons:
+        marks = ",".join("?" for _ in seasons)
+        for row in conn.execute(
+            f"""SELECT s.season_index,fo.fixture_id,
+                       MAX(CASE WHEN fo.is_completed=1 THEN 1 ELSE 0 END) completed
+                FROM fixture_observations fo JOIN snapshots s ON s.id=fo.snapshot_id
+                WHERE s.career_id=? AND s.season_index IN ({marks})
+                  AND (? IS NULL OR s.import_sequence<=?)
+                  AND fo.managed_team_involved=1 AND fo.fixture_id IS NOT NULL
+                GROUP BY s.season_index,fo.fixture_id""",
+            (career_id, *seasons, as_of_import_sequence, as_of_import_sequence),
+        ):
+            fixture_id = row["fixture_id"]
+            candidates.add(fixture_id)
+            if row["completed"]:
+                completed.add(fixture_id)
+                by_season[int(row["season_index"])] += 1
+    return ManagedFixtureScope(career_id, seasons, as_of_import_sequence, tuple(sorted(candidates)),
+                               len(completed), tuple(sorted(by_season.items())))
+
+
 def _completed_managed_match_counts(conn: sqlite3.Connection, career_id: int, season_indices: list[int],
-                                    *, as_of_import_sequence: int | None = None) -> tuple[int, dict[int, int]]:
+                                    *, as_of_import_sequence: int | None = None,
+                                    fixture_scope: ManagedFixtureScope | None = None) -> tuple[int, dict[int, int]]:
     """Read denominator identities once for both the union and season groups.
 
     Preserve the existing any-eligible-observation rule. The union cannot be a
@@ -783,6 +828,8 @@ def _completed_managed_match_counts(conn: sqlite3.Connection, career_id: int, se
     """
     if not season_indices:
         return 0, {}
+    if fixture_scope is not None and fixture_scope.matches(career_id, season_indices, as_of_import_sequence):
+        return fixture_scope.completed_matches, dict(fixture_scope.completed_by_season)
     placeholders = ",".join("?" for _ in season_indices)
     fixtures: set[int] = set()
     by_season: dict[int, set[int]] = defaultdict(set)
@@ -801,7 +848,7 @@ def _completed_managed_match_counts(conn: sqlite3.Connection, career_id: int, se
 
 def detailed_analysis(
     conn: sqlite3.Connection, career_id: int, season_indices: list[int], managed_team_id: int | None,
-    *, as_of_import_sequence: int | None = None,
+    *, as_of_import_sequence: int | None = None, fixture_scope: ManagedFixtureScope | None = None,
 ) -> dict[str, Any]:
     if not season_indices:
         return {"modelId": DETAILED_MODEL_ID, "available": False, "matchesCovered": 0, "coveragePct": 0.0}
@@ -913,7 +960,7 @@ def detailed_analysis(
         name, pos = player_context.get(pid, (None, None))
         player_summaries.append({"playerEaId": pid, "displayName": name, "primaryPosition": pos, "stats": agg, "evidence": agg.get("evidence")})
     total_completed, completed_by_season = _completed_managed_match_counts(
-        conn, career_id, season_indices, as_of_import_sequence=as_of_import_sequence)
+        conn, career_id, season_indices, as_of_import_sequence=as_of_import_sequence, fixture_scope=fixture_scope)
     matches_covered = len({int(item["fixtureId"]) for item in trends})
     season_payload = []
     for season_index in sorted(season_for_rows):
