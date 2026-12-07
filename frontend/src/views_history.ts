@@ -125,18 +125,13 @@ function chronologyEventText(event: any): {title: string; description: string} {
         default: return legacy;
     }
 }
-function chronologyCalendarDate(value: any): Date | null {
-    // Career dates are calendar days, never operational instants or local-zone guesses.
-    return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
-        ? timestampDate(`${value}T12:00:00Z`) : null;
-}
 function chronologyDateMarkup(value: any): string {
-    const date = chronologyCalendarDate(value);
+    const date = calendarDate(value);
     return date ? `<time datetime="${esc(value)}">${new Intl.DateTimeFormat(atlasLanguage(), {timeZone: "UTC"}).format(date)}</time>`
         : `<span title="${esc(value ?? "")}">${chronologyText("noDate")}</span>`;
 }
 function chronologyPrecisionMarkup(event: any): string {
-    if (event.precision === "exact" && chronologyCalendarDate(event.date)) return statusBadge(chronologyText("exact"), "good");
+    if (event.precision === "exact" && calendarDate(event.date)) return statusBadge(chronologyText("exact"), "good");
     if (event.precision === "snapshot") return statusBadge(chronologyText("snapshot"), "");
     if (event.precision === "estimated") return statusBadge(chronologyText("estimated"), "warn");
     if (event.precision === "manual") return statusBadge(chronologyText("manual"), "");
@@ -194,7 +189,7 @@ async function renderChronology(isCurrent: () => boolean) {
     const visible = matching(state.chronologyQuery, state.chronologyType);
     const groups = new Map<string, typeof events>();
     for (const item of events) {
-        const key = chronologyCalendarDate(item.event.date) ? item.event.date.slice(0, 7) : "no-date";
+        const key = calendarDate(item.event.date) ? item.event.date.slice(0, 7) : "no-date";
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key)!.push(item);
     }
@@ -203,7 +198,7 @@ async function renderChronology(isCurrent: () => boolean) {
         ${careerFeedMarkup(d.saveCareerFeed)}<div class="filter-row"><input id="chronologyQuery" class="filter-input" value="${esc(state.chronologyQuery)}" placeholder="${t("search")}" aria-label="${t("search")}"><select id="chronologyType" class="filter-select" aria-label="${t("events")}"><option value="all">${t("all")}</option>${types.map(type => `<option value="${esc(type)}" ${type === state.chronologyType ? "selected" : ""}>${esc(chronologyTypeText(type))} (${num(d.summary.by_type?.[type] ?? d.events.filter((event: any) => event.type === type).length)})</option>`).join("")}</select><span class="chip" data-chronology-visible role="status" aria-live="polite" aria-atomic="true">${num(visible.size)} ${t("visible")}</span></div>
         <div class="career-chronology" data-chronology-events ${visible.size ? "" : "hidden"}>${[...groups.entries()].map(([month, items]) => {
             const count = items.filter((item: any) => visible.has(item.index)).length;
-            return `<section class="chronology-month" data-chronology-month ${count ? "" : "hidden"}><header><h2>${month === "no-date" ? t("noDate") : new Intl.DateTimeFormat(atlasLanguage(), {month: "long", year: "numeric", timeZone: "UTC"}).format(chronologyCalendarDate(`${month}-15`)!)}</h2><span data-chronology-month-count>${num(count)} ${t("events").toLowerCase()}</span></header><div class="chronology-line">${items.map(({event, index, text}: any) => `<article class="chronology-event type-${esc(event.type)} importance-${num(event.importance)}" data-chronology-event="${index}" ${visible.has(index) ? "" : "hidden"}><div class="chronology-marker">${chronologyIcon(event.type)}</div><div class="chronology-card card"><div class="chronology-meta">${chronologyDateMarkup(event.date)}${statusBadge(chronologyTypeText(event.type))}${chronologyPrecisionMarkup(event)}</div><h3>${esc(text.title)}</h3><p>${esc(text.description)}</p><footer>${chronologySourceMarkup(event.source)}${chronologyEntityLink(event)}</footer></div></article>`).join("")}</div></section>`;
+            return `<section class="chronology-month" data-chronology-month ${count ? "" : "hidden"}><header><h2>${month === "no-date" ? t("noDate") : new Intl.DateTimeFormat(atlasLanguage(), {month: "long", year: "numeric", timeZone: "UTC"}).format(calendarDate(`${month}-15`)!)}</h2><span data-chronology-month-count>${num(count)} ${t("events").toLowerCase()}</span></header><div class="chronology-line">${items.map(({event, index, text}: any) => `<article class="chronology-event type-${esc(event.type)} importance-${num(event.importance)}" data-chronology-event="${index}" ${visible.has(index) ? "" : "hidden"}><div class="chronology-marker">${chronologyIcon(event.type)}</div><div class="chronology-card card"><div class="chronology-meta">${chronologyDateMarkup(event.date)}${statusBadge(chronologyTypeText(event.type))}${chronologyPrecisionMarkup(event)}</div><h3>${esc(text.title)}</h3><p>${esc(text.description)}</p><footer>${chronologySourceMarkup(event.source)}${chronologyEntityLink(event)}</footer></div></article>`).join("")}</div></section>`;
         }).join("")}</div><div data-chronology-empty ${visible.size ? "hidden" : ""}>${emptyState(t("empty"), t("adjust"))}</div></div>`;
     const q = $<HTMLInputElement>("#chronologyQuery", content), type = $<HTMLSelectElement>("#chronologyType", content);
     const filter = () => {

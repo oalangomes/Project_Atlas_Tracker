@@ -2151,3 +2151,53 @@ for (const [language, captured, estimate, rated] of [
         assert.match(legacy,/data-club="100"/);assert.ok(!legacy.includes(captured));
     });
 }
+
+
+for (const [language,captured,estimated,noDate,ambiguous,unknown] of [
+    ['pt-BR','Tabela capturada FC26','Tabela estimada Atlas','Data de atualização indisponível','competição capturada está ambígua','Origem da tabela indisponível'],
+    ['en-GB','Captured FC26 table','Atlas estimated table','Update date unavailable','captured competition is ambiguous','Table source unavailable'],
+    ['es-ES','Tabla capturada FC26','Tabla estimada Atlas','Fecha de actualización no disponible','competición capturada es ambigua','Origen de la tabla no disponible'],
+]) {
+    test(`UX-02 World metadata preserves zero, unknown progress and calendar days in ${language}`,()=>{
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        for (const value of [null,undefined,'',false,[],NaN,Infinity,-1,1.1]) {
+            assert.equal(run(`worldProgress(${value===undefined?'undefined':typeof value==='number'&&!Number.isFinite(value)?String(value):JSON.stringify(value)})`),'–');
+        }
+        assert.equal(run('worldProgress(0)'),'0 %');assert.equal(run('worldProgress(1)'),'100 %');
+        for (const value of [null,'',false,[],1.5,-1,'Infinity']) assert.equal(run(`worldCount(${JSON.stringify(value)})`),null);
+        const view=run(`worldPresentation({tableSource:'fc_aggregate'},{completedRounds:0,totalRounds:38,progress:null,lastUpdateDate:'2026-02-30'})`);
+        assert.equal(view.rounds,'0 / 38');assert.equal(view.progress,'–');assert.equal(view.update,noDate);assert.equal(view.source,captured);
+        assert.equal(run(`worldDate('2026-02-30')`),'–');assert.notEqual(run(`worldDate('2024-02-29')`),'–');
+        assert.equal(run(`worldPresentation({modelId:'internal-v6'}).source`),unknown);
+        assert.equal(run(`worldPresentation({tableSource:'atlas_simulation'}).source`),estimated);
+        assert.equal(run(`worldAdditionalNotice({tableSource:'fc_aggregate',notice:'<Unknown notice>'})`),'<Unknown notice>');
+        const legacy=run(`worldCompetitionCard({leagueEaId:13,leagueName:'<Legacy>',tableSource:'future',tableSourceLabel:'<Original label>'})`);
+        assert.match(legacy,/&lt;Original label&gt;/);assert.doesNotMatch(legacy,/<Original label>/);
+        assert.ok(run(`worldPresentation({tableSource:'fc_aggregate',items:[{aggregate_only:true}]}).notice`).length>20);
+
+    });
+    test(`UX-02 World unavailable player layer does not advertise or render stale leaders in ${language}`,async()=>{
+        const {run,page,requests}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}};state.snapshotId=7;state.routeData={id:13}`);
+        const pending=run('renderWorldCompetition(()=>true)');
+        const stale={player_ea_id:404,display_name:'STALE-LEADER',goals:10,appearances:5};
+        requests[0].resolve({snapshotId:7,leagueEaId:13,leagueName:'Controlled',modelId:'internal-v6',tableSource:'fc_aggregate',
+            calendar:{},playerStatisticsStatus:'unavailable_competition_ambiguity',items:[{team_ea_id:100,team_name:'Club',matches_played:5}],
+            topScorers:[stale],topAssists:[stale],topRatings:[stale],ratingMinimumAppearances:3});await pending;
+        assert.equal(requests.length,1);assert.equal(requests[0].path,'/api/snapshots/7/world-leagues/13');
+        assert.ok(page.innerHTML.includes(captured));assert.ok(page.innerHTML.includes(noDate));assert.ok(page.innerHTML.includes(ambiguous));
+        assert.doesNotMatch(page.innerHTML,/0 %|Season not started|FC26 table \+ Atlas player statistics|internal-v6|STALE-LEADER/);
+        assert.equal(run('state.snapshotId'),7);
+    });
+    test(`UX-02 World list shares origin and unknown-state rules in ${language}`,async()=>{
+        const {run,page,requests}=app();page.querySelector=()=>({});
+        run(`state.status={settings:{language:${JSON.stringify(language)}}};state.snapshotId=7;state.competitionListTab='atlas'`);
+        const pending=run('renderCompetitions(()=>true)');
+        requests[0].resolve({competitions:[],worldCompetitions:[
+            {leagueEaId:13,leagueName:'Captured',tableSource:'fc_aggregate',tableSourceLabel:'Atlas simulation · FC26-Tabelle',teamCount:2,matchesPlayed:0,completedRounds:0,totalRounds:38,progress:0},
+            {leagueEaId:14,leagueName:'Unknown',modelId:'internal-v6',teamCount:2,progress:null,playerStatisticsStatus:'unavailable_competition_ambiguity'},
+        ]});await pending;
+        assert.equal(requests.length,1);assert.ok(page.innerHTML.includes(captured));assert.ok(page.innerHTML.includes(unknown));assert.ok(page.innerHTML.includes(ambiguous));
+        assert.equal((page.innerHTML.match(/0 %/g)||[]).length,1);assert.doesNotMatch(page.innerHTML,/FC26-Tabelle|internal-v6|not started yet/);
+        assert.match(page.innerHTML,/data-world-competition="13"/);
+    });
+}

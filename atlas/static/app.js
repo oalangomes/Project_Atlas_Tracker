@@ -320,6 +320,10 @@ function dateText(value) {
     const d = new Date(`${value}T12:00:00`);
     return Number.isNaN(d.getTime()) ? esc(value) : new Intl.DateTimeFormat(atlasLanguage()).format(d);
 }
+function calendarDate(value) {
+    return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? timestampDate(`${value}T12:00:00Z`) : null;
+}
 function timestampDate(value) {
     const raw = String(value ?? "").trim();
     const parts = raw.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/);
@@ -668,6 +672,100 @@ function setLLMProvider(provider) {
     state.llmProvider = provider;
 }
 function loadLLMConfig() {
+}
+function worldLabels() {
+    const labels = {
+        "pt-BR": {
+            league: "Liga", leagueId: "ID da liga", clubs: "Clubes", rounds: "Rodadas", progress: "Progresso", matches: "Jogos por clube",
+            season: "Temporada", table: "Classificação", home: "Tabela em casa", away: "Tabela fora", club: "Clube", played: "J", wins: "V", draws: "E", losses: "D", goals: "Gols", gd: "SG", points: "Pts",
+            all: "Todas as competições", participants: "Clubes registrados na tabela", scorers: "Artilheiros", assists: "Assistências", ratings: "Maiores notas", minimum: "Amostra mínima de jogos com nota", logo: "Logo da competição atribuído", noLogo: "Logo indisponível",
+            captured: "Tabela capturada FC26", estimated: "Tabela estimada Atlas", unknown: "Origem da tabela indisponível",
+            capturedDate: "Data da tabela capturada", estimatedDate: "Estado da estimativa em", recordedDate: "Data registrada", noDate: "Data de atualização indisponível",
+            capturedHint: "Tabela capturada do FC26. As listas individuais identificam dados capturados e estimativas Atlas por clube.",
+            partialHint: "Este corte contém apenas posição, pontos e jogos da tabela FC26; os demais totais estão indisponíveis.",
+            estimatedHint: "Tabela estimada pelo Atlas, atualizada aos sábados. Não representa partidas individuais capturadas.",
+            unknownHint: "A origem da tabela não está disponível neste corte.",
+            ambiguous: "Estatísticas individuais indisponíveis: a competição capturada está ambígua.", unavailable: "Estatísticas individuais indisponíveis neste corte.",
+            empty: "Sem estatísticas elegíveis para esta lista.", noTable: "Tabela indisponível para esta liga no corte selecionado.",
+        },
+        "en-GB": {
+            league: "League", leagueId: "League ID", clubs: "Clubs", rounds: "Rounds", progress: "Progress", matches: "Matches per team",
+            season: "Season", table: "League table", home: "Home table", away: "Away table", club: "Club", played: "P", wins: "W", draws: "D", losses: "L", goals: "Goals", gd: "GD", points: "Pts",
+            all: "All competitions", participants: "Clubs recorded in the table", scorers: "Top scorers", assists: "Top assists", ratings: "Top ratings", minimum: "Minimum rated appearances", logo: "Competition logo assigned", noLogo: "No logo found",
+            captured: "Captured FC26 table", estimated: "Atlas estimated table", unknown: "Table source unavailable",
+            capturedDate: "Captured table date", estimatedDate: "Estimated state as of", recordedDate: "Recorded date", noDate: "Update date unavailable",
+            capturedHint: "Table captured from FC26. Individual lists identify captured data and Atlas estimates by club.",
+            partialHint: "This snapshot contains only FC26 position, points and matches; the other totals are unavailable.",
+            estimatedHint: "Atlas estimated table, updated on Saturdays. It does not represent captured individual matches.",
+            unknownHint: "The table source is unavailable at this cutoff.",
+            ambiguous: "Player statistics unavailable: the captured competition is ambiguous.", unavailable: "Player statistics unavailable at this cutoff.",
+            empty: "No eligible statistics for this list.", noTable: "No table is available for this league at the selected cutoff.",
+        },
+        "es-ES": {
+            league: "Liga", leagueId: "ID de liga", clubs: "Clubes", rounds: "Jornadas", progress: "Progreso", matches: "Partidos por club",
+            season: "Temporada", table: "Clasificación", home: "Tabla en casa", away: "Tabla fuera", club: "Club", played: "PJ", wins: "G", draws: "E", losses: "P", goals: "Goles", gd: "DG", points: "Pts",
+            all: "Todas las competiciones", participants: "Clubes registrados en la tabla", scorers: "Goleadores", assists: "Asistencias", ratings: "Mejores notas", minimum: "Muestra mínima de partidos con nota", logo: "Logo de la competición asignado", noLogo: "Logo no disponible",
+            captured: "Tabla capturada FC26", estimated: "Tabla estimada Atlas", unknown: "Origen de la tabla no disponible",
+            capturedDate: "Fecha de la tabla capturada", estimatedDate: "Estado de la estimación al", recordedDate: "Fecha registrada", noDate: "Fecha de actualización no disponible",
+            capturedHint: "Tabla capturada de FC26. Las listas individuales identifican datos capturados y estimaciones Atlas por club.",
+            partialHint: "Este corte contiene solo posición, puntos y partidos de FC26; los demás totales no están disponibles.",
+            estimatedHint: "Tabla estimada por Atlas, actualizada los sábados. No representa partidos individuales capturados.",
+            unknownHint: "El origen de la tabla no está disponible en este corte.",
+            ambiguous: "Estadísticas individuales no disponibles: la competición capturada es ambigua.", unavailable: "Estadísticas individuales no disponibles en este corte.",
+            empty: "Sin estadísticas elegibles para esta lista.", noTable: "Tabla no disponible para esta liga en el corte seleccionado.",
+        },
+    };
+    return labels[atlasLanguage()] || labels["en-GB"];
+}
+function worldCount(value) {
+    if ((typeof value !== "number" && typeof value !== "string") || String(value).trim() === "")
+        return null;
+    const number = Number(value);
+    return Number.isSafeInteger(number) && number >= 0 ? number : null;
+}
+function worldProgress(value) {
+    if ((typeof value !== "number" && typeof value !== "string") || String(value).trim() === "")
+        return "–";
+    const number = Number(value);
+    return Number.isFinite(number) && number >= 0 && number <= 1 ? `${num(number * 100)} %` : "–";
+}
+function worldDate(value) {
+    const date = calendarDate(value);
+    return date ? new Intl.DateTimeFormat(atlasLanguage(), { timeZone: "UTC" }).format(date) : "–";
+}
+function worldPresentation(data, calendar = data) {
+    const t = worldLabels(), captured = data.tableSource === "fc_aggregate", estimated = data.tableSource === "atlas_simulation";
+    const partial = (data.items || []).some((row) => row.aggregate_only === true);
+    const unavailable = data.playerStatisticsStatus != null && data.playerStatisticsStatus !== "ready";
+    const playerNotice = data.playerStatisticsStatus === "unavailable_competition_ambiguity" ? t.ambiguous : unavailable ? t.unavailable : "";
+    const source = captured ? t.captured : estimated ? t.estimated : String(data.tableSourceLabel || t.unknown);
+    const date = worldDate(calendar.lastUpdateDate);
+    return { t, captured, estimated, unavailable, playerNotice, source, tone: captured ? "good" : estimated ? "blue" : "",
+        rounds: `${num(worldCount(calendar.completedRounds))} / ${num(worldCount(calendar.totalRounds))}`,
+        progress: worldProgress(calendar.progress), season: `${worldDate(calendar.seasonStart)}–${worldDate(calendar.seasonEnd)}`,
+        update: date === "–" ? t.noDate : `${captured ? t.capturedDate : estimated ? t.estimatedDate : t.recordedDate}: ${date}`,
+        notice: captured ? (partial ? t.partialHint : t.capturedHint) : estimated ? t.estimatedHint : t.unknownHint };
+}
+function worldAdditionalNotice(data) {
+    const raw = String(data.notice || "");
+    if (!["fc_aggregate", "atlas_simulation"].includes(data.tableSource))
+        return raw;
+    const base = raw.replace(/ Player statistics are unavailable because the captured competition identity is ambiguous\.$/, "");
+    const known = [
+        "Overall, home and away tables come from FC26 leagueteamlinks. Atlas simulates only unexported player season statistics for this league and anchors goals and appearances to those team values.",
+        "This older snapshot contains only position, points and matches from FC26. AutoCapture v1.6.1 or newer is required for complete W/D/L/GF/GA and home/away data.",
+        "Atlas updates this table on Saturdays between late August and late May. No individual matches are claimed.",
+    ];
+    return known.includes(base) ? "" : raw;
+}
+function worldCompetitionCard(league) {
+    const view = worldPresentation(league), t = view.t;
+    return `<button class="competition-card card atlas-world-card" data-world-competition="${rawId(league.leagueEaId)}">
+        <div class="competition-top">${identityLogo(league.identity, league.leagueName, "competition-logo-card")}<div><h3>${esc(league.leagueName)}</h3><p>${esc(t.leagueId)} ${num(league.leagueEaId)} · ${num(worldCount(league.teamCount))} ${esc(t.clubs)}</p></div></div>
+        <div class="competition-format-line">${statusBadge(view.source, view.tone)}</div>
+        <div class="competition-stats"><div><strong>${num(worldCount(league.matchesPlayed))}</strong><small>${esc(t.matches)}</small></div><div><strong>${view.rounds}</strong><small>${esc(t.rounds)}</small></div><div><strong>${view.progress}</strong><small>${esc(t.progress)}</small></div></div>
+        <div class="data-note">${esc(t.season)} ${view.season} · ${esc(view.update)}</div>${view.playerNotice ? `<div class="data-note">${esc(view.playerNotice)}</div>` : ""}
+    </button>`;
 }
 function setLoading() { content.innerHTML = `<div class="content-inner"><div class="grid metrics">${Array.from({ length: 5 }, () => '<div class="card metric-card skeleton"></div>').join("")}</div><div class="card skeleton" style="height:300px"></div></div>`; }
 async function bootstrap() {
@@ -3272,9 +3370,9 @@ async function renderCompetitions(isCurrent) {
     const q = state.competitionQuery.toLowerCase();
     const deeper = (d.competitions || []).filter((c) => !q || String(c.competition_name || "").toLowerCase().includes(q));
     const atlas = (d.worldCompetitions || []).filter((c) => !q || String(c.leagueName || "").toLowerCase().includes(q));
-    const tabs = `<div class="tabbar"><button data-competition-list-tab="deeper" class="${mode === "deeper" ? "active" : ""}">Deeper Simulation <b>${num((d.competitions || []).length)}</b></button><button data-competition-list-tab="atlas" class="${mode === "atlas" ? "active" : ""}">atlas-world-simulation <b>${num((d.worldCompetitions || []).length)}</b></button></div>`;
+    const tabs = `<div class="tabbar"><button data-competition-list-tab="deeper" class="${mode === "deeper" ? "active" : ""}">Deeper Simulation <b>${num((d.competitions || []).length)}</b></button><button data-competition-list-tab="atlas" class="${mode === "atlas" ? "active" : ""}">Atlas World <b>${num((d.worldCompetitions || []).length)}</b></button></div>`;
     const deeperCards = `<div class="grid competition-grid">${deeper.map((c) => `<button class="competition-card card" data-competition="${c.competition_object_id}"><div class="competition-top">${identityLogo(c.identity, c.competition_name, "competition-logo-card")}<div><h3>${esc(c.competition_name)}</h3><p>Object ID ${num(c.competition_object_id)}${c.identity?.mediaCompetitionId ? ` · Media ID ${num(c.identity.mediaCompetitionId)}` : ""}</p></div></div><div class="competition-format-line">${statusBadge(c.notStarted ? "Not started" : (c.format?.label || "Detecting format"), c.notStarted ? "blue" : c.format?.type === "league" ? "good" : c.format?.type === "hybrid" ? "amber" : "")}</div><div class="competition-stats"><div><strong>${num(c.fixture_count)}</strong><small>Matches</small></div><div><strong>${num(c.completed)}</strong><small>Completed</small></div><div><strong>${num(c.managed_matches)}</strong><small>Your club</small></div></div><div class="change-fields">${(c.sources || []).map((source) => `<span class="mini-tag">${esc(source)}</span>`).join("")}</div></button>`).join("")}</div>`;
-    const atlasCards = `<div class="grid competition-grid">${atlas.map((league) => `<button class="competition-card card atlas-world-card" data-world-competition="${rawNumber(league.leagueEaId)}"><div class="competition-top">${identityLogo(league.identity, league.leagueName, "competition-logo-card")}<div><h3>${esc(league.leagueName)}</h3><p>League ID ${num(league.leagueEaId)} · ${num(league.teamCount)} clubs</p></div></div><div class="competition-format-line">${statusBadge(league.tableSourceLabel || "Atlas World Simulation", league.tableSource === "fc_aggregate" ? "good" : "blue")}</div><div class="competition-stats"><div><strong>${num(league.matchesPlayed)}</strong><small>Matches per team</small></div><div><strong>${num(league.completedRounds)}</strong><small>of ${num(league.totalRounds)} rounds</small></div><div><strong>${num(Number(league.progress || 0) * 100)} %</strong><small>Season progress</small></div></div><div class="data-note">Season ${dateText(league.seasonStart)}–${dateText(league.seasonEnd)}${league.lastUpdateDate ? ` · last simulation state ${dateText(league.lastUpdateDate)}` : " · not started yet"}</div></button>`).join("")}</div>`;
+    const atlasCards = `<div class="grid competition-grid">${atlas.map(worldCompetitionCard).join("")}</div>`;
     const count = mode === "deeper" ? deeper.length : atlas.length;
     content.innerHTML = `<div class="content-inner">${pageHead("Competitions", "Reliable EA competitions and clearly separated Atlas league models")}${tabs}<div class="filter-row"><input id="competitionQuery" class="filter-input" value="${esc(state.competitionQuery)}" placeholder="Search competitions…"><span class="chip">${num(count)} competitions</span></div>${mode === "deeper" ? deeperCards : atlasCards}</div>`;
     $("#competitionQuery", content).oninput = (event) => { state.competitionQuery = event.target.value; render(); };
@@ -3283,27 +3381,32 @@ async function renderWorldCompetition(isCurrent) {
     const d = await api(`/api/snapshots/${state.snapshotId}/world-leagues/${Number(state.routeData.id)}`);
     if (!isCurrent())
         return;
-    const calendar = d.calendar || {}, isFc = d.tableSource === "fc_aggregate", partial = (d.items || []).some((item) => item.aggregate_only);
+    const view = worldPresentation(d, d.calendar || {}), t = view.t, items = d.items || [];
+    const counts = items.map((item) => worldCount(item.matches_played));
+    const matches = counts.length && counts.every((value) => value != null) ? Math.max(...counts) : null;
+    const additional = worldAdditionalNotice(d);
     const rows = (d.items || []).map((r) => `<tr><td class="center"><b>${num(r.position)}</b></td><td><span class="inline-identity">${identityLogo(r.identity, r.team_name, "table-club-logo")}${clubLink(r.team_ea_id, r.team_name)}</span></td><td class="num">${num(r.matches_played)}</td><td class="num">${r.aggregate_only ? "–" : num(r.wins)}</td><td class="num">${r.aggregate_only ? "–" : num(r.draws)}</td><td class="num">${r.aggregate_only ? "–" : num(r.losses)}</td><td class="num">${r.aggregate_only ? "–" : `${num(r.goals_for)}:${num(r.goals_against)}`}</td><td class="num">${r.aggregate_only ? "–" : `${Number(r.goal_difference) > 0 ? "+" : ""}${num(r.goal_difference)}`}</td><td class="num"><b>${num(r.points)}</b></td></tr>`);
-    const split = (title, items) => items?.length ? `<details class="league-split-table"><summary>${esc(title)}</summary>${table([{ label: "#", cls: "center" }, { label: "Club" }, { label: "P", cls: "num" }, { label: "W", cls: "num" }, { label: "D", cls: "num" }, { label: "L", cls: "num" }, { label: "Goals", cls: "num" }, { label: "GD", cls: "num" }, { label: "Pts", cls: "num" }], items.map((r) => `<tr><td class="center"><b>${num(r.position)}</b></td><td><span class="inline-identity">${identityLogo(r.identity, r.team_name, "table-club-logo")}${clubLink(r.team_ea_id, r.team_name)}</span></td><td class="num">${num(r.matches_played)}</td><td class="num">${num(r.wins)}</td><td class="num">${num(r.draws)}</td><td class="num">${num(r.losses)}</td><td class="num">${num(r.goals_for)}:${num(r.goals_against)}</td><td class="num">${Number(r.goal_difference) > 0 ? "+" : ""}${num(r.goal_difference)}</td><td class="num"><b>${num(r.points)}</b></td></tr>`).join(""))}</details>` : "";
-    content.innerHTML = `<div class="content-inner wide">${pageHead(d.leagueName || `League ${num(d.leagueEaId)}`, `Atlas World · League ID ${num(d.leagueEaId)}`, `<button class="button" data-route="competitions">All competitions</button>`)}
-      <section class="card competition-identity-hero" ${identityStyle(d.identity)}><div>${identityLogo(d.identity, d.leagueName, "competition-hero-logo")}</div><div><p>ATLAS WORLD</p><h2>${esc(d.leagueName || `League ${d.leagueEaId}`)}</h2><div class="profile-badges"><span class="chip">League ID ${num(d.leagueEaId)}</span>${d.identity?.logo ? statusBadge("Competition logo assigned", "good") : statusBadge("No logo found")}${statusBadge(isFc ? "FC26 table + Atlas player statistics" : (d.modelId || "Atlas World Simulation"), isFc ? "good" : "blue")}</div></div>${trophyImage(d.identity, d.leagueName, "competition-trophy")}</section>
-      <div class="grid metrics">${metric("Clubs", num((d.items || []).length), "current league participants")}${metric("Rounds", `${num(calendar.completedRounds)} / ${num(calendar.totalRounds)}`, calendar.lastUpdateDate ? `As of ${dateText(calendar.lastUpdateDate)}` : "Season not started yet", "green")}${metric("Progress", `${num(Number(calendar.progress || 0) * 100)} %`, `${dateText(calendar.seasonStart)}–${dateText(calendar.seasonEnd)}`, "blue")}${metric("Matches per team", num(Math.max(0, ...(d.items || []).map((item) => Number(item.matches_played || 0)))), isFc ? "FC26 table" : "simulated table")}</div>
+    const split = (title, items) => items?.length ? `<details class="league-split-table"><summary>${esc(title)}</summary>${table([{ label: "#", cls: "center" }, { label: t.club }, { label: t.played, cls: "num" }, { label: t.wins, cls: "num" }, { label: t.draws, cls: "num" }, { label: t.losses, cls: "num" }, { label: t.goals, cls: "num" }, { label: t.gd, cls: "num" }, { label: t.points, cls: "num" }], items.map((r) => `<tr><td class="center"><b>${num(r.position)}</b></td><td><span class="inline-identity">${identityLogo(r.identity, r.team_name, "table-club-logo")}${clubLink(r.team_ea_id, r.team_name)}</span></td><td class="num">${num(r.matches_played)}</td><td class="num">${num(r.wins)}</td><td class="num">${num(r.draws)}</td><td class="num">${num(r.losses)}</td><td class="num">${num(r.goals_for)}:${num(r.goals_against)}</td><td class="num">${Number(r.goal_difference) > 0 ? "+" : ""}${num(r.goal_difference)}</td><td class="num"><b>${num(r.points)}</b></td></tr>`).join(""))}</details>` : "";
+    const leaders = (rows, metricName, formatter) => view.unavailable ? `<span class="muted">${esc(view.playerNotice)}</span>`
+        : rows?.length ? leaderList(rows, metricName, formatter) : `<span class="muted">${esc(t.empty)}</span>`;
+    content.innerHTML = `<div class="content-inner wide">${pageHead(d.leagueName || `${t.league} ${num(d.leagueEaId)}`, `Atlas World · ${t.leagueId} ${num(d.leagueEaId)}`, `<button class="button" data-route="competitions">${esc(t.all)}</button>`)}
+      <section class="card competition-identity-hero" ${identityStyle(d.identity)}><div>${identityLogo(d.identity, d.leagueName, "competition-hero-logo")}</div><div><p>ATLAS WORLD</p><h2>${esc(d.leagueName || `${t.league} ${d.leagueEaId}`)}</h2><div class="profile-badges"><span class="chip">${esc(t.leagueId)} ${num(d.leagueEaId)}</span>${d.identity?.logo ? statusBadge(t.logo, "good") : statusBadge(t.noLogo)}${statusBadge(view.source, view.tone)}</div></div>${trophyImage(d.identity, d.leagueName, "competition-trophy")}</section>
+      <div class="grid metrics">${metric(t.clubs, items.length ? num(items.length) : "–", t.participants)}${metric(t.rounds, view.rounds, view.update, "green")}${metric(t.progress, view.progress, view.season, "blue")}${metric(t.matches, num(matches), view.source)}</div>
       <div class="grid split-65">
-        <div><section class="card"><header class="card-header"><div><h2>League table</h2><p>${isFc ? (partial ? "Partial FC26 aggregate from an older snapshot" : "Complete FC26 table; player statistics are linked to it") : "Consistent Tracker table advanced every Saturday"}</p></div>${statusBadge(isFc ? "FC26 table" : "Atlas simulation", isFc ? "good" : "blue")}</header>${rows.length ? table([{ label: "#", cls: "center" }, { label: "Club" }, { label: "P", cls: "num" }, { label: "W", cls: "num" }, { label: "D", cls: "num" }, { label: "L", cls: "num" }, { label: "Goals", cls: "num" }, { label: "GD", cls: "num" }, { label: "Pts", cls: "num" }], rows) : `<div class="card-body muted">No table is available for this league on the selected date.</div>`}${split("Home table", d.homeItems || [])}${split("Away table", d.awayItems || [])}<div class="data-note">${esc(d.notice || "")}</div></section></div>
+        <div><section class="card"><header class="card-header"><div><h2>${esc(t.table)}</h2><p>${esc(view.notice)}</p></div>${statusBadge(view.source, view.tone)}</header>${rows.length ? table([{ label: "#", cls: "center" }, { label: t.club }, { label: t.played, cls: "num" }, { label: t.wins, cls: "num" }, { label: t.draws, cls: "num" }, { label: t.losses, cls: "num" }, { label: t.goals, cls: "num" }, { label: t.gd, cls: "num" }, { label: t.points, cls: "num" }], rows) : `<div class="card-body muted">${esc(t.noTable)}</div>`}${split(t.home, d.homeItems || [])}${split(t.away, d.awayItems || [])}${view.playerNotice ? `<div class="data-note">${esc(view.playerNotice)}</div>` : ""}${additional ? `<div class="data-note">${esc(additional)}</div>` : ""}</section></div>
         <aside class="grid">
-          <section class="card"><header class="card-header"><h2>Top scorers</h2></header><div class="card-body list">${leaderList(d.topScorers, "Goals", (p) => num(p.goals))}</div></section>
-          <section class="card"><header class="card-header"><h2>Top assists</h2></header><div class="card-body list">${leaderList(d.topAssists, "Assists", (p) => num(p.assists))}</div></section>
-          <section class="card"><header class="card-header"><div><h2>Top ratings</h2><p>At least ${num(d.ratingMinimumAppearances)} appearances</p></div></header><div class="card-body list">${leaderList(d.topRatings, "Avg rating", (p) => ratingValue(p.average_rating, true))}</div></section>
+          <section class="card"><header class="card-header"><h2>${esc(t.scorers)}</h2></header><div class="card-body list">${leaders(d.topScorers, "Goals", (p) => num(p.goals))}</div></section>
+          <section class="card"><header class="card-header"><h2>${esc(t.assists)}</h2></header><div class="card-body list">${leaders(d.topAssists, "Assists", (p) => num(p.assists))}</div></section>
+          <section class="card"><header class="card-header"><div><h2>${esc(t.ratings)}</h2><p>${esc(t.minimum)}: ${num(worldCount(d.ratingMinimumAppearances))}</p></div></header><div class="card-body list">${leaders(d.topRatings, "Avg rating", (p) => ratingValue(p.average_rating, true))}</div></section>
         </aside>
       </div>
     </div>`;
 }
 function leaderList(rows, metricName, formatter) {
     const labels = {
-        "pt-BR": { appearances: "jogos", rated: "jogos com nota", fc26: "Capturado", atlas_simulation: "Estimativa Atlas" },
-        "en-GB": { appearances: "appearances", rated: "rated appearances", fc26: "Captured", atlas_simulation: "Atlas estimate" },
-        "es-ES": { appearances: "partidos", rated: "partidos con nota", fc26: "Capturado", atlas_simulation: "Estimación Atlas" },
+        "pt-BR": { appearances: "jogos", rated: "jogos com nota", fc26: "Capturado", atlas_simulation: "Estimativa Atlas", Goals: "Gols", Assists: "Assistências", "Avg rating": "Nota média" },
+        "en-GB": { appearances: "appearances", rated: "rated appearances", fc26: "Captured", atlas_simulation: "Atlas estimate", Goals: "Goals", Assists: "Assists", "Avg rating": "Average rating" },
+        "es-ES": { appearances: "partidos", rated: "partidos con nota", fc26: "Capturado", atlas_simulation: "Estimación Atlas", Goals: "Goles", Assists: "Asistencias", "Avg rating": "Nota media" },
     };
     const text = labels[atlasLanguage()] || labels["en-GB"];
     return rows?.length ? rows.map((p, index) => {
@@ -3311,7 +3414,7 @@ function leaderList(rows, metricName, formatter) {
         const clubs = parts.length ? parts.map((part) => `${clubLink(part.team_ea_id, part.team_name)} ${esc(text[part.source] || "")}`).join(" · ")
             : p.represented_team_ea_id ? clubLink(p.represented_team_ea_id, p.represented_team_name) : esc(p.represented_team_name || "–");
         const rated = metricName === "Avg rating" && p.ratedAppearances != null ? ` · ${num(p.ratedAppearances)} ${esc(text.rated)}` : "";
-        return `<div class="list-row leader-row"><span class="leader-rank">${index + 1}</span>${playerPortrait(p.media, p.display_name, "list-portrait")}<div class="list-main">${playerLink(p.player_ea_id, p.display_name)}<small>${clubs} · ${num(p.appearances)} ${esc(text.appearances)}${rated}</small></div><div class="list-value"><strong>${formatter(p)}</strong><small>${esc(metricName)}</small></div></div>`;
+        return `<div class="list-row leader-row"><span class="leader-rank">${index + 1}</span>${playerPortrait(p.media, p.display_name, "list-portrait")}<div class="list-main">${playerLink(p.player_ea_id, p.display_name)}<small>${clubs} · ${num(p.appearances)} ${esc(text.appearances)}${rated}</small></div><div class="list-value"><strong>${formatter(p)}</strong><small>${esc(text[metricName] || metricName)}</small></div></div>`;
     }).join("") : '<span class="muted">No matching season statistics.</span>';
 }
 function competitionFixtureTable(fixtures) {
@@ -4427,17 +4530,13 @@ function chronologyEventText(event) {
         default: return legacy;
     }
 }
-function chronologyCalendarDate(value) {
-    return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
-        ? timestampDate(`${value}T12:00:00Z`) : null;
-}
 function chronologyDateMarkup(value) {
-    const date = chronologyCalendarDate(value);
+    const date = calendarDate(value);
     return date ? `<time datetime="${esc(value)}">${new Intl.DateTimeFormat(atlasLanguage(), { timeZone: "UTC" }).format(date)}</time>`
         : `<span title="${esc(value ?? "")}">${chronologyText("noDate")}</span>`;
 }
 function chronologyPrecisionMarkup(event) {
-    if (event.precision === "exact" && chronologyCalendarDate(event.date))
+    if (event.precision === "exact" && calendarDate(event.date))
         return statusBadge(chronologyText("exact"), "good");
     if (event.precision === "snapshot")
         return statusBadge(chronologyText("snapshot"), "");
@@ -4505,7 +4604,7 @@ async function renderChronology(isCurrent) {
     const visible = matching(state.chronologyQuery, state.chronologyType);
     const groups = new Map();
     for (const item of events) {
-        const key = chronologyCalendarDate(item.event.date) ? item.event.date.slice(0, 7) : "no-date";
+        const key = calendarDate(item.event.date) ? item.event.date.slice(0, 7) : "no-date";
         if (!groups.has(key))
             groups.set(key, []);
         groups.get(key).push(item);
@@ -4515,7 +4614,7 @@ async function renderChronology(isCurrent) {
         ${careerFeedMarkup(d.saveCareerFeed)}<div class="filter-row"><input id="chronologyQuery" class="filter-input" value="${esc(state.chronologyQuery)}" placeholder="${t("search")}" aria-label="${t("search")}"><select id="chronologyType" class="filter-select" aria-label="${t("events")}"><option value="all">${t("all")}</option>${types.map(type => `<option value="${esc(type)}" ${type === state.chronologyType ? "selected" : ""}>${esc(chronologyTypeText(type))} (${num(d.summary.by_type?.[type] ?? d.events.filter((event) => event.type === type).length)})</option>`).join("")}</select><span class="chip" data-chronology-visible role="status" aria-live="polite" aria-atomic="true">${num(visible.size)} ${t("visible")}</span></div>
         <div class="career-chronology" data-chronology-events ${visible.size ? "" : "hidden"}>${[...groups.entries()].map(([month, items]) => {
         const count = items.filter((item) => visible.has(item.index)).length;
-        return `<section class="chronology-month" data-chronology-month ${count ? "" : "hidden"}><header><h2>${month === "no-date" ? t("noDate") : new Intl.DateTimeFormat(atlasLanguage(), { month: "long", year: "numeric", timeZone: "UTC" }).format(chronologyCalendarDate(`${month}-15`))}</h2><span data-chronology-month-count>${num(count)} ${t("events").toLowerCase()}</span></header><div class="chronology-line">${items.map(({ event, index, text }) => `<article class="chronology-event type-${esc(event.type)} importance-${num(event.importance)}" data-chronology-event="${index}" ${visible.has(index) ? "" : "hidden"}><div class="chronology-marker">${chronologyIcon(event.type)}</div><div class="chronology-card card"><div class="chronology-meta">${chronologyDateMarkup(event.date)}${statusBadge(chronologyTypeText(event.type))}${chronologyPrecisionMarkup(event)}</div><h3>${esc(text.title)}</h3><p>${esc(text.description)}</p><footer>${chronologySourceMarkup(event.source)}${chronologyEntityLink(event)}</footer></div></article>`).join("")}</div></section>`;
+        return `<section class="chronology-month" data-chronology-month ${count ? "" : "hidden"}><header><h2>${month === "no-date" ? t("noDate") : new Intl.DateTimeFormat(atlasLanguage(), { month: "long", year: "numeric", timeZone: "UTC" }).format(calendarDate(`${month}-15`))}</h2><span data-chronology-month-count>${num(count)} ${t("events").toLowerCase()}</span></header><div class="chronology-line">${items.map(({ event, index, text }) => `<article class="chronology-event type-${esc(event.type)} importance-${num(event.importance)}" data-chronology-event="${index}" ${visible.has(index) ? "" : "hidden"}><div class="chronology-marker">${chronologyIcon(event.type)}</div><div class="chronology-card card"><div class="chronology-meta">${chronologyDateMarkup(event.date)}${statusBadge(chronologyTypeText(event.type))}${chronologyPrecisionMarkup(event)}</div><h3>${esc(text.title)}</h3><p>${esc(text.description)}</p><footer>${chronologySourceMarkup(event.source)}${chronologyEntityLink(event)}</footer></div></article>`).join("")}</div></section>`;
     }).join("")}</div><div data-chronology-empty ${visible.size ? "hidden" : ""}>${emptyState(t("empty"), t("adjust"))}</div></div>`;
     const q = $("#chronologyQuery", content), type = $("#chronologyType", content);
     const filter = () => {

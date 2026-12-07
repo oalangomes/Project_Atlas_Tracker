@@ -869,3 +869,66 @@ registradas em `artifacts/fut04-pending-teams-2026-12-04/ux02-*-tests.log`.
 VM não homologa layout, teclado ou foco nativos; essa validação segue pendente
 após o Esc. A exibição de pênaltis não comprova a semântica de xG de DAD-02,
 que continua dependendo dos pares reais de save/MatchStats faltantes.
+
+
+## UX-02 — origem, datas e indisponibilidade no Atlas World · 07/12/2026
+
+A reprodução com o renderer real e resposta controlada demonstrou três falsas
+leituras: progresso ausente aparecia como 0%; data de atualização ausente virava
+“temporada não iniciada”; competição explicitamente ambígua ainda anunciava
+“FC26 table + Atlas player statistics”. A lista também rotulava a tabela FC26
+como simulação e mostrava o rótulo legado alemão `FC26-Tabelle`.
+
+Lista e detalhe World agora compartilham `world_presentation.ts`, incluído no
+build existente. O contrato de exibição é:
+
+| Entrada | Comportamento |
+| --- | --- |
+| `tableSource=fc_aggregate` | Tabela capturada FC26; data descrita como data da tabela capturada. A origem das parcelas individuais continua separada nos líderes. |
+| `tableSource=atlas_simulation` | Tabela estimada Atlas; data descrita como estado da estimativa, sem alegar partidas individuais capturadas. |
+| Origem sem metadados reconhecidos | Origem indisponível; rótulo original de origem, quando fornecido, é preservado e escapado. O código interno do modelo não vira um rótulo de origem. |
+| Progresso ausente, não finito ou fora de 0–1; contador ausente/inválido | “–”, sem zero, arredondamento de contador fracionário ou início de temporada presumido. Zero conhecido continua 0 nos contadores e 0% no progresso. |
+| Dia ausente/inválido | Data de atualização indisponível; não se desloca o dia nem se normaliza 30/02 para março. |
+| Camada individual indisponível | Motivo específico da ambiguidade, ou indisponibilidade genérica, no lugar dos líderes. Linhas eventualmente obsoletas do payload não são exibidas como disponíveis. |
+
+Textos, tabelas de casa/fora, cabeçalhos, métricas, fontes e mensagens vazias
+World usam PT/EN/ES. Os rótulos de métricas dos líderes compartilhados também
+acompanham o idioma; clubes/fontes, contagens e ranking são preservados. Avisos
+estáticos conhecidos são apresentados pelo contexto estruturado; avisos
+adicionais/desconhecidos conservam o texto original escapado. Não há inferência
+de modelo/calibração a partir de um rótulo de mídia ou nome de liga.
+
+O validador de dia civil já usado pela Linha do tempo foi movido para o núcleo
+compartilhado, conservando sua regra e o formato UTC. A API de descritores World
+também deixa de converter metadados de rodadas ausentes em zero: `null` para
+quantidades ausentes, booleanas, negativas ou fracionárias; zero inteiro continua
+zero. Isso é leitura de metadados, sem migração ou alteração dos fatos/modelos,
+sementes, entradas v4 ou comprovantes já armazenados.
+
+Evidência na candidata isolada:
+
+- **749 testes Windows**, **749 Linux com seis skips**, **144 frontend**, build
+  TypeScript estrito, paridade do bundle e matriz do catálogo aprovados. Uma
+  regressão backend nova confere descritores legados e ausência de escrita;
+  nove frontend novas cobrem os três idiomas, zeros/ausência, origem, datas,
+  legado escapado e recusa de líderes obsoletos. As regressões existentes da
+  Linha do tempo continuam aprovadas após o reuso do validador.
+- **Quatro cenários HTTP reais** de competições capturadas, cortes 7/120/127,
+  mantêm JSON integral igual entre referência e candidata. **Oito detalhes e
+  duas listas World** no prefixo real preparado, cortes 1/4, também permanecem
+  integralmente iguais. Esses metadados reais são válidos; ausência/ambiguidade
+  e data inválida são casos controlados, não novos defeitos alegados no save.
+- **51 renderizações em VM**: 14 payloads reais e três controles, nos três
+  idiomas. Uma requisição por tela, corte conservado, fontes localizadas,
+  ausência sem 0% falso e líderes ambíguos bloqueados. Não é homologação de
+  layout, foco, teclado ou navegação nativos.
+- Origem de 22.270.554.112 B, tamanho/mtime, configurações, mídia e hash das
+  **1.695** entradas da Comissão preservados. Prefixo existente de 678.789.120 B
+  reutilizado somente leitura, com tamanho/mtime e hash dos oito comprovantes
+  iguais; sem nova geração. Servidores HTTP temporários encerrados, sem watcher,
+  provedor, jogo, navegador ou reinício do Atlas ativo.
+
+Evidências privadas em `artifacts/ux02-world-provenance-2026-12-07/`: reprodução
+anterior, candidata, testes, respostas antes/depois e renderizações. UX-01/02
+mantêm homologação visual nativa após o Esc e demais superfícies/datas; FUT-04
+mantém formatos/regras/calibração e PERF-04 mantém as demais fontes/guardas.

@@ -25,6 +25,11 @@ LEAGUE_NAME_POLICY_ID = "captured-name-consensus-v1"
 OBSERVED_LEAGUE_POLICY_ID = "represented-team-unambiguous-competition-v1"
 
 
+def _calendar_count(value: Any) -> int | None:
+    parsed = parse_fixture_integer(value)
+    return parsed if parsed is not None and parsed >= 0 else None
+
+
 def fallback_league_name(league_id: int, names: Iterable[Any]) -> str:
     """Use a captured name only on consensus; ambiguous/missing labels stay generic."""
     captured = {str(name) for name in names if name is not None and str(name).strip()}
@@ -1034,7 +1039,7 @@ class WorldSimulationService:
             result.append({
                 "leagueEaId": league_id, "leagueName": league_name,
                 "teamCount": int(row["team_count"]), "matchesPlayed": int(row["matches_played"]),
-                "completedRounds": int(details.get("completedRounds") or 0), "totalRounds": int(details.get("totalRounds") or 0),
+                "completedRounds": _calendar_count(details.get("completedRounds")), "totalRounds": _calendar_count(details.get("totalRounds")),
                 "seasonStart": details.get("seasonStart"), "seasonEnd": details.get("seasonEnd"),
                 "lastUpdateDate": details.get("lastUpdateDate"), "progress": details.get("progress"), "modelId": MODEL_ID,
                 "tableSource": "fc_aggregate" if is_fc_table else "atlas_simulation",

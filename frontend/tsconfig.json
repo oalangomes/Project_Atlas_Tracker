@@ -17,6 +17,7 @@
     "src/types.ts",
     "src/performance.ts",
     "src/core.ts",
+    "src/world_presentation.ts",
     "src/shell.ts",
     "src/views_overview.ts",
     "src/views_analysis.ts",

@@ -237,6 +237,11 @@ function dateText(value: any) {
     const d = new Date(`${value}T12:00:00`);
     return Number.isNaN(d.getTime()) ? esc(value) : new Intl.DateTimeFormat(atlasLanguage()).format(d);
 }
+function calendarDate(value: any): Date | null {
+    // Career dates are calendar days, never operational instants or local-zone guesses.
+    return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? timestampDate(`${value}T12:00:00Z`) : null;
+}
 function timestampDate(value: any): Date | null {
     const raw = String(value ?? "").trim();
     // Operational instants need an explicit offset. Career dates and unknown
