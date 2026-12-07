@@ -3684,3 +3684,98 @@ dominante nos vínculos globais. Reutilizar este compartilhamento e as hipótese
 descartadas; não refazer essas entregas sem nova evidência. Adoção operacional
 do índice de vínculos, custo de inicialização/escrita, abertura nativa da
 instalação em uso e demais jornadas mantêm os gates registrados anteriormente.
+
+## PERF-03 — índice instalado no workspace em execução · 07/12/2026
+
+Uma nova consulta a `127.0.0.1:8765/api/status` encontrou o Atlas já aberto,
+workspace **ARGILA / ws_f5151a33099c**, watcher ativo e **129 snapshots**.
+O banco confirmado pela aplicação tem **22.848.045.056 B**; seu último corte é
+**130**, sequência **129**, **26/07/2026**, temporada de índice **2**. Este acervo
+difere da origem isolada de 126 cortes das medições anteriores. Não houve
+reinício, instalação de índice, migração ou novo clone nesta conferência.
+
+### Presença, plano e caminho de leitura
+
+Conexão explícita `mode=ro`, `query_only=ON` e transação de leitura conferiu:
+
+- `idx_player_states_assignment` existe, completo e com colunas
+  `(snapshot_id, ea_player_id, team_ea_id)`.
+- `EXPLAIN QUERY PLAN` do SELECT de arrays retorna
+  `SEARCH player_states USING COVERING INDEX idx_player_states_assignment (snapshot_id=?)`.
+- Na inicialização normal, `Database.initialize()` executa o `CREATE INDEX IF
+  NOT EXISTS` já existente no schema; o leitor reconhece a definição completa.
+  Esta observação não mede quando ou com qual custo o índice foi criado.
+
+Foi reutilizado o código de `060d1eb` em servidor HTTP temporário, sem watcher,
+com **todas** as consultas dirigidas ao banco ativo em modo somente leitura.
+Não houve roteamento ao subconjunto de vínculos ou ao calendário anexado.
+As opções públicas de visibilidade/idioma foram lidas do status e mantidas em
+memória, inclusive `hideWomensFootball=true`; nenhum arquivo de configuração
+foi regravado.
+
+A referência força somente a seleção do fallback legado, ocultando o índice
+da consulta de metadados da guarda. O índice físico permanece instalado para
+ambas as variantes. Assim, o ensaio compara os dois leitores existentes sobre
+os mesmos dados/índices; não simula o custo de remover ou instalar o índice.
+O trace confirmou **729 leituras de arrays** e **729 leituras legadas por rowid**
+nos percursos correspondentes.
+
+### HTTP aquecido no banco atual
+
+Quatro ciclos alternados por leitor no agregado do corte 120, primeiro excluído
+das medianas, sem baterias de testes concorrentes:
+
+| Fluxo | Fallback: parede / CPU | Leitor indexado: parede / CPU |
+| --- | --- | --- |
+| Agregado HTTP, carreira 1 / corte 120 / temporada 1 | 4,139 / 4,141 s | 2,710 / 2,641 s |
+
+A redução de parede foi **34,5%** neste ensaio. O JSON amplo permaneceu igual,
+com **1.929.832 bytes**. Foram **16 respostas** no servidor somente leitura,
+conferindo também agregado do corte 130/temporada 2, todas as temporadas nesse
+corte, Transferências e Empréstimos. Cada variante conservou o JSON integral
+da outra no mesmo cenário.
+
+Cinco GETs na aplicação já em execução devolveram os mesmos JSONs do servidor
+somente leitura:
+
+| Percurso na aplicação aberta | Parede observada |
+| --- | --- |
+| Agregado, corte 120 / temporada 1 | 2,759 s |
+| Agregado, corte 130 / temporada 2 | 1,268 s |
+| Agregado, corte 130 / todas as temporadas | 2,954 s |
+| Transferências, corte 120 | 1,606 s |
+| Empréstimos, corte 120 | 0,909 s |
+
+Em seguida, quatro GETs adicionais do agregado do corte 120 no Atlas aberto
+produziram **3,346 / 3,178 / 3,003 / 2,890 s**. Excluído o primeiro, a mediana
+aquecida foi **3,003 s**, abaixo da meta local de 4 s para esse recorte HTTP.
+Esses tempos são parede no cliente; não incluem uma medição de CPU do processo
+Atlas nem oportunidade de frame/DOM no navegador. São **25 respostas completas**
+na rodada principal: 16 no servidor temporário e nove na aplicação existente.
+
+Uma tentativa anterior do servidor descartável excedeu 90 s sem resposta.
+Não integra as medianas nem prova abertura fria, causa ou regressão do Atlas.
+O diagnóstico posterior completou os leitores e a apresentação, e confirmou
+novamente igualdade HTTP. Cache do sistema e atividades alheias não são
+controlados; não se declara resolvida a causa daquela observação inconclusiva.
+
+### Preservação e pendências
+
+As rodadas concluídas conferiram tamanho/mtime do banco, contexto dos 129
+snapshots, configurações ativa e isolada, registro de workspaces, mapas de
+mídia, marcadores World, **1.695 relatórios** e **171 métricas** do banco atual:
+mesmos hashes antes/depois. O watcher permaneceu ativo; as observações de
+filesystem não certificam ausência de outros escritores em geral.
+O servidor temporário foi encerrado. Sem DDL, geração, provedor, escrita de
+dados, reinício da aplicação ou alteração do código de produção.
+
+**PERF-03 passa a Homologar**: presença operacional do índice e agregado HTTP
+aquecido foram conferidos no recorte acima. Restam primeira abertura/latência
+visual, outras instalações/carreiras, custo completo de criação/importação e
+tratamento da observação inicial inconclusiva se voltar a ocorrer. A meta das
+oito jornadas e o fallback legado não são certificados por este resultado.
+Reutilizar as implementações existentes; não reabrir os protótipos descartados.
+Evidências privadas em `artifacts/perf03-operational-index-2026-12-07/`:
+`live-inspection.json`, `operational-comparison.json`, `live-measurement.json`
+e perfis/diagnósticos. As regressões anteriores permanecem suas evidências de
+código; esta rodada acrescenta validação operacional e documental.
