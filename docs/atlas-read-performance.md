@@ -3460,3 +3460,53 @@ v3 fixada na candidata anterior, auditoria antes/depois, arquivo v3 e conferênc
 regressões/candidata e lacuna da artilharia. PERF-04 mantém custo de conferência,
 outras dependências/fallbacks e recuperação em escala; UX conserva a validação
 visual após o Esc. Nenhum provedor, jogo ou navegador foi acionado.
+
+
+## PERF-03 — reavaliação nativa das alternativas de vínculos · 07/12/2026
+
+Reconferência sobre `8949bc1`, na origem isolada existente, somente leitura e
+sem novos índices/adaptadores. O agregado legado de Análise ainda concentra
+custo no histórico global de transferências. Perfil aquecido com instrumentação:
+5,475 s, 3,342 s em `_snapshot_transfer_events`, 2,212 s em `team_assignments`,
+100.560 decodificações JSON no pedido inteiro. O primeiro acesso observado foi
+12,701 s; não é abertura fria controlada nem tempo de geração de derivados.
+
+Foram ensaiadas três alternativas ao caminho legado sem índice de vínculos:
+
+| Alternativa | Evidência | Decisão |
+| --- | --- | --- |
+| Duas projeções planas de rowid/valor em JSON | Planos usam os dois índices de cobertura existentes. Leitor no corte 120: mediana 2,360 → 2,264 s e CPU 2,313 → 2,234 s em três pares aquecidos. | Não incorporada: ganho pequeno no subleitor e mais valores repetidos na transferência/decodificação; a alternativa agrupada recebeu a comparação completa. |
+| Um envelope JSON contendo os grupos de clubes | Subleitor inicialmente 2,503 → 2,155 s; essa redução não se sustentou na rodada completa abaixo. O vínculo continua sendo feito por rowid, com valores nulos/zero preservados. | Não incorporada: contagem de decodificações menor não demonstrou redução consistente no custo da página. |
+| Diferença entre conjuntos de pares jogador/clube | Leitor no corte 120: mediana 2,318 → 2,371 s e CPU 2,266 → 2,328 s; mesmas saídas nos cortes 7/120/127. | Não incorporada: criar/comparar os pares ficou mais caro que a seleção atual. |
+
+A alternativa agrupada foi comparada ao HEAD com chamadas alternadas, sem
+outras baterias simultâneas, excluindo o primeiro ciclo das medianas:
+
+| Fluxo nativo, corte 120 | Referência | Alternativa |
+| --- | --- | --- |
+| Eventos globais, parede / CPU | 2,3722 / 2,2813 s | 2,3107 / 2,2813 s |
+| HTTP agregado, parede / CPU | 4,5128 / 4,3906 s | 4,4365 / 4,3906 s |
+
+Foram **12 chamadas diretas e 30 respostas HTTP**, em 12 cenários: agregado,
+todas as temporadas, cortes 7/120/127, seis projeções e Transferências/Empréstimos.
+JSON integral igual por cenário; agregado com 1.929.832 bytes. O leitor manteve
+125/813/819 eventos derivados nos cortes 7/120/127; esses números não são o total
+de movimentos após consolidar acordos/manutenção. A variação de 1,7% na parede,
+com CPU mediana igual, **não sustenta alegar otimização entregue**. Nem os
+protótipos nem o número do subleitor substituem a medição do fluxo inteiro.
+
+Origem de 22.270.554.112 B, tamanho/mtime, configurações, 24 marcadores World,
+mapas de mídia e hash das 1.695 entradas da Comissão permaneceram iguais.
+Servidor HTTP temporário encerrado. Nenhuma geração, DDL, novo cache, provedor,
+jogo, navegador ou reinício do Atlas ativo. O código e os testes de produção
+permanecem iguais ao HEAD; esta entrega preserva somente o diagnóstico e a fila.
+
+**PERF-03 permanece aberto**: a referência atual ainda supera 4 s. Não repetir
+essas três variantes sem nova hipótese/evidência; antes de ampliar microajustes,
+conferir o caminho efetivo de índices/inicialização no ambiente em uso e voltar
+aos custos dominantes do perfil. O índice de vínculos existente já tem leitor
+próprio e gate operacional; este ensaio não o instala no banco ativo nem mede
+seu custo completo de criação/importação. Cache/recuperação seguem os contratos
+v4 de PERF-04. Demais frentes independentes e os gates de UX/DAD-02 permanecem.
+Evidências privadas em `artifacts/perf03-assignment-json-2026-12-07/`: perfil,
+planos, funções experimentais, resultados dos três ensaios e comparação integral.
