@@ -21,6 +21,35 @@ from atlas.server_http import ApiHandler
 
 
 class OperationalRecoveryTests(unittest.TestCase):
+    def test_reset_removes_all_tasks_of_removed_replay_jobs_even_at_retained_snapshots(self):
+        from atlas.commission import REPORT_VERSION, _ensure_replay_schema
+        with self.db.transaction() as conn:
+            _ensure_replay_schema(conn)
+            fixture=conn.execute("INSERT INTO fixtures(career_id,fixture_key,home_team_ea_id,away_team_ea_id) VALUES(?,'replay-reset',10,20)",
+                                 (self.a1.career_id,)).lastrowid
+            for job,career,parent,child in (
+                ('removed',self.a1.career_id,self.a2.database_snapshot_id,self.a1.database_snapshot_id),
+                ('kept',self.a1.career_id,self.a1.database_snapshot_id,self.a1.database_snapshot_id),
+                ('other',self.b1.career_id,self.b1.database_snapshot_id,self.b1.database_snapshot_id)):
+                conn.execute("""INSERT INTO technical_commission_replay_runs
+                    (job_id,career_id,season_index,snapshot_id,model,language,report_version,status,total_tasks)
+                    VALUES(?,?,1,?,'unit','pt-BR',?,'queued',1)""",(job,career,parent,REPORT_VERSION))
+                conn.execute("""INSERT INTO technical_commission_replay_tasks
+                    (job_id,sequence,snapshot_id,import_sequence,season_index,event_date,fixture_id,stage,mode,label)
+                    VALUES(?,1,?,1,1,'2026-01-01',?,'match','match','controlled')""",(job,child,fixture))
+            kept_runs=[tuple(row) for row in conn.execute("SELECT * FROM technical_commission_replay_runs WHERE job_id<>'removed' ORDER BY job_id")]
+            kept_tasks=[tuple(row) for row in conn.execute("SELECT * FROM technical_commission_replay_tasks WHERE job_id<>'removed' ORDER BY job_id")]
+        result=CareerResetService(self.db).reset_to_snapshot(self.a1.career_id,self.a1.database_snapshot_id)
+        self.assertTrue(result['ok'])
+        with self.db.connect() as conn:
+            self.assertIsNotNone(conn.execute('SELECT 1 FROM snapshots WHERE id=?',(self.a1.database_snapshot_id,)).fetchone())
+            self.assertIsNone(conn.execute("SELECT 1 FROM technical_commission_replay_runs WHERE job_id='removed'").fetchone())
+            self.assertIsNone(conn.execute("SELECT 1 FROM technical_commission_replay_tasks WHERE job_id='removed'").fetchone())
+            self.assertEqual([tuple(row) for row in conn.execute('SELECT * FROM technical_commission_replay_runs ORDER BY job_id')],kept_runs)
+            self.assertEqual([tuple(row) for row in conn.execute('SELECT * FROM technical_commission_replay_tasks ORDER BY job_id')],kept_tasks)
+            self.assertEqual(conn.execute('PRAGMA foreign_key_check').fetchall(),[])
+            self.assertEqual(conn.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory(prefix='atlas-ops02-')
         self.addCleanup(self.folder.cleanup)

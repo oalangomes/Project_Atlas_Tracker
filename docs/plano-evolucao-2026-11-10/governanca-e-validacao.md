@@ -410,6 +410,40 @@ sem segurar a guarda de escrita durante o provedor por conveniência. Não
 liberar replay histórico por inferência desta correção. Escala de 22 GB,
 capacidade, demais famílias e coordenação externa mantêm os limites anteriores.
 
+### OPS-02 — tarefas históricas de job removido pelo reset · 07/12/2026
+
+O ensaio de publicação em andamento revelou uma dependência anterior: um job
+ancorado no snapshot posterior pode conter tarefas de snapshots antigos. A
+passagem genérica do reset apagava o pai pelo `snapshot_id`, mas mantinha essas
+tarefas antigas. Como as FKs ficam desativadas na cópia privada durante a
+limpeza controlada, a validação seguinte recusava a restauração por órfãos em
+`technical_commission_replay_tasks`. O banco original continuava preservado;
+essa recusa segura não era um reset concluído.
+
+Antes da passagem genérica, a cópia agora remove explicitamente as tarefas dos
+jobs cujos snapshots pais serão removidos. O filtro é pelo job proprietário,
+não pela data da tarefa. Jobs retidos e de outra carreira conservam suas linhas
+integrais; os snapshots antigos que deram origem às tarefas continuam retidos.
+Sem tabelas de replay, a rotina mantém o percurso anterior. Não cria schema,
+inicia fila ou modifica a política de integridade.
+
+A regressão com SQLite/importação/reset reais em banco descartável reproduziu
+a recusa antes da correção. Depois, o reset concluiu, removeu somente o job
+posterior e todos os seus filhos, manteve integralmente dois outros jobs e
+tarefas (um da carreira alvo e outro de outra carreira), conservou o snapshot
+antigo e passou integridade/FKs. Não houve provedor ou replay executado.
+
+Na candidata isolada desse pré-requisito, **764 testes Windows** e **764 Linux
+com oito skips** aprovados; matriz do catálogo consistente. As mudanças de
+publicação que estavam em andamento foram preservadas fora deste commit.
+
+Evidências privadas em `artifacts/ops02-replay-parent-reset-2026-12-07/`; a
+reprodução inicial está em
+`artifacts/ops02-report-publication-2026-12-07/reset-parent-reproduction.log`.
+Este é o pré-requisito de limpeza da fila; a publicação/progresso concorrentes
+mantêm a conferência separada já registrada. Escala, interface nativa e outros
+gates operacionais permanecem abertos.
+
 ## Liberação e limites externos
 
 Testes reais cloud precisam de provedor configurado, escopo controlado e consentimento aplicável ao envio. Sem chave ou conexão, executar a cobertura simulada e registrar o teste real pendente; manter modo offline funcional.

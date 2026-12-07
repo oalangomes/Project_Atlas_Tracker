@@ -247,6 +247,13 @@ class CareerResetService:
                 tables = [row[0] for row in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
                 ).fetchall()]
+                if {'technical_commission_replay_runs', 'technical_commission_replay_tasks'} <= set(tables):
+                    # A later run can own historical tasks at retained snapshots.
+                    # Foreign keys are disabled on this private reset copy, so
+                    # remove its children explicitly before the generic pass.
+                    conn.execute(f"""DELETE FROM technical_commission_replay_tasks WHERE job_id IN (
+                        SELECT job_id FROM technical_commission_replay_runs WHERE snapshot_id IN ({marks}))""",
+                        later_snapshot_ids)
                 for table in tables:
                     if table in {"snapshots", "match_stat_exports"}:
                         continue
