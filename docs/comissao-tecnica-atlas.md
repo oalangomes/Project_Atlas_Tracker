@@ -420,3 +420,45 @@ histórico. O leitor e a assinatura não mudaram nesta entrega. As 1.695 linhas 
 a configuração ficaram intactas; sem credenciais, provedor ou geração. A revisão
 da amostra/fonte atual e a aprovação humana continuam pendentes, sem renovação
 automática dos relatórios antigos.
+
+## Cartão salvo e atualização — UX-02 · 07/12/2026
+
+O cartão coletivo distingue o estado confirmado pelo leitor de uma falha de
+consulta. Os textos e as ações estão disponíveis em PT/EN/ES:
+
+| Estado confirmado | Apresentação e ação |
+| --- | --- |
+| `ready`, com resultado utilizável | Atualizado; exibe relatório salvo, origem efetiva, referências e aviso de revisão quando aplicável. A próxima ação é atualizar explicitamente. |
+| `stale` | Desatualizado; oculta a narrativa antiga e oferece atualização sob demanda. |
+| `missing` | Sem relatório elegível neste corte; oferece geração sob demanda. Isso não afirma inexistência de linhas persistidas. |
+| `queued` / `running`, com identificador de job | Na fila / Em análise; oferece acompanhar o job existente, sem novo POST. |
+| Falha de consulta, estado desconhecido ou resposta incompleta | Não foi possível conferir; oferece consultar o relatório salvo, somente por GET, antes de solicitar geração. As estatísticas continuam disponíveis. |
+
+Abrir a Comissão ou consultar novamente não gera relatórios. Uma ação explícita
+de geração para `missing`/`stale` confere antes o cache e pode reutilizar um
+resultado que tenha ficado pronto. Atualizar um resultado já confirmado usa
+`force_refresh`; sucesso reconcilia badge, narrativa, origem salva/gerada,
+aviso de revisão e próxima ação. `source_changed` volta a desatualizado, sem
+narrativa antiga. Falha passa a não conferido; um resumo determinístico devolvido
+pelo backend conserva sua identificação, sem promover o cartão a atualizado.
+
+Os bindings compartilhados ignoram sucesso e erro tardios depois de mudança de
+carreira, corte ou versão da tela, mesmo que o DOM antigo ainda esteja conectado.
+Uma atuação histórica pode usar snapshot de fonte anterior ao corte global;
+essa diferença legítima não invalida o pedido. A consulta de recuperação atualiza
+apenas o cartão, preservando filtros, estatísticas e rolagem.
+
+Validação: **166 testes frontend**, incluindo 19 regressões novas, **41 testes
+Python focados da Comissão**, TypeScript estrito, paridade do bundle e sintaxe
+JavaScript aprovados na candidata isolada. Não houve alteração backend nem nova
+execução da suíte backend completa neste incremento. Os sete recortes reais já
+conhecidos foram lidos em `query_only`: cinco `stale`, um `missing`, um `ready`;
+**21 apresentações em VM** e três templates coletivos nos três idiomas mantiveram
+estado e origem sem exibir narrativa obsoleta. Apenas o caso coletivo foi usado
+como relatório coletivo; os demais exercitaram o apresentador compartilhado.
+
+Banco de 22.270.554.112 B, tamanho/mtime, configuração e hash das **1.695** entradas
+preservados. Sem DDL, credenciais, provedor ou geração. Evidência privada em
+`artifacts/ux02-saved-cards-2026-12-07/`, com reprodução anterior, candidata,
+testes e resultados somente leitura. VM não homologa layout, foco, teclado ou
+navegação nativos após o Esc. IA-02/03 e SEG-02 conservam seus gates reais.

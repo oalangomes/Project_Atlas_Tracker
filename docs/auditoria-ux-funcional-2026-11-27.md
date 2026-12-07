@@ -932,3 +932,23 @@ Evidências privadas em `artifacts/ux02-world-provenance-2026-12-07/`: reproduç
 anterior, candidata, testes, respostas antes/depois e renderizações. UX-01/02
 mantêm homologação visual nativa após o Esc e demais superfícies/datas; FUT-04
 mantém formatos/regras/calibração e PERF-04 mantém as demais fontes/guardas.
+
+### UX-02 · Cartão salvo e atualização da Comissão · 07/12/2026
+
+A reprodução com resposta controlada confirmou que a falha do GET de cache
+virava `missing`, oferecendo geração sem ausência confirmada. O cartão coletivo
+também mantinha badge e ação antigos depois de gerar ou falhar na atualização.
+
+O [contrato do cartão salvo](comissao-tecnica-atlas.md#cartão-salvo-e-atualização--ux-02--07122026)
+define os estados, ações e limites. A implementação reutiliza leitor, jobs,
+renderizador de relatórios e versão de tela existentes. Recuperação consulta
+somente por GET; atualização reconcilia o cartão, e respostas de contexto
+superado são ignoradas. Narrativa desatualizada permanece oculta e as
+estatísticas continuam disponíveis quando o relatório não puder ser conferido.
+
+Candidata isolada aprovada com 166 testes frontend, 41 focados Python, tipos,
+bundle e sintaxe. Sete respostas salvas reais passaram por 21 apresentações em
+VM e três templates coletivos em PT/EN/ES; banco/configuração/1.695 entradas
+intactos, sem geração ou provedor. Este recorte cobre estados e transições;
+homologação visual, foco e teclado nativos após o Esc e demais superfícies
+continuam pendentes. Artefatos: `artifacts/ux02-saved-cards-2026-12-07/`.
