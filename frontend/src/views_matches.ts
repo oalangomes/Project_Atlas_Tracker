@@ -670,7 +670,7 @@ async function renderWorldCompetition(isCurrent: () => boolean) {
     const rows=(d.items||[]).map((r:any)=>`<tr><td class="center"><b>${num(r.position)}</b></td><td><span class="inline-identity">${identityLogo(r.identity,r.team_name,"table-club-logo")}${clubLink(r.team_ea_id,r.team_name)}</span></td><td class="num">${num(r.matches_played)}</td><td class="num">${r.aggregate_only?"–":num(r.wins)}</td><td class="num">${r.aggregate_only?"–":num(r.draws)}</td><td class="num">${r.aggregate_only?"–":num(r.losses)}</td><td class="num">${r.aggregate_only?"–":`${num(r.goals_for)}:${num(r.goals_against)}`}</td><td class="num">${r.aggregate_only?"–":`${Number(r.goal_difference)>0?"+":""}${num(r.goal_difference)}`}</td><td class="num"><b>${num(r.points)}</b></td></tr>`);
     const split=(title:string,items:any[])=>items?.length?`<details class="league-split-table"><summary>${esc(title)}</summary>${table([{label:"#",cls:"center"},{label:t.club},{label:t.played,cls:"num"},{label:t.wins,cls:"num"},{label:t.draws,cls:"num"},{label:t.losses,cls:"num"},{label:t.goals,cls:"num"},{label:t.gd,cls:"num"},{label:t.points,cls:"num"}],items.map((r:any)=>`<tr><td class="center"><b>${num(r.position)}</b></td><td><span class="inline-identity">${identityLogo(r.identity,r.team_name,"table-club-logo")}${clubLink(r.team_ea_id,r.team_name)}</span></td><td class="num">${num(r.matches_played)}</td><td class="num">${num(r.wins)}</td><td class="num">${num(r.draws)}</td><td class="num">${num(r.losses)}</td><td class="num">${num(r.goals_for)}:${num(r.goals_against)}</td><td class="num">${Number(r.goal_difference)>0?"+":""}${num(r.goal_difference)}</td><td class="num"><b>${num(r.points)}</b></td></tr>`).join(""))}</details>`:"";
     const leaders=(rows:any,metricName:string,formatter:any)=>view.unavailable?`<span class="muted">${esc(view.playerNotice)}</span>`
-        :rows?.length?leaderList(rows,metricName,formatter):`<span class="muted">${esc(t.empty)}</span>`;
+        :leaderList(rows,metricName,formatter);
     content.innerHTML=`<div class="content-inner wide">${pageHead(d.leagueName||`${t.league} ${num(d.leagueEaId)}`,`Atlas World · ${t.leagueId} ${num(d.leagueEaId)}`,`<button class="button" data-route="competitions">${esc(t.all)}</button>`)}
       <section class="card competition-identity-hero" ${identityStyle(d.identity)}><div>${identityLogo(d.identity,d.leagueName,"competition-hero-logo")}</div><div><p>ATLAS WORLD</p><h2>${esc(d.leagueName||`${t.league} ${d.leagueEaId}`)}</h2><div class="profile-badges"><span class="chip">${esc(t.leagueId)} ${num(d.leagueEaId)}</span>${d.identity?.logo?statusBadge(t.logo,"good"):statusBadge(t.noLogo)}${statusBadge(view.source,view.tone)}</div></div>${trophyImage(d.identity,d.leagueName,"competition-trophy")}</section>
       <div class="grid metrics">${metric(t.clubs,items.length?num(items.length):"–",t.participants)}${metric(t.rounds,view.rounds,view.update,"green")}${metric(t.progress,view.progress,view.season,"blue")}${metric(t.matches,num(matches),view.source)}</div>
@@ -688,18 +688,20 @@ async function renderWorldCompetition(isCurrent: () => boolean) {
 
 function leaderList(rows: any, metricName: any, formatter: any) {
     const labels: any = {
-        "pt-BR": {appearances:"jogos",rated:"jogos com nota",fc26:"Capturado",atlas_simulation:"Estimativa Atlas",Goals:"Gols",Assists:"Assistências","Avg rating":"Nota média"},
-        "en-GB": {appearances:"appearances",rated:"rated appearances",fc26:"Captured",atlas_simulation:"Atlas estimate",Goals:"Goals",Assists:"Assists","Avg rating":"Average rating"},
-        "es-ES": {appearances:"partidos",rated:"partidos con nota",fc26:"Capturado",atlas_simulation:"Estimación Atlas",Goals:"Goles",Assists:"Asistencias","Avg rating":"Nota media"},
+        "pt-BR": {appearances:"jogos",rated:"jogos com nota",fc26:"Capturado",atlas_simulation:"Estimativa Atlas",Goals:"Gols",Assists:"Assistências","Avg rating":"Nota média",counterNote:"Totais disponíveis; jogadores com zero jogos registrados não entram."},
+        "en-GB": {appearances:"appearances",rated:"rated appearances",fc26:"Captured",atlas_simulation:"Atlas estimate",Goals:"Goals",Assists:"Assists","Avg rating":"Average rating",counterNote:"Available totals; players with zero recorded appearances are excluded."},
+        "es-ES": {appearances:"partidos",rated:"partidos con nota",fc26:"Capturado",atlas_simulation:"Estimación Atlas",Goals:"Goles",Assists:"Asistencias","Avg rating":"Nota media",counterNote:"Totales disponibles; se excluyen jugadores con cero partidos registrados."},
     };
     const text=labels[atlasLanguage()]||labels["en-GB"];
-    return rows?.length ? rows.map((p: any, index: any) => {
+    const note=metricName==="Goals"||metricName==="Assists"?`<p class="chart-note">${esc(text.counterNote)}</p>`:"";
+    const list=rows?.length ? rows.map((p: any, index: any) => {
         const parts=Array.isArray(p.representedTeams)?p.representedTeams:[];
         const clubs=parts.length?parts.map((part: any)=>`${clubLink(part.team_ea_id,part.team_name)} ${esc(text[part.source]||"")}`).join(" · ")
             : p.represented_team_ea_id?clubLink(p.represented_team_ea_id,p.represented_team_name):esc(p.represented_team_name||"–");
         const rated=metricName==="Avg rating"&&p.ratedAppearances!=null?` · ${num(p.ratedAppearances)} ${esc(text.rated)}`:"";
         return `<div class="list-row leader-row"><span class="leader-rank">${index + 1}</span>${playerPortrait(p.media,p.display_name,"list-portrait")}<div class="list-main">${playerLink(p.player_ea_id,p.display_name)}<small>${clubs} · ${num(p.appearances)} ${esc(text.appearances)}${rated}</small></div><div class="list-value"><strong>${formatter(p)}</strong><small>${esc(text[metricName]||metricName)}</small></div></div>`;
-    }).join("") : '<span class="muted">No matching season statistics.</span>';
+    }).join("") : `<span class="muted">${esc(worldLabels().empty)}</span>`;
+    return note+list;
 }
 function competitionFixtureTable(fixtures: any) {
     return table(
@@ -870,6 +872,7 @@ async function renderCompetition(isCurrent: () => boolean) {
       ? groupingLabels.hybridTable
       : "Calculated from completed fixtures available in the snapshot";
     const groupView = competitionGroups(d.fixtureGroups, mode);
+    const leaderLabels = worldLabels();
     content.innerHTML = `<div class="content-inner wide">${pageHead(c.competition_name, `Competition ID ${num(c.competition_object_id)} · Snapshot ${dateText(d.snapshot.career_date)}`, `<button class="button" data-route="competitions">All competitions</button>`)}
       <section class="card competition-identity-hero" ${identityStyle(d.identity)}>
         <div>${identityLogo(d.identity, c.competition_name, "competition-hero-logo")}</div>
@@ -899,9 +902,9 @@ async function renderCompetition(isCurrent: () => boolean) {
           </header>${groupView.html}</section>
         </div>
         <aside class="grid">
-          <section class="card"><header class="card-header"><h2>Top scorers</h2></header><div class="card-body list">${leaderList(d.topScorers, "Goals", (p: any) => num(p.goals))}</div></section>
-          <section class="card"><header class="card-header"><h2>Top assists</h2></header><div class="card-body list">${leaderList(d.topAssists, "Assists", (p: any) => num(p.assists))}</div></section>
-          <section class="card"><header class="card-header"><div><h2>Top ratings</h2><p>At least ${num(d.ratingMinimumAppearances)} appearances</p></div></header><div class="card-body list">${leaderList(d.topRatings, "Avg rating", (p: any) => ratingValue(p.average_rating, true))}</div></section>
+          <section class="card"><header class="card-header"><h2>${esc(leaderLabels.scorers)}</h2></header><div class="card-body list">${leaderList(d.topScorers, "Goals", (p: any) => num(p.goals))}</div></section>
+          <section class="card"><header class="card-header"><h2>${esc(leaderLabels.assists)}</h2></header><div class="card-body list">${leaderList(d.topAssists, "Assists", (p: any) => num(p.assists))}</div></section>
+          <section class="card"><header class="card-header"><div><h2>${esc(leaderLabels.ratings)}</h2><p>${esc(leaderLabels.minimum)}: ${num(d.ratingMinimumAppearances)}</p></div></header><div class="card-body list">${leaderList(d.topRatings, "Avg rating", (p: any) => ratingValue(p.average_rating, true))}</div></section>
           <section class="card"><header class="card-header"><h2>Participants</h2></header><div class="card-body list compact-list">${d.participants.slice(0, 30).map((t: any) => `<div class="list-row">${identityLogo(t.identity, t.team_name, "list-club-logo")}<div class="list-main">${clubLink(t.team_id, t.team_name)}<small>EA Team ID ${num(t.team_id)}</small></div></div>`).join("")}</div></section>
           ${d.progress.length ? `<section class="card pad"><h3 class="card-title">Competition progress</h3><div class="list">${d.progress.map((p: any) => `<div class="list-row"><div class="list-main">${clubLink(p.team_ea_id, p.team_name || p.raw?.team_name)}<small>Stage ${num(p.stage_id)} · Season ${num(p.season)}</small></div>${statusBadge(p.has_team_won ? "Winner" : "Active")}</div>`).join("")}</div></section>` : ""}
         </aside>

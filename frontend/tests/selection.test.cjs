@@ -2153,6 +2153,25 @@ for (const [language, captured, estimate, rated] of [
 }
 
 
+for (const [language,note,empty,appearances] of [
+    ['pt-BR','Totais disponíveis; jogadores com zero jogos registrados não entram.','Sem estatísticas elegíveis para esta lista.','jogos'],
+    ['en-GB','Available totals; players with zero recorded appearances are excluded.','No eligible statistics for this list.','appearances'],
+    ['es-ES','Totales disponibles; se excluyen jugadores con cero partidos registrados.','Sin estadísticas elegibles para esta lista.','partidos'],
+]) {
+    test(`UX-02 leader counters explain eligibility and preserve zero and unknown appearances in ${language}`,()=>{
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        for (const metric of ['Goals','Assists']) {
+            const absent=run(`leaderList([],${JSON.stringify(metric)},p=>num(p.goals))`);
+            assert.ok(absent.includes(note));assert.ok(absent.includes(empty));
+            assert.doesNotMatch(absent,/leader-rank/);
+            const zero=run(`leaderList([{player_ea_id:101,display_name:'Known zero',appearances:null,goals:0,assists:0}],${JSON.stringify(metric)},p=>num(p[${JSON.stringify(metric==='Goals'?'goals':'assists')}]))`);
+            assert.match(zero,/<strong>0<\/strong>/);assert.ok(zero.includes(`– ${appearances}`));
+            assert.doesNotMatch(zero,new RegExp(` · 0 ${appearances}`));
+        }
+        assert.ok(!run(`leaderList([],'Avg rating',p=>num(p.average_rating))`).includes(note));
+    });
+}
+
 for (const [language,captured,estimated,noDate,ambiguous,unknown] of [
     ['pt-BR','Tabela capturada FC26','Tabela estimada Atlas','Data de atualização indisponível','competição capturada está ambígua','Origem da tabela indisponível'],
     ['en-GB','Captured FC26 table','Atlas estimated table','Update date unavailable','captured competition is ambiguous','Table source unavailable'],

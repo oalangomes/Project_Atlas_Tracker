@@ -60,12 +60,29 @@ def aggregate_competition_players(observed, simulated=(), *, aliases=None):
 
 
 def competition_leaders(players):
-    """Stable ranking; unavailable ratings do not count toward the sample gate."""
+    """Rank known counters independently, retaining zero after participation."""
     identity = lambda row: (str(row.get('display_name') or ''), int(row['player_ea_id']))
-    count = lambda row, field: parse_fixture_integer(row.get(field)) or 0
-    scorers = sorted(players, key=lambda row: (-count(row, 'goals'), -count(row, 'assists'), *identity(row)))[:5]
-    assists = sorted(players, key=lambda row: (-count(row, 'assists'), -count(row, 'goals'), *identity(row)))[:5]
-    maximum = max((count(row, 'appearances') for row in players), default=0)
+
+    def count(row, field):
+        value = parse_fixture_integer(row.get(field))
+        return value if value is not None and value >= 0 else None
+
+    def counter_leaders(primary, secondary):
+        ranked = []
+        for row in players:
+            value = count(row, primary)
+            # Unknown appearances are not a recorded zero. A known primary
+            # counter remains usable even when the other counter is absent.
+            if value is None or count(row, 'appearances') == 0:
+                continue
+            other = count(row, secondary)
+            ranked.append(((-value, other is None, -(other or 0), *identity(row)), row))
+        ranked.sort(key=lambda item: item[0])
+        return [row for _, row in ranked[:5]]
+
+    scorers = counter_leaders('goals', 'assists')
+    assists = counter_leaders('assists', 'goals')
+    maximum = max((count(row, 'appearances') or 0 for row in players), default=0)
     minimum = max(3, round(maximum * .25)) if maximum else 3
     rated = [row for row in players if row['ratedAppearances'] >= minimum and (row.get('average_rating') or 0) > 0]
     ratings = sorted(rated, key=lambda row: (-row['average_rating'], -row['ratedAppearances'], *identity(row)))[:5]

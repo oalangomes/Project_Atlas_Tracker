@@ -421,3 +421,69 @@ Evidências privadas: `artifacts/fut04-transfer-leaders-2026-12-07/`. Este leito
 não recalcula nem certifica saídas legadas: a correção dos vínculos antigos requer
 a recuperação explícita de PERF-04. Permanecem calibração semântica de outras
 fontes, formatos/fases/regras oficiais e abrangência visual/esportiva de FUT-04.
+
+## UX-02/FUT-04 — contadores elegíveis e zero jogos nos líderes · 07/12/2026
+
+O leitor compartilhado ainda classificava contadores ausentes como zero. Na
+reprodução controlada, cinco linhas com gols desconhecidos ocupavam todas as
+vagas de artilheiros, deslocando um jogador com zero conhecido. A leitura nova
+do prefixo World confirmou outro caso real: seis recortes tinham líderes de
+gols/assistências com zero jogos registrados, antes de haver participação.
+
+`competition_leaders` agora aplica a elegibilidade por indicador, depois da
+agregação existente por jogador/clubes, na competição e no corte selecionados:
+
+- Gols conhecidos permitem entrar nos artilheiros; assistências conhecidas
+  permitem entrar nas assistências. O contador principal deve ser inteiro e
+  não negativo. Ausência, fração, valor negativo ou inválido não se tornam zero
+  nem consomem uma das cinco vagas. Um contador ausente não bloqueia o outro
+  conhecido; as parcelas incompletas continuam indisponíveis no agregador.
+- Zero conhecido continua elegível quando há participação. **Zero jogos
+  explicitamente registrado** exclui o jogador desses dois rankings, inclusive
+  diante de contador legado contraditório positivo. Jogos ausentes não viram
+  zero: um total conhecido permanece utilizável sem preencher a participação.
+- O contador principal mantém precedência na ordenação. Em empate, o secundário
+  conhecido vem antes do desconhecido, inclusive quando o conhecido vale zero;
+  ausência não é empate numérico com zero. Nome e EA ID inteiro conservam o
+  desempate estável de apresentação. Isso não certifica regulamento oficial.
+- Notas, `ratedAppearances`, mínimo de amostra, clubes representados e origem
+  capturada/estimada/mista mantêm suas regras. Não se alteram observações,
+  modelos, sementes ou o contrato de entradas v4; não há geração/invalidação.
+
+Competições capturadas e World reutilizam `leaderList` na interface. Os cartões
+de gols/assistências explicam que usam totais disponíveis e excluem zero jogos
+registrados. O estado vazio usa o texto elegível já existente em PT/EN/ES. Os
+cabeçalhos dos três rankings capturados também reutilizam os textos World,
+incluindo o mínimo de **jogos com nota**, em vez de jogos genéricos. As demais
+seções da página não foram declaradas integralmente traduzidas. Participação
+ausente continua exibida como indisponível, sem fabricar zero. Camada World
+ambígua/indisponível conserva seu motivo e não revela líderes antigos.
+
+Validação na candidata isolada:
+
+- **758 testes Windows**, **758 Linux com oito skips**, **147 frontend**, build
+  TypeScript estrito/paridade e matriz do catálogo aprovados. Quatro regressões
+  backend novas e três frontend: contadores independentes, zero conhecido,
+  secundário ausente, dados inválidos, participação ausente/zero, ambas as fontes
+  e endpoint capturado com dump íntegro. Ausência do contador principal foi
+  demonstrada em controles, sem alegar que esse caso foi encontrado no acervo.
+- **Quatro respostas HTTP reais** (League One nos cortes 7/120/127 e Trophy no
+  120) permaneceram integralmente iguais. **Oito leituras World** no prefixo
+  existente, cortes 1/4 e ligas 20/54/80/351, mantiveram todos os campos fora
+  dos dois rankings, inclusive notas, tabela e cobertura. Nos seis recortes de
+  20/54/80, as listas ficaram vazias: **60 ocorrências de cartão** removidas,
+  não 60 atletas distintos. Os dois recortes da 351 mantiveram suas listas com
+  participação e totais zero, conferidos também na renderização.
+- Origem de 22.270.554.112 B, configuração, mídia e hash das **1.695 entradas**
+  da Comissão iguais antes/depois. Prefixo de 678.789.120 B com tamanho/mtime
+  e hash dos **oito comprovantes** preservados. Sem escrita/geração na origem,
+  provedor, jogo, novo clone ou reinício do Atlas em uso.
+- **36 renderizações em VM** dos 12 recortes nos três idiomas conferiram regra,
+  vazio/zero, títulos, uma requisição por rota e corte preservado. Não medem
+  layout, foco/teclado ou navegação nativa; o aceite visual após o Esc continua
+  pendente em UX-01/02. O bundle entregue corresponde aos fontes da candidata.
+
+Evidências privadas em `artifacts/ux02-leader-eligibility-2026-12-07/`:
+reprodução anterior, respostas novas antes/depois, paridade dos demais campos,
+candidata, logs, renderizações e preservação. UX-02/FUT-04 continuam em
+homologação nas demais superfícies, formatos, fontes e critérios já registrados.
