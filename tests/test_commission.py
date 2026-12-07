@@ -34,6 +34,9 @@ class _ReplayTestDatabase:
 
 class CommissionReplayQueueTests(unittest.TestCase):
     def setUp(self):
+        # These fixtures exercise queue transitions. Publication/source checks
+        # use the full SQLite integration fixture in test_commission_report_publication.
+        self.enterContext(patch('atlas.commission._replay_result_current', return_value=True))
         self.temp = tempfile.TemporaryDirectory()
         self.database = _ReplayTestDatabase(Path(self.temp.name) / "replay.sqlite3")
         with self.database.connect() as conn:
@@ -64,7 +67,7 @@ class CommissionReplayQueueTests(unittest.TestCase):
                    'review_required': False}
         with patch('atlas.commission.ollama_models', return_value={'available': True, 'models': ['local']}), \
              patch('atlas.commission.get_cached_commission_report', return_value={'state': 'missing'}), \
-             patch('atlas.commission.get_commission_report', side_effect=[success.copy(), success.copy()]) as generate:
+             patch('atlas.commission.get_commission_report_for_database', side_effect=[success.copy(), success.copy()]) as generate:
             run_retroactive_commission_reports(self.database, 1, 'job', 'pt-BR', 'local')
         self.assertEqual([item.args[3] for item in generate.call_args_list], ['match', 'match_player'])
         progress = get_retroactive_commission_report_job(self.database, 1, 'job')
@@ -85,7 +88,7 @@ class CommissionReplayQueueTests(unittest.TestCase):
         success = {'available': True, 'source_hash': 'facts', 'report': {}, 'review_required': False}
         with patch('atlas.commission.ollama_models', return_value={'available': True, 'models': ['local']}), \
              patch('atlas.commission.get_cached_commission_report', return_value={'state': 'missing'}), \
-             patch('atlas.commission.get_commission_report', side_effect=[success.copy(), success.copy()]) as generate:
+             patch('atlas.commission.get_commission_report_for_database', side_effect=[success.copy(), success.copy()]) as generate:
             run_retroactive_commission_reports(self.database, 1, 'job', 'pt-BR', 'local')
         self.assertEqual(generate.call_count, 2)
         self.assertEqual(get_retroactive_commission_report_job(self.database, 1, 'job')['status'], 'complete')
@@ -95,7 +98,7 @@ class CommissionReplayQueueTests(unittest.TestCase):
         success = {'available': True, 'source_hash': 'facts', 'report': {}, 'review_required': False}
         with patch('atlas.commission.ollama_models', return_value={'available': True, 'models': ['local']}), \
              patch('atlas.commission.get_cached_commission_report', return_value={'state': 'missing'}), \
-             patch('atlas.commission.get_commission_report',
+             patch('atlas.commission.get_commission_report_for_database',
                    side_effect=[failed.copy(), success.copy(), success.copy()]) as generate:
             run_retroactive_commission_reports(self.database, 1, 'job', 'pt-BR', 'local')
         self.assertEqual(generate.call_count, 3)
@@ -118,7 +121,7 @@ class CommissionReplayQueueTests(unittest.TestCase):
              patch('atlas.commission.get_cached_commission_report',
                    side_effect=[ValueError('Selected player is not in the current professional squad.'),
                                 {'state': 'missing'}]), \
-             patch('atlas.commission.get_commission_report', return_value=success.copy()) as generate:
+             patch('atlas.commission.get_commission_report_for_database', return_value=success.copy()) as generate:
             run_retroactive_commission_reports(self.database, 1, 'job', 'pt-BR', 'local')
         progress = get_retroactive_commission_report_job(self.database, 1, 'job')
         self.assertEqual(progress['status'], 'complete_with_warnings')

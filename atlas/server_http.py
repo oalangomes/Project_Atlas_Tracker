@@ -774,10 +774,10 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             model = str(payload.get("model") or "").strip() or None
             force_refresh = input_bool(payload.get("force_refresh") or payload.get("forceRefresh"), "Force new Ollama analysis", default=False)
             clarifications = payload.get("clarifications")
-            from .commission import get_commission_report
-            with self.state.database.connect() as conn:
-                self._json(get_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
-                                                  model, force_refresh, clarifications=clarifications))
+            from .commission import get_commission_report_for_database
+            self._json(get_commission_report_for_database(self.state.database, career_id, snapshot_id, mode,
+                                                         fixture_id, player_ea_id, model, force_refresh,
+                                                         clarifications=clarifications))
             return
 
         match = re.fullmatch(r"/api/careers/(\d+)/commission/match-analysis-jobs", path)
@@ -814,22 +814,22 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             model = str(payload.get("model") or "").strip() or None
             force_refresh = input_bool(payload.get("force_refresh") or payload.get("forceRefresh"), "Force new Ollama analysis", default=False)
             clarifications = payload.get("clarifications")
-            from .commission import (get_commission_report, start_commission_report_job,
+            from .commission import (get_commission_report_for_database, start_commission_report_job,
                                      _briefing_facts, _report_source_hash)
             dedupe_key = None
+            database = self.state.database
             # Any repeated click for the same evidence must reuse the job that is already
             # queued or running; otherwise every click adds another report to the queue
             # and the newest request appears to hang forever behind duplicates.
             if not force_refresh and not clarifications:
-                with self.state.database.connect() as conn:
+                with database.connect() as conn:
                     context, _, scope = _briefing_facts(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id)
                 source_hash = _report_source_hash(context, career_id, mode, scope)
                 dedupe_key = f"auto:{career_id}:{mode}:{scope}:{source_hash}"
 
             def work() -> dict[str, Any]:
-                with self.state.database.connect() as conn:
-                    return get_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
-                                                 model, force_refresh, clarifications=clarifications)
+                return get_commission_report_for_database(database, career_id, snapshot_id, mode, fixture_id, player_ea_id,
+                                                         model, force_refresh, clarifications=clarifications)
 
             self._json(start_commission_report_job(career_id, work, dedupe_key))
             return

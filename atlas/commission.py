@@ -13,7 +13,7 @@ import urllib.request
 import uuid
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass
 from threading import Lock
@@ -4057,14 +4057,24 @@ def _with_report_player_statistics(conn: Any, context: dict[str, Any], result: d
     return {**result, "player_statistics": players}
 
 
-def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
-                          fixture_id: int | None = None, player_ea_id: int | None = None,
-                          model: str | None = None, force_refresh: bool = False,
-                          language: str | None = None,
-                          clarifications: list[dict[str, str]] | None = None) -> dict[str, Any]:
-    """Generate a cited, cached report with the configured LLM provider."""
+@dataclass(frozen=True, repr=False)
+class _ReportPreparation:
+    context: dict[str, Any]
+    fact_ids: list[str]
+    scope: str
+    provider: str
+    model: str
+    api_key: str
+    source_hash: str
+    cached: Any
+
+
+def _prepare_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
+                               fixture_id: int | None, player_ea_id: int | None,
+                               model: str | None, language: str | None,
+                               clarifications: list[dict[str, str]] | None) -> _ReportPreparation:
     context, fact_ids, scope = _briefing_facts(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
-                                                 language, clarifications)
+                                            language, clarifications)
     clarifications = _normalize_report_clarifications(clarifications)
     if clarifications:
         suffix = hashlib.sha256(json.dumps(clarifications, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
@@ -4072,6 +4082,92 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
     provider, selected, api_key = resolve_report_model(conn, model)
     _ensure_report_cache(conn)
     source_hash = _report_source_hash(context, career_id, mode, scope)
+    cached = _cached_report_row(conn, career_id, snapshot_id, mode, scope, source_hash)
+    return _ReportPreparation(deepcopy(context), fact_ids, scope, provider, selected, api_key, source_hash, cached)
+
+
+def _store_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
+                             prepared: _ReportPreparation, result: dict[str, Any]) -> dict[str, Any]:
+    refreshed = "" if result.get("cached") else ",generated_at=CURRENT_TIMESTAMP"
+    conn.execute(f"""INSERT INTO technical_commission_report_cache(career_id,snapshot_id,mode,scope_key,model,source_hash,payload_json)
+        VALUES(?,?,?,?,?,?,?) ON CONFLICT(career_id,snapshot_id,mode,scope_key,model) DO UPDATE SET
+        source_hash=excluded.source_hash,payload_json=excluded.payload_json{refreshed}""",
+        (career_id, snapshot_id, mode, prepared.scope, result["model"], prepared.source_hash,
+         json.dumps(result, ensure_ascii=False, sort_keys=True)))
+    return _with_report_player_statistics(conn, prepared.context, result)
+
+
+def _report_snapshot_identity(conn: Any, career_id: int, snapshot_id: int) -> tuple:
+    row = conn.execute("""SELECT external_snapshot_id,content_hash,import_sequence,season_index,career_date_sort,managed_team_ea_id
+                          FROM snapshots WHERE id=? AND career_id=?""", (snapshot_id, career_id)).fetchone()
+    if row is None:
+        raise ValueError("Snapshot not found for this career.")
+    return tuple(row)
+
+
+def get_commission_report_for_database(database: Any, career_id: int, snapshot_id: int, mode: str,
+                                       fixture_id: int | None = None, player_ea_id: int | None = None,
+                                       model: str | None = None, force_refresh: bool = False,
+                                       language: str | None = None,
+                                       clarifications: list[dict[str, str]] | None = None, *,
+                                       _replay_scope: tuple[str, dict] | None = None) -> dict[str, Any]:
+    """Prepare and publish under the writer guard; generate on a read-only connection."""
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
+        if _replay_scope is not None and not _replay_scope_exists(conn, career_id, *_replay_scope):
+            raise _ReplayScopeRemoved()
+        identity = _report_snapshot_identity(conn, career_id, snapshot_id)
+        prepared = _prepare_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
+                                             model, language, clarifications)
+    failure = None
+    result: dict[str, Any] = {}
+    with database.connect() as conn:
+        conn.execute("PRAGMA query_only=ON")
+        try:
+            result = get_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
+                                           model, force_refresh, language, clarifications,
+                                           _prepared=prepared, _persist=False)
+        except Exception as exc:
+            failure = exc
+
+    def changed():
+        messages = {
+            "pt-BR": "Os dados do relatório mudaram durante a geração. Solicite uma nova análise.",
+            "en-GB": "Report data changed during generation. Request a new analysis.",
+            "es-ES": "Los datos del informe cambiaron durante la generación. Solicite un nuevo análisis.",
+        }
+        return {"available": False, "cached": False, "fallback": False, "state": "stale", "reason": "source_changed",
+                "message": messages.get(prepared.context.get("language"), messages["pt-BR"])}
+
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
+        if _replay_scope is not None and not _replay_scope_exists(conn, career_id, *_replay_scope):
+            raise _ReplayScopeRemoved()
+        try:
+            if _report_snapshot_identity(conn, career_id, snapshot_id) != identity:
+                return changed()
+            current = _prepare_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
+                                                model, language, clarifications)
+        except ValueError:
+            return changed()
+        if current.scope != prepared.scope or current.source_hash != prepared.source_hash:
+            return changed()
+        if failure is not None:
+            raise failure
+        return _store_commission_report(conn, career_id, snapshot_id, mode, current, result) if result.get("available") else result
+
+
+def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
+                          fixture_id: int | None = None, player_ea_id: int | None = None,
+                          model: str | None = None, force_refresh: bool = False,
+                          language: str | None = None,
+                          clarifications: list[dict[str, str]] | None = None, *,
+                          _prepared: _ReportPreparation | None = None, _persist: bool = True) -> dict[str, Any]:
+    """Generate a cited, cached report with the configured LLM provider."""
+    prepared = _prepared or _prepare_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
+                                                     model, language, clarifications)
+    context, fact_ids, scope = prepared.context, prepared.fact_ids, prepared.scope
+    provider, selected, api_key = prepared.provider, prepared.model, prepared.api_key
+    source_hash = prepared.source_hash
+    clarifications = _normalize_report_clarifications(clarifications)
 
     def unavailable(message: str) -> dict[str, Any]:
         summary = (_deterministic_match_player_summary(context) if mode == "match_player"
@@ -4087,7 +4183,7 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
             })
         return result
 
-    cached = _cached_report_row(conn, career_id, snapshot_id, mode, scope, source_hash)
+    cached = prepared.cached
     if cached and not force_refresh:
         value = json.loads(cached["payload_json"])
         value["cached"] = True
@@ -4096,12 +4192,7 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
         # relabel cached analysis or duplicate it under the new provider's namespace.
         cached_model = str(value.get("model") or cached["model"] or selected)
         value["model"] = cached_model
-        conn.execute("""INSERT INTO technical_commission_report_cache(career_id,snapshot_id,mode,scope_key,model,source_hash,payload_json)
-             VALUES(?,?,?,?,?,?,?) ON CONFLICT(career_id,snapshot_id,mode,scope_key,model) DO UPDATE SET
-             source_hash=excluded.source_hash,payload_json=excluded.payload_json""",
-            (career_id, snapshot_id, mode, scope, cached_model, source_hash,
-             json.dumps(value, ensure_ascii=False, sort_keys=True)))
-        return _with_report_player_statistics(conn, context, value)
+        return _store_commission_report(conn, career_id, snapshot_id, mode, prepared, value) if _persist else value
     if mode == "next_match" and not context.get("allowed_formations"):
         return {"available": False, "fallback": True, "cached": False,
                 "message": "O elenco deste corte não preenche onze vagas em uma formação suportada."}
@@ -4407,12 +4498,7 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                   "review_required": rejected_claims > 0}
         if failover_note:
             result["provider_note"] = failover_note
-        conn.execute("""INSERT INTO technical_commission_report_cache(career_id,snapshot_id,mode,scope_key,model,source_hash,payload_json)
-            VALUES(?,?,?,?,?,?,?) ON CONFLICT(career_id,snapshot_id,mode,scope_key,model) DO UPDATE SET
-            source_hash=excluded.source_hash,payload_json=excluded.payload_json,generated_at=CURRENT_TIMESTAMP""",
-            (career_id, snapshot_id, mode, scope, selected, source_hash,
-             json.dumps(result, ensure_ascii=False, sort_keys=True)))
-        return _with_report_player_statistics(conn, context, result)
+        return _store_commission_report(conn, career_id, snapshot_id, mode, prepared, result) if _persist else result
     except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError, TimeoutError) as exc:
         detail = ("falha do provedor ou prazo esgotado" if provider in CLOUD_DEFAULT_MODELS
                   else str(exc).replace("\n", " ")[:160])
@@ -4471,7 +4557,7 @@ def queue_auto_commission_reports(database: Any, career_id: int, fixture_id: int
     if not isinstance(database, Database):
         raise TypeError("Automatic commission reports require the active Atlas Database.")
     to_schedule: list[tuple[str, int | None, int | None, str]] = []
-    with database.connect() as conn:
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
         _ensure_report_cache(conn)
         conn.execute("BEGIN")
         if snapshot_id is None:
@@ -4521,9 +4607,8 @@ def queue_auto_commission_reports(database: Any, career_id: int, fixture_id: int
         # The worker reads fresh facts after queueing, so later eligible imports
         # committed in the meantime still participate in cache validation.
         def work(mode=mode, report_fixture=report_fixture, player_id=player_id):
-            with database.connect() as report_conn:
-                return get_commission_report(report_conn, career_id, int(snapshot_id), mode,
-                                             fixture_id=report_fixture, player_ea_id=player_id, model=selected_model)
+            return get_commission_report_for_database(database, career_id, int(snapshot_id), mode,
+                                                      fixture_id=report_fixture, player_ea_id=player_id, model=selected_model)
 
         job = start_commission_report_job(career_id, work, dedupe)
         job.update({"mode": mode, "player_ea_id": str(player_id or "")})
@@ -4805,10 +4890,70 @@ def start_retroactive_commission_reports(database: Any, career_id: int, season_i
     return {"job_id": job_id, "status": "queued", "deduplicated": str(deduplicated).lower()}
 
 
+class _ReplayScopeRemoved(Exception):
+    pass
+
+
+def _replay_scope_exists(conn: Any, career_id: int, job_id: str, task: dict | None = None) -> bool:
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table' "
+                                           "AND name IN ('technical_commission_replay_runs','technical_commission_replay_tasks')")}
+    if len(tables) != 2 or not conn.execute("SELECT 1 FROM technical_commission_replay_runs WHERE job_id=? AND career_id=?",
+                                           (job_id, career_id)).fetchone():
+        return False
+    if task is not None:
+        fields = ('snapshot_id', 'import_sequence', 'fixture_id', 'mode', 'player_ea_id')
+        row = conn.execute("SELECT snapshot_id,import_sequence,fixture_id,mode,player_ea_id "
+                           "FROM technical_commission_replay_tasks WHERE job_id=? AND sequence=?",
+                           (job_id, task['sequence'])).fetchone()
+        if row is None or tuple(row) != tuple(task[field] for field in fields):
+            return False
+    return True
+
+
+@contextmanager
+def _replay_write_connection(database: Any, career_id: int, job_id: str, task: dict | None = None):
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
+        if not _replay_scope_exists(conn, career_id, job_id, task):
+            raise _ReplayScopeRemoved()
+        yield conn
+
+
+def _replay_result_current(conn: Any, career_id: int, task: dict, result: dict,
+                           fixture_id: int | None, player_id: int | None, language: str | None) -> bool:
+    try:
+        context, _, scope = _briefing_facts(conn, career_id, int(task['snapshot_id']), task['mode'],
+                                            fixture_id, player_id, language)
+    except ValueError:
+        return False
+    return _report_source_hash(context, career_id, task['mode'], scope) == result.get('source_hash')
+
+
+def _pause_replay_source_change(conn: Any, job_id: str, task: dict, message: str) -> None:
+    conn.execute("""UPDATE technical_commission_replay_tasks SET status='pending',attempts=0,
+                    started_at=NULL,completed_at=NULL,error=? WHERE job_id=? AND sequence=?""",
+                 (message, job_id, task['sequence']))
+    conn.execute("UPDATE technical_commission_replay_runs SET status='paused',current_task=NULL,"
+                 "updated_at=CURRENT_TIMESTAMP WHERE job_id=?", (job_id,))
+
+
 def run_retroactive_commission_reports(database: Any, career_id: int, job_id: str,
                                        language: str | None = None, model: str | None = None) -> None:
+    try:
+        _run_retroactive_commission_report_steps(database, career_id, job_id, language, model)
+    except _ReplayScopeRemoved:
+        # Reset can intentionally remove a queued scope. Never recreate it or
+        # count its old in-flight result as completed in a different scope.
+        with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='technical_commission_replay_runs'").fetchone():
+                return
+            conn.execute("UPDATE technical_commission_replay_runs SET status='paused',current_task=NULL,"
+                         "updated_at=CURRENT_TIMESTAMP WHERE job_id=? AND career_id=?", (job_id, career_id))
+
+
+def _run_retroactive_commission_report_steps(database: Any, career_id: int, job_id: str,
+                                       language: str | None = None, model: str | None = None) -> None:
     """Resume one persisted chronological queue; each task is committed before advancing."""
-    with database.connect() as conn:
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
         provider, selected_model, _ = resolve_report_model(conn, model)
         _ensure_replay_schema(conn)
         run = conn.execute("SELECT * FROM technical_commission_replay_runs WHERE job_id=? AND career_id=?",
@@ -4826,7 +4971,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
             (job_id,),
         ).fetchall()
     if task_rows and provider == "ollama" and not ollama_models(timeout=3.0).get("available"):
-        with database.connect() as conn:
+        with _replay_write_connection(database, career_id, job_id) as conn:
             conn.execute("UPDATE technical_commission_replay_runs SET status='paused_offline',current_task=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?",
                          (job_id,))
         return
@@ -4835,7 +4980,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
         fixture_arg = int(task["fixture_id"]) if task["mode"] in {"match", "match_player"} or task["stage"] in {"team_checkpoint", "player_checkpoint"} else None
         player_arg = int(task["player_ea_id"]) if task["player_ea_id"] is not None else None
         try:
-            with database.connect() as conn:
+            with _replay_write_connection(database, career_id, job_id, task) as conn:
                 conn.execute("UPDATE technical_commission_replay_runs SET current_task=?,updated_at=CURRENT_TIMESTAMP WHERE job_id=?",
                              (task["label"], job_id))
                 cached = get_cached_commission_report(conn, career_id, int(task["snapshot_id"]), task["mode"],
@@ -4847,7 +4992,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
             # A single historical player checkpoint may no longer have a
             # professional-squad row. Record it and continue the chronological queue.
             message = f"{exc.__class__.__name__}: {str(exc)[:240]}"
-            with database.connect() as conn:
+            with _replay_write_connection(database, career_id, job_id, task) as conn:
                 conn.execute("""UPDATE technical_commission_replay_tasks
                                SET status='skipped_missing_data',error=?,completed_at=CURRENT_TIMESTAMP
                                WHERE job_id=? AND sequence=?""", (message, job_id, task["sequence"]))
@@ -4857,7 +5002,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
             continue
         except Exception as exc:
             message = f"{exc.__class__.__name__}: {str(exc)[:240]}"
-            with database.connect() as conn:
+            with _replay_write_connection(database, career_id, job_id, task) as conn:
                 row = conn.execute("SELECT errors_json FROM technical_commission_replay_runs WHERE job_id=?",
                                    (job_id,)).fetchone()
                 errors = json.loads(row["errors_json"] or "[]") if row else []
@@ -4875,20 +5020,29 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
             result = None
             message = "Report unavailable"
             for attempt in range(int(task.get("attempts") or 0) + 1, 3):
-                with database.connect() as conn:
+                with _replay_write_connection(database, career_id, job_id, task) as conn:
                     conn.execute("""UPDATE technical_commission_replay_tasks SET status='running',attempts=?,
                                       started_at=COALESCE(started_at,CURRENT_TIMESTAMP),error=NULL WHERE job_id=? AND sequence=?""",
                                  (attempt, job_id, task["sequence"]))
-                    try:
-                        result = get_commission_report(conn, career_id, int(task["snapshot_id"]), task["mode"],
-                            fixture_arg, player_arg, selected_model, language=language, force_refresh=False)
-                    except Exception as exc:
-                        result = {"available": False, "message": f"{exc.__class__.__name__}: {str(exc)[:180]}"}
+                try:
+                    result = get_commission_report_for_database(database, career_id, int(task["snapshot_id"]), task["mode"],
+                        fixture_arg, player_arg, selected_model, language=language, force_refresh=False,
+                        _replay_scope=(job_id, task))
+                except _ReplayScopeRemoved:
+                    raise
+                except Exception as exc:
+                    result = {"available": False, "message": f"{exc.__class__.__name__}: {str(exc)[:180]}"}
+                if result and result.get("reason") == "source_changed":
+                    with _replay_write_connection(database, career_id, job_id, task) as conn:
+                        _pause_replay_source_change(conn, job_id, task, result["message"])
+                    return
                 if result and result.get("available"):
                     break
                 message = str((result or {}).get("message") or "Report unavailable")[:300]
+                with _replay_write_connection(database, career_id, job_id, task):
+                    pass
                 if not ollama_models(timeout=2.0).get("available"):
-                    with database.connect() as conn:
+                    with _replay_write_connection(database, career_id, job_id, task) as conn:
                         conn.execute("UPDATE technical_commission_replay_tasks SET status='pending',error=? WHERE job_id=? AND sequence=?",
                                      (message, job_id, task["sequence"]))
                         conn.execute("UPDATE technical_commission_replay_runs SET status='paused_offline',current_task=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?",
@@ -4896,7 +5050,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
                     return
             if not result or not result.get("available"):
                 errors = []
-                with database.connect() as conn:
+                with _replay_write_connection(database, career_id, job_id, task) as conn:
                     conn.execute("UPDATE technical_commission_replay_tasks SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE job_id=? AND sequence=?",
                                  (message, job_id, task["sequence"]))
                     row = conn.execute("SELECT errors_json FROM technical_commission_replay_runs WHERE job_id=?", (job_id,)).fetchone()
@@ -4907,7 +5061,10 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
                                       completed_tasks=completed_tasks+1,current_task=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?""",
                                  (json.dumps(errors, ensure_ascii=False), job_id))
                 continue
-        with database.connect() as conn:
+        with _replay_write_connection(database, career_id, job_id, task) as conn:
+            if not _replay_result_current(conn, career_id, task, result, fixture_arg, player_arg, language):
+                _pause_replay_source_change(conn, job_id, task, "Report source changed before queue publication.")
+                return
             status = "reused" if was_cached or result.get("cached") else "completed"
             conn.execute("""UPDATE technical_commission_replay_tasks SET status=?,source_hash=?,report_json=?,
                               completed_at=CURRENT_TIMESTAMP,error=NULL WHERE job_id=? AND sequence=?""",
@@ -4917,7 +5074,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
                               generated=generated+?,reused=reused+?,review_required=review_required+?,
                               current_task=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?""",
                          (int(status == "completed"), int(status == "reused"), int(bool(result.get("review_required"))), job_id))
-    with database.connect() as conn:
+    with _replay_write_connection(database, career_id, job_id) as conn:
         counts = {str(row["status"]): int(row["amount"]) for row in conn.execute(
             "SELECT status,COUNT(*) amount FROM technical_commission_replay_tasks WHERE job_id=? GROUP BY status",
             (job_id,)).fetchall()}
@@ -4930,7 +5087,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
 
 
 def get_retroactive_commission_report_job(database: Any, career_id: int, job_id: str) -> dict[str, Any]:
-    with database.connect() as conn:
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
         _ensure_replay_schema(conn)
         result = _replay_progress(conn, job_id)
     if not result or int(result.get("career_id") or -1) != int(career_id):
