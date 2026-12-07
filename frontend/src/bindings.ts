@@ -159,6 +159,82 @@ function commissionReportMarkup(result:any, snapshotId?: number):string {
     return `<div class="commission-report-head"><strong>${esc(report.summary?.text||"Report generated.")}</strong><small><span class="commission-claim-kind ${esc(summaryKind)}">${esc(kindLabel(summaryKind))}</span> · ${esc(summarySource)}${reportTiming}<br>${esc(commissionReportOrigin(result))}<br>${sourcesLabel}: ${refs(report.summary?.fact_refs)}</small></div>${providerNote}${playerStats}${report.summary?.limitations?`<p class="commission-claim-limit">${tr("claimLimit")}: ${esc(report.summary.limitations)}</p>`:""}${note}${report.formation?`<section class="commission-formation"><span>Suggested formation · based on Atlas squad data</span><strong>${esc(report.formation.shape)}</strong><p>${esc(report.formation.reason)}</p><small>${sourcesLabel}: ${refs(report.formation.fact_refs)}</small></section>`:""}${list(report.strengths,"Strengths")}${list(report.development_areas,"Development areas")}${list(report.training_suggestions,"Training suggestions")}${list(report.observations,"Observed performance")}${list(report.recommendations,"Staff recommendations")}${review}${provenance}`;
 }
 
+function commissionSavedState(cache: JsonRecord | null): string {
+    cache = cache || {};
+    const result = cache?.result;
+    const usable = result && result.available !== false && result.report
+        && (typeof result.report.summary?.text === "string" && result.report.summary.text.trim()
+            || result.mode === "next_match" && Array.isArray(result.report.formation?.players));
+    if (cache?.state === "ready") return usable ? "ready" : "unavailable";
+    if (["missing", "stale"].includes(cache?.state)) return cache.state;
+    if (["queued", "running"].includes(cache?.state)
+            && typeof cache.job_id === "string" && cache.job_id.trim()) return cache.state;
+    return "unavailable";
+}
+
+function commissionSavedWords(): JsonRecord {
+    return atlasLanguage() === "en-GB" ? {
+        ready:"Up to date", stale:"Outdated", missing:"No eligible report", queued:"Queued", running:"In progress",
+        unavailable:"Could not verify", retry:"Check saved report again", generate:"Generate staff reading",
+        refresh:"Refresh staff reading", follow:"Follow analysis", pending:"Checking…",
+        missingNote:"No eligible saved report at this cut. Statistics remain available.",
+        staleNote:"The saved report needs updating after source changes.",
+        pendingNote:"Analysis has already been requested. Follow its progress without starting another job.",
+        unavailableNote:"The saved report could not be verified. Check again before requesting a reading.",
+        review:"Some claims require review; consult the sources."
+    } : atlasLanguage() === "es-ES" ? {
+        ready:"Actualizado", stale:"Desactualizado", missing:"Sin informe elegible", queued:"En cola", running:"En análisis",
+        unavailable:"No se pudo verificar", retry:"Consultar informe guardado", generate:"Generar lectura",
+        refresh:"Actualizar lectura", follow:"Seguir análisis", pending:"Consultando…",
+        missingNote:"Sin informe guardado elegible en este corte. Las estadísticas siguen disponibles.",
+        staleNote:"El informe guardado necesita actualizarse tras cambios en los datos.",
+        pendingNote:"El análisis ya fue solicitado. Consulte su progreso sin iniciar otra tarea.",
+        unavailableNote:"No se pudo verificar el informe guardado. Consulte de nuevo antes de solicitar una lectura.",
+        review:"Algunas afirmaciones requieren revisión; consulte las fuentes."
+    } : {
+        ready:"Atualizado", stale:"Desatualizado", missing:"Sem relatório elegível", queued:"Na fila", running:"Em análise",
+        unavailable:"Não foi possível conferir", retry:"Consultar relatório salvo", generate:"Gerar leitura",
+        refresh:"Atualizar leitura", follow:"Acompanhar análise", pending:"Consultando…",
+        missingNote:"Sem relatório salvo elegível neste corte. As estatísticas permanecem disponíveis.",
+        staleNote:"O relatório salvo precisa ser atualizado após mudanças nos dados.",
+        pendingNote:"A análise já foi solicitada. Acompanhe o progresso sem iniciar outro job.",
+        unavailableNote:"Não foi possível conferir o relatório salvo. Consulte novamente antes de solicitar uma leitura.",
+        review:"Algumas afirmações exigem revisão; consulte as fontes."
+    };
+}
+
+function commissionSavedPresentation(cache: JsonRecord | null, snapshotId: number, saved = true): JsonRecord {
+    cache = cache || {};
+    const status = commissionSavedState(cache), words = commissionSavedWords();
+    return {status, label:words[status], tone:status === "ready" ? "good" : "amber",
+        note:status === "ready" ? "" : words[status === "queued" || status === "running" ? "pendingNote" : `${status}Note`],
+        body:status === "ready" ? commissionReportMarkup({...cache.result, cached:saved || !!cache.result.cached}, snapshotId) : "",
+        review:status === "ready" && cache.result.review_required ? words.review : "",
+        action:words[status === "ready" || status === "stale" ? "refresh"
+            : status === "queued" || status === "running" ? "follow" : "generate"],
+        retry:words.retry};
+}
+
+function updateCommissionSavedCard(card: HTMLElement, cache: JsonRecord, snapshotId: number, saved = true): void {
+    const view = commissionSavedPresentation(cache, snapshotId, saved);
+    const badge = $<HTMLElement>("[data-commission-cache-state]", card);
+    if (badge) { badge.textContent = view.label; badge.className = `status-badge ${view.tone}`; }
+    for (const [selector, text] of [["[data-commission-cache-note]",view.note], ["[data-commission-cache-review]",view.review]]) {
+        const node = $<HTMLElement>(selector, card);
+        if (node) { node.textContent = text; node.hidden = !text; }
+    }
+    const output = $<HTMLElement>("[data-commission-report-output]", card);
+    if (output) { output.innerHTML = view.body; bindPlayerAndMatchLinks(output); }
+    const action = $<HTMLButtonElement>("[data-commission-report]", card);
+    if (action) {
+        action.hidden = view.status === "unavailable";
+        action.dataset.forceRefresh = view.status === "ready" ? "1" : "0";
+        action.textContent = view.action;
+    }
+    const retry = $<HTMLButtonElement>("[data-commission-cache-retry]", card);
+    if (retry) { retry.hidden = view.status !== "unavailable"; retry.textContent = view.retry; }
+}
+
 async function openRequestedReport(careerId: number, scope: JsonRecord, checkSaved: boolean, visible: () => boolean): Promise<JsonRecord | null> {
     const base = `/api/careers/${careerId}/commission`;
     let pendingId: string | undefined;
@@ -168,21 +244,104 @@ async function openRequestedReport(careerId: number, scope: JsonRecord, checkSav
         if (scope.player_ea_id) query.set("player_ea_id", String(scope.player_ea_id));
         const saved = await api(`${base}/report-cache?${query}`);
         if (!visible()) return null;
-        if (saved.state === "ready" && saved.result) return {...saved.result, cached: true};
-        pendingId = saved.job_id;
+        const status = commissionSavedState(saved);
+        if (status === "ready") return {...saved.result, available: true, cached: true};
+        if (status === "unavailable") throw new Error(commissionSavedWords().unavailableNote);
+        if (status === "queued" || status === "running") pendingId = saved.job_id;
     }
     let job: JsonRecord = pendingId ? {status: "running", job_id: pendingId}
         : await api<JsonRecord>(`${base}/report-jobs`, {method: "POST", body: JSON.stringify(scope)});
+    if (!visible()) return null;
     const id = job.job_id;
+    if (["queued", "running"].includes(job.status) && (typeof id !== "string" || !id.trim()))
+        throw new Error(tr("readingFailed"));
     for (let attempt = 0; job.status === "queued" || job.status === "running"; attempt++) {
         if (!visible()) return null;
         if (attempt >= 240) throw new Error(tr("readingTimeout"));
         await new Promise(resolve => setTimeout(resolve, 1500));
         if (!visible()) return null;
-        job = await api(`${base}/report-jobs/${id}`);
+        job = await api(`${base}/report-jobs/${encodeURIComponent(id)}`);
     }
+    if (!visible()) return null;
     if (job.status === "failed") throw new Error(job.error || tr("readingFailed"));
     return job.result || {};
+}
+
+function bindCommissionReportActions(root: ParentNode = content): void {
+    const commissionMode=$<HTMLSelectElement>('[data-commission-mode]',root);
+    const updateCommissionReportControls=()=>{const mode=commissionMode?.value||'match';const matchWrap=$('[data-commission-fixture-wrap]',root),nextWrap=$('[data-commission-next-wrap]',root),playerWrap=$('[data-commission-player-wrap]',root);if(matchWrap)matchWrap.toggleAttribute('hidden',mode!=='match');if(nextWrap)nextWrap.toggleAttribute('hidden',mode!=='next_match');if(playerWrap)playerWrap.toggleAttribute('hidden',mode!=='player');};
+    if(commissionMode){commissionMode.onchange=updateCommissionReportControls;updateCommissionReportControls();}
+    const reportCareerId = state.careerId;
+    const viewSnapshot = state.snapshotId, version = pageRenderVersion;
+    // A historic appearance can use an older source snapshot than the global cut.
+    const visible = (node: HTMLElement) => node.isConnected && version === pageRenderVersion
+        && reportCareerId === state.careerId && viewSnapshot === state.snapshotId;
+    $$<HTMLButtonElement>('[data-commission-cache-retry]',root).forEach(button=>button.onclick=async()=>{
+        if (!visible(button) || button.disabled) return;
+        const card = button.closest<HTMLElement>('[data-commission-card]');
+        if (!card) return;
+        const snapshotId = Number(button.dataset.snapshotId);
+        button.disabled = true; button.textContent = commissionSavedWords().pending;
+        try {
+            const cache = await api(`/api/careers/${reportCareerId}/commission/report-cache?snapshot_id=${snapshotId}&mode=team_identity`);
+            if (visible(button)) updateCommissionSavedCard(card, cache, snapshotId);
+        } catch {
+            if (visible(button)) updateCommissionSavedCard(card, {state:"unavailable"}, snapshotId);
+        } finally {
+            if (visible(button)) { button.disabled = false; button.textContent = commissionSavedWords().retry; }
+        }
+    });
+    $$<HTMLButtonElement>('[data-commission-report]',root).forEach(button=>button.onclick=async()=>{
+      if (!visible(button) || button.disabled) return;
+      const card = button.closest<HTMLElement>('[data-commission-card]');
+      const mode=String(button.dataset.mode||commissionMode?.value||'match');
+      const fixture=mode==='next_match'?$<HTMLSelectElement>('[data-commission-next-fixture]',root):$<HTMLSelectElement>('[data-commission-fixture]',root);
+      const player=$<HTMLSelectElement>('[data-commission-player]',root);
+      const target=String(button.dataset.reportTarget||button.closest('[data-report-slot]')?.getAttribute('data-report-slot')||'');
+      const output=target?$(`[data-report-slot="${target}"]`,root):$('[data-commission-report-output]',root);
+      const payload:any={snapshot_id:Number(button.dataset.snapshotId||state.snapshotId),mode,force_refresh:button.dataset.forceRefresh==='1'};
+      const fixtureId=Number(button.dataset.fixtureId||fixture?.value||0),playerId=Number(button.dataset.playerEaId||player?.value||0);
+      if(mode==='player'||mode==='player_form'||mode==='player_season'||mode==='match_player'||mode==='youth_development')payload.player_ea_id=playerId;
+      if(mode==='match'||mode==='match_player'||mode==='next_match')payload.fixture_id=fixtureId;
+      button.disabled=true;const oldLabel=button.textContent;button.textContent=tr("readingPending");if(output)output.textContent=tr("readingPending");
+      try{
+        const result=await openRequestedReport(Number(reportCareerId), payload, button.hasAttribute("data-sport-reading"), () => visible(button));
+        if (!result || !visible(button)) return;
+        if (card) {
+            updateCommissionSavedCard(card, result.available
+                ? {state:"ready",result} : {state:result.reason === "source_changed" ? "stale" : "unavailable"}, payload.snapshot_id, false);
+            if (!result.available && result.reason !== "source_changed" && result.deterministic && output) {
+                output.innerHTML = commissionReportMarkup(result.deterministic, payload.snapshot_id);
+                bindPlayerAndMatchLinks(output);
+            }
+            return;
+        }
+        if(output){
+          const reading = result.available ? result : result.deterministic;
+          output.innerHTML = reading ? commissionReportMarkup(reading, payload.snapshot_id)
+              : `<p>${esc(result.message || tr("readingFailed"))}</p>`;
+          bindPlayerAndMatchLinks(output);
+          const playerPicker = $<HTMLSelectElement>("[data-commission-stat-player]", output);
+          const statsBody = $<HTMLElement>("[data-commission-stat-content]", output);
+          if (playerPicker && statsBody) playerPicker.onchange = () => {
+            const player = (reading?.player_statistics as CommissionMatchPlayerStatistics[])
+                .find(item => item.playerEaId === Number(playerPicker.value));
+            if (player) statsBody.innerHTML = commissionPlayerStatisticsBody(player);
+          };
+          if (mode === "next_match") bindSortableTables(output);
+          if (result.available && button.hasAttribute("data-sport-reading")) button.dataset.forceRefresh = "1";
+        }
+      }catch(error:any){
+        if (!visible(button)) return;
+        if (card) updateCommissionSavedCard(card, {state:"unavailable"}, payload.snapshot_id);
+        else if(output)output.textContent=`${tr("readingFailed")} ${String(error?.message||error)}`;}
+      finally{
+        if (visible(button)) {
+            button.disabled=false;
+            if (!card) button.textContent = button.dataset.forceRefresh === "1" ? tr("refreshReading") : oldLabel;
+        }
+      }
+    });
 }
 
 function bindPlayerAndMatchLinks(root: ParentNode) {
@@ -340,45 +499,8 @@ function bindContent() {
 
     $$('[data-analysis-tab]',content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();state.analysisTab=n.dataset.analysisTab||'overview';void render();});
     $$('[data-commission-ollama]',content).forEach((n:any)=>n.onclick=async()=>{const out=$('[data-commission-ai-output]',content);n.disabled=true;n.textContent='Analyzing locally…';if(out)out.textContent='Waiting for the local model. The Atlas panel remains available.';try{const result:any=await api(`/api/careers/${state.careerId}/commission/ollama`,{method:'POST',body:JSON.stringify({snapshot_id:Number(n.dataset.snapshotId)})});if(out){const notes=result.observations||[];out.innerHTML=notes.length?notes.map((item:any)=>`<p><strong>EA ID ${esc(item.player_ea_id)}</strong> ${esc(item.text)}<small class="table-subline">Evidence: ${esc(item.evidence.join(' · '))}</small></p>`).join(''):esc(result.message||'No additional observations returned.');}n.textContent=result.fallback?'Try local analysis again':'Refresh local analysis';}catch(error:any){if(out)out.textContent=`Local analysis failed. The Atlas statistics remain available. ${String(error?.message||error)}`;n.textContent='Try local analysis again';}finally{n.disabled=false;}});
-    const commissionMode=$<HTMLSelectElement>('[data-commission-mode]',content);
-    const updateCommissionReportControls=()=>{const mode=commissionMode?.value||'match';const matchWrap=$('[data-commission-fixture-wrap]',content),nextWrap=$('[data-commission-next-wrap]',content),playerWrap=$('[data-commission-player-wrap]',content);if(matchWrap)matchWrap.toggleAttribute('hidden',mode!=='match');if(nextWrap)nextWrap.toggleAttribute('hidden',mode!=='next_match');if(playerWrap)playerWrap.toggleAttribute('hidden',mode!=='player');};
-    if(commissionMode){commissionMode.onchange=updateCommissionReportControls;updateCommissionReportControls();}
+    bindCommissionReportActions(content);
     const reportCareerId = state.careerId;
-    $$<HTMLButtonElement>('[data-commission-report]',content).forEach(button=>button.onclick=async()=>{
-      const mode=String(button.dataset.mode||commissionMode?.value||'match');
-      const fixture=mode==='next_match'?$<HTMLSelectElement>('[data-commission-next-fixture]',content):$<HTMLSelectElement>('[data-commission-fixture]',content);
-      const player=$<HTMLSelectElement>('[data-commission-player]',content);
-      const target=String(button.dataset.reportTarget||button.closest('[data-report-slot]')?.getAttribute('data-report-slot')||'');
-      const output=target?$(`[data-report-slot="${target}"]`,content):$('[data-commission-report-output]',content);
-      const payload:any={snapshot_id:Number(button.dataset.snapshotId||state.snapshotId),mode,force_refresh:button.dataset.forceRefresh==='1'};
-      const fixtureId=Number(button.dataset.fixtureId||fixture?.value||0),playerId=Number(button.dataset.playerEaId||player?.value||0);
-      if(mode==='player'||mode==='player_form'||mode==='player_season'||mode==='match_player'||mode==='youth_development')payload.player_ea_id=playerId;
-      if(mode==='match'||mode==='match_player'||mode==='next_match')payload.fixture_id=fixtureId;
-      button.disabled=true;const oldLabel=button.textContent;button.textContent=tr("readingPending");if(output)output.textContent=tr("readingPending");
-      try{
-        const result=await openRequestedReport(Number(reportCareerId), payload, button.hasAttribute("data-sport-reading"), () => button.isConnected);
-        if (!result || !button.isConnected) return;
-        if(output){
-          const reading = result.available ? result : result.deterministic;
-          output.innerHTML = reading ? commissionReportMarkup(reading, payload.snapshot_id)
-              : `<p>${esc(result.message || tr("readingFailed"))}</p>`;
-          bindPlayerAndMatchLinks(output);
-          const playerPicker = $<HTMLSelectElement>("[data-commission-stat-player]", output);
-          const statsBody = $<HTMLElement>("[data-commission-stat-content]", output);
-          if (playerPicker && statsBody) playerPicker.onchange = () => {
-            const player = (reading?.player_statistics as CommissionMatchPlayerStatistics[])
-                .find(item => item.playerEaId === Number(playerPicker.value));
-            if (player) statsBody.innerHTML = commissionPlayerStatisticsBody(player);
-          };
-          if (mode === "next_match") bindSortableTables(output);
-          if (result.available && button.hasAttribute("data-sport-reading")) button.dataset.forceRefresh = "1";
-        }
-      }catch(error:any){if(output)output.textContent=`${tr("readingFailed")} ${String(error?.message||error)}`;}
-      finally{
-        button.disabled=false;
-        button.textContent = button.dataset.forceRefresh === "1" ? tr("refreshReading") : oldLabel;
-      }
-    });
     const retroButton=$<HTMLButtonElement>('[data-retroactive-reports]',content);
     const retroOutput=$<HTMLElement>('[data-retroactive-progress]',content);
     const pollRetroactive=async(jobId:string)=>{

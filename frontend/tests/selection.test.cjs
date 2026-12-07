@@ -1089,6 +1089,178 @@ for (const [language,label,missing,saved,fresh] of [
     });
 }
 
+function savedCommissionCard(harness, {sourceSnapshot=113, collective=true}={}) {
+    const node=()=>({textContent:'',innerHTML:'',hidden:false,disabled:false,isConnected:true,dataset:{},
+        querySelector(){return null},querySelectorAll(){return []}});
+    const badge=node(),note=node(),review=node(),output=node(),action=node(),retry=node();
+    action.dataset={mode:'team_identity',reportTarget:'commission-team',snapshotId:String(sourceSnapshot),forceRefresh:'0'};
+    retry.dataset={snapshotId:String(sourceSnapshot)};
+    action.hasAttribute=name=>name==='data-sport-reading';
+    const slots={'[data-commission-cache-state]':badge,'[data-commission-cache-note]':note,
+        '[data-commission-cache-review]':review,'[data-commission-report-output]':output,
+        '[data-commission-report]':action,'[data-commission-cache-retry]':retry};
+    const card={querySelector:selector=>slots[selector]||null};
+    action.closest=retry.closest=selector=>collective&&selector==='[data-commission-card]'?card:null;
+    harness.page.querySelector=selector=>selector==='[data-report-slot="commission-team"]'?output:slots[selector]||null;
+    harness.page.querySelectorAll=selector=>selector==='[data-commission-report]'?[action]
+        :collective&&selector==='[data-commission-cache-retry]'?[retry]:[];
+    harness.run('bindCommissionReportActions(content)');
+    return {badge,note,review,output,action,retry};
+}
+
+const supportedCommissionResult={available:true,mode:'team_identity',provider:'groq',model:'recorded-model',
+    report:{summary:{text:'Supported current reading',model_generated:false}}};
+
+for (const [language,ready,stale,missing,unavailable] of [
+    ['pt-BR','Atualizado','Desatualizado','Sem relatório elegível','Não foi possível conferir'],
+    ['en-GB','Up to date','Outdated','No eligible report','Could not verify'],
+    ['es-ES','Actualizado','Desactualizado','Sin informe elegible','No se pudo verificar'],
+]) {
+    test(`UX-02 saved card states are localized and stale narratives stay hidden (${language})`,()=>{
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        for (const [status,label] of [['ready',ready],['stale',stale],['missing',missing],['unavailable',unavailable]]) {
+            const cache={state:status,result:{...supportedCommissionResult,review_required:true}};
+            const view=run(`commissionSavedPresentation(${JSON.stringify(cache)},113)`);
+            assert.equal(view.label,label);
+            assert.equal(view.body.includes('Supported current reading'),status==='ready');
+            assert.equal(!!view.review,status==='ready');
+            const markup=run(`technicalCommission({snapshot_id:113,selectedSeasonIndex:1},${JSON.stringify(cache)})`);
+            assert.ok(markup.includes(`>${label}</span>`));
+            assert.ok(markup.includes('data-commission-cache-retry'));
+            assert.doesNotMatch(markup,/status-badge (?:good|amber)">(?:ready|stale|missing|unavailable)</);
+        }
+    });
+}
+
+test('UX-02 malformed cache cannot authorize generation or claim a current report',async()=>{
+    for (const cache of [null,{}, {state:'unknown'}, {state:'ready'}, {state:'ready',result:{report:{}}},
+        {state:'ready',result:{...supportedCommissionResult,available:false}}, {state:'queued'}, {state:'running',job_id:23}]) {
+        const {run,requests}=app();
+        assert.equal(run(`commissionSavedState(${JSON.stringify(cache)})`),'unavailable');
+        const pending=run('openRequestedReport(1,{snapshot_id:113,mode:"team_identity"},true,()=>true)');
+        const rejected=assert.rejects(pending,/conferir/);
+        requests[0].resolve(cache);await rejected;
+        assert.equal(requests.length,1,'an unconfirmed lookup must not POST a job');
+    }
+});
+
+test('UX-02 lookup rejection preserves statistics and offers only read retry',async()=>{
+    const {run,page,requests}=app();
+    const pending=run('loadAnalysis("commission",()=>true)');
+    requests[0].resolve({snapshot_id:113,selectedSeasonIndex:1,managed_team_name:'Existing club',
+        players:[{display_name:'Recorded player',minutes:300}],seasonOptions:[]});
+    await new Promise(resolve=>setImmediate(resolve));requests[1].reject(new Error('controlled failure'));await pending;
+    assert.match(page.innerHTML,/Recorded player/);assert.match(page.innerHTML,/Não foi possível conferir/);
+    assert.match(page.innerHTML,/data-commission-report data-sport-reading[^>]* hidden>/);
+    assert.match(page.innerHTML,/data-commission-cache-retry[^>]*>Consultar relatório salvo/);
+    assert.equal(requests.length,2);assert.doesNotMatch(page.innerHTML,/status-badge good/);
+});
+
+test('UX-02 retry is read only and updates just the saved card',async()=>{
+    const harness=app(),card=savedCommissionCard(harness);harness.page.scrollTop=210;
+    for (const cache of [{state:'missing'},{state:'stale',result:supportedCommissionResult},
+        {state:'ready',result:{...supportedCommissionResult,review_required:true}}]) {
+        const offset=harness.requests.length,pending=card.retry.onclick();
+        assert.equal(harness.requests[offset].options,undefined);
+        assert.match(harness.requests[offset].path,/report-cache\?snapshot_id=113&mode=team_identity$/);
+        harness.requests[offset].resolve(cache);await pending;
+        assert.equal(harness.requests.length,offset+1);
+        assert.equal(card.action.hidden,false);assert.equal(card.retry.hidden,true);
+        assert.equal(card.action.dataset.forceRefresh,cache.state==='ready'?'1':'0');
+        assert.equal(card.output.innerHTML.includes('Supported current reading'),cache.state==='ready');
+        assert.equal(card.review.hidden,cache.state!=='ready');
+        assert.equal(harness.page.scrollTop,210);
+    }
+    assert.match(card.output.innerHTML,/relatório salvo/);assert.match(card.output.innerHTML,/Groq/);
+    const pending=card.retry.onclick();harness.requests.at(-1).reject(new Error('failure'));await pending;
+    assert.equal(card.badge.textContent,'Não foi possível conferir');assert.equal(card.action.hidden,true);
+    assert.equal(card.retry.hidden,false);assert.equal(card.retry.disabled,false);
+});
+
+test('UX-02 generation and refresh update state, origin and next action together',async()=>{
+    const harness=app(),card=savedCommissionCard(harness);
+    const pending=card.action.onclick();harness.requests[0].resolve({state:'missing'});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(JSON.parse(harness.requests[1].options.body).force_refresh,false);
+    harness.requests[1].resolve({status:'complete',result:supportedCommissionResult});await pending;
+    assert.equal(card.badge.textContent,'Atualizado');assert.equal(card.action.textContent,'Atualizar leitura');
+    assert.equal(card.action.dataset.forceRefresh,'1');assert.equal(card.action.disabled,false);
+    assert.match(card.output.innerHTML,/gerado agora/);assert.match(card.output.innerHTML,/Groq/);
+    const refresh=card.action.onclick();assert.match(harness.requests[2].path,/report-jobs$/);
+    assert.equal(JSON.parse(harness.requests[2].options.body).force_refresh,true);
+    harness.requests[2].resolve({status:'complete',result:{available:false,reason:'source_changed'}});await refresh;
+    assert.equal(card.badge.textContent,'Desatualizado');assert.equal(card.action.dataset.forceRefresh,'0');
+    assert.equal(card.output.innerHTML,'');assert.match(card.note.textContent,/mudanças nos dados/);
+});
+
+test('UX-02 refresh failure removes the current badge and requires read retry',async()=>{
+    const harness=app(),card=savedCommissionCard(harness);card.action.dataset.forceRefresh='1';
+    const pending=card.action.onclick();harness.requests[0].reject(new Error('controlled failure'));await pending;
+    assert.equal(card.badge.textContent,'Não foi possível conferir');assert.equal(card.action.hidden,true);
+    assert.equal(card.retry.hidden,false);assert.equal(card.action.disabled,false);
+    assert.doesNotMatch(card.output.innerHTML,/Supported current reading/);
+});
+
+for (const status of ['queued','running']) {
+    test(`UX-02 ${status} follows the existing job without POST`,async()=>{
+        const harness=app(),card=savedCommissionCard(harness);
+        harness.run('globalThis.setTimeout=callback=>callback()');
+        const pending=card.action.onclick();harness.requests[0].resolve({state:status,job_id:'existing/job'});
+        await new Promise(resolve=>setImmediate(resolve));
+        assert.match(harness.requests[1].path,/report-jobs\/existing%2Fjob$/);
+        assert.equal(harness.requests[1].options,undefined);
+        harness.requests[1].resolve({status:'complete',result:supportedCommissionResult});await pending;
+        assert.equal(harness.requests.length,2);assert.equal(card.badge.textContent,'Atualizado');
+    });
+}
+
+for (const change of ['state.careerId=2','state.snapshotId=119','pageRenderVersion++']) {
+    for (const actionName of ['retry','action']) {
+        test(`UX-02 late ${actionName} is ignored after ${change}, even with connected old DOM`,async()=>{
+            const harness=app(),card=savedCommissionCard(harness);card.action.dataset.forceRefresh='1';
+            const pending=card[actionName].onclick();harness.run(change);
+            const before=JSON.stringify(card);
+            harness.requests[0].resolve(actionName==='retry'?{state:'ready',result:supportedCommissionResult}
+                :{status:'complete',result:supportedCommissionResult});await pending;
+            assert.equal(JSON.stringify(card),before);assert.equal(harness.requests.length,1);
+        });
+    }
+}
+
+test('UX-02 historical source cut remains valid within the unchanged global cut',async()=>{
+    const harness=app(),card=savedCommissionCard(harness,{sourceSnapshot:77,collective:false});
+    const pending=card.action.onclick();assert.match(harness.requests[0].path,/snapshot_id=77/);
+    harness.requests[0].resolve({state:'ready',result:supportedCommissionResult});await pending;
+    assert.match(card.output.innerHTML,/Supported current reading/);assert.equal(card.action.disabled,false);
+    assert.equal(card.action.dataset.forceRefresh,'1');assert.equal(harness.requests.length,1);
+});
+
+test('UX-02 read failure never falls through to generation and late rejection cannot repaint',async()=>{
+    for (const superseded of [false,true]) {
+        const harness=app(),card=savedCommissionCard(harness);
+        const pending=card.action.onclick();
+        if (superseded) harness.run('pageRenderVersion++');
+        const before=JSON.stringify(card);
+        harness.requests[0].reject(new Error('lookup failed'));await pending;
+        assert.equal(harness.requests.length,1);
+        if (superseded) assert.equal(JSON.stringify(card),before);
+        else { assert.equal(card.action.hidden,true);assert.equal(card.retry.hidden,false); }
+    }
+});
+
+test('UX-02 legacy saved result and deterministic fallback keep their distinct states',async()=>{
+    const harness=app(),card=savedCommissionCard(harness);
+    const {available,...legacy}=supportedCommissionResult;
+    const cached=card.action.onclick();harness.requests[0].resolve({state:'ready',result:legacy});await cached;
+    assert.equal(card.badge.textContent,'Atualizado');assert.match(card.output.innerHTML,/relatório salvo/);
+    const refresh=card.action.onclick();
+    harness.requests[1].resolve({status:'complete',result:{available:false,
+        deterministic:{...supportedCommissionResult,provider:'atlas',fallback:true}}});await refresh;
+    assert.equal(card.badge.textContent,'Não foi possível conferir');assert.equal(card.action.hidden,true);
+    assert.equal(card.retry.hidden,false);assert.match(card.output.innerHTML,/Resumo pelos dados do jogo/);
+    assert.match(card.output.innerHTML,/Provedor do relatório: Atlas/);
+});
+
 for (const cached of [true, false]) {
     test(`explicit individual analysis ${cached ? "reuses saved evidence" : "requests only this appearance"}`, async () => {
         const {requests, run} = app();

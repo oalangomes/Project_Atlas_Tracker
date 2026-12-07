@@ -1490,10 +1490,9 @@ function technicalCommission(d, reportCache = null) {
     const rows = players.map((p) => { const m = p.metrics || {}; return `<tr><td>${p.player_ea_id ? playerLink(p.player_ea_id, p.display_name) : esc(p.display_name)}</td><td class="center">${positionBadge(p.position)}</td><td>${esc(p.hierarchy_label || "N/D")}</td><td class="num">${p.minutes ? num(p.minutes) : "N/D"}</td><td class="num">${p.season_rating == null ? "N/D" : num(p.season_rating, 2)}</td><td class="num">${p.recent_rating == null ? "N/D" : num(p.recent_rating, 2)}</td><td>${esc(p.sample?.label || "N/D")}${p.valid_form_games ? `<small class="table-subline">${num(p.valid_form_games)} atuações · ${num(p.recent_appearances)} recentes</small>` : ""}</td><td class="num">${m.appearances ? `${num(m.npk_goals)} / ${num(m.assists)}` : "N/D"}<small class="table-subline">${m.appearances ? `${num(m.appearances)} jogos · ${esc(m.sample?.label || "N/D")}` : "NPK G / A · MatchStats"}</small></td><td class="num">${m.npk_expected_goals == null ? "N/D" : num(m.npk_expected_goals, 2)} / ${m.expected_assists == null ? "N/D" : num(m.expected_assists, 2)}<small class="table-subline">xG / xA</small></td><td class="num">${m.appearances ? num(m.shots) : "N/D"}<small class="table-subline">${m.shot_accuracy_pct == null ? "N/D" : `${num(m.shot_accuracy_pct, 1)} % no alvo`}</small></td><td class="num">${m.pass_accuracy_pct == null ? "N/D" : `${num(m.pass_accuracy_pct, 1)} %`}</td><td class="num">${m.appearances ? `${num(m.tackles)} / ${num(m.interceptions)}` : "N/D"}<small class="table-subline">desarmes / interceptações</small></td><td class="num">${m.appearances ? `${num(m.blocks)} / ${num(m.clearances)}` : "N/D"}<small class="table-subline">bloqueios / cortes</small></td><td class="num">${m.appearances ? `${num(m.saves)} / ${num(m.goals_conceded)}` : "N/D"}<small class="table-subline">defesas / gols sofridos</small></td><td>${esc(p.moment || "N/D")}</td><td>${esc(p.recommendation || "N/D")}</td></tr>`; }).join("");
     const posRows = (d.position_comparisons || []).map((r) => `<tr><td>${esc(r.position)}</td><td class="num">${num(r.players)}</td><td class="num">${num(r.matches)}</td><td class="num">${num(r.minutes)}</td><td class="num">${r.average_rating == null ? "N/D" : num(r.average_rating, 2)}</td><td class="num">${r.goals_per90 == null ? "N/D" : num(r.goals_per90, 2)}</td><td class="num">${r.xg_per90 == null ? "N/D" : num(r.xg_per90, 2)}</td><td>${esc(r.sample?.label || "N/D")}</td></tr>`).join("");
     const fnRows = (d.function_comparisons || []).map((r) => `<tr><td>${esc(r.position)}</td><td class="num">${num(r.players)}</td><td class="num">${num(r.matches)}</td><td class="num">${num(r.minutes)}</td><td class="num">${r.average_rating == null ? "N/D" : num(r.average_rating, 2)}</td><td class="num">${r.goals_per90 == null ? "N/D" : num(r.goals_per90, 2)}</td><td>${esc(r.sample?.label || "N/D")}</td></tr>`).join("");
-    const identity = d.team_identity || {}, tm = identity.metrics || {}, cached = reportCache?.result || {};
+    const identity = d.team_identity || {}, tm = identity.metrics || {};
     const profileRows = (identity.opponent_profiles || []).map((item) => `<div class="commission-profile-card"><strong>${esc(item.opponent_profile)}</strong><span>${item.reading === "maior_facilidade_observada" ? "Melhor desempenho" : item.reading === "maior_dificuldade_observada" ? "Maior dificuldade" : "Sem comparação"}</span><small>${num(item.matches)} jogos · ${num(item.points_per_match, 2)} pts/jogo · saldo ${num(item.goal_difference_per_match, 2)}/jogo</small></div>`).join("");
-    const reportState = reportCache?.state || "missing";
-    const reportSummary = reportState === "ready" ? commissionReportMarkup({ ...cached, cached: true }, Number(d.snapshot_id)) : "";
+    const savedView = commissionSavedPresentation(reportCache, Number(d.snapshot_id));
     const retroactiveBatch = `<section class="card pad commission-retroactive"><div class="card-title-row"><div><h3 class="card-title">${tr("retroTitle")}</h3><p class="chart-note">${tr("retroHelp")}</p></div><button class="button primary" data-retroactive-reports data-season-index="${num(d.selectedSeasonIndex)}">${tr("retroStart")}</button></div><div data-retroactive-progress class="commission-report-output" aria-live="polite"></div></section>`;
     const p2Language = atlasLanguage();
     const p2Words = p2Language === "en-GB" ? {
@@ -1531,9 +1530,6 @@ function technicalCommission(d, reportCache = null) {
         const maxMinutes = Math.max(1, ...items.map((item) => Number(item.minutes || 0)));
         return items.length ? items.map((item) => `<article class="commission-p2-position"><div><strong>${esc(item.position || "N/D")}</strong><small>${num(item.matches)} jogos · ${num(item.minutes)} ${esc(p2Words.min)} · ${esc(item.sample?.label || "N/D")}</small></div><div class="commission-p2-position-value"><strong>${item.average_rating == null ? "N/D" : num(item.average_rating, 2)}</strong><small>${esc(p2Words.rating)}</small></div><div class="commission-p2-position-bar"><i style="width:${Math.max(0, Math.min(100, Number(item.minutes || 0) * 100 / maxMinutes)).toFixed(1)}%"></i></div></article>`).join("") : `<p class="muted commission-p2-empty">${esc(p2Words.noCompare)}</p>`;
     };
-    const p2ReviewFlag = !!cached.review_required;
-    const p2SummaryState = reportState === "ready";
-    const p2ReportReady = p2SummaryState ? reportSummary : `<p class="muted">${esc(p2Words.hint)}</p>`;
     const p2Coverage = `<section class="grid metrics analysis-metrics">${metric("Players on squad", num(coverage.squad_players), "selected snapshot")}${metric("With match ratings", num(coverage.players_with_performances), "player level")}${metric("MatchStats coverage", `${num(coverage.detailed_matches)} / ${num(coverage.completed_team_matches)}`, `${coverage.detailed_match_coverage_pct == null ? "N/D" : num(coverage.detailed_match_coverage_pct, 1) + " %"} completed team matches`)}${metric("MatchStats player rows", num(coverage.detailed_player_rows), "complete linked exports")}</section>`;
     const roleRows = players.map((p) => {
         const observed = p.observed_roles || [], rival = p.functional_rival || {};
@@ -1550,7 +1546,13 @@ function technicalCommission(d, reportCache = null) {
         <section class="card commission-p2-signal-panel"><header class="card-header"><div><h2>${esc(p2Words.form)}</h2><p>${esc(p2Words.formNote)}</p></div><span>${num(p2UsablePlayers.length)} ${esc(p2Words.comparable)}</span></header><div class="commission-p2-form-columns"><section class="commission-p2-form-group positive"><h3>${esc(p2Words.up)}</h3>${p2FormRows(p2Rising)}</section><section class="commission-p2-form-group negative"><h3>${esc(p2Words.down)}</h3>${p2FormRows(p2Falling)}</section></div></section>
         <section class="card commission-p2-recent"><header class="card-header"><div><h2>${esc(p2Words.recent)}</h2><p>${esc(p2Words.recentNote)}</p></div></header><div class="commission-p2-fixtures">${p2RecentList}</div></section>
       </div><div class="commission-p2-right">
-        <section class="card commission-p2-ai"><header class="card-header"><div><h2>${esc(p2Words.insights)}</h2><p>${esc(p2Words.insightsNote)}</p></div><span class="status-badge ${reportState === "ready" ? "good" : "amber"}">${esc(reportState)}</span></header><div class="card-body">${reportState === "stale" ? `<p class="commission-p2-ai-warning">${esc(p2Words.notReady)}</p>` : ""}${p2ReviewFlag ? `<p class="commission-p2-ai-warning">${esc(p2Words.review)}</p>` : ""}<div data-commission-report-output data-report-slot="commission-team" class="commission-report-output" aria-live="polite">${p2ReportReady}</div><button class="button primary" data-commission-report data-report-target="commission-team" data-mode="team_identity" data-snapshot-id="${Number(d.snapshot_id)}" data-force-refresh="${reportState === "ready" ? "1" : "0"}">${reportState === "ready" ? esc(p2Words.action) : esc(p2Words.generate)}</button></div></section>
+        <section class="card commission-p2-ai" data-commission-card><header class="card-header"><div><h2>${esc(p2Words.insights)}</h2><p>${esc(p2Words.insightsNote)}</p></div><span data-commission-cache-state class="status-badge ${savedView.tone}">${esc(savedView.label)}</span></header><div class="card-body">
+          <p data-commission-cache-note class="commission-p2-ai-warning" ${savedView.note ? "" : "hidden"}>${esc(savedView.note)}</p>
+          <p data-commission-cache-review class="commission-p2-ai-warning" ${savedView.review ? "" : "hidden"}>${esc(savedView.review)}</p>
+          <div data-commission-report-output data-report-slot="commission-team" class="commission-report-output" aria-live="polite">${savedView.body}</div>
+          <button class="button primary" data-commission-report data-sport-reading data-report-target="commission-team" data-mode="team_identity" data-snapshot-id="${Number(d.snapshot_id)}" data-force-refresh="${savedView.status === "ready" ? "1" : "0"}" ${savedView.status === "unavailable" ? "hidden" : ""}>${esc(savedView.action)}</button>
+          <button class="button" data-commission-cache-retry data-snapshot-id="${Number(d.snapshot_id)}" ${savedView.status !== "unavailable" ? "hidden" : ""}>${esc(savedView.retry)}</button>
+        </div></section>
       </div></div>
       <section class="card commission-p2-position-section"><header class="card-header"><div><h2>${esc(p2Words.comparisons)}</h2><p>${esc(p2Words.compNote)}</p></div></header><div class="commission-p2-position-columns"><section><h3>${esc(p2Words.pos)}</h3>${p2ComparisonRows(p2PositionGroups)}</section><section><h3>${esc(p2Words.observed)}</h3>${p2ComparisonRows(p2ObservedGroups)}</section></div></section>
       <details class="commission-advanced"><summary>Defensive context · observed and estimated</summary><div class="commission-advanced-body grid">${defenseContextView(d.defenseContext)}</div></details>
@@ -1860,7 +1862,7 @@ async function loadAnalysis(active, isCurrent) {
         if (!isCurrent())
             return;
         state.analysisSeasonIndex = Number(commission.selectedSeasonIndex);
-        const reportCache = await api(`/api/careers/${state.careerId}/commission/report-cache?snapshot_id=${Number(commission.snapshot_id)}&mode=team_identity`).catch(() => ({ state: "missing" }));
+        const reportCache = await api(`/api/careers/${state.careerId}/commission/report-cache?snapshot_id=${Number(commission.snapshot_id)}&mode=team_identity`).catch(() => ({ state: "unavailable" }));
         if (!isCurrent())
             return;
         const body = technicalCommission(commission, reportCache);
@@ -5989,6 +5991,93 @@ function commissionReportMarkup(result, snapshotId) {
     const playerStats = commissionPlayerStatisticsMarkup(result.player_statistics);
     return `<div class="commission-report-head"><strong>${esc(report.summary?.text || "Report generated.")}</strong><small><span class="commission-claim-kind ${esc(summaryKind)}">${esc(kindLabel(summaryKind))}</span> · ${esc(summarySource)}${reportTiming}<br>${esc(commissionReportOrigin(result))}<br>${sourcesLabel}: ${refs(report.summary?.fact_refs)}</small></div>${providerNote}${playerStats}${report.summary?.limitations ? `<p class="commission-claim-limit">${tr("claimLimit")}: ${esc(report.summary.limitations)}</p>` : ""}${note}${report.formation ? `<section class="commission-formation"><span>Suggested formation · based on Atlas squad data</span><strong>${esc(report.formation.shape)}</strong><p>${esc(report.formation.reason)}</p><small>${sourcesLabel}: ${refs(report.formation.fact_refs)}</small></section>` : ""}${list(report.strengths, "Strengths")}${list(report.development_areas, "Development areas")}${list(report.training_suggestions, "Training suggestions")}${list(report.observations, "Observed performance")}${list(report.recommendations, "Staff recommendations")}${review}${provenance}`;
 }
+function commissionSavedState(cache) {
+    cache = cache || {};
+    const result = cache?.result;
+    const usable = result && result.available !== false && result.report
+        && (typeof result.report.summary?.text === "string" && result.report.summary.text.trim()
+            || result.mode === "next_match" && Array.isArray(result.report.formation?.players));
+    if (cache?.state === "ready")
+        return usable ? "ready" : "unavailable";
+    if (["missing", "stale"].includes(cache?.state))
+        return cache.state;
+    if (["queued", "running"].includes(cache?.state)
+        && typeof cache.job_id === "string" && cache.job_id.trim())
+        return cache.state;
+    return "unavailable";
+}
+function commissionSavedWords() {
+    return atlasLanguage() === "en-GB" ? {
+        ready: "Up to date", stale: "Outdated", missing: "No eligible report", queued: "Queued", running: "In progress",
+        unavailable: "Could not verify", retry: "Check saved report again", generate: "Generate staff reading",
+        refresh: "Refresh staff reading", follow: "Follow analysis", pending: "Checking…",
+        missingNote: "No eligible saved report at this cut. Statistics remain available.",
+        staleNote: "The saved report needs updating after source changes.",
+        pendingNote: "Analysis has already been requested. Follow its progress without starting another job.",
+        unavailableNote: "The saved report could not be verified. Check again before requesting a reading.",
+        review: "Some claims require review; consult the sources."
+    } : atlasLanguage() === "es-ES" ? {
+        ready: "Actualizado", stale: "Desactualizado", missing: "Sin informe elegible", queued: "En cola", running: "En análisis",
+        unavailable: "No se pudo verificar", retry: "Consultar informe guardado", generate: "Generar lectura",
+        refresh: "Actualizar lectura", follow: "Seguir análisis", pending: "Consultando…",
+        missingNote: "Sin informe guardado elegible en este corte. Las estadísticas siguen disponibles.",
+        staleNote: "El informe guardado necesita actualizarse tras cambios en los datos.",
+        pendingNote: "El análisis ya fue solicitado. Consulte su progreso sin iniciar otra tarea.",
+        unavailableNote: "No se pudo verificar el informe guardado. Consulte de nuevo antes de solicitar una lectura.",
+        review: "Algunas afirmaciones requieren revisión; consulte las fuentes."
+    } : {
+        ready: "Atualizado", stale: "Desatualizado", missing: "Sem relatório elegível", queued: "Na fila", running: "Em análise",
+        unavailable: "Não foi possível conferir", retry: "Consultar relatório salvo", generate: "Gerar leitura",
+        refresh: "Atualizar leitura", follow: "Acompanhar análise", pending: "Consultando…",
+        missingNote: "Sem relatório salvo elegível neste corte. As estatísticas permanecem disponíveis.",
+        staleNote: "O relatório salvo precisa ser atualizado após mudanças nos dados.",
+        pendingNote: "A análise já foi solicitada. Acompanhe o progresso sem iniciar outro job.",
+        unavailableNote: "Não foi possível conferir o relatório salvo. Consulte novamente antes de solicitar uma leitura.",
+        review: "Algumas afirmações exigem revisão; consulte as fontes."
+    };
+}
+function commissionSavedPresentation(cache, snapshotId, saved = true) {
+    cache = cache || {};
+    const status = commissionSavedState(cache), words = commissionSavedWords();
+    return { status, label: words[status], tone: status === "ready" ? "good" : "amber",
+        note: status === "ready" ? "" : words[status === "queued" || status === "running" ? "pendingNote" : `${status}Note`],
+        body: status === "ready" ? commissionReportMarkup({ ...cache.result, cached: saved || !!cache.result.cached }, snapshotId) : "",
+        review: status === "ready" && cache.result.review_required ? words.review : "",
+        action: words[status === "ready" || status === "stale" ? "refresh"
+            : status === "queued" || status === "running" ? "follow" : "generate"],
+        retry: words.retry };
+}
+function updateCommissionSavedCard(card, cache, snapshotId, saved = true) {
+    const view = commissionSavedPresentation(cache, snapshotId, saved);
+    const badge = $("[data-commission-cache-state]", card);
+    if (badge) {
+        badge.textContent = view.label;
+        badge.className = `status-badge ${view.tone}`;
+    }
+    for (const [selector, text] of [["[data-commission-cache-note]", view.note], ["[data-commission-cache-review]", view.review]]) {
+        const node = $(selector, card);
+        if (node) {
+            node.textContent = text;
+            node.hidden = !text;
+        }
+    }
+    const output = $("[data-commission-report-output]", card);
+    if (output) {
+        output.innerHTML = view.body;
+        bindPlayerAndMatchLinks(output);
+    }
+    const action = $("[data-commission-report]", card);
+    if (action) {
+        action.hidden = view.status === "unavailable";
+        action.dataset.forceRefresh = view.status === "ready" ? "1" : "0";
+        action.textContent = view.action;
+    }
+    const retry = $("[data-commission-cache-retry]", card);
+    if (retry) {
+        retry.hidden = view.status !== "unavailable";
+        retry.textContent = view.retry;
+    }
+}
 async function openRequestedReport(careerId, scope, checkSaved, visible) {
     const base = `/api/careers/${careerId}/commission`;
     let pendingId;
@@ -6001,13 +6090,21 @@ async function openRequestedReport(careerId, scope, checkSaved, visible) {
         const saved = await api(`${base}/report-cache?${query}`);
         if (!visible())
             return null;
-        if (saved.state === "ready" && saved.result)
-            return { ...saved.result, cached: true };
-        pendingId = saved.job_id;
+        const status = commissionSavedState(saved);
+        if (status === "ready")
+            return { ...saved.result, available: true, cached: true };
+        if (status === "unavailable")
+            throw new Error(commissionSavedWords().unavailableNote);
+        if (status === "queued" || status === "running")
+            pendingId = saved.job_id;
     }
     let job = pendingId ? { status: "running", job_id: pendingId }
         : await api(`${base}/report-jobs`, { method: "POST", body: JSON.stringify(scope) });
+    if (!visible())
+        return null;
     const id = job.job_id;
+    if (["queued", "running"].includes(job.status) && (typeof id !== "string" || !id.trim()))
+        throw new Error(tr("readingFailed"));
     for (let attempt = 0; job.status === "queued" || job.status === "running"; attempt++) {
         if (!visible())
             return null;
@@ -6016,11 +6113,122 @@ async function openRequestedReport(careerId, scope, checkSaved, visible) {
         await new Promise(resolve => setTimeout(resolve, 1500));
         if (!visible())
             return null;
-        job = await api(`${base}/report-jobs/${id}`);
+        job = await api(`${base}/report-jobs/${encodeURIComponent(id)}`);
     }
+    if (!visible())
+        return null;
     if (job.status === "failed")
         throw new Error(job.error || tr("readingFailed"));
     return job.result || {};
+}
+function bindCommissionReportActions(root = content) {
+    const commissionMode = $('[data-commission-mode]', root);
+    const updateCommissionReportControls = () => { const mode = commissionMode?.value || 'match'; const matchWrap = $('[data-commission-fixture-wrap]', root), nextWrap = $('[data-commission-next-wrap]', root), playerWrap = $('[data-commission-player-wrap]', root); if (matchWrap)
+        matchWrap.toggleAttribute('hidden', mode !== 'match'); if (nextWrap)
+        nextWrap.toggleAttribute('hidden', mode !== 'next_match'); if (playerWrap)
+        playerWrap.toggleAttribute('hidden', mode !== 'player'); };
+    if (commissionMode) {
+        commissionMode.onchange = updateCommissionReportControls;
+        updateCommissionReportControls();
+    }
+    const reportCareerId = state.careerId;
+    const viewSnapshot = state.snapshotId, version = pageRenderVersion;
+    const visible = (node) => node.isConnected && version === pageRenderVersion
+        && reportCareerId === state.careerId && viewSnapshot === state.snapshotId;
+    $$('[data-commission-cache-retry]', root).forEach(button => button.onclick = async () => {
+        if (!visible(button) || button.disabled)
+            return;
+        const card = button.closest('[data-commission-card]');
+        if (!card)
+            return;
+        const snapshotId = Number(button.dataset.snapshotId);
+        button.disabled = true;
+        button.textContent = commissionSavedWords().pending;
+        try {
+            const cache = await api(`/api/careers/${reportCareerId}/commission/report-cache?snapshot_id=${snapshotId}&mode=team_identity`);
+            if (visible(button))
+                updateCommissionSavedCard(card, cache, snapshotId);
+        }
+        catch {
+            if (visible(button))
+                updateCommissionSavedCard(card, { state: "unavailable" }, snapshotId);
+        }
+        finally {
+            if (visible(button)) {
+                button.disabled = false;
+                button.textContent = commissionSavedWords().retry;
+            }
+        }
+    });
+    $$('[data-commission-report]', root).forEach(button => button.onclick = async () => {
+        if (!visible(button) || button.disabled)
+            return;
+        const card = button.closest('[data-commission-card]');
+        const mode = String(button.dataset.mode || commissionMode?.value || 'match');
+        const fixture = mode === 'next_match' ? $('[data-commission-next-fixture]', root) : $('[data-commission-fixture]', root);
+        const player = $('[data-commission-player]', root);
+        const target = String(button.dataset.reportTarget || button.closest('[data-report-slot]')?.getAttribute('data-report-slot') || '');
+        const output = target ? $(`[data-report-slot="${target}"]`, root) : $('[data-commission-report-output]', root);
+        const payload = { snapshot_id: Number(button.dataset.snapshotId || state.snapshotId), mode, force_refresh: button.dataset.forceRefresh === '1' };
+        const fixtureId = Number(button.dataset.fixtureId || fixture?.value || 0), playerId = Number(button.dataset.playerEaId || player?.value || 0);
+        if (mode === 'player' || mode === 'player_form' || mode === 'player_season' || mode === 'match_player' || mode === 'youth_development')
+            payload.player_ea_id = playerId;
+        if (mode === 'match' || mode === 'match_player' || mode === 'next_match')
+            payload.fixture_id = fixtureId;
+        button.disabled = true;
+        const oldLabel = button.textContent;
+        button.textContent = tr("readingPending");
+        if (output)
+            output.textContent = tr("readingPending");
+        try {
+            const result = await openRequestedReport(Number(reportCareerId), payload, button.hasAttribute("data-sport-reading"), () => visible(button));
+            if (!result || !visible(button))
+                return;
+            if (card) {
+                updateCommissionSavedCard(card, result.available
+                    ? { state: "ready", result } : { state: result.reason === "source_changed" ? "stale" : "unavailable" }, payload.snapshot_id, false);
+                if (!result.available && result.reason !== "source_changed" && result.deterministic && output) {
+                    output.innerHTML = commissionReportMarkup(result.deterministic, payload.snapshot_id);
+                    bindPlayerAndMatchLinks(output);
+                }
+                return;
+            }
+            if (output) {
+                const reading = result.available ? result : result.deterministic;
+                output.innerHTML = reading ? commissionReportMarkup(reading, payload.snapshot_id)
+                    : `<p>${esc(result.message || tr("readingFailed"))}</p>`;
+                bindPlayerAndMatchLinks(output);
+                const playerPicker = $("[data-commission-stat-player]", output);
+                const statsBody = $("[data-commission-stat-content]", output);
+                if (playerPicker && statsBody)
+                    playerPicker.onchange = () => {
+                        const player = (reading?.player_statistics)
+                            .find(item => item.playerEaId === Number(playerPicker.value));
+                        if (player)
+                            statsBody.innerHTML = commissionPlayerStatisticsBody(player);
+                    };
+                if (mode === "next_match")
+                    bindSortableTables(output);
+                if (result.available && button.hasAttribute("data-sport-reading"))
+                    button.dataset.forceRefresh = "1";
+            }
+        }
+        catch (error) {
+            if (!visible(button))
+                return;
+            if (card)
+                updateCommissionSavedCard(card, { state: "unavailable" }, payload.snapshot_id);
+            else if (output)
+                output.textContent = `${tr("readingFailed")} ${String(error?.message || error)}`;
+        }
+        finally {
+            if (visible(button)) {
+                button.disabled = false;
+                if (!card)
+                    button.textContent = button.dataset.forceRefresh === "1" ? tr("refreshReading") : oldLabel;
+            }
+        }
+    });
 }
 function bindPlayerAndMatchLinks(root) {
     $$('[data-player]', root).forEach(button => button.onclick = event => {
@@ -6222,66 +6430,8 @@ function bindContent() {
     finally {
         n.disabled = false;
     } });
-    const commissionMode = $('[data-commission-mode]', content);
-    const updateCommissionReportControls = () => { const mode = commissionMode?.value || 'match'; const matchWrap = $('[data-commission-fixture-wrap]', content), nextWrap = $('[data-commission-next-wrap]', content), playerWrap = $('[data-commission-player-wrap]', content); if (matchWrap)
-        matchWrap.toggleAttribute('hidden', mode !== 'match'); if (nextWrap)
-        nextWrap.toggleAttribute('hidden', mode !== 'next_match'); if (playerWrap)
-        playerWrap.toggleAttribute('hidden', mode !== 'player'); };
-    if (commissionMode) {
-        commissionMode.onchange = updateCommissionReportControls;
-        updateCommissionReportControls();
-    }
+    bindCommissionReportActions(content);
     const reportCareerId = state.careerId;
-    $$('[data-commission-report]', content).forEach(button => button.onclick = async () => {
-        const mode = String(button.dataset.mode || commissionMode?.value || 'match');
-        const fixture = mode === 'next_match' ? $('[data-commission-next-fixture]', content) : $('[data-commission-fixture]', content);
-        const player = $('[data-commission-player]', content);
-        const target = String(button.dataset.reportTarget || button.closest('[data-report-slot]')?.getAttribute('data-report-slot') || '');
-        const output = target ? $(`[data-report-slot="${target}"]`, content) : $('[data-commission-report-output]', content);
-        const payload = { snapshot_id: Number(button.dataset.snapshotId || state.snapshotId), mode, force_refresh: button.dataset.forceRefresh === '1' };
-        const fixtureId = Number(button.dataset.fixtureId || fixture?.value || 0), playerId = Number(button.dataset.playerEaId || player?.value || 0);
-        if (mode === 'player' || mode === 'player_form' || mode === 'player_season' || mode === 'match_player' || mode === 'youth_development')
-            payload.player_ea_id = playerId;
-        if (mode === 'match' || mode === 'match_player' || mode === 'next_match')
-            payload.fixture_id = fixtureId;
-        button.disabled = true;
-        const oldLabel = button.textContent;
-        button.textContent = tr("readingPending");
-        if (output)
-            output.textContent = tr("readingPending");
-        try {
-            const result = await openRequestedReport(Number(reportCareerId), payload, button.hasAttribute("data-sport-reading"), () => button.isConnected);
-            if (!result || !button.isConnected)
-                return;
-            if (output) {
-                const reading = result.available ? result : result.deterministic;
-                output.innerHTML = reading ? commissionReportMarkup(reading, payload.snapshot_id)
-                    : `<p>${esc(result.message || tr("readingFailed"))}</p>`;
-                bindPlayerAndMatchLinks(output);
-                const playerPicker = $("[data-commission-stat-player]", output);
-                const statsBody = $("[data-commission-stat-content]", output);
-                if (playerPicker && statsBody)
-                    playerPicker.onchange = () => {
-                        const player = (reading?.player_statistics)
-                            .find(item => item.playerEaId === Number(playerPicker.value));
-                        if (player)
-                            statsBody.innerHTML = commissionPlayerStatisticsBody(player);
-                    };
-                if (mode === "next_match")
-                    bindSortableTables(output);
-                if (result.available && button.hasAttribute("data-sport-reading"))
-                    button.dataset.forceRefresh = "1";
-            }
-        }
-        catch (error) {
-            if (output)
-                output.textContent = `${tr("readingFailed")} ${String(error?.message || error)}`;
-        }
-        finally {
-            button.disabled = false;
-            button.textContent = button.dataset.forceRefresh === "1" ? tr("refreshReading") : oldLabel;
-        }
-    });
     const retroButton = $('[data-retroactive-reports]', content);
     const retroOutput = $('[data-retroactive-progress]', content);
     const pollRetroactive = async (jobId) => {
