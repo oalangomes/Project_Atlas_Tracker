@@ -230,3 +230,108 @@ foram executadas somente para leitura, com a mesma identidade do resolvedor.
 Issa mantém a primeira observação no snapshot 66, em 02/12/2025, e ganho de
 GER 59 → 61; o ocupante anterior não participa da evolução ou da amostra.
 Evidência: `artifacts/dad-final/comparison-and-catalog.json`.
+
+## Conferência de vínculos por corte — DAD-07 — 07/12/2026
+
+`atlas/registration_audit.py` e `scripts/audit_player_registrations.py` tornam
+reproduzível a comparação de cadastro, roster, contrato e empréstimo. Reutilizam
+identidades, snapshots e a versão/fonte do catálogo de indicadores. É um
+diagnóstico somente leitura; não estabelece uma fonte vencedora nem muda
+filtros de Elenco, Clube, Contratos ou relatório de atributos.
+
+### Fontes e consumidores existentes
+
+O exportador do repositório (`exporter/FC26_Snapshot_v1.1.0.lua`) lê os campos
+abaixo; o importador os conserva em tabelas separadas. A versão declarada no
+snapshot não atesta qual código estava efetivamente carregado no jogo histórico.
+
+| Observação | Origem no exportador do repositório | Uso e limite |
+| --- | --- | --- |
+| Clube do cadastro | `players.csv.team_id`, via `GetTeamIdFromPlayerId` | `player_states.team_ea_id`; não redefine o vínculo de roster nem prova transferência por si só. |
+| Vínculos de roster | `rosters.csv.team_id`, via `teamplayerlinks` | `_squad` e `_club` incluem pelo roster do clube selecionado e juntam o cadastro. Mais de um vínculo pode existir. |
+| Clube contratual | `contracts.csv.team_id`, via `career_playercontract.teamid` | `_contracts` seleciona pelo clube do contrato; pode ser diferente do clube onde o atleta joga. |
+| Origem do empréstimo | `loans.csv.parent_team_id`, via `playerloans.teamidloanedfrom` | Vínculo capturado de origem, conservado separadamente. |
+| Destino do empréstimo | `loans.csv.loan_team_id`, reutilizando `player.team_id` ou a mesma leitura de cadastro | Não é confirmação independente do clube do cadastro. Linha capturada não certifica empréstimo ativo na data. |
+
+O relatório de atributos (`player_attribute_reports.py`) usa roster no escopo
+profissional, observações juvenis no escopo da academia e origem/destino de
+empréstimos no escopo correspondente. Conserva o contrato separado. A trajetória
+juvenil (`youth_trajectory.py`) já rejeita um ponto profissional quando o clube
+explícito do cadastro contradiz o roster gerido, conforme
+[FUT-03](plano-evolucao-2026-11-10/p09-base-transicao.md#fut-03--contradição-de-clube-na-fase-profissional--07122026).
+Essa regra de evidência de fase não autoriza excluir automaticamente alguém de
+todas as listas ou reescrever seu clube.
+
+### Operação e interpretação
+
+Executar sobre uma cópia existente do banco, com carreira e snapshot explícitos:
+
+```powershell
+python scripts/audit_player_registrations.py --database C:\copia\atlas_tracker.sqlite3 --career-id 1 --snapshot-id 9 --player-id 254327 --format json --output audit-vinculos.json
+python scripts/audit_player_registrations.py --database C:\copia\atlas_tracker.sqlite3 --career-id 1 --snapshot-id 9 --player-id 254327 --format markdown --output audit-vinculos.md
+```
+
+`--player-id` pode se repetir. Sem esse argumento, o universo é a união dos
+vínculos ao clube gerido no cadastro, roster, contratos e empréstimos, mais os
+registros da academia naquele corte. Não representa somente o elenco
+profissional atual. Um ID explícito ausente permanece como ausência no resultado.
+A carreira deve ser dona do snapshot; nenhuma observação posterior altera os
+campos do corte selecionado.
+
+`alignment=matched` significa que o clube positivo do cadastro aparece entre
+os vínculos positivos de roster; não exige exclusividade entre vínculos.
+`different` exige ambos identificados e sem correspondência. Sem cadastro ou
+roster identificados, a conferência é `incomplete`; zero bruto permanece zero,
+sem inferir dispensa ou agente livre. `managedRosterPlayerClubDisagreement`
+destaca a contradição com o roster gerido. Um empréstimo que liga os dois IDs
+é exposto separadamente, sem torná-lo evidência independente ou resolver a
+divergência. Presença na academia não vira promoção.
+
+JSON inclui identidades, contexto do corte, clubes brutos, contratos,
+empréstimos com data final capturada e semântica/limites das fontes. Markdown
+apresenta os vínculos de clube e o resultado da comparação; não substitui o
+[relatório de atributos e contratos](player-attribute-reports.md). A conexão da
+CLI usa `mode=ro` e `query_only`; protege banco e journals contra destino de
+exportação, inclusive aliases existentes. A função empresta uma leitura
+consistente e restaura transação/factory do chamador. Não importa, reconcilia,
+gera modelos ou preenche caches.
+
+### Evidência histórica e validação
+
+No mesmo banco isolado ARGILA, Ogbeta (254327) apresenta:
+
+| Corte / data | Cadastro | Roster | Contrato | Empréstimo registrado |
+| --- | --- | --- | --- | --- |
+| 7 / 22/07/2025 | 1932 | 1932 | 1929 | 1929 → 1932 |
+| 8 / 26/07/2025 | 1932 | 1932 | 1929 | 1929 → 1932 |
+| 9 / 26/07/2025 | 1932 | 1929 | 1929 | Sem linha capturada |
+| 10 / 27/07/2025 | 1929 | 1929 | 1929 | Sem linha capturada |
+| 11 / 02/08/2025 | 1929 | 1929 | 1929 | Sem linha capturada |
+| 127 / 28/06/2026 | 1819 | 1819 | Sem linha capturada | Sem linha capturada |
+
+A sequência é compatível com transição de registro, mas não comprova sua causa,
+a data exata de retorno ou qual campo estava atrasado. O destino do empréstimo
+não desempata o cadastro. Não houve correção de dados nem alteração de
+precedência por consumidor.
+
+Foram conferidas oito consultas reais: esse jogador em seis cortes e a união de
+vínculos geridos nos cortes 9 (38 jogadores, uma divergência) e 127 (53, nenhuma
+divergência de cadastro/roster). São 97 registros conferidos contra as tabelas do
+mesmo corte e 16 exports JSON/Markdown iguais à saída do módulo. Isso não
+certifica igualdade entre clube contratual e clube de jogo, nem cobertura de
+outras carreiras. Tamanho/mtime do banco, configuração, 1.695 relatórios e 172
+entradas de métricas permaneceram iguais, sem chamada a modelo.
+
+Oito regressões novas cobrem empréstimos de entrada/saída, divergência,
+ausências/zero, múltiplos vínculos, IDs grandes exatos, academia, corte/carreira,
+transação do chamador, escaping e proteção dos arquivos. Na candidata isolada,
+823 testes Windows e 823 Linux (oito skips esperados) foram executados, além de
+172 frontend, compilação, tipos/bundle e matriz do catálogo. Evidências
+locais: `artifacts/dad07-registration-2026-12-07/real-validation.json`,
+`source-player.json` e logs das suítes.
+
+DAD-07 continua em pesquisa condicionada: falta evidência independente sobre o
+produtor histórico e decisão de tratamento por consumidor, seguida de validação
+nas telas. Preservar contratos/empréstimos legítimos; não limpar, reimportar ou
+escolher a fonte correta por inferência. DAD-02 mantém seu bloqueio próprio de
+pares reais save/MatchStats.
