@@ -3593,3 +3593,94 @@ anteriores. Este ganho não deve ser atribuído ao caminho legado sem índice.
 Evidências privadas em `artifacts/perf03-indexed-arrays-2026-12-07/`:
 candidata, comparação integral e preservação; protótipos e alternativa descartada
 em `artifacts/perf03-denominator-counts-2026-12-07/`.
+
+
+## PERF-03 — candidatos de calendário compartilhados · 07/12/2026
+
+O agregado fazia duas leituras sobre as observações de partidas gerenciadas:
+uma para a cobertura do MatchStats e outra para os candidatos da lista de
+resultados. O perfil nativo atual ainda concentra a maior parcela nos vínculos
+globais, mas essas leituras independentes do calendário também têm custo. Não
+se reaplicou a alternativa de contagem SQL já descartada: este incremento
+reutiliza a população candidata entre dois consumidores do mesmo pedido.
+
+`managed_fixture_scope` lê candidatos e a presença de conclusão por temporada.
+O objeto imutável `ManagedFixtureScope` identifica carreira, conjunto canônico
+de temporadas e sequência de importação; não é persistido nem compartilhado
+entre pedidos. Há duas regras deliberadamente distintas:
+
+| Consumidor | Regra preservada |
+| --- | --- |
+| Cobertura de `detailed_analysis` | Qualquer observação gerenciada concluída elegível conta a fixture uma vez na união e uma vez em cada temporada onde for elegível. A união não soma os denominadores das temporadas. |
+| Partidas de Análise e comparação de temporadas | Reutiliza apenas IDs candidatos. Continua ranqueando todas as observações elegíveis desses IDs e aplica conclusão/vínculo ao clube depois de selecionar a mais recente. Correção posterior não ressuscita resultado antigo. |
+
+A consulta compartilhada inclui partidas pendentes como candidatas, sem
+incluí-las no denominador de concluídas. IDs inteiros de 64 bits são mantidos,
+sem passar por objetos JSON com chaves textuais; o conjunto entra no SQL por
+`json_each`. Ausência de partidas conserva zero/coleção vazia já confirmados,
+sem tratar o escopo vazio como falha de cache.
+
+O compartilhamento ocorre no agregado, Resumo e relatório de temporada quando
+o corte da fonte coincide com o corte global do pedido. Ao consultar uma
+temporada anterior cujo último snapshot precede esse corte, as leituras
+existentes continuam independentes. Escopo de outra carreira, temporadas ou
+sequência é recusado pelos consumidores, que fazem a leitura habitual. As
+projeções Desempenho, Elenco, Temporadas e Recordes não ganham essa pré-leitura;
+a chamada interna de Desempenho conserva os argumentos anteriores quando não
+há escopo. Não há novo índice, cache persistente, modelo, fórmula ou migração.
+
+### Medição nativa e alcance
+
+O protótipo em memória comparou 12 chamadas completas nos cortes 7/120/127,
+com resposta integral igual. Mediana aquecida do agregado no corte 120:
+**4,791 → 4,323 s**, CPU **4,781 → 4,234 s**. O primeiro acesso observado no
+perfil separado foi 11,379 s; não é abertura fria controlada nem geração de
+derivados. O perfil instrumentado não é o benchmark HTTP abaixo.
+
+Na candidata, **42 respostas HTTP integrais iguais em 12 cenários**: agregado,
+todas as temporadas, cortes 7/120/127, seis projeções, Transferências e
+Empréstimos. Quatro ciclos alternados por variante nos três fluxos da tabela;
+primeiro excluído das medianas. Sem baterias de testes concorrentes durante
+essa medição; payload amplo do agregado preservado em 1.929.832 bytes.
+
+| HTTP, corte 120 | Referência: parede / CPU | Compartilhado: parede / CPU |
+| --- | --- | --- |
+| Agregado | 5,191 / 5,094 s | 4,911 / 4,891 s |
+| Resumo (`overview`) | 1,602 / 1,594 s | 1,244 / 1,234 s |
+| Relatório de temporada | 1,891 / 1,859 s | 1,607 / 1,609 s |
+
+Esta rodada usa a origem existente em `mode=ro/query_only`, sem redirecionar
+consultas à bancada de vínculos. Não comparar os 4,911 s com os 4,147 s do
+ensaio anterior como regressão: aquele usava leitura escalar roteada ao índice
+da bancada. A candidata não instala esse índice na origem ou no banco ativo.
+O plano compartilhado continua usando índices existentes e agrupamento
+temporário. A melhora é de leitura aquecida, sem certificação de primeira
+abertura ou latência visual.
+
+Após a bateria inicial identificar o argumento opcional ausente em uma chamada
+interna de Desempenho, o envio desse argumento ficou restrito ao escopo presente.
+O percurso compartilhado medido permaneceu igual. **24 respostas HTTP finais**,
+novamente nos 12 cenários, confirmaram igualdade integral após esse ajuste;
+essa reconferência com baterias em execução não produz novas medianas.
+
+Na candidata final passaram **795 testes Windows**, **795 Linux com oito
+skips**, **166 frontend**, compilação Python, tipos/bundle e matriz do catálogo.
+São oito regressões novas; 24 testes focados incluem união versus temporada,
+correções de resultado/vínculo ao clube, fronteira de temporada, pendentes,
+IDs grandes, escopo vazio, imutabilidade e incompatibilidade de contexto.
+Seis escopos reais adicionais conservaram contagens e linhas completas entre
+os dois leitores, incluindo ordem/campos das observações selecionadas.
+
+Origem de 22.270.554.112 B, tamanho/mtime, configuração, mapas de mídia,
+24 marcadores World e hash das **1.695 entradas da Comissão** preservados;
+servidores temporários encerrados. Sem DDL, geração, provedor, jogo, navegador,
+novo clone de dados ou reinício do Atlas ativo. Artefatos privados em
+`artifacts/perf03-current-profile-2026-12-07/` e
+`artifacts/perf03-shared-calendar-2026-12-07/`: perfil, protótipo, candidata,
+comparações integrais, planos e verificações.
+
+**PERF-03 permanece aberto:** agregado nativo ainda acima de 4 s, com custo
+dominante nos vínculos globais. Reutilizar este compartilhamento e as hipóteses
+descartadas; não refazer essas entregas sem nova evidência. Adoção operacional
+do índice de vínculos, custo de inicialização/escrita, abertura nativa da
+instalação em uso e demais jornadas mantêm os gates registrados anteriormente.
