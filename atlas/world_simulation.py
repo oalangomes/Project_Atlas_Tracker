@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import random
+import re
 import sqlite3
 from collections import defaultdict
 from datetime import date, timedelta
@@ -16,15 +17,31 @@ from .positions import broad_position_group, is_wide_position
 from .server_utils import age_on_date, as_int, parse_raw
 from .derived_state import invalidate_player_dynamics
 from .team_strength import squad_rank_key
+from .fixture_identity import parse_fixture_integer
 
 MODEL_ID = "atlas-world-simulation-v6"
 LEAGUE_NAME_POLICY_ID = "captured-name-consensus-v1"
+OBSERVED_LEAGUE_POLICY_ID = "represented-team-unambiguous-competition-v1"
 
 
 def fallback_league_name(league_id: int, names: Iterable[Any]) -> str:
     """Use a captured name only on consensus; ambiguous/missing labels stay generic."""
     captured = {str(name) for name in names if name is not None and str(name).strip()}
     return next(iter(captured)) if len(captured) == 1 else f"Liga {league_id}"
+
+
+def observed_league_row(rows: Iterable[dict[str, Any]], team_id: int,
+                        competition_id: int | None, league_name: str) -> dict[str, Any] | None:
+    """Select a current-club fact, never an old club's or an ambiguous competition."""
+    team_id = parse_fixture_integer(team_id)
+    if team_id is None or team_id <= 0:
+        return None
+    eligible = [row for row in rows if parse_fixture_integer(row.get('represented_team_ea_id')) == team_id]
+    if competition_id is not None:
+        matches = [row for row in eligible if parse_fixture_integer(row.get('competition_object_id')) == competition_id]
+    else:
+        matches = [row for row in eligible if _names_match(row.get('competition_name'), league_name)]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -72,7 +89,10 @@ def _names_match(first: str | None, second: str | None) -> bool:
     b = competition_name_key(second)
     if not a or not b:
         return False
-    return a == b or (min(len(a), len(b)) >= 5 and (a in b or b in a))
+    phase = r'\b(cup|copa|pokal|trophy|supercup|play[\s-]?offs?|barrages?|mata[\s-]?mata|knockout)\b'
+    if bool(re.search(phase, str(first or ''), re.I)) != bool(re.search(phase, str(second or ''), re.I)):
+        return False
+    return a == b or (min(len(a), len(b)) >= 5 and (f' {a} ' in f' {b} ' or f' {b} ' in f' {a} '))
 
 
 def _last_weekday(year: int, month: int, weekday: int) -> date:
@@ -249,10 +269,8 @@ class WorldSimulationService:
             score = 0
             if as_int(row.get("static_competition_id")) == league_id:
                 score = 100
-            elif competition_name_key(row.get("competition_name")) == competition_name_key(league_name):
-                score = 90
             elif _names_match(row.get("competition_name"), league_name):
-                score = 70
+                score = 90 if competition_name_key(row.get("competition_name")) == competition_name_key(league_name) else 70
             if not score:
                 continue
             covered = (
@@ -268,26 +286,41 @@ class WorldSimulationService:
             candidates.append((score, coverage, row))
         if not candidates:
             return None
-        _, coverage, chosen = max(candidates, key=lambda item: (item[0], item[1]))
+        best = max((score, coverage) for score, coverage, _ in candidates)
+        matches = [item for item in candidates if item[:2] == best]
+        if len(matches) != 1:
+            return None
+        _, coverage, chosen = matches[0]
         chosen["deeper_team_coverage"] = round(coverage, 4)
         return chosen
 
     @staticmethod
-    def _domestic_competition_id(league_id: int, league_name: str, competitions: list[dict[str, Any]]) -> int | None:
+    def _domestic_competition_choices(league_id: int, league_name: str, competitions: list[dict[str, Any]],
+                                     expected_team_ids: Iterable[int] = ()) -> list[dict[str, Any]]:
+        expected = set(expected_team_ids)
         matches: list[tuple[int, dict[str, Any]]] = []
         for row in competitions:
+            covered = set(row.get('fixture_team_ids') or ()) | set(row.get('stat_team_ids') or ())
+            if expected and ((covered and not covered & expected)
+                             or (not covered and as_int(row.get('static_competition_id')) != league_id)):
+                continue
             score = 0
             if as_int(row.get("static_competition_id")) == league_id:
                 score = 100
-            elif competition_name_key(row.get("competition_name")) == competition_name_key(league_name):
-                score = 90
             elif _names_match(row.get("competition_name"), league_name):
-                score = 70
+                score = 90 if competition_name_key(row.get("competition_name")) == competition_name_key(league_name) else 70
             if score:
                 matches.append((score, row))
         if not matches:
-            return None
-        return as_int(max(matches, key=lambda item: item[0])[1].get("competition_object_id"))
+            return []
+        best = max(score for score, _ in matches)
+        return [row for score, row in matches if score == best]
+
+    @staticmethod
+    def _domestic_competition_id(league_id: int, league_name: str, competitions: list[dict[str, Any]],
+                               expected_team_ids: Iterable[int] = ()) -> int | None:
+        choices = WorldSimulationService._domestic_competition_choices(league_id, league_name, competitions, expected_team_ids)
+        return as_int(choices[0].get("competition_object_id")) if len(choices) == 1 else None
 
     @staticmethod
     def _weighted_sample(rng: random.Random, items: list[dict[str, Any]], count: int, weight_fn) -> list[dict[str, Any]]:
@@ -862,13 +895,38 @@ class WorldSimulationService:
                         "source": "simulated", "full_fc_table": False, "strength": strengths[team_id],
                     }
 
-            observed_by_player: dict[int, list[dict[str, Any]]] = defaultdict(list)
+            observed_by_team: dict[int, dict[int, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
             for row in observed_stats:
-                observed_by_player[int(row["player_ea_id"])].append(row)
+                represented = parse_fixture_integer(row.get('represented_team_ea_id'))
+                player_id = parse_fixture_integer(row.get('player_ea_id'))
+                if represented is not None and represented > 0 and player_id is not None and player_id > 0:
+                    observed_by_team[represented][player_id].append(row)
             simulated_player_rows = 0
             # The competition catalog is fixed for this snapshot, including missing matches.
             competition_ids: dict[tuple[int, str], int | None] = {}
             for league_id in sorted(simulated_league_ids):
+                member_ids = sorted(league_teams.get(league_id, []))
+                first_row = next((table_rows.get((league_id, team_id)) for team_id in member_ids
+                                  if table_rows.get((league_id, team_id))), None)
+                if first_row is None:
+                    continue
+                league_name = str(first_row['league_name'])
+                choices = self._domestic_competition_choices(league_id, league_name, competitions, member_ids)
+                resolved_competition = self._domestic_competition_id(league_id, league_name, competitions, member_ids)
+                named_observations = {
+                    parse_fixture_integer(row.get('competition_object_id'))
+                    for team_id in member_ids for rows in observed_by_team.get(team_id, {}).values()
+                    for row in rows if _names_match(row.get('competition_name'), league_name)
+                }
+                # Withhold the player layer when its competition is ambiguous.
+                # Otherwise synthetic rows could double-count the captured rows
+                # that could not safely be assigned to this league's budget.
+                if len(choices) > 1 or (resolved_competition is None and len(named_observations) > 1):
+                    conn.execute("UPDATE atlas_league_simulations SET details_json=json_set(details_json,"
+                                 "'$.playerLayerStatus','unavailable_competition_ambiguity') "
+                                 "WHERE snapshot_id=? AND league_ea_id=?", (snapshot_id, league_id))
+                    continue
+                competition_ids[(league_id, league_name)] = resolved_competition
                 for team_id in sorted(league_teams.get(league_id, [])):
                     team = teams.get(team_id)
                     league_row = table_rows.get((league_id, team_id))
@@ -877,19 +935,18 @@ class WorldSimulationService:
                     league_name = str(league_row["league_name"])
                     competition_key = (league_id, league_name)
                     if competition_key not in competition_ids:
-                        competition_ids[competition_key] = self._domestic_competition_id(league_id, league_name, competitions)
+                        competition_ids[competition_key] = self._domestic_competition_id(league_id, league_name, competitions, member_ids)
                     competition_id = competition_ids[competition_key]
                     team_squad = list(squads.get(team_id, []))
                     observed_team_rows: dict[int, dict[str, Any]] = {}
-                    for player in team_squad:
-                        player_id = int(player["ea_player_id"])
-                        for row in observed_by_player.get(player_id, []):
-                            if (
-                                (competition_id is not None and as_int(row.get("competition_object_id")) == competition_id)
-                                or _names_match(row.get("competition_name"), league_name)
-                            ):
-                                observed_team_rows[player_id] = row
-                                break
+                    # Former players' captured facts still consume this club's
+                    # season budget, even though they no longer belong to its XI.
+                    team_observed = observed_by_team.get(team_id, {})
+                    for player_id in sorted(team_observed):
+                        observed_row = observed_league_row(team_observed[player_id],
+                                                           team_id, competition_id, league_name)
+                        if observed_row is not None:
+                            observed_team_rows[player_id] = observed_row
                     ages = {
                         int(player["ea_player_id"]): age_on_date(
                             parse_raw(player.get("raw_json")).get("birthdate_raw"), snapshot["career_date"]
@@ -983,6 +1040,8 @@ class WorldSimulationService:
                 "tableSourceLabel": "Atlas simulation · FC26-Tabelle" if is_fc_table else "Atlas simulation",
                 "identity": self.media.league_identity(league_id, league_name=league_name) if self.media is not None else None,
                 "qualificationRules": qualification_rules.get(league_id),
+                **({'playerStatisticsStatus': 'unavailable_competition_ambiguity'}
+                   if details.get('playerLayerStatus') == 'unavailable_competition_ambiguity' else {}),
             })
         return result
 
@@ -1084,11 +1143,17 @@ class WorldSimulationService:
         details = items[0].get("details", {}) if items else {}
         league_name = str(items[0]["league_name"] if items else f"Liga {league_id}")
 
+        member_ids = {item['team_ea_id'] for item in items}
         observed_rows = [
             row for row in observed_candidates
-            if (as_int(row.get("competition_object_id")) in competition_ids if competition_ids else False)
-            or _names_match(row.get("competition_name"), league_name)
+            if as_int(row.get('represented_team_ea_id')) in member_ids
+            and ((as_int(row.get("competition_object_id")) in competition_ids) if competition_ids
+                 else _names_match(row.get("competition_name"), league_name))
         ]
+        player_layer_unavailable = any((item.get('details') or {}).get('playerLayerStatus')
+                                       == 'unavailable_competition_ambiguity' for item in items)
+        if player_layer_unavailable:
+            observed_rows, synthetic_rows = [], []
         stats_by_player: dict[int, dict[str, Any]] = {}
         # Imported/Deeper rows win if partial FC coverage exists inside an otherwise
         # Atlas-World league. Synthetic rows fill only players without that FC row.
@@ -1136,6 +1201,8 @@ class WorldSimulationService:
             )
         else:
             notice = "Atlas updates this table on Saturdays between late August and late May. No individual matches are claimed."
+        if player_layer_unavailable:
+            notice += " Player statistics are unavailable because the captured competition identity is ambiguous."
         return {
             "snapshotId": snapshot_id, "leagueEaId": league_id,
             "leagueName": league_name, "items": items, "modelId": MODEL_ID,
@@ -1147,6 +1214,7 @@ class WorldSimulationService:
             "topAssists": top_assists,
             "topRatings": top_ratings,
             "ratingMinimumAppearances": rating_minimum,
+            **({'playerStatisticsStatus': 'unavailable_competition_ambiguity'} if player_layer_unavailable else {}),
             "qualificationRules": qualification_rules,
             "notice": notice,
         }

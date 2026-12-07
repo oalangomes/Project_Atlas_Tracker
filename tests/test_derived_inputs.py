@@ -60,7 +60,10 @@ class DerivedInputTests(unittest.TestCase):
         before = self.fingerprint()
         with self.db.connect() as conn:
             legacy = _recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='atlas-derived-inputs-v1')
-            self.assertEqual(_recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='atlas-derived-inputs-v3'),before)
+            self.assertEqual(_recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='atlas-derived-inputs-v4'),before)
+            v3 = _recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='atlas-derived-inputs-v3')
+            self.assertEqual(v3['world']['sha256'],'10a6723e8567667f1fbef8364f093a60da4d4a54723de02279d64a63fc775a3d')
+            self.assertEqual(v3['dynamics']['sha256'],'797a6bed7ce8f5266b27fe1da94d05405a34c258577e0dbc3b5ef5fb06bf520f')
             v2 = _recovery_input_fingerprints(conn,2,settings=SETTINGS,input_version='atlas-derived-inputs-v2')
             self.assertEqual(v2['world']['sha256'],'f88baffb491c1a7f32ce56d5894dd2bcdea2cd3a8352dcd17244b6a324e8bddb')
             self.assertEqual(v2['dynamics']['sha256'],'af5860a12d6b9e5ccc0e1f1b682b0dc02f147edfdb0927ce999b6d4198fa507b')
@@ -89,6 +92,14 @@ class DerivedInputTests(unittest.TestCase):
         before=self.fingerprint()
         self.assertIn('league-name-policy',before['world']['components'])
         with patch('atlas.derived_inputs.LEAGUE_NAME_POLICY_ID','another-policy'):
+            after=self.fingerprint()
+        self.assertNotEqual(before['world']['sha256'],after['world']['sha256'])
+        self.assertNotEqual(before['dynamics']['sha256'],after['dynamics']['sha256'])
+
+    def test_observed_league_policy_is_signed_and_inherited_by_dynamics(self):
+        before=self.fingerprint()
+        self.assertIn('observed-league-policy',before['world']['components'])
+        with patch('atlas.derived_inputs.OBSERVED_LEAGUE_POLICY_ID','another-policy'):
             after=self.fingerprint()
         self.assertNotEqual(before['world']['sha256'],after['world']['sha256'])
         self.assertNotEqual(before['dynamics']['sha256'],after['dynamics']['sha256'])

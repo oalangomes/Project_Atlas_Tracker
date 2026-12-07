@@ -3383,3 +3383,80 @@ Evidências privadas em `artifacts/perf04-league-name-order-2026-12-04/`: reprod
 anterior, hashes v2 congelados, planos/arquivos v1/v2 e verificações, inventário
 de nomes, testes e candidata isolada. Nenhum provedor, jogo ou navegador foi
 acionado por esse recorte.
+
+
+## PERF-04 — clube representado e competição inequívoca · 04/12/2026
+
+No mundo com cobertura parcial, a mesma entrada v3 produzia saídas diferentes ao
+inverter a leitura SQLite: um jogador transferido tinha nove gols no clube 100
+e um no clube 200, mas os nove gols podiam consumir o orçamento do clube atual.
+O gerador selecionava a primeira linha por jogador/competição, sem conferir o
+clube representado. A reprodução usa quatro clubes e os geradores completos;
+ela não é uma transferência incorreta comprovada no save real.
+
+A seleção agora exige o clube representado e prioriza o ID exato da competição.
+Sem ID resolvido, o nome só pode identificar uma linha inequívoca. Fatos do
+antigo clube continuam consumindo o orçamento daquele clube, mesmo após a saída
+do atleta do elenco. Identidades inválidas não autorizam empréstimo de valores.
+O catálogo não desempata arbitrariamente competições igualmente elegíveis.
+Aliases exigem palavras inteiras e fases compatíveis; participantes disjuntos
+não identificam a liga doméstica. Isso também evita confundir A-League com
+Europa League ou usar playoffs como a fase regular após normalização do nome.
+
+Quando a competição continua ambígua, somente a camada individual é suspensa:
+`playerStatisticsStatus=unavailable_competition_ambiguity`, aviso no `notice` e
+listas de líderes vazias. A tabela da liga e os fatos brutos são preservados.
+O leitor limita observações aos clubes da tabela e usa o ID resolvido antes de
+qualquer alias. Isso não agrega ainda as parcelas do mesmo jogador em dois
+clubes na artilharia: o leitor legado conserva a primeira parcela por atleta.
+A fixture confirma que a ordem pode mudar sua presença no top 5; essa lacuna
+fica no próximo recorte de PERF-04/FUT-04, sem alegar ranking completo corrigido.
+
+O contrato atual é **`atlas-derived-inputs-v4`**, com o componente
+`observed-league-policy=represented-team-unambiguous-competition-v1` no mundo,
+herdado por `world-inputs` na dinâmica. Plano, SHA e Markdown incluem
+`observedLeaguePolicy`. Fórmulas, modelos v6/v13, sementes e schema permanecem.
+Comprovantes v1/v2/v3 continuam armazenados e incompatíveis na verificação atual;
+leitura de cache pronto não reprocessa, migra ou recarimba dados. A correção de
+saídas antigas exige recuperação explícita revisada pelo plano atual. O undo
+privado recompõe cada contrato histórico, sem certificar gerações antigas como
+v4 ou aceitar um SHA antigo como autorização para novo processamento.
+
+Validação e evidência:
+
+- Geradores completos com leitura normal/invertida mantêm todas as entradas e
+  saídas iguais; os orçamentos observados ficam 9/1/0/0 nos quatro clubes.
+  Ambiguidade preserva quatro linhas da tabela e suspende os jogadores/líderes;
+  ruído de outra competição homônima ou clube externo não muda a leitura.
+- Hashes históricos v1/v2/v3 congelados continuam iguais no adaptador de undo.
+  Arquivo realmente produzido por **0b21e89/v3** restaurou todas as linhas,
+  integridade e FKs, recusando antes uma mudança posterior de alias.
+- Auditoria somente leitura dos cortes reais 7/120/127: 125/11.119/12.115 fatos
+  de temporada; 771 linhas do corte 127 pertencem a clube anterior ou ausente
+  do cadastro atual, o que não constitui erro por si só. Não foi encontrado
+  empréstimo de clube nas ligas parciais examinadas. O nome A-League produzia
+  candidatos indevidos Europa League/Mata-mata Lg One nos três cortes; a seleção
+  nova os rejeita. Inventário anterior ao filtro de visibilidade, sem geração.
+  Fonte de 22.270.554.112 B com tamanho/mtime e hash dos 1.695 relatórios iguais.
+
+- Candidata isolada: **734 testes Windows**, **734 Linux com seis skips**,
+  catálogo/matriz consistentes. Doze regressões novas cobrem clube, competição,
+  ambiguidade, fronteiras do nome/fase, participantes, leitor e contrato/undo v3.
+- O prefixo real 1–4 existente foi recuperado em seu próprio arquivo isolado,
+  arquivando antes o estado v3: **oito nós v4 verificados**, integridade/FKs e
+  entradas capturadas preservadas. Das 151.082 linhas normalizadas dos modelos,
+  somente **7.760** mudaram, exclusivamente em `competition_object_id`: vínculos
+  sem comprovação foram retirados em Bundesliga 2, Ö. Bundesliga, A-League e
+  LALIGA HYPERMOTION. Todas as 2.412 linhas da tabela, os valores numéricos das
+  63.290 estatísticas e as 85.376 dinâmicas ficaram iguais. Os prefixos v1/v2
+  históricos foram preservados; v3 está no arquivo de undo novo. Não se trata
+  de aplicar DDL/recuperação ao acervo ativo ou criar outro clone completo.
+  Plano pronto passou como no-op com SHA revisado, sem chamar o gerador nem
+  criar outro arquivo. A primeira chamada do ensaio omitiu o SHA e foi recusada
+  antes do writer; a conferência corrigida forneceu o plano revisado.
+
+Evidências privadas em `artifacts/perf04-represented-team-2026-12-04/`: reprodução
+v3 fixada na candidata anterior, auditoria antes/depois, arquivo v3 e conferência,
+regressões/candidata e lacuna da artilharia. PERF-04 mantém custo de conferência,
+outras dependências/fallbacks e recuperação em escala; UX conserva a validação
+visual após o Esc. Nenhum provedor, jogo ou navegador foi acionado.

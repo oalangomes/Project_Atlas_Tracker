@@ -49,7 +49,7 @@ class ReceiptVerificationTests(unittest.TestCase):
         self.assertEqual(self.dump(), before)
 
     def test_old_input_contract_is_preserved_but_not_certified_or_regenerated(self):
-        for version in ('atlas-derived-inputs-v1','atlas-derived-inputs-v2'):
+        for version in ('atlas-derived-inputs-v1','atlas-derived-inputs-v2','atlas-derived-inputs-v3'):
             with self.db.transaction() as conn:
                 conn.execute("UPDATE derived_generation_receipts SET input_version=? WHERE snapshot_id=2 AND kind='dynamics'",(version,))
             before = self.dump()
