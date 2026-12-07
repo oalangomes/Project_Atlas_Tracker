@@ -31,6 +31,11 @@ class OperationalRecoveryTests(unittest.TestCase):
         self.raw_root = patch('atlas.career_reset.read_snapshot_root', return_value=None)
         self.raw_root.start()
         self.addCleanup(self.raw_root.stop)
+        registry = self.db.path.parent / 'workspaces.json'
+        registry.write_text(json.dumps({'workspaces':[{'id':'main','dataDir':'.'}]}), encoding='utf-8')
+        registry_path = patch('atlas.raw_package_usage.workspace_registry_path', return_value=registry)
+        registry_path.start()
+        self.addCleanup(registry_path.stop)
         self.a1 = self.load(self.package('a', 1))
         self.a2 = self.load(self.package('a', 2))
         self.b1 = self.load(self.package('b', 1))

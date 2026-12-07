@@ -13,6 +13,7 @@ from typing import Any
 
 from .db import Database
 from .paths import read_snapshot_root
+from .raw_package_usage import RawPackageUsage, package_candidates
 from .manifest import SnapshotValidator
 from .match_stats_importer import MatchStatsImporter, matchstats_content_hash, PARTICIPANTS_FILE, TEAMS_FILE, SUMMARY_FILE
 
@@ -448,21 +449,20 @@ class CareerResetService:
         for row in removed_pulses:
             items.append(("TransferPulses", row, shared_root))
 
+        usage = RawPackageUsage(self.database.path, snapshot_root, items)
         seen: set[Path] = set()
         for kind, row, root in items:
             raw = str(row.get("source_path") or "").strip()
             if not raw:
                 continue
-            name = Path(raw).name
-            candidates = [Path(raw), root / "ready" / name, root / "imported" / name]
-            if kind == "Snapshots":
-                candidates.append(root / "imported" / str(career_id) / name)
+            candidates = package_candidates(kind, raw, root, career_id)
             # Clones keep the original source_path in immutable snapshot rows.
             # Never move/delete that original when resetting a separately
             # configured export tree; prefer a local copy when one exists.
             allowed_root = root.resolve()
             source = None
             outside = set()
+            checked: set[Path] = set()
             for candidate in candidates:
                 try:
                     resolved = candidate.resolve(strict=True)
@@ -474,9 +474,16 @@ class CareerResetService:
                         warnings.append(f"Preserved {kind} {reason}: {resolved}")
                         outside.add(resolved)
                     continue
+                if resolved in checked:
+                    continue
+                checked.add(resolved)
                 identity_error = self._raw_identity_error(kind, row, resolved)
                 if identity_error:
                     warnings.append(f"Preserved {kind} {identity_error}: {resolved}")
+                    continue
+                usage_error = usage.preservation_reason(kind, row, resolved)
+                if usage_error:
+                    warnings.append(f"Preserved {kind} {usage_error}: {resolved}")
                     continue
                 source = resolved
                 break

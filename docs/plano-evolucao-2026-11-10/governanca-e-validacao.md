@@ -237,12 +237,84 @@ um diretório próprio e recusa repetir sobre um diretório de ensaio existente.
 
 Esse recorte valida um pacote real existente em raiz isolada. **OPS-02 continua
 em homologação**: resta o banco de 22 GB com capacidade suficiente, outros
-pacotes/famílias e o compartilhamento entre workspaces. Pacotes idênticos podem
-continuar referenciados por mais de um workspace; o hash prova identidade, não
-uso exclusivo. Separar as cópias e a raiz antes de qualquer reset nesses casos.
+pacotes/famílias e o compartilhamento entre workspaces. Naquela entrega, o hash
+provava identidade, mas o uso exclusivo ainda não era conferido. A proteção de
+referências de 07/12 abaixo complementa essa etapa; não certifica escala ou
+coordenação com processos externos.
 O mutex coordena a mesma instância de Database; não coordena processos externos
 que alterem arquivos durante o tratamento. Não houve exclusão do pacote nativo
 original, limpeza para obter espaço ou nova cópia integral do acervo.
+
+### OPS-02 — referências de pacotes entre workspaces · 07/12/2026
+
+Uma reprodução com schema real confirmou a lacuna: o reset arquivava um pacote
+com ID/hash corretos mesmo quando outro workspace ainda o referenciava. O banco
+clonado permanecia íntegro, mas perdia o caminho original do pacote. A identidade
+importada continua necessária e agora é complementada pela conferência de uso.
+
+`CareerResetService` mantém backup, guarda de escrita, mutação/validação da cópia
+e restauração do banco. Antes da etapa opcional de arquivos, `RawPackageUsage`
+lê uma vez os metadados de pacotes no banco já ajustado e nos workspaces do
+cadastro, incluindo os arquivados. A leitura usa `mode=ro`, `query_only` e uma
+transação por banco; não chama inicialização, migração, reparo do cadastro nem
+abertura de outro workspace. São lidos somente hash, caminho e carreira das
+famílias envolvidas, sem varrer fatos de jogadores ou seus payloads.
+
+Regras observáveis:
+
+- O caminho deve continuar dentro da raiz permitida e corresponder à identidade
+  verificada de 04/12. Em seguida, uma referência retida no workspace atual ou
+  em outro workspace preserva o pacote físico, com `rawFileWarnings`. São
+  compartilhados os candidatos de localização: origem registrada, ready/imported
+  e subpasta da carreira para Snapshots. Isso cobre clones com caminhos imutáveis
+  antigos e fallback na raiz compartilhada atual.
+- Um caminho ainda referenciado é protegido mesmo se o hash registrado divergir;
+  divergência não prova abandono. Hash igual em cópia privada de outro exportador
+  não torna o arquivo local compartilhado. A limpeza de uma cópia independente
+  continua funcionando. Nomes iguais, por si só, não autorizam remoção.
+- Cadastro inválido/indisponível, caminho não canônico de workspace, banco ilegível
+  ou localização indeterminada preservam os arquivos afetados e geram aviso.
+  Não são tratados como prova de uso exclusivo. O reset do banco atual pode
+  concluir normalmente; não repetir o reset presumindo que um aviso de arquivo
+  significa falha da restauração. Resultado, evento `career_reset` e contagem de
+  avisos no toast reutilizam o contrato existente.
+- TransferPulses sem identidade comprovada continuam preservados pela regra
+  anterior. A conferência não descobre bancos fora do cadastro, cópias externas
+  de backup nem referências futuras. A guarda atual coordena a instância de
+  Database; não cria um lock global entre processos e exportadores externos.
+
+Validação na candidata:
+
+- **748 testes Windows**, **748 Linux com seis skips**, matriz do catálogo
+  consistente; sete regressões novas e 24 testes operacionais direcionados.
+  Reset real de schema controlado, workspace arquivado, arquivar/excluir,
+  cópias privadas idênticas, cadastro inválido, banco corrompido, path externo,
+  fallback e hash divergente foram exercitados. Bancos alheios mantêm dump
+  integral; o pacote compartilhado conserva todos os bytes.
+- Reutilizado o export nativo 1.1.1 de 04/12 com **24 arquivos** e os hashes já
+  registrados em OPS-03, acompanhado de dois controles explicitamente sintéticos.
+  Importação pelo pipeline existente em banco isolado de **61.321.216 B**:
+  21.471 jogadores, 23.420 vínculos, 52 contratos, 3.722 observações e 732 fatos
+  de temporada. O banco foi clonado para um workspace arquivado da mesma raiz.
+- Foram executados dois ciclos de backup → reset → restauração, um pedindo
+  arquivamento e outro exclusão. Cada reset removeu somente o snapshot posterior
+  da carreira alvo, conservou a outra carreira, manteve os **24 arquivos** e
+  retornou zero arquivos movidos/excluídos com aviso de referência ao clone.
+  O original externo e a colisão de nome permaneceram intactos; nenhum
+  `ResetArchive` foi criado para o pacote compartilhado.
+- O clone permaneceu integralmente igual nos dois ciclos. Backups e bancos
+  restaurados conferiram **77.777 instruções** de dump, SHA-256
+  `fe60e7c75d65531dae3cce1f8048b9559785b289e527cfda9ecf116aa8b47a2c`.
+  Integridade e chaves estrangeiras aprovadas. Todos os bancos e operações de
+  escrita ficaram sob o diretório próprio do ensaio; nenhum acervo ativo foi
+  alterado, nem houve jogo, provedor, watcher ou navegador novo.
+
+Evidências privadas em `artifacts/ops02-shared-packages-2026-12-07/`: reprodução
+fixada no código anterior, candidata, regressões, pacote real, backups e dumps.
+OPS-02 mantém a escala de 22 GB condicionada à capacidade, demais famílias,
+referências fora do cadastro e coordenação entre processos externos. A interface
+nativa não foi homologada nesta etapa. O compartilhamento com referências
+**registradas e já confirmadas** está protegido no recorte documentado.
 
 ## Liberação e limites externos
 
