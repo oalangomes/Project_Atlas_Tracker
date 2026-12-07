@@ -9,6 +9,7 @@ import os
 import re
 import sqlite3
 import zipfile
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -607,6 +608,12 @@ class MatchStatsImporter:
         return True
 
     def _promote_hub_links(self) -> None:
+        # The proof and destination snapshot must survive until publication.
+        # A reset can replace the file between an unguarded SELECT and UPDATE.
+        with getattr(self.database, "write_guard", nullcontext)():
+            self._promote_hub_links_locked()
+
+    def _promote_hub_links_locked(self) -> None:
         with self.database.connect() as conn:
             promotions = conn.execute(
                 """SELECT e.id export_id,e.snapshot_id hub_snapshot_id,(
@@ -647,6 +654,12 @@ class MatchStatsImporter:
                 continue
 
     def reconcile_export(self, export_id: int) -> bool:
+        # Only local reads/scoring/writes for this export are serialized. File
+        # scanning, package ingestion and the rest of the pending queue stay out.
+        with getattr(self.database, "write_guard", nullcontext)():
+            return self._reconcile_export_locked(export_id)
+
+    def _reconcile_export_locked(self, export_id: int) -> bool:
         if self._link_by_pipeline_capture(export_id):
             return True
         with self.database.connect() as conn:
