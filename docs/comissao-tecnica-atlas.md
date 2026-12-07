@@ -479,3 +479,62 @@ e com conexão fechada antes do envio da resposta; essa rota não ativa o helper
 de geração local. Nenhum modelo, contrato de fatos ou acervo foi renovado.
 
 [Reprodução, fases, testes, custo e limites operacionais](plano-evolucao-2026-11-10/governanca-e-validacao.md#ops-02--publicação-do-cache-de-métricas-da-comissão--07122026).
+
+## Taxas individuais com componentes incompletos — UX-02/DAD-05 · 07/12/2026
+
+A revisão de ausência/zero encontrou um defeito no acumulador profissional:
+`passes` sem `passes_completed` ou `shots` sem `shots_on_target` podia gerar
+`KeyError` e interromper a Comissão. Quando existiam somas marginais, a taxa
+também podia parecer completa: uma partida com 8/10 passes e outra com 20
+tentativas sem quantidade completa produziam 26,7% sobre componentes desiguais.
+Essas reproduções usam campos omitidos de forma controlada; não demonstram
+perda ou falha já ocorrida nos recortes reais examinados.
+
+`_sum_stats` reutiliza agora `_recalculate_rates` do MatchStats para essas duas
+taxas. A regra é de cobertura completa dos componentes em todas as atuações
+detalhadas do jogador, inclusive para os agregados por posição/função:
+
+| Amostra | Taxa e contagens |
+| --- | --- |
+| Ambos os componentes em todas as atuações e denominador positivo | Percentual calculado pela razão das somas, sem média dos percentuais por partida. |
+| Numerador observado igual a zero e denominador positivo | 0%, preservando zero conhecido. |
+| Qualquer componente ausente, componentes em atuações diferentes ou denominador zero | Taxa indisponível; contagens registradas continuam disponíveis, sem preenchimento de ausência. |
+
+A tabela profissional já usa a indisponibilidade da taxa para mostrar `N/D`;
+nenhum layout foi reconstruído. Minutos, /90, limites de amostra e regras das
+taxas coletivas e da Comparação permanecem próprios de seus consumidores.
+A política individual não é uma nova regra universal de denominadores.
+
+O contrato estatístico passa de **METRIC_VERSION 5 para 6**. Caches v5 ficam
+armazenados; a próxima leitura estatística pode publicar v6 pelo percurso já
+coordenado com reset. Uma regressão semeia v5 com a assinatura atual e taxa
+antiga, confirma que ele não é reutilizado e preserva sua linha integralmente.
+Relatórios v37 não são regenerados nem reatribuídos; continuam sujeitos ao
+hash dos fatos e à elegibilidade existentes.
+
+O [catálogo v6](indicator-catalog.md#taxas-individuais-da-comissão--v6--07122026)
+explicita as duas taxas e o contrato do produtor. Matriz regenerada com
+**490 definições, 26 famílias e 15 consumidores**; as 488 definições anteriores
+permanecem iguais. Não é comprovação de cobertura de uma carreira.
+
+Validação na candidata isolada: **801 testes Windows**, **801 Linux com oito
+skips**, **169 frontend**, compilação Python, tipos/bundle e catálogo aprovados.
+Seis regressões backend novas e três frontend novas cobrem componente isolado,
+amostras desiguais/vazias, zero observado, zero denominador, independência das
+duas taxas, versão/cache anterior e apresentação PT/EN/ES. Foram 61 testes
+direcionados no conjunto Comissão/catálogo.
+
+Três requisições HTTP em banco importado descartável confirmaram GET 200 com
+componentes omitidos, reuso idempotente e catálogo estático. O payload parcial
+e três respostas reais da Comissão passaram por **12 renderizações em VM**.
+Nas **13 leituras reais** de Comissão, rota legada e relatórios salvos, apenas
+seis campos `metric_version` mudaram de 5 para 6; demais valores e sete estados
+salvos permaneceram iguais (cinco stale, um missing e um ready).
+
+Origem de 22.270.554.112 B, tamanho/mtime, configuração e as **172 entradas de
+métricas** e **1.695 de relatórios** preservados em `mode=ro/query_only`. Sem
+DDL, credenciais, provedor, geração de IA ou reinício do Atlas. Servidor
+temporário encerrado; evidências privadas em
+`artifacts/ux02-commission-partial-2026-12-07/`. VM não homologa layout/foco/
+teclado nativos. Demais superfícies de UX-02, pares reais de DAD-02/EXT-03 e
+aceites de IA-02/03 continuam pendentes.

@@ -3,7 +3,7 @@
 O catálogo `atlas-indicator-catalog-v5` descreve os indicadores das consultas
 esportivas automáticas e os modelos que as complementam. A referência estruturada
 é [atlas/indicator_catalog.py](../atlas/indicator_catalog.py); a
-[matriz completa](indicator-catalog-matrix.md) relaciona **488 definições em 26
+[matriz completa](indicator-catalog-matrix.md) relaciona **490 definições em 26
 famílias**, **15 consumidores** e suas fontes. Esta entrega amplia o contrato de
 [evidência por fixture](plano-evolucao-2026-11-10/p03-contrato-evidencias.md), sem
 substituir leitores, acumuladores, modelos ou telas existentes.
@@ -209,3 +209,20 @@ Há cinco definições novas e quatro fórmulas World esclarecidas. Evidências
 privadas em `artifacts/dad01-leader-consumers-2026-12-07/`. A validação de dados
 reais e renderização pertence ao recorte UX-02/FUT-04 acima; esta ampliação do
 catálogo não reabre a instalação, os provedores ou os modelos.
+
+## Taxas individuais da Comissão — v6 · 07/12/2026
+
+A v6 acrescenta `commission-player.pass_accuracy_pct` e
+`commission-player.shot_accuracy_pct`, com referência ao acumulador existente
+e sua guarda completa de componentes em todas as atuações detalhadas. Essas
+definições distinguem zero observado, denominador zero e componentes ausentes;
+as contagens originais permanecem independentes da disponibilidade da taxa.
+
+O produtor `commissionMetrics` passa a 6 para impedir reuso do cálculo anterior;
+`commissionReports` permanece 37. O [contrato, reproduções e validação](comissao-tecnica-atlas.md#taxas-individuais-com-componentes-incompletos--ux-02dad-05--07122026)
+registra a diferença em relação aos demais consumidores, a preservação do
+cache v5 e os limites das amostras reais. São **490 definições, 26 famílias e
+15 consumidores**; os 488 registros anteriores foram comparados integralmente
+e permaneceram iguais. Matriz regenerada pela ferramenta existente. Valores
+esportivos dos recortes reais examinados não mudaram; isso não certifica
+cobertura universal nem dispensa os gates de DAD-02/05 e IA-02/03.
