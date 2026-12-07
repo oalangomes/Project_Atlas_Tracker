@@ -400,7 +400,7 @@ ao banco ativo, interface nativa, credenciais ou provedores reais. Adaptadores
 sem `write_guard` mantêm compatibilidade, sem receber garantia de coordenação.
 A garantia continua limitada à mesma instância de `Database`.
 
-**Dependência restante de OPS-02/IA-03:** os trechos de progresso normal em
+**Dependência identificada de OPS-02/IA-03:** os trechos de progresso normal em
 `run_retroactive_commission_reports` e a publicação do cache em
 `get_commission_report` ainda precisam de conferência própria diante do reset.
 Há conexões comuns com escrita e trechos longos de geração; esta varredura
@@ -409,6 +409,9 @@ metadados/publicação de geração, preservar carreira/corte/fonte e medir espe
 sem segurar a guarda de escrita durante o provedor por conveniência. Não
 liberar replay histórico por inferência desta correção. Escala de 22 GB,
 capacidade, demais famílias e coordenação externa mantêm os limites anteriores.
+Essa pendência de publicação/progresso foi tratada no incremento
+[publicação fora da geração](#ops-02--publicação-e-progresso-fora-da-geração--07122026)
+abaixo; os demais escritores e aceites externos continuam como revisão própria.
 
 ### OPS-02 — tarefas históricas de job removido pelo reset · 07/12/2026
 
@@ -443,6 +446,71 @@ reprodução inicial está em
 Este é o pré-requisito de limpeza da fila; a publicação/progresso concorrentes
 mantêm a conferência separada já registrada. Escala, interface nativa e outros
 gates operacionais permanecem abertos.
+
+### OPS-02 — publicação e progresso fora da geração · 07/12/2026
+
+Na reprodução fixada em `daee3b0`, a tarefa de replay abria uma transação de
+escrita antes de chamar o gerador; um segundo escritor SQLite era bloqueado
+durante a resposta simulada. Outro controle aceitou um relatório para snapshot
+retido durante a cópia do reset e depois perdeu sua linha de cache. Os ensaios
+usaram banco descartável, fatos controlados e resposta de provedor interceptada.
+
+`get_commission_report_for_database` passa a ser a entrada da aplicação para
+relatórios v37, em três etapas:
+
+1. Sob a guarda, abre conexão, confere carreira/identidade do snapshot, prepara
+   fatos/escopo/assinatura, resolve configuração e lê o cache; commit e fechamento
+   ocorrem antes de liberar a guarda. A preparação privada não expõe chave em repr.
+2. Gera/valida em outra conexão com `query_only=ON`, sem a guarda nem transação
+   de escrita. A chamada baixa `get_commission_report` conserva compatibilidade
+   para conexões de responsabilidade do chamador; o percurso gerenciado suprime
+   suas duas publicações internas até a etapa seguinte.
+3. Sob nova guarda/conexão, reconfere identidade, escopo e a assinatura existente
+   de fatos. Se houver mudança/remoção, retorna `available=false`, `state=stale`,
+   `reason=source_changed`, sem relatório antigo nem publicação. A mensagem é
+   PT/EN/ES. Fonte válida permite gravar e enriquecer o resultado no mesmo trecho.
+   Reuso conserva o modelo/provedor efetivos e o instante antigo de geração.
+
+As rotas síncrona e de jobs, a fila automática e o replay usam essa entrada.
+O job assíncrono conserva a instância de banco capturada ao receber o pedido.
+Não se alteram fórmulas/prompts, v37, sementes, contratos de entrada de derivados
+ou a política de consentimento/provedor. A revalidação refaz o contexto; o custo
+da navegação não foi homologado como ganho de performance nesta alteração.
+
+O progresso do replay usa trechos de escrita guardados e reconfirma job,
+carreira e identidade da tarefa a cada etapa. `running` é commitado antes da
+geração. Publicação de cache também exige que o job/tarefa ainda existam: um
+job removido não publica nem quando o snapshot histórico continua retido.
+Resultados gerados **e reutilizados** são conferidos novamente antes de contar
+conclusão. Fonte alterada mantém a tarefa pendente, zera tentativas e pausa o
+job sem novo envio automático. Escopo removido encerra o worker sem recriar a
+fila. O pré-requisito de remoção dos filhos históricos está em `ed03f5e`.
+
+Treze regressões novas usam SQLite/reset reais em bancos descartáveis com fatos
+e gerador controlados: escritor concorrente admitido durante a geração, espera
+da publicação pelo reset, snapshot retido/removido, mudança de fonte nos três
+idiomas, reuso/modelo/instante, carreira incorreta, banco capturado pelo handler,
+exceção após remoção, pausa sem contagem/retry e job cancelado com fonte retida.
+As provas não são geração real, qualidade esportiva aceita ou homologação nativa.
+
+Na candidata final, **777 testes Windows**, **777 Linux com oito skips** e
+**147 frontend** aprovados, paridade de bundle e matriz do catálogo consistentes.
+
+Conferência somente leitura na origem isolada de 22.270.554.112 B preparou os
+sete casos de IA-02, em cinco modos: contexto, IDs dos fatos, escopo e hash
+iguais ao percurso anterior na versão atual. Proibidos provedor, credenciais,
+DDL e geração; 1.695 entradas/configuração preservadas. Seis hashes diferem
+do manifesto histórico. O leitor salvo atual classificou **cinco stale, um
+missing (nenhum resultado elegível) e um ready**. Esses leitores/hashes não mudaram neste recorte;
+não reaprovar nem regenerar a amostra histórica por inferência.
+
+Evidências privadas em `artifacts/ops02-report-publication-2026-12-07/` e
+`artifacts/ops02-report-publication-final-2026-12-07/`: reproduções, amostras
+somente leitura, candidata final e testes. A garantia de coordenação continua
+na mesma instância de `Database`. Outros processos, restauração em escala de
+22 GB, UI nativa e aceite de IA-02/IA-03 mantêm seus gates. A rota legada
+`get_ai_analysis`/`commission/ollama` e outros escritores de famílias distintas
+não foram certificados por esses testes; seguem como revisão própria em OPS-02.
 
 ## Liberação e limites externos
 

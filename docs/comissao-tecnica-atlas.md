@@ -395,3 +395,28 @@ Artefatos privados: `artifacts/ux02-provider-2026-12-03/cache-{before,after}.jso
 `cache-response-*.json`, `cache-team-identity.json` e logs de testes. Produção e
 configuração preservadas. UX-02 mantém as demais superfícies/datas; SEG-02
 mantém a operação real de provedores e seus consentimentos, custos e limites.
+
+## Publicação coordenada com reset — OPS-02 · 07/12/2026
+
+Os pedidos v37 da aplicação agora preparam os fatos sob guarda de escrita,
+geram/validam em conexão somente leitura sem essa guarda e reconferem carreira,
+identidade do snapshot, escopo e assinatura de fonte antes de publicar. Reuso
+mantém modelo/provedor efetivos e data de geração; não relabela um relatório
+antigo pela configuração atual. O job assíncrono permanece no banco do pedido.
+
+Se os dados mudarem, a resposta tem `available=false`, `state=stale` e
+`reason=source_changed`, com mensagem em PT/EN/ES e sem relatório obsoleto.
+No replay, a tarefa volta a pendente e o job pausa sem nova chamada automática
+ou contagem de conclusão. Job removido pelo reset não publica nem quando sua
+fonte histórica é retida. Casos aprovados usam gerador controlado; não são
+liberação de replay real ou aceite esportivo de IA-02.
+[Contrato, testes e limites operacionais](plano-evolucao-2026-11-10/governanca-e-validacao.md#ops-02--publicação-e-progresso-fora-da-geração--07122026).
+
+A reconferência somente leitura dos sete recortes históricos de IA-02 encontrou
+contextos/escopos/hashes iguais entre os percursos anterior e novo na versão
+atual. O leitor salvo classificou cinco cartões como `stale`, um como `missing`
+(nenhum resultado elegível) e um como `ready`; seis hashes diferem do manifesto
+histórico. O leitor e a assinatura não mudaram nesta entrega. As 1.695 linhas e
+a configuração ficaram intactas; sem credenciais, provedor ou geração. A revisão
+da amostra/fonte atual e a aprovação humana continuam pendentes, sem renovação
+automática dos relatórios antigos.
