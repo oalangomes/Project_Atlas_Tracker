@@ -189,3 +189,64 @@ Artefatos privados: `artifacts/fut03-profile-2026-12-03/real-journeys.json`,
 FUT-03 continua aberto para o percurso profissional real no perfil, outras
 transições/carreiras e abrangência dos atributos; esta etapa entrega a seção
 e seu contrato sem reabrir o relatório coletivo de atributos de FUT-05.
+
+## FUT-03 — contradição de clube na fase profissional · 07/12/2026
+
+Uma reprodução controlada encontrou fase profissional baseada apenas no
+roster do clube gerido quando `player_states.team_ea_id` informava outro clube
+no mesmo snapshot. Com cadastro juvenil anterior, isso também podia criar a
+passagem observada sem evidência coerente de presença profissional.
+
+O leitor existente `academy_journey` mantém os requisitos de roster do clube
+gerido, identidade, carreira/corte e ausência no registro juvenil daquele
+snapshot. Acrescenta uma guarda: clube explicitamente diferente em
+`player_states` não sustenta aquele ponto profissional. Clube ausente (`NULL`)
+não vira contradição e conserva a evidência do roster. O leitor não escolhe
+qual fonte está correta nem altera os registros importados.
+
+Quando a única passagem seria sustentada pelo ponto contraditório,
+`professional` fica vazio e `transition` permanece nulo. No corte em conflito,
+o estado pode ser `outside_observed_stages`, apresentado pelo texto neutro já
+existente em PT/EN/ES. Isso não afirma dispensa, empréstimo, venda ou fim da
+carreira profissional. Pontos anteriores coerentes, seus deltas e o intervalo
+de passagem já comprovado permanecem disponíveis. Uma observação contraditória
+mais recente no mesmo dia não substitui o ponto profissional anterior válido.
+
+Atuação histórica continua independente da inscrição atual: partida vinculada,
+data, minutos positivos e identidade compatível podem comprovar participação
+anterior no clube, mesmo quando o cadastro atual informa outro clube. O leitor
+comum `professional_appearances` não foi alterado. Não se atribuem minutos à
+base nem se infere a data exata da promoção.
+
+Na origem isolada, a conferência de cadastro/roster profissional encontrou uma
+divergência: **Nathanael Ogbeta, corte 9, 26/07/2025**, clube 1932 no cadastro e
+1929 no roster/clube gerido. Ele não tem trajetória juvenil nesses controles;
+o leitor retorna nulo antes/depois nos cortes 9/127. Esse achado não prova uma
+promoção falsa exibida no acervo real. A política dessa divergência nas demais
+listas e relatórios ficou registrada em **DAD-07**, sem definir precedência ou
+corrigir fontes por inferência.
+
+A candidata isolada passou **815 testes Windows**, **815 Linux com oito skips**,
+**172 frontend**, compilação Python, tipos/bundle e matriz do catálogo. São
+seis regressões backend novas e três frontend novas; 15 testes direcionados
+cobrem trajetória e relatório da base, incluindo histórico coerente, primeira
+passagem contraditória, clube ausente, roster de outro clube, mesma data e
+atuação anterior preservada.
+
+Foram solicitadas 18 combinações jogador/corte: **14 leituras reais disponíveis
+ficaram integralmente iguais** à referência; quatro combinações sem jogador
+no corte permanecem ausentes. Os controles incluem Brandão, Stepanović,
+Vargas, Bucuane e Ogbeta nos cortes 1/7/9/120/127 conforme disponibilidade.
+**48 conferências em VM** (42 de leituras reais e seis de dois controles) nos
+três idiomas conservaram 39 seções visíveis e nove resultados sem trajetória,
+com links/minutos do histórico preservados. Não são visitas nativas ao perfil.
+
+Banco de 22.270.554.112 B, tamanho/mtime, configuração e hash das **1.695**
+entradas da Comissão preservados em `mode=ro/query_only`. Sem DDL, geração de
+derivados, provedor, jogo, navegador ou reinício. Nenhum campo/formato de API,
+layout ou relatório de atributos de FUT-05 foi reconstruído. Candidata e commits
+excluem os trabalhos paralelos de Partida e armazenamento; arquivos conferidos
+por hash antes/depois. Artefatos privados: `artifacts/fut03-club-conflict-2026-12-07/`.
+FUT-03 mantém o percurso profissional nativo, outras carreiras/transições e
+abrangência de atributos pendentes; DAD-07 mantém a conferência das fontes e
+consumidores do vínculo.
