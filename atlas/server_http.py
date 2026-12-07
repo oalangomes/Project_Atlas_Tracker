@@ -435,9 +435,8 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 if not latest:
                     raise ValueError("Commission analysis requires at least one snapshot.")
                 snapshot_id = int(latest["id"])
-            from .commission import get_commission
-            with self.state.database.connect() as conn:
-                self._json(get_commission(conn, career_id, snapshot_id))
+            from .commission import get_commission_for_database
+            self._json(get_commission_for_database(self.state.database, career_id, snapshot_id))
             return
 
         match = re.fullmatch(r"/api/snapshots/(\d+)/dashboard", path)
@@ -759,7 +758,10 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             model = str(payload.get("model") or "").strip() or None
             from .commission import get_ai_analysis
             with self.state.database.connect() as conn:
-                self._json(get_ai_analysis(conn, career_id, snapshot_id, model))
+                conn.execute("PRAGMA query_only=ON")
+                conn.execute("BEGIN")
+                result = get_ai_analysis(conn, career_id, snapshot_id, model)
+            self._json(result)
             return
 
         match = re.fullmatch(r"/api/careers/(\d+)/commission/report", path)

@@ -883,20 +883,46 @@ def _ensure_cache(conn: Any) -> None:
         PRIMARY KEY(career_id, snapshot_id, metric_version))""")
 
 
-def get_commission(conn: Any, career_id: int, snapshot_id: int) -> dict[str, Any]:
-    _ensure_cache(conn)
+def _commission_metric_source_hash(players: list[dict], performances: list[dict],
+                                     detailed: list[dict], coverage: dict) -> str:
+    return hashlib.sha256(json.dumps({"players": players, "performances": performances,
+        "detailed": detailed, "coverage": coverage}, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _store_commission_metrics(conn: Any, career_id: int, snapshot_id: int,
+                              source_hash: str, payload: dict[str, Any]) -> None:
+    conn.execute("""INSERT INTO technical_commission_cache(career_id,snapshot_id,metric_version,source_hash,payload_json)
+        VALUES(?,?,?,?,?) ON CONFLICT(career_id,snapshot_id,metric_version) DO UPDATE SET source_hash=excluded.source_hash,
+        payload_json=excluded.payload_json,generated_at=CURRENT_TIMESTAMP
+        WHERE technical_commission_cache.source_hash<>excluded.source_hash""",
+        (career_id, snapshot_id, METRIC_VERSION, source_hash, json.dumps(payload, ensure_ascii=False, sort_keys=True)))
+
+
+def _commission_metrics(conn: Any, career_id: int, snapshot_id: int, *, persist: bool) -> tuple:
+    if persist:
+        _ensure_cache(conn)
     snapshot, players, performances, detailed, coverage = _read_data(conn, career_id, snapshot_id)
-    source_hash = hashlib.sha256(json.dumps({"players": players, "performances": performances, "detailed": detailed, "coverage": coverage}, sort_keys=True, default=str).encode()).hexdigest()
+    source_hash = _commission_metric_source_hash(players, performances, detailed, coverage)
+    exists = persist or conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='technical_commission_cache'").fetchone()
     cached = conn.execute("SELECT source_hash,payload_json FROM technical_commission_cache WHERE career_id=? AND snapshot_id=? AND metric_version=?",
-                          (career_id, snapshot_id, METRIC_VERSION)).fetchone()
+                          (career_id, snapshot_id, METRIC_VERSION)).fetchone() if exists else None
     if cached and cached["source_hash"] == source_hash:
         payload = json.loads(cached["payload_json"])
     else:
         payload = analyze_players(players, performances, detailed, coverage)
-        conn.execute("""INSERT INTO technical_commission_cache(career_id,snapshot_id,metric_version,source_hash,payload_json)
-            VALUES(?,?,?,?,?) ON CONFLICT(career_id,snapshot_id,metric_version) DO UPDATE SET source_hash=excluded.source_hash,
-            payload_json=excluded.payload_json,generated_at=CURRENT_TIMESTAMP""",
-            (career_id, snapshot_id, METRIC_VERSION, source_hash, json.dumps(payload, ensure_ascii=False, sort_keys=True)))
+        if persist:
+            _store_commission_metrics(conn, career_id, snapshot_id, source_hash, payload)
+    return snapshot, payload, source_hash
+
+
+def get_commission(conn: Any, career_id: int, snapshot_id: int, *, _persist: bool = True) -> dict[str, Any]:
+    """Connection-owned callers coordinate writes; fact readers opt out of persistence."""
+    snapshot, payload, _ = _commission_metrics(conn, career_id, snapshot_id, persist=_persist)
+    return _commission_payload(conn, career_id, snapshot_id, snapshot, payload)
+
+
+def _commission_payload(conn: Any, career_id: int, snapshot_id: int,
+                         snapshot: Any, payload: dict[str, Any]) -> dict[str, Any]:
     payload.update({"career_id": career_id, "snapshot_id": snapshot_id, "season_index": int(snapshot["season_index"]),
                     "career_date": snapshot["career_date"], "managed_team_name": snapshot["managed_team_name"],
                     "managed_completed_fixture_count": int(snapshot["managed_completed_fixture_count"] or 0)})
@@ -973,6 +999,26 @@ def get_commission(conn: Any, career_id: int, snapshot_id: int) -> dict[str, Any
     else:
         payload["defenseContext"] = build_defense_context([])
     return payload
+
+
+def get_commission_for_database(database: Any, career_id: int, snapshot_id: int) -> dict[str, Any]:
+    """Read a coherent cut outside the writer guard; reconcile its metric cache before publishing."""
+    with database.connect() as conn:
+        conn.execute("PRAGMA query_only=ON")
+        conn.execute("BEGIN")
+        identity = _report_snapshot_identity(conn, career_id, snapshot_id)
+        snapshot, metrics, source_hash = _commission_metrics(conn, career_id, snapshot_id, persist=False)
+        result = _commission_payload(conn, career_id, snapshot_id, snapshot, deepcopy(metrics))
+    # Close the old read transaction before waiting for a reset to replace the file.
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
+        if _report_snapshot_identity(conn, career_id, snapshot_id) != identity:
+            raise ValueError("Commission snapshot changed. Refresh the selected cut.")
+        _, players, performances, detailed, coverage = _read_data(conn, career_id, snapshot_id)
+        if _commission_metric_source_hash(players, performances, detailed, coverage) != source_hash:
+            raise ValueError("Commission metrics changed. Refresh the selected cut.")
+        _ensure_cache(conn)
+        _store_commission_metrics(conn, career_id, snapshot_id, source_hash, metrics)
+    return result
 
 
 def ollama_models(timeout: float = 2.0) -> dict[str, Any]:
@@ -1479,7 +1525,7 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
                         if str(item.get("date") or "") < checkpoint_date or int(item.get("fixture_id") or -1) == int(fixture_id)]
             deterministic = analyze_players(players, performances, detailed, coverage)
         else:
-            deterministic = get_commission(conn, career_id, snapshot_id)
+            deterministic = get_commission(conn, career_id, snapshot_id, _persist=False)
         player = next((item for item in deterministic.get("players", []) if int(item["player_ea_id"]) == int(player_ea_id)), None)
         if not player:
             raise ValueError("Selected player is not in the current professional squad.")
