@@ -3407,10 +3407,10 @@ Quando a competição continua ambígua, somente a camada individual é suspensa
 `playerStatisticsStatus=unavailable_competition_ambiguity`, aviso no `notice` e
 listas de líderes vazias. A tabela da liga e os fatos brutos são preservados.
 O leitor limita observações aos clubes da tabela e usa o ID resolvido antes de
-qualquer alias. Isso não agrega ainda as parcelas do mesmo jogador em dois
-clubes na artilharia: o leitor legado conserva a primeira parcela por atleta.
-A fixture confirma que a ordem pode mudar sua presença no top 5; essa lacuna
-fica no próximo recorte de PERF-04/FUT-04, sem alegar ranking completo corrigido.
+qualquer alias. Naquela entrega, o leitor da artilharia ainda conservava a
+primeira parcela por atleta; a fixture confirmou mudança de presença no top 5
+pela ordem de leitura. A [agregação compartilhada de líderes em 07/12](plano-evolucao-2026-11-10/p11-comissao-semestre.md#fut-04--líderes-por-jogador-e-clubes-representados--07122026)
+resolve esse recorte no leitor, sem nova geração nem alteração das entradas v4.
 
 O contrato atual é **`atlas-derived-inputs-v4`**, com o componente
 `observed-league-policy=represented-team-unambiguous-competition-v1` no mundo,
@@ -3452,8 +3452,8 @@ Validação e evidência:
   históricos foram preservados; v3 está no arquivo de undo novo. Não se trata
   de aplicar DDL/recuperação ao acervo ativo ou criar outro clone completo.
   Plano pronto passou como no-op com SHA revisado, sem chamar o gerador nem
-  criar outro arquivo. A primeira chamada do ensaio omitiu o SHA e foi recusada
-  antes do writer; a conferência corrigida forneceu o plano revisado.
+  criar outro arquivo. O no-op exige os argumentos de aplicação e o SHA do plano
+  revisado, como a recuperação explícita.
 
 Evidências privadas em `artifacts/perf04-represented-team-2026-12-04/`: reprodução
 v3 fixada na candidata anterior, auditoria antes/depois, arquivo v3 e conferência,

@@ -10,6 +10,7 @@ from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
 from .competition_population import captured_league_population
+from .competition_leaders import aggregate_competition_players, competition_leaders
 from .server_utils import (
     reconstruct_standings,
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
@@ -221,12 +222,8 @@ class CompetitionQueryMixin:
                 group["upcoming"] += 1
         fixture_groups = sorted(groups.values(), key=lambda group: (group["order"], group["label"]))
 
-        top_scorers = sorted(stats, key=lambda row: (-(as_int(row.get("goals")) or 0), -(as_int(row.get("assists")) or 0), str(row.get("display_name") or "")))[:5]
-        top_assists = sorted(stats, key=lambda row: (-(as_int(row.get("assists")) or 0), -(as_int(row.get("goals")) or 0), str(row.get("display_name") or "")))[:5]
-        max_appearances = max((as_int(row.get("appearances")) or 0 for row in stats), default=0)
-        rating_minimum = max(3, round(max_appearances * 0.25)) if max_appearances else 3
-        rating_pool = [row for row in stats if (as_int(row.get("appearances")) or 0) >= rating_minimum and float(row.get("average_rating") or 0) > 0]
-        top_ratings = sorted(rating_pool, key=lambda row: (-float(row.get("average_rating") or 0), -(as_int(row.get("appearances")) or 0), str(row.get("display_name") or "")))[:5]
+        stats = aggregate_competition_players(stats)
+        top_scorers, top_assists, top_ratings, rating_minimum = competition_leaders(stats)
 
         season_start = self._season_start(snap)
         team_identity_cache: dict[int, dict[str, Any]] = {}

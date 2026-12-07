@@ -2129,3 +2129,25 @@ test('FUT-04 result and schedule groups retain order, default expansion and lazy
     assert.equal(run('JSON.stringify(renderedFixtureIds)'),'[[12],[11]]');
     assert.equal(run('JSON.stringify(calendarGroups)'),run('originalGroups'));
 });
+
+
+for (const [language, captured, estimate, rated] of [
+    ['pt-BR','Capturado','Estimativa Atlas','jogos com nota'],
+    ['en-GB','Captured','Atlas estimate','rated appearances'],
+    ['es-ES','Capturado','Estimación Atlas','partidos con nota'],
+]) {
+    test(`FUT-04 leaders keep each represented club and its source in ${language}`,()=>{
+        const {run}=app();run(`state.status={settings:{language:${JSON.stringify(language)}}}`);
+        const player={player_ea_id:101,display_name:'Player',represented_team_ea_id:null,appearances:11,
+            average_rating:7.45,ratedAppearances:8,representedTeams:[
+                {team_ea_id:100,team_name:'Old <Club>',source:'fc26'},
+                {team_ea_id:200,team_name:'Current',source:'atlas_simulation'}]};
+        const markup=run(`leaderList(${JSON.stringify([player])},'Avg rating',p=>num(p.average_rating,2))`);
+        assert.match(markup,/data-club="100"/);assert.match(markup,/data-club="200"/);
+        assert.ok(markup.includes(captured));assert.ok(markup.includes(estimate));
+        assert.ok(markup.includes(`8 ${rated}`));assert.match(markup,/Old &lt;Club&gt;/);
+        assert.doesNotMatch(markup,/data-club="(?:0|NaN)"/);
+        const legacy=run(`leaderList([{player_ea_id:1,display_name:'Legacy',represented_team_ea_id:100,represented_team_name:'Old',appearances:2,goals:1}],'Goals',p=>num(p.goals))`);
+        assert.match(legacy,/data-club="100"/);assert.ok(!legacy.includes(captured));
+    });
+}

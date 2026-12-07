@@ -87,6 +87,17 @@ class SquadRankOrderTests(unittest.TestCase):
                     self.assertEqual(report['topAssists'],[])
                     self.assertEqual(report['topRatings'],[])
                     self.assertEqual(len(report['items']),4)
+                report=PlayerDynamicsService(adapter).world.league_table(1,13)
+                if transferred and not ambiguous:
+                    player=next(row for row in report['topScorers'] if row['player_ea_id']==101)
+                    self.assertEqual((player['goals'],player['appearances']),(10,11))
+                    self.assertIsNone(player['represented_team_ea_id'])
+                    self.assertEqual([part['team_ea_id'] for part in player['representedTeams']],[100,200])
+                def normalized(value):
+                    if isinstance(value,dict):
+                        return {key:normalized(item) for key,item in value.items() if key not in ('created_at','updated_at')}
+                    return [normalized(item) for item in value] if isinstance(value,list) else value
+                report=normalized(report)
                 with adapter.connect() as conn:
                     inputs = derived_input_fingerprints(conn,1,settings={'hideWomensFootball':False})
                     outputs = {kind:output_fingerprint(conn,1,kind) for kind in ('world','dynamics')}
@@ -100,7 +111,7 @@ class SquadRankOrderTests(unittest.TestCase):
                     self.assertEqual(outputs['world']['components']['atlas_simulated_player_stats']['rows'],0 if ambiguous else 47 if transferred else 24)
                     observed_goals={team:json.loads(conn.execute('SELECT details_json FROM atlas_simulated_player_stats WHERE team_ea_id=? LIMIT 1',(team,)).fetchone()[0])['teamIntegrity']['observedGoals'] for team in team_ids} if not ambiguous else {}
                     statuses=sorted({json.loads(row[0]).get('playerLayerStatus') for row in conn.execute('SELECT details_json FROM atlas_league_simulations')} - {None})
-                    results.append((inputs,outputs,sorted({row[0] for row in conn.execute('SELECT league_name FROM atlas_league_simulations')}),observed_goals,statuses))
+                    results.append((inputs,outputs,sorted({row[0] for row in conn.execute('SELECT league_name FROM atlas_league_simulations')}),observed_goals,statuses,report))
             return results
 
     def test_full_world_and_dynamics_match_when_unordered_sql_scans_are_reversed(self):

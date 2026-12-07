@@ -12,6 +12,7 @@ from typing import Any, Iterable
 
 from .finance_core import utc_now
 from .competition_rules import league_rule_summary
+from .competition_leaders import aggregate_competition_players, competition_leaders
 from .media_utils import competition_name_key, season_start_from_date
 from .positions import broad_position_group, is_wide_position
 from .server_utils import age_on_date, as_int, parse_raw
@@ -1152,40 +1153,15 @@ class WorldSimulationService:
         ]
         player_layer_unavailable = any((item.get('details') or {}).get('playerLayerStatus')
                                        == 'unavailable_competition_ambiguity' for item in items)
+        # Legacy cached rows may predate the persisted ambiguity status.
+        if len(competition_ids) > 1 or (not competition_ids and len({row.get('competition_object_id') for row in observed_rows}) > 1):
+            player_layer_unavailable = True
         if player_layer_unavailable:
             observed_rows, synthetic_rows = [], []
-        stats_by_player: dict[int, dict[str, Any]] = {}
-        # Imported/Deeper rows win if partial FC coverage exists inside an otherwise
-        # Atlas-World league. Synthetic rows fill only players without that FC row.
-        for row in observed_rows + synthetic_rows:
-            player_id = int(row["player_ea_id"])
-            if player_id in stats_by_player:
-                continue
-            team_id = as_int(row.get("represented_team_ea_id"))
-            if team_id is not None and team_id in aliases:
-                row["represented_team_name"] = aliases[team_id]
-            row["media"] = self.media.player_media(player_id) if self.media is not None else None
-            stats_by_player[player_id] = row
-        player_stats = list(stats_by_player.values())
-        top_scorers = sorted(
-            player_stats,
-            key=lambda row: (-(as_int(row.get("goals")) or 0), -(as_int(row.get("assists")) or 0), str(row.get("display_name") or "")),
-        )[:5]
-        top_assists = sorted(
-            player_stats,
-            key=lambda row: (-(as_int(row.get("assists")) or 0), -(as_int(row.get("goals")) or 0), str(row.get("display_name") or "")),
-        )[:5]
-        max_appearances = max((as_int(row.get("appearances")) or 0 for row in player_stats), default=0)
-        rating_minimum = max(3, round(max_appearances * 0.25)) if max_appearances else 3
-        rating_pool = [
-            row for row in player_stats
-            if (as_int(row.get("appearances")) or 0) >= rating_minimum
-            and float(row.get("average_rating") or 0) > 0
-        ]
-        top_ratings = sorted(
-            rating_pool,
-            key=lambda row: (-float(row.get("average_rating") or 0), -(as_int(row.get("appearances")) or 0), str(row.get("display_name") or "")),
-        )[:5]
+        player_stats = aggregate_competition_players(observed_rows, synthetic_rows, aliases=aliases)
+        for row in player_stats:
+            row['media'] = self.media.player_media(row['player_ea_id']) if self.media is not None else None
+        top_scorers, top_assists, top_ratings, rating_minimum = competition_leaders(player_stats)
 
         fc_table = bool(items) and all(str(item.get("source")) == "observed" for item in items)
         full_fc_table = fc_table and not any(bool(item.get("aggregate_only")) for item in items)

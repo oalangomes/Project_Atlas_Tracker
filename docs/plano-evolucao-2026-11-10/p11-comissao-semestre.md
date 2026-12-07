@@ -357,3 +357,67 @@ desempate, população/fases híbridas, outros formatos e homologação visual n
 após o Esc continuam abertos em FUT-04. Não se força o quantitativo de uma regra
 oficial sobre um save modificado nem se usa status `ok` do manifest como prova
 de completude.
+
+
+## FUT-04 — líderes por jogador e clubes representados · 07/12/2026
+
+Os líderes das competições capturadas e do Atlas World agora usam a mesma
+agregação de temporada, em `atlas/competition_leaders.py`. Antes, World conservava
+a primeira linha do atleta e a competição capturada podia mostrar o mesmo atleta
+mais de uma vez. Uma transferência controlada, com nove gols pelo clube 100 e
+um pelo 200 na mesma competição/corte, mudava a presença do jogador no top 5
+quando a leitura SQLite era invertida. A correção do orçamento por clube em
+`e8a785f` já estava entregue; este recorte corrige a leitura dos líderes.
+
+Regras do consumidor:
+
+- Os chamadores restringem snapshot e competição antes de agregar. Parcelas
+  distintas de clubes representados são somadas por jogador. Dados capturados
+  substituem apenas a estimativa do **mesmo jogador/clube**; estimativas de outro
+  clube permanecem explicitamente identificadas. Identidade inválida não recebe
+  um clube presumido. Modelos, fórmulas geradoras, sementes e entradas v4 não mudam.
+- `representedTeams` conserva cada clube, seus jogos/gols/assistências/nota e
+  `source=fc26` ou `atlas_simulation`. O total tem `source=mixed` quando necessário.
+  Para dois clubes, o campo singular de ID é nulo e o nome contém ambos; a tela
+  usa links separados e mostra a origem de cada parcela em PT/EN/ES. Payload
+  legado continua renderizando o clube singular, sem atribuir origem ausente.
+- Se alguma parcela de um contador estiver ausente, o total desse contador fica
+  indisponível. Notas válidas são ponderadas pelos jogos **com nota**, segundo a
+  convenção já usada nas leituras de temporada. `ratedAppearances` explicita o
+  denominador e controla o gate de amostra; jogos sem nota não fazem o jogador
+  atingir o mínimo. Sem participação com nota, a média fica indisponível, inclusive
+  se um cache estimado antigo continha nota positiva com zero jogos.
+- Desempates das três listas terminam no EA ID inteiro, após os critérios
+  esportivos/nome anteriores. A interface mostra uma linha por atleta e informa
+  os jogos com nota no ranking de médias. World também protege cache legado com
+  competição ambígua, preservando a tabela e suspendendo somente os líderes.
+
+Verificação na candidata isolada:
+
+- **741 testes Windows**, **741 Linux com seis skips**, **135 frontend**, TypeScript
+  estrito, paridade de bundle e matriz do catálogo aprovados. Sete regressões
+  Python novas e três frontend; o ensaio de geradores com leitura invertida passa
+  a comparar também o payload normalizado completo da liga, excluindo só datas
+  técnicas de geração. Transferência resulta em **10 gols, 11 jogos**, clubes
+  100/200 e mesmas listas em ambas as ordens; origem mista, sobreposição, métricas
+  ausentes, rating parcial, nomes empatados e isolamento de competição são cobertos.
+- **Quatro respostas HTTP reais** (League One, cortes 7/120/127; Trophy no corte
+  120): campos fora dos líderes integralmente iguais; os 12 rankings mantêm IDs
+  e métricas. Corte 127 não contém jogador/competição com duas parcelas de clube
+  no acervo capturado. A transferência é comprovada na fixture, sem alegar caso
+  real inexistente. Origem de 22.270.554.112 B, preferências, mídia e hash das
+  1.695 entradas da Comissão preservados.
+- **Oito leituras reais World**, cortes 1/4 e quatro ligas, reutilizam o prefixo
+  preparado sem geração/transação de escrita: IDs, contagens e demais campos
+  iguais. Sessenta ocorrências de nota positiva com **zero jogos** nas listas
+  de gols/assistências passam a indisponível; são ocorrências nas listas, não
+  60 atletas distintos. Notas com participação mantêm os valores. Tamanho/mtime
+  e hash dos oito comprovantes do prefixo permanecem iguais.
+- **39 renderizações em VM** cobrem respostas reais e transferência nos três
+  idiomas, com uma requisição por rota e corte preservado. Não substituem a
+  homologação visual nativa, ainda pendente após o Esc.
+
+Evidências privadas: `artifacts/fut04-transfer-leaders-2026-12-07/`. Este leitor
+não recalcula nem certifica saídas legadas: a correção dos vínculos antigos requer
+a recuperação explícita de PERF-04. Permanecem calibração semântica de outras
+fontes, formatos/fases/regras oficiais e abrangência visual/esportiva de FUT-04.

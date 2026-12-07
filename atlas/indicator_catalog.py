@@ -317,7 +317,7 @@ def _model_indicators() -> list[dict]:
          ("market_value.value", "weekly_wage.value"),
          "Versioned EA-transition profile coefficients/thresholds; approximate control model, not a value read from FC26.", "currency / currency per week", "player / legacy control estimate"),
         ("world", world_id, "atlas/world_simulation.py:WorldSimulationService", ("world", "commission"),
-         ("items", "topScorers", "topAssists", "topRatings"), "Table prefers imported FC26 aggregates when present (tableSource=fc_aggregate); otherwise seeded world model. Player rankings carry imported/model context; do not treat model rows as recorded fixtures.", "table / season counts or rating", "world league or player, with source context"),
+         ("items", "topScorers", "topAssists", "topRatings"), "Table prefers imported FC26 aggregates when present (tableSource=fc_aggregate); otherwise seeded world model. Player rankings aggregate disjoint represented-club partitions within this competition and snapshot; captured rows replace only same-club estimates. representedTeams preserves clubs, counts and source (fc26/atlas_simulation), mixed is explicit, ratings are weighted by rated appearances with a rated-sample gate, and equal ranks use integer player ID. Missing count partitions stay unavailable; do not treat model rows as recorded fixtures.", "table / season counts or rating", "world league or player, with source context"),
         ("commercial", commercial_id, "atlas/commercial.py:CommercialService", ("commercial",),
          ("offers", "contracts"), "Model-generated sponsor/supplier bands, seeded offers and accepted local contracts; not imported FC26 income.", "currency and contract records", "Atlas commercial scenario"),
     )

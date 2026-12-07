@@ -681,7 +681,21 @@ async function renderWorldCompetition(isCurrent: () => boolean) {
 }
 
 
-function leaderList(rows: any, metricName: any, formatter: any) { return rows?.length ? rows.map((p: any, index: any) => `<div class="list-row leader-row"><span class="leader-rank">${index + 1}</span>${playerPortrait(p.media, p.display_name, "list-portrait")}<div class="list-main">${playerLink(p.player_ea_id, p.display_name)}<small>${clubLink(p.represented_team_ea_id, p.represented_team_name)} · ${num(p.appearances)} appearances</small></div><div class="list-value"><strong>${formatter(p)}</strong><small>${esc(metricName)}</small></div></div>`).join("") : '<span class="muted">No matching season statistics.</span>'; }
+function leaderList(rows: any, metricName: any, formatter: any) {
+    const labels: any = {
+        "pt-BR": {appearances:"jogos",rated:"jogos com nota",fc26:"Capturado",atlas_simulation:"Estimativa Atlas"},
+        "en-GB": {appearances:"appearances",rated:"rated appearances",fc26:"Captured",atlas_simulation:"Atlas estimate"},
+        "es-ES": {appearances:"partidos",rated:"partidos con nota",fc26:"Capturado",atlas_simulation:"Estimación Atlas"},
+    };
+    const text=labels[atlasLanguage()]||labels["en-GB"];
+    return rows?.length ? rows.map((p: any, index: any) => {
+        const parts=Array.isArray(p.representedTeams)?p.representedTeams:[];
+        const clubs=parts.length?parts.map((part: any)=>`${clubLink(part.team_ea_id,part.team_name)} ${esc(text[part.source]||"")}`).join(" · ")
+            : p.represented_team_ea_id?clubLink(p.represented_team_ea_id,p.represented_team_name):esc(p.represented_team_name||"–");
+        const rated=metricName==="Avg rating"&&p.ratedAppearances!=null?` · ${num(p.ratedAppearances)} ${esc(text.rated)}`:"";
+        return `<div class="list-row leader-row"><span class="leader-rank">${index + 1}</span>${playerPortrait(p.media,p.display_name,"list-portrait")}<div class="list-main">${playerLink(p.player_ea_id,p.display_name)}<small>${clubs} · ${num(p.appearances)} ${esc(text.appearances)}${rated}</small></div><div class="list-value"><strong>${formatter(p)}</strong><small>${esc(metricName)}</small></div></div>`;
+    }).join("") : '<span class="muted">No matching season statistics.</span>';
+}
 function competitionFixtureTable(fixtures: any) {
     return table(
       [{ label: "Date" }, { label: "Home" }, { label: "Result", cls: "center" }, { label: "Away" }, { label: "Status" }, { label: "", sortable: false }],
