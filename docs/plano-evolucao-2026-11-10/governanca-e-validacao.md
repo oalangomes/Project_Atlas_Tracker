@@ -576,6 +576,62 @@ a pendência da rota legada registrada no incremento anterior; coordenação
 entre processos, demais famílias/escritores, escala de 22 GB e UI nativa seguem
 pendentes. Não libera replay nem os gates reais de IA-02/IA-03 e SEG-02.
 
+### OPS-02 — reconciliação do MatchStats e promoção do Hub · 07/12/2026
+
+O inventário de escritores encontrou duas atualizações de estado de vínculo
+em `reconcile_export` usando conexão sem a guarda do reset. A reprodução em
+SQLite descartável confirmou `career_required` commitado enquanto a cópia do
+reset estava pronta e, após a substituição, retorno a `unlinked`. O export foi
+retido; o defeito comprovado é perda do estado de reconciliação, não perda de
+pacote ou captura em jogo. O inventário estático foi triagem, não certificação
+de todos os escritores e chamadas indiretas da aplicação.
+
+`reconcile_export` agora mantém a guarda da mesma instância de `Database` desde
+a seleção das provas até a publicação do vínculo ou de seu estado. Isso cobre
+carreira ausente/inválida, token da captura e heurística de participantes,
+cadastro e placar. `_promote_hub_links` também protege a escolha da confirmação
+posterior e sua publicação, evitando usar um snapshot removido pelo reset.
+Os corpos anteriores foram movidos para helpers internos; comparação de AST
+confirma regras, limiares, mapeamento de equipes e invalidação inalterados.
+
+A decisão mantém uma operação local coerente, sem criar outro hash de todos
+os dados de reconciliação ou uma nova fila. As transações de publicação já
+existentes reutilizam o RLock reentrante de `Database`. A guarda é liberada
+entre os exports de `reconcile_pending`; varredura, leitura/importação dos
+pacotes e restante da fila não são envoltos em uma guarda única. A conferência
+do recibo específico do Hub integra a operação protegida e mantém o limite
+existente de **4.096 bytes**; isso não define um timeout de I/O nem bloqueia
+outros processos que alterem arquivos externos. Não há inferência, provedor
+ou espera por jogo nessa operação.
+
+Validação na candidata isolada:
+
+- **Oito regressões novas** com SQLite/reset reais descartáveis: estados de
+  carreira preservados, candidato retido vinculado com confiança/método iguais,
+  candidato removido não selecionado, export removido não recriado, confirmação
+  Hub removida ignorada, guarda liberada entre exports e após exceção. A outra
+  carreira continua presente, integridade/FKs aprovadas nas operações de reset.
+- **17 testes focados** de coordenação, vínculo com gol contra e invalidação,
+  incluindo promoção Hub normal e idempotência. A suíte completa também mantém
+  os casos de token compartilhado, snapshot ainda ausente e equipes/placar.
+- **809 testes Windows**, **809 Linux com oito skips**, **169 frontend**,
+  compilação Python, tipos/bundle e matriz do catálogo aprovados. Sem mudança
+  no contrato de status, modelo, exportador ou formato dos pacotes.
+- Leitura real de status na origem isolada, sempre `mode=ro/query_only`, com
+  JSON completo idêntico: **68 exports, 64 vinculados e quatro pendentes**,
+  mesma revisão de atualização e raízes. Tamanho/mtime do banco de
+  22.270.554.112 B, configuração e hashes de exports, detalhes de jogador/equipe,
+  resultados do Hub, **172 métricas** e **1.695 relatórios** preservados.
+
+Evidências privadas: `artifacts/ops02-other-writers-2026-12-07/`, com inventário,
+reprodução, candidata, testes e comparação do status. Não foram executados
+`scan_once`, reconciliação ou publicação no acervo real; nenhum watcher, FC26,
+Live Editor, provedor ou navegador foi iniciado. A validação de concorrência
+é de bancos descartáveis na mesma instância de `Database`; coordenação entre
+processos, demais famílias e escala de 22 GB permanecem abertas. EXT-01 mantém
+seus ciclos pós-jogo nativos e os gates P0; esta dependência não homologa a
+captura ponta a ponta nem libera replay de IA-03.
+
 ## Liberação e limites externos
 
 Testes reais cloud precisam de provedor configurado, escopo controlado e consentimento aplicável ao envio. Sem chave ou conexão, executar a cobertura simulada e registrar o teste real pendente; manter modo offline funcional.
