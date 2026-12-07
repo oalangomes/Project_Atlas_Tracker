@@ -23,7 +23,7 @@ from .watcher import HotFolderWatcher
 from .match_stats_importer import MatchStatsImporter
 from .workspaces import WorkspaceManager
 from .career_reset import CareerResetService
-from .llm_credentials import load_config
+from .llm_credentials import initialize_storage
 from .save_playstyles_report import SavePlayStylesReader
 
 @dataclass
@@ -52,10 +52,7 @@ class AppState:
         if self.save_playstyles_reader is None:
             self.save_playstyles_reader = SavePlayStylesReader()
         with self.database.connect() as conn:
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)"
-            )
-            load_config(conn)
+            initialize_storage(conn)
         if self.reference is None:
             self.reference = ReferenceImporter(self.database)
             self.reference.ensure_builtin()
