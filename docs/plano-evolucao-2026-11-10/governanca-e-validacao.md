@@ -316,6 +316,43 @@ referências fora do cadastro e coordenação entre processos externos. A interf
 nativa não foi homologada nesta etapa. O compartilhamento com referências
 **registradas e já confirmadas** está protegido no recorte documentado.
 
+### OPS-02 — configuração preservada durante o reset · 07/12/2026
+
+Uma reprodução fixada no código anterior confirmou uma perda de atualização:
+depois da cópia inicial do reset, o POST de `/api/llm/config` aceitava uma troca
+do modelo, mas a substituição do banco restaurava o valor anterior. O ensaio
+usou apenas nomes de modelo controlados em banco descartável, sem credenciais.
+
+GET e POST dessa rota agora adquirem a mesma `Database.write_guard` usada pelo
+reset, antes de abrir a conexão. A guarda também é necessária no GET porque a
+leitura pode migrar chaves legadas. Assim, a operação aguarda a substituição do
+banco e acessa o estado resultante; o POST confirmado depois do reset conserva
+a alteração. A resposta pública e o formato de armazenamento permanecem iguais.
+Adaptadores leves sem essa guarda mantêm a compatibilidade anterior por
+`nullcontext`; essa compatibilidade não oferece coordenação de reset. O limite
+da garantia continua sendo a mesma instância de `Database`, sem lock entre
+processos ou entre instâncias independentes.
+
+Validação na candidata:
+
+- A regressão em `tests/test_operational_recovery.py` pausa o reset depois da
+  cópia e exerce os dois métodos reais do handler. Uma barreira verifica que a
+  operação tentou adquirir a guarda e ainda não concluiu; após liberar o reset,
+  ambos terminam, o modelo atualizado persiste e integridade/FKs são válidas.
+  Esse teste usa o handler diretamente, sem declarar concorrência HTTP nativa.
+- **27 testes direcionados**, **752 testes Windows** e **752 Linux com oito
+  skips** aprovados. Os skips incluem os casos de proteção nativa do Windows.
+- O ensaio HTTP/DPAPI de SEG-01 foi repetido na candidata com a nova guarda:
+  quatro respostas HTTP, migração de chave legada, gravação de chave nova,
+  leitura por outro processo, log lento sanitizado e blob corrompido recusado.
+  Foram usadas somente credenciais sintéticas e caminhos temporários; sem
+  leitura de chaves da instalação, chamada a provedor ou validação da UI.
+
+Evidências privadas em `artifacts/ops02-config-writer-2026-12-07/`: reprodução
+anterior, candidata, logs das suítes e resumo nativo sem segredos. Este recorte
+não homologa o reset de 22 GB, referências fora do cadastro, processos externos
+nem a interface nativa. Reutiliza as proteções e limites operacionais anteriores.
+
 ## Liberação e limites externos
 
 Testes reais cloud precisam de provedor configurado, escopo controlado e consentimento aplicável ao envio. Sem chave ou conexão, executar a cobertura simulada e registrar o teste real pendente; manter modo offline funcional.

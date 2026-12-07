@@ -38,6 +38,9 @@ class NativeCredentialsHttpTests(unittest.TestCase):
             class ObservedDatabase:
                 path = database.path
 
+                def write_guard(self):
+                    return database.write_guard()
+
                 def connect(self):
                     if threading.get_ident() != owner:
                         entered.set()

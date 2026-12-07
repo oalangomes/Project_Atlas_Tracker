@@ -16,6 +16,8 @@ from atlas.db import ClosingConnection, Database
 from atlas.importer import SnapshotImporter
 from atlas.manifest import SnapshotValidationError, ValidatedSnapshot, SnapshotValidator
 from atlas.match_stats_importer import matchstats_content_hash, PARTICIPANTS_FILE, TEAMS_FILE, SUMMARY_FILE
+from atlas.llm_credentials import initialize_storage, update_config, public_config
+from atlas.server_http import ApiHandler
 
 
 class OperationalRecoveryTests(unittest.TestCase):
@@ -181,6 +183,74 @@ class OperationalRecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable'):
                 conn.execute('DELETE FROM player_states')
         self.assertEqual(self.packages(), packages)
+
+    def test_reset_serializes_config_updates_and_get_that_can_migrate_credentials(self):
+        with self.db.connect() as conn:
+            initialize_storage(conn)
+            update_config(conn,{'model':'controlled-before'})
+        for method in ('POST','GET'):
+            with self.subTest(method=method):
+                reset = CareerResetService(self.db)
+                mutate, guard = reset._mutate_copy, self.db.write_guard
+                entered, release, attempted, completed = (threading.Event() for _ in range(4))
+                errors, responses = [], []
+                handler = object.__new__(ApiHandler)
+                handler.server = SimpleNamespace(state=SimpleNamespace(database=self.db))
+                handler._json = lambda value,*args: responses.append(value)
+
+                def hold(*args,**kwargs):
+                    entered.set()
+                    if not release.wait(10):
+                        raise TimeoutError('reset barrier')
+                    return mutate(*args,**kwargs)
+
+                @contextmanager
+                def observed_guard():
+                    if threading.current_thread().name == 'ops02-config':
+                        attempted.set()
+                    with guard():
+                        yield
+
+                def run_reset():
+                    try:
+                        reset.reset_to_snapshot(self.a1.career_id,self.a1.database_snapshot_id)
+                    except Exception as exc:
+                        errors.append(exc)
+
+                def run_config():
+                    try:
+                        if method == 'POST':
+                            handler._api_post('/api/llm/config',{'model':'controlled-after'})
+                        else:
+                            handler._api_get('/api/llm/config',{})
+                        completed.set()
+                    except Exception as exc:
+                        errors.append(exc)
+
+                with patch.object(reset,'_mutate_copy',side_effect=hold), \
+                     patch.object(self.db,'write_guard',side_effect=observed_guard):
+                    reset_thread = threading.Thread(target=run_reset,daemon=True)
+                    config_thread = threading.Thread(target=run_config,name='ops02-config',daemon=True)
+                    reset_thread.start()
+                    try:
+                        self.assertTrue(entered.wait(10))
+                        config_thread.start()
+                        self.assertTrue(attempted.wait(10))
+                        self.assertFalse(completed.is_set())
+                    finally:
+                        release.set()
+                        reset_thread.join(10)
+                        if config_thread.ident is not None:
+                            config_thread.join(10)
+                    self.assertFalse(reset_thread.is_alive())
+                    self.assertFalse(config_thread.is_alive())
+                self.assertEqual(errors,[])
+                self.assertTrue(completed.is_set())
+                self.assertEqual(responses[0]['model'],'controlled-after')
+                with self.db.connect() as conn:
+                    self.assertEqual(public_config(conn)['model'],'controlled-after')
+                    self.assertEqual(conn.execute('PRAGMA integrity_check').fetchone()[0],'ok')
+                    self.assertEqual(conn.execute('PRAGMA foreign_key_check').fetchall(),[])
 
     def test_raw_files_outside_configured_export_root_are_preserved(self):
         source = self.root / 'original-workspace' / 'package'

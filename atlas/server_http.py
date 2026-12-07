@@ -12,7 +12,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from datetime import datetime, timezone
-from contextlib import closing
+from contextlib import closing, nullcontext
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -108,8 +108,11 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             self._json(self.state.settings.get())
             return
         if path == "/api/llm/config":
-            with self.state.database.connect() as conn:
-                response = public_config(conn)
+            # This GET may migrate legacy keys. It must not write into the old
+            # live database while a reset is preparing its replacement copy.
+            with getattr(self.state.database, "write_guard", nullcontext)():
+                with self.state.database.connect() as conn:
+                    response = public_config(conn)
             self._json(response)
             return
         if path == "/api/media/status":
@@ -579,8 +582,9 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                        else self.state.diary.invalidate(career_id, fixture_id, payload))
             return
         if path == "/api/llm/config":
-            with self.state.database.connect() as conn:
-                response = update_config(conn, payload)
+            with getattr(self.state.database, "write_guard", nullcontext)():
+                with self.state.database.connect() as conn:
+                    response = update_config(conn, payload)
             self._json(response)
             return
         match = re.fullmatch(r"/api/careers/(\d+)/finance/(setup|journal/post|journal/reverse|commitments/save|commitments/settle|recurring/save|recurring/run|budgets/adjust|forecasts/save|unresolved/resolve|periods/close|revenue/config|revenue/post|revenue/post-due|revenue/ignore|revenue/override)", path)
