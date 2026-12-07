@@ -512,6 +512,70 @@ na mesma instância de `Database`. Outros processos, restauração em escala de
 `get_ai_analysis`/`commission/ollama` e outros escritores de famílias distintas
 não foram certificados por esses testes; seguem como revisão própria em OPS-02.
 
+### OPS-02 — publicação do cache de métricas da Comissão · 07/12/2026
+
+O GET da Comissão preenchia `technical_commission_cache` fora da guarda do
+reset. Em SQLite descartável com schema completo, o handler respondeu e
+commitou uma entrada enquanto a cópia do reset estava pronta; a entrada
+desapareceu quando essa cópia substituiu o banco. A outra carreira e a
+integridade permaneceram corretas: o defeito era perda de publicação aceita.
+
+`get_commission_for_database` agora lê um corte coerente em transação
+`query_only`, calcula a resposta fora da guarda e fecha a conexão antiga antes
+de aguardar a publicação. Na guarda da mesma instância de `Database`, abre
+conexão nova, reconfere identidade do snapshot e a assinatura existente das
+fontes de métricas, então publica somente a análise de métricas. Corte removido
+ou fonte alterada é recusado sem retornar resposta antiga como atual ou recriar
+cache. Mesma assinatura conserva linha e data de geração; mudança válida numa
+consulta posterior atualiza a mesma chave. A resposta HTTP sai após o commit.
+
+O contrato dos fatos/versão 5, campos da resposta e chave do cache permanecem.
+Os leitores de fatos de jogador e do relatório salvo usam o percurso sem
+persistência, inclusive em cache frio/ausente; abrir ou conferir uma leitura não
+cria o cache de métricas como efeito indireto. O GET estatístico continua a
+preenchê-lo pela publicação coordenada.
+
+A revisão também identificou o comportamento real da rota legada
+`commission/ollama`: chama `get_ai_analysis`, determinística e sem geração.
+Agora executa em transação `query_only` e fecha a conexão antes de enviar JSON,
+com a mesma resposta. O helper `get_ollama_analysis` não é chamado por essa
+rota. Helpers legados que recebem conexão, incluindo backfill e o helper de
+geração local, mantêm responsabilidade de transação do chamador; não foram
+convertidos em nova entrada de geração da aplicação.
+
+Evidência na candidata isolada:
+
+- **787 testes Windows**, **787 Linux com oito skips**, **166 frontend**,
+  compilação Python, tipos/bundle e matriz do catálogo aprovados. Dez regressões
+  novas cobrem reset real, espera/publicação retida, outra carreira, escritor
+  concorrente em WAL durante leitura, fonte alterada, corte removido, identidade,
+  cache frio sem escrita, idempotência e handlers atual/legado.
+- **Cinco requisições HTTP reais** em servidor temporário com pacotes sintéticos:
+  GET explícito e mais recente, relatório salvo frio sem preencher métricas,
+  POST legado determinístico e carreira incompatível com 404 sem alteração.
+  Serviços reais de nomes/configuração usam banco e configuração descartáveis;
+  servidor encerrado e integridade/FKs conferidas.
+- **13 respostas integrais reais de leitores** iguais à referência: três
+  Comissões, três análises legadas e sete leituras salvas, cortes 113/119/121 e
+  recortes fixos de IA-02. Origem de 22.270.554.112 B, tamanho/mtime,
+  configuração, **172 entradas de métricas** e **1.695 de relatórios** preservados.
+  A referência teve uma tentativa de INSERT de métricas interceptada; a
+  candidata não tentou persistir nessa leitura. Banco sempre `mode=ro` e
+  `query_only`, sem DDL, credenciais, provedor, job ou geração.
+
+A reconferência tem custo de uma nova leitura das fontes sob guarda. Um probe
+somente leitura dos três cortes mediu **0,279–0,304 s** nessa fase e
+**0,719–0,873 s** no wrapper completo. Guarda instrumentada e DDL/publicação
+interceptados: isso mede custo de leitura/reconferência, não latência de commit
+ou disputa do lock em produção. Publicação/reset reais foram exercitados apenas
+em bancos descartáveis. Não é nova certificação de performance global.
+
+Artefatos privados: `artifacts/ops02-metric-cache-2026-12-07/`, com reprodução,
+referência/candidata, testes, HTTP, comparação e probe. A revisão acima supera
+a pendência da rota legada registrada no incremento anterior; coordenação
+entre processos, demais famílias/escritores, escala de 22 GB e UI nativa seguem
+pendentes. Não libera replay nem os gates reais de IA-02/IA-03 e SEG-02.
+
 ## Liberação e limites externos
 
 Testes reais cloud precisam de provedor configurado, escopo controlado e consentimento aplicável ao envio. Sem chave ou conexão, executar a cobertura simulada e registrar o teste real pendente; manter modo offline funcional.

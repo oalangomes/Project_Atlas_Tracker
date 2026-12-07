@@ -462,3 +462,20 @@ preservados. Sem DDL, credenciais, provedor ou geração. Evidência privada em
 `artifacts/ux02-saved-cards-2026-12-07/`, com reprodução anterior, candidata,
 testes e resultados somente leitura. VM não homologa layout, foco, teclado ou
 navegação nativos após o Esc. IA-02/03 e SEG-02 conservam seus gates reais.
+
+## Cache estatístico e consulta sem escrita — OPS-02 · 07/12/2026
+
+O GET estatístico da Comissão usa leitura/cálculo em transação somente leitura
+e publicação do cache de métricas após reconferir carreira, identidade do corte
+e assinatura das fontes sob a guarda de reset. O cache continua reutilizável e
+idempotente; mesma fonte conserva data de geração. Fonte alterada ou corte
+removido durante a operação exige atualizar a seleção, sem publicar métricas
+antigas como atuais.
+
+Consultar relatório salvo ou preparar fatos de jogador, forma e temporada não
+preenche esse cache indiretamente, mesmo quando ele está frio ou não existe.
+A rota legada `commission/ollama` permanece determinística, agora `query_only`
+e com conexão fechada antes do envio da resposta; essa rota não ativa o helper
+de geração local. Nenhum modelo, contrato de fatos ou acervo foi renovado.
+
+[Reprodução, fases, testes, custo e limites operacionais](plano-evolucao-2026-11-10/governanca-e-validacao.md#ops-02--publicação-do-cache-de-métricas-da-comissão--07122026).
