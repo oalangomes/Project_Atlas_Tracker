@@ -3510,3 +3510,86 @@ seu custo completo de criação/importação. Cache/recuperação seguem os cont
 v4 de PERF-04. Demais frentes independentes e os gates de UX/DAD-02 permanecem.
 Evidências privadas em `artifacts/perf03-assignment-json-2026-12-07/`: perfil,
 planos, funções experimentais, resultados dos três ensaios e comparação integral.
+
+## PERF-03 — arrays pareados no índice de vínculos existente · 07/12/2026
+
+O caminho com `idx_player_states_assignment` já existia e preservava valores
+nativos, mas transferia uma linha SQLite/Python por jogador em cada snapshot.
+Agora lê dois `json_group_array` no mesmo SELECT coberto: IDs de jogadores e
+clubes têm a mesma ordem de entrada e formam o dicionário por `zip`. Não são
+usadas chaves de objeto JSON, que converteriam IDs em texto. Inteiros de 64 bits,
+zero e null mantêm seus valores; a fábrica de linhas da conexão permanece igual.
+Se SQLite recusar BLOBs legados em JSON, o leitor conserva a consulta nativa
+anterior como fallback. O controle sintético com clube BLOB confirma essa
+compatibilidade, sem normalizar ou corrigir os fatos armazenados. Outras falhas
+SQLite, incluindo interrupção, são propagadas sem repetir a leitura.
+
+O caminho sem índice, com índice de definição diferente ou parcial continua
+usando as duas leituras de cobertura pareadas por rowid. Não mudou a política
+de instalação do índice, nem se adicionou índice, cache ou migração. Candidatos
+a movimentos ainda passam pelas mesmas guardas de identidade e empréstimo;
+importação posterior e snapshot vazio não reutilizam o mapa anterior.
+
+### Medição e alcance
+
+A bancada de vínculos de 04/12 foi reutilizada **somente leitura**:
+2.691.279 linhas, 126 snapshots, mesmos IDs/clubes/rowids e índice existente.
+Doze passagens alternadas pelos mapas completos, excluindo o primeiro ciclo,
+deram mediana **1,520 → 1,008 s**, CPU **1,422 → 0,953 s**, com todos os mapas
+iguais. Esse ensaio é do leitor, não o tempo da página.
+
+A conferência completa usa a origem de 22.270.554.112 B em `mode=ro/query_only`,
+roteando somente as consultas escalares e os PRAGMAs do índice de vínculos para
+essa bancada. Calendário, identidades completas e demais consultas continuam
+na origem. Não houve DDL nem instalação do índice na origem ou no banco ativo.
+As duas variantes usam exatamente o mesmo adaptador; essa medição não equivale
+à abertura nativa após inicialização/importação completa.
+
+| Fluxo, corte 120 | Referência: parede / CPU | Arrays: parede / CPU |
+| --- | --- | --- |
+| Eventos globais | 2,318 / 2,063 s | 1,814 / 1,609 s |
+| HTTP agregado | 4,848 / 4,516 s | 4,147 / 3,938 s |
+| HTTP Transferências | 3,130 / 2,766 s | 2,559 / 2,281 s |
+
+Chamadas alternadas sem baterias concorrentes; quatro ciclos nos fluxos
+comparados, primeiro excluído das medianas. **12 chamadas diretas e 36 respostas
+HTTP integrais iguais em 12 cenários**: agregado, todas as temporadas, cortes
+7/120/127, seis projeções, Transferências e Empréstimos. Agregado com
+1.929.832 bytes; eventos derivados 125/813/819 nos três cortes. A rota sem índice
+da origem também foi comparada diretamente antes/depois nos mesmos três cortes,
+sem migração ou mudança de resultado.
+
+Origem, configuração, mapas de mídia, 24 marcadores World e hash das 1.695
+entradas da Comissão preservados. Os fatos da bancada foram reconferidos pelo
+hash do preparo original, além de tamanho/mtime; servidor temporário encerrado.
+Não houve geração, provedor, jogo, navegador, reinício do Atlas ou novo clone.
+
+Dez regressões focadas aprovadas: plano coberto sem varredura dos JSONs grandes,
+fábrica de linhas, IDs/rowids de 64 bits, zero/null, corte, identidade, empréstimo,
+importação posterior, snapshot vazio e fallback legado. As regressões de BLOB
+e interrupção são novas; os casos anteriores de precisão e lacuna também
+exercitam o novo caminho.
+Os testes não certificam o estado de índices da instalação em uso.
+
+Na candidata final passaram **754 testes Windows** e **754 Linux com oito
+skips**, além dos dez testes focados; matriz de indicadores consistente. O
+trajeto normal medido foi reconferido sem alteração após restringir a guarda
+de erro ao BLOB. A guarda final tem regressão para propagação da interrupção,
+sem nova tentativa nativa. Não houve homologação visual nesta etapa.
+
+### Hipótese dos denominadores descartada
+
+Antes desse incremento, 28 chamadas somente leitura compararam a contagem de
+fixtures no Python com uma CTE que faz união e contagens por temporada no SQL.
+Resultados iguais, mas **0,4089 → 0,4101 s**, CPU **0,3750 → 0,3828 s**; o plano
+mantém as leituras do calendário e acrescenta materialização/agrupamentos.
+A alternativa não foi incorporada. Reutilizar os denominadores atuais e não
+repetir a proposta sem novo plano/custo comprovado.
+
+**PERF-03 permanece aberto**: o agregado ainda supera 4 s mesmo no ensaio com
+leitura escalar roteada. A adoção operacional do índice, seu custo completo de
+criação/importação, latência nativa e as demais jornadas mantêm os gates
+anteriores. Este ganho não deve ser atribuído ao caminho legado sem índice.
+Evidências privadas em `artifacts/perf03-indexed-arrays-2026-12-07/`:
+candidata, comparação integral e preservação; protótipos e alternativa descartada
+em `artifacts/perf03-denominator-counts-2026-12-07/`.

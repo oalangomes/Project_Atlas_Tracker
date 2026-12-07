@@ -5,6 +5,7 @@ from collections import defaultdict
 from contextlib import closing
 from datetime import date
 import re
+import sqlite3
 import unicodedata
 from typing import Any, Iterable
 
@@ -221,10 +222,23 @@ class AnalysisQueryMixin:
             cursor.row_factory = None
             try:
                 if covering_assignments:
-                    # One covering scan, keeping native IDs, nulls and club values.
-                    return dict(cursor.execute(
-                        'SELECT ea_player_id,team_ea_id FROM player_states WHERE snapshot_id=?', (snapshot_id,),
-                    ))
+                    # Both arrays share one covering scan and therefore the same
+                    # row order. Preserve integer IDs/nulls without crossing Python
+                    # once per player; never encode IDs as JSON object keys.
+                    try:
+                        player_ids, team_ids = cursor.execute(
+                            'SELECT json_group_array(ea_player_id),json_group_array(team_ea_id) '
+                            'FROM player_states WHERE snapshot_id=?', (snapshot_id,),
+                        ).fetchone()
+                    except sqlite3.OperationalError as exc:
+                        if 'JSON cannot hold BLOB values' not in str(exc):
+                            raise
+                        # Retain the previous native read if legacy SQLite values
+                        # (for example BLOBs) cannot be represented by JSON.
+                        return dict(cursor.execute(
+                            'SELECT ea_player_id,team_ea_id FROM player_states WHERE snapshot_id=?', (snapshot_id,),
+                        ))
+                    return dict(zip(json.loads(player_ids), json.loads(team_ids)))
                 # Legacy stores remain read-only compatible without this index.
                 # Pair the two existing covering scans by local rowid, never cursor order.
                 # Aggregate integer IDs to avoid millions of row crossings on this path.

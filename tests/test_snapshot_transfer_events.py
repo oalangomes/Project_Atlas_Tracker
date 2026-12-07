@@ -44,7 +44,7 @@ class SnapshotTransferEventsTests(unittest.TestCase):
                 self.assertEqual([(event['fromSnapshotId'],event['toSnapshotId'],event['player_ea_id'],
                                    event['from_team_ea_id'],event['to_team_ea_id']) for event in actual],
                                  [(40,3,1,10,20),(40,3,2,0,30),(40,3,3,30,0),(3,20,1,20,30)])
-                native_reads = [sql for sql in statements if 'SELECT ea_player_id,team_ea_id FROM player_states' in sql]
+                native_reads = [sql for sql in statements if 'SELECT json_group_array(ea_player_id),json_group_array(team_ea_id)' in sql]
                 self.assertEqual(len(native_reads),3)
                 self.assertTrue(all('COVERING INDEX idx_player_states_assignment' in str([
                     tuple(row) for row in conn.execute('EXPLAIN QUERY PLAN '+sql)]) for sql in native_reads))
@@ -121,8 +121,8 @@ class SnapshotTransferEventsTests(unittest.TestCase):
                 self.assertFalse(any('SELECT ea_player_id,team_ea_id FROM player_states' in sql for sql in statements))
                 conn.set_trace_callback(None);conn.execute('DROP INDEX idx_player_states_assignment')
 
-    def database(self):
-        conn = sqlite3.connect(":memory:")
+    def database(self, factory=sqlite3.Connection):
+        conn = sqlite3.connect(":memory:", factory=factory)
         conn.row_factory = sqlite3.Row
         conn.executescript("""
             CREATE TABLE snapshots(id INTEGER PRIMARY KEY, career_id INTEGER, season_index INTEGER,
@@ -285,3 +285,47 @@ class SnapshotTransferEventsTests(unittest.TestCase):
             self.assertEqual(query._snapshot_transfer_events(conn,1,1,as_of_sequence=3), [])
             events = query._snapshot_transfer_events(conn,1,1,as_of_sequence=4)
             self.assertEqual([(event['fromSnapshotId'],event['toSnapshotId']) for event in events], [(3,4)])
+            conn.execute('CREATE INDEX idx_player_states_assignment ON player_states(snapshot_id,ea_player_id,team_ea_id)')
+            self.assertEqual(query._snapshot_transfer_events(conn,1,1,as_of_sequence=3), [])
+            self.assertEqual(query._snapshot_transfer_events(conn,1,1,as_of_sequence=4), events)
+
+    def test_indexed_reader_retains_native_fallback_for_legacy_blob_club_values(self):
+        with closing(self.database()) as conn:
+            conn.executemany('INSERT INTO snapshots VALUES(?,?,?,?,?)', [
+                (1,1,1,1,'2025-07-01'), (2,1,1,2,'2025-07-02')])
+            conn.executemany("INSERT INTO player_states VALUES(?,7,'Player',?,NULL,60,'CM','{}')",
+                             [(1,b'legacy-club'), (2,20)])
+            conn.execute('CREATE INDEX idx_player_states_assignment ON player_states(snapshot_id,ea_player_id,team_ea_id)')
+            query = AnalysisQueryMixin()
+            before = list(conn.iterdump())
+            actual = query._snapshot_transfer_events(conn,1,1)
+            expected = query._snapshot_transfer_events(conn,1,1,player_id=7)
+            self.assertEqual(actual,expected)
+            self.assertEqual(len(actual),1)
+            self.assertEqual(actual[0]['from_team_ea_id'],b'legacy-club')
+            self.assertEqual(list(conn.iterdump()),before)
+
+    def test_indexed_reader_propagates_interrupt_without_retrying_native_read(self):
+        calls = []
+
+        class InterruptedCursor(sqlite3.Cursor):
+            def execute(self, sql, *args, **kwargs):
+                calls.append(sql)
+                if 'json_group_array(ea_player_id)' in sql:
+                    raise sqlite3.OperationalError('interrupted')
+                return super().execute(sql, *args, **kwargs)
+
+        class InterruptedConnection(sqlite3.Connection):
+            def cursor(self, *args, **kwargs):
+                kwargs.setdefault('factory', InterruptedCursor)
+                return super().cursor(*args, **kwargs)
+
+        with closing(self.database(factory=InterruptedConnection)) as conn:
+            conn.executemany('INSERT INTO snapshots VALUES(?,?,?,?,?)', [
+                (1,1,1,1,'2025-07-01'), (2,1,1,2,'2025-07-02')])
+            conn.executemany("INSERT INTO player_states VALUES(?,7,'Player',?,NULL,60,'CM','{}')",
+                             [(1,10), (2,20)])
+            conn.execute('CREATE INDEX idx_player_states_assignment ON player_states(snapshot_id,ea_player_id,team_ea_id)')
+            with self.assertRaisesRegex(sqlite3.OperationalError, 'interrupted'):
+                AnalysisQueryMixin()._snapshot_transfer_events(conn,1,1)
+            self.assertEqual(len(calls),1)
