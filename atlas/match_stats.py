@@ -484,9 +484,13 @@ def _match_events(players: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def _linked_export_scope(career_id: int | None, season_index: int | None,
-                         as_of_import_sequence: int | None) -> tuple[list[str], list[Any]]:
-    clauses = ["mse.linkage_status='linked'", "mse.export_status IN (?,?)"]
-    params: list[Any] = [*sorted(COMPLETE_EXPORT_STATUSES)]
+                         as_of_import_sequence: int | None,
+                         include_partial_recovery: bool = False) -> tuple[list[str], list[Any]]:
+    statuses = [*sorted(COMPLETE_EXPORT_STATUSES)]
+    if include_partial_recovery:
+        statuses.append("partial_save_recovery")
+    clauses = ["mse.linkage_status='linked'", f"mse.export_status IN ({','.join('?' for _ in statuses)})"]
+    params: list[Any] = statuses
     if as_of_import_sequence is None:
         clauses.append("mse.superseded_by_export_id IS NULL")
     else:
@@ -510,8 +514,10 @@ def _linked_export_scope(career_id: int | None, season_index: int | None,
 
 def linked_match_export(conn: sqlite3.Connection, fixture_id: int, *, career_id: int | None = None,
                         as_of_import_sequence: int | None = None,
-                        season_index: int | None = None) -> sqlite3.Row | None:
-    clauses, params = _linked_export_scope(career_id, season_index, as_of_import_sequence)
+                        season_index: int | None = None,
+                        include_partial_recovery: bool = False) -> sqlite3.Row | None:
+    clauses, params = _linked_export_scope(career_id, season_index, as_of_import_sequence,
+                                           include_partial_recovery=include_partial_recovery)
     clauses.append("mse.fixture_id=?")
     params.append(fixture_id)
     return conn.execute(
@@ -533,14 +539,32 @@ def linked_match_exports(conn: sqlite3.Connection, career_id: int, season_index:
     return {int(row["fixture_id"]): row for row in rows}
 
 
-def detailed_match_teams(conn: sqlite3.Connection, export_id: int) -> list[dict[str, Any]]:
+def detailed_match_teams(conn: sqlite3.Connection, export_id: int, *, partial_recovery: bool = False) -> list[dict[str, Any]]:
     rows = conn.execute(
         "SELECT * FROM match_team_detailed_stats WHERE export_id=? ORDER BY team_index", (export_id,)
     ).fetchall()
     if len(rows) != 2:
         return []
-    teams = [{"teamIndex": int(row["team_index"]), "teamEaId": row["team_ea_id"],
-              "stats": _team_single_match_metrics(_json_object(row["stats_json"]))} for row in rows]
+    teams = []
+    for row in rows:
+        raw = _json_object(row["stats_json"])
+        if partial_recovery and raw.get("source") == "fc26_save_mxif":
+            stats = dict(raw.get("stats") or {})
+            for field, value in (raw.get("derived") or {}).items():
+                stats.setdefault(field, value)
+            stats.update({
+                "source": raw.get("source"),
+                "mxif_source_sha256": raw.get("source_sha256"),
+                "mxif_field_confidence": raw.get("field_confidence") or {},
+                "mxif_raw_slots": raw.get("raw_slots") or {},
+            })
+            for target, source in (("passes", "passes_total"), ("shots", "shots_total"), ("tackles", "tackles_total")):
+                if stats.get(target) is None and stats.get(source) is not None:
+                    stats[target] = stats[source]
+        else:
+            stats = raw
+        teams.append({"teamIndex": int(row["team_index"]), "teamEaId": row["team_ea_id"],
+                      "stats": _team_single_match_metrics(stats)})
     _add_team_expected_goals_from_opponent_penalty(teams[0]["stats"], teams[1]["stats"])
     _add_team_expected_goals_from_opponent_penalty(teams[1]["stats"], teams[0]["stats"])
     return teams
@@ -548,16 +572,20 @@ def detailed_match_teams(conn: sqlite3.Connection, export_id: int) -> list[dict[
 
 def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int | None = None,
                    as_of_import_sequence: int | None = None,
-                   season_index: int | None = None) -> dict[str, Any] | None:
+                   season_index: int | None = None,
+                   include_partial_recovery: bool = False) -> dict[str, Any] | None:
     export = linked_match_export(conn, fixture_id, career_id=career_id,
-                                 as_of_import_sequence=as_of_import_sequence, season_index=season_index)
+                                 as_of_import_sequence=as_of_import_sequence, season_index=season_index,
+                                 include_partial_recovery=include_partial_recovery)
     if not export:
         return None
-    teams = detailed_match_teams(conn, export["id"])
+    partial_recovery = export["export_status"] == "partial_save_recovery"
+    teams = detailed_match_teams(conn, export["id"], partial_recovery=partial_recovery)
     if not teams:
         return None
     player_rows = conn.execute(
-        """SELECT d.player_ea_id,d.team_index,d.stats_json,p.display_name,p.primary_position,p.team_ea_id
+        """SELECT d.player_ea_id,d.team_index,d.minutes_played,d.game_rating,d.man_of_the_match,
+                  d.stats_json,p.display_name,p.primary_position,p.team_ea_id
            FROM match_player_detailed_stats d
            LEFT JOIN player_states p ON p.snapshot_id=? AND p.ea_player_id=d.player_ea_id
            WHERE d.export_id=? ORDER BY d.team_index,d.game_rating DESC,d.minutes_played DESC""",
@@ -566,6 +594,22 @@ def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int 
     players: list[dict[str, Any]] = []
     for row in player_rows:
         stats = _json_object(row["stats_json"])
+        if export["export_status"] == "partial_save_recovery":
+            stats.setdefault("minutes_played", row["minutes_played"])
+            stats.setdefault("game_rating", row["game_rating"])
+            stats.setdefault("man_of_the_match", bool(row["man_of_the_match"]))
+            if stats.get("source") == "fc26_save_mxif+mflp":
+                # MXIF uses source-native names; expose only direct or safely
+                # count-derived aliases needed by the single-fixture view.
+                aliases = {
+                    "passes": "passes_total", "shots": "shots_total",
+                    "goals_derived": "goals", "possession_won": "possessions_won",
+                    "interceptions": "passes_intercepted", "tackles": "tackles_total",
+                    "aerial_duels_attempted": "aerial_duels_total",
+                }
+                for target, source in aliases.items():
+                    if stats.get(target) is None and stats.get(source) is not None:
+                        stats[target] = stats[source]
         _recalculate_rates(stats)
         _add_context_metrics(stats, matches=1)
         players.append({
@@ -586,6 +630,7 @@ def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int 
         "importedAt": export["imported_at"] if "imported_at" in export.keys() else None,
         "captureId": export["pipeline_capture_id"] if "pipeline_capture_id" in export.keys() else None,
         "status": export["export_status"],
+        "partialRecovery": export["export_status"] == "partial_save_recovery",
         "linkageStatus": export["linkage_status"],
         "linkageConfidence": export["linkage_confidence"],
         "snapshotId": export["snapshot_id"],
@@ -597,7 +642,9 @@ def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int 
         "eventTimingAvailable": False,
         "eventTimingNote": "FC26 does not provide confirmed event minutes in this validated export surface. The event view is intentionally non-chronological and shows only exported types and counts.",
         "xgMode": "team_total_when_penalty_context_available",
-        "xgNote": "FC26 provides NPK-xG directly. Total team xG is additionally derived as NPK-xG + 0.7 × opponent penalties conceded only when penalty context exists; player xG remains NPK-xG without a reliably attributable missed penalty.",
+        "xgNote": ("MXIF xG is retained as exported; this recovery does not separate penalty xG."
+                   if partial_recovery else
+                   "FC26 provides NPK-xG directly. Total team xG is additionally derived as NPK-xG + 0.7 × opponent penalties conceded only when penalty context exists; player xG remains NPK-xG without a reliably attributable missed penalty."),
     }
 
 

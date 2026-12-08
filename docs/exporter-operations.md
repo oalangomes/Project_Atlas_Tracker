@@ -309,3 +309,39 @@ dependem dos saves históricos preservados; o save atual não os recria.
 ciclo pós-jogo real até o snapshot completo/importação/rearmamento, incluindo
 erros e transições. A captura e o enriquecimento de Cardiff foram conferidos por
 API; não se afirma visita visual nem execução real da nova fila no FC26.
+
+### Ciclo real Derby–Plymouth — 08/12/2026
+
+AutoCapture **1.1.11** foi observado carregado às 09:24:13. A partida
+**Derby County 0–3 Plymouth**, de 22/08/2026 na carreira, publicou o recibo
+`pmc_20261208_092410_aa492fa9` às 09:45:42, enfileirou o snapshot pós-jogo e
+rearmou a captura seguinte às 09:45:44. MatchStats foi publicado completo,
+com dois times, **29 participantes** e arquivo de erros sem registros.
+
+O Atlas estava encerrado. Foi iniciado no workspace ARGILA existente, sem
+navegador; o watcher importou o snapshot de início da sessão (ID **132**),
+o MatchStats e os complementos do novo save. A API da fixture **468171**
+confirmou posse **53–47**, e, para o Plymouth, enfiadas rasteiras **23/28**,
+pelo alto **5/6**, **cinco** quebras de linha e **dez** passes abertos.
+Os 29 participantes receberam passes adicionais; 16 jogadores do Plymouth
+receberam participação do save. Onze verificações dirigidas de identidade,
+placar, cobertura, hash MXIF e contadores dos dois times passaram na API.
+Uma cópia íntegra do save foi preservada antes da importação.
+
+**O arquivo do snapshot completo pós-jogo não foi publicado neste acompanhamento.**
+O monitor continuou sem novo `snapshot_created` ou erro de exportação. O snapshot 132
+é anterior ao jogo, com seis partidas concluídas, e não comprova atualização
+dos acumulados da carreira após a sétima partida. O resultado e os detalhes
+foram conferidos via Hub/MatchStats/save, separadamente. A causa da fila
+pendente ainda não foi identificada. A ingestão do Atlas é baseada nos arquivos
+de save, recibos e exports; não exige navegação manual no jogo. O pedido de
+transições de tela durante o acompanhamento foi inadequado, e a resposta em
+chat não comprova eventos nativos. A versão 1.1.11 do produtor Lua contém uma
+espera por evento de tela carregada; essa condição interna não deve ser
+transferida ao usuário como procedimento de ingestão. EXT-01 permanece aberto para diagnosticar
+essa etapa e completar a homologação; este ciclo não certifica todas as partidas
+nem a atualização visual. Não houve visita à interface nesta conferência.
+
+Evidências privadas: `artifacts/postmatch-monitor-2026-12-08/`, incluindo
+`save-proof-before-import.json`, `derby-api.json`, `import-verification.json`,
+logs de inicialização e cópia do save.

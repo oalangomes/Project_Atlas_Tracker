@@ -29,6 +29,40 @@ compilador temporário de outra versão obtido com `npx`.
 
 ## Build e execução local
 
+### Windows nativo e dependências locais
+
+O launcher Windows prioriza `.venv\Scripts\python.exe` quando esse interpretador
+existe e atende ao requisito Python 3.11+. Sem uma venv válida, conserva a busca
+pelos interpretadores globais. Para preparar os recursos opcionais de mídia no
+checkout, sem instalar pacotes no Python global:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: -r requirements-media.txt
+.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests -v
+.\install_optional_dependencies.bat
+```
+
+O modo `dependencies` instala na venv selecionada; fora de venv mantém o destino
+legado `--user`. A abertura normal continua sem instalar pacotes automaticamente.
+Não é necessário ativar a venv nem mudar a política de execução do PowerShell.
+A `.venv` é ignorada pelo Git. Node e npm continuam sendo ferramentas separadas.
+
+A [validação nativa de 03/12/2026](windows-native-validation-2026-12-03.md)
+registra ambiente, ferramentas reaproveitadas, resultados, limitações e reversão.
+
+Para usar o Node 22 e o GitHub CLI portáteis deste checkout em um terminal
+PowerShell nativo, executar `. .\scripts\use_windows_tools.ps1`. A ativação vale
+apenas para esse processo. A função `gh` usa a credencial GitHub já existente no
+Git Credential Manager do Windows, sem novo login ou token em arquivo. O
+[complemento de validação](windows-native-validation-2026-12-03.md#7-complemento--node-22-github-cli-e-ai-memory)
+documenta versões, instalação, comandos, escopo e reversão. Em um sandbox com
+outro usuário, o acesso ao cofre do Windows exige execução no contexto autorizado
+do usuário proprietário; os comandos de versão e frontend não exigem credenciais.
+
+### Comandos da CI
+
 Na raiz do checkout:
 
 ```powershell

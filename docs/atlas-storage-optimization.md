@@ -368,6 +368,14 @@ MatchStats completo; v13 o exclui desse indicador. O registro parcial e seus
 valores permanecem preservados em suas fontes; não houve exclusão nem
 promoção de recuperação parcial a export completo.
 
+Desde 2026-12-07, a consulta da ficha de uma partida pode solicitar esse tipo
+de exportação como evidência local da fixture. A resposta mantém
+`partial_save_recovery` e a tela mostra um aviso; ela não passa a ser elegível
+para séries, médias da temporada, comparação de jogadores ou relatórios que
+exigem exports completos. Linhas de atletas sem contadores de participação
+continuam omitidas, e os campos MXIF nativos ficam disponíveis junto dos
+aliases de exibição que podem ser derivados sem ambiguidade.
+
 A conferência abriu a cópia com `mode=ro`, `query_only` e uma transação de
 leitura, comparou o produtor extraído do HEAD anterior com o novo e verificou
 cada ID do lote contra o seletor individual nos quatro cortes. Os estados

@@ -221,7 +221,8 @@ class MatchQueryMixin:
             reconstructed = reconstruct_match_stats(conn, snapshot_id).get(str(row["fixture_key"] or ""), {})
             detailed = detailed_match(conn, fixture_id, career_id=int(snap["career_id"]),
                                       as_of_import_sequence=int(snap["import_sequence"]),
-                                      season_index=int(snap["season_index"])) if row["is_completed"] else None
+                                      season_index=int(snap["season_index"]),
+                                      include_partial_recovery=True) if row["is_completed"] else None
             prior_context = None
             if detailed and row["managed_team_involved"] and snap["managed_team_ea_id"] is not None:
                 from .commission import _prior_match_context
@@ -230,7 +231,8 @@ class MatchQueryMixin:
             save_stat_sources = fixture_save_stat_sources(conn, snap, fixture_id, detailed)
             fallback = save_stat_sources.get("saveShootingDefendingFallback")
             fallback_players = fallback.pop("players") if fallback else {}
-            lineup_phases = match_lineup_phases(conn, detailed, fixture_id) if detailed else None
+            lineup_phases = (match_lineup_phases(conn, detailed, fixture_id)
+                             if detailed and not detailed.get("partialRecovery") else None)
             candidate_row = conn.execute(
                 """SELECT e.* FROM match_stat_exports e JOIN snapshots source ON source.id=e.snapshot_id
                    WHERE e.fixture_id=? AND e.career_id=? AND source.career_id=?
