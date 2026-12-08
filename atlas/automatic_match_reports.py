@@ -13,7 +13,7 @@ from .db import Database
 from .metric_evidence import COMPLETE_EXPORT_STATUSES
 
 LOGGER = logging.getLogger(__name__)
-WAIT_FOR_MATCHSTATS_SECONDS = 30
+WAIT_FOR_MATCHSTATS_SECONDS = 60
 RETRY_DELAYS = (15, 60)
 ACTIVATION_KEY = "automatic_match_reports_activated_at"
 

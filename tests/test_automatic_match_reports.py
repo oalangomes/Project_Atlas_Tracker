@@ -88,13 +88,15 @@ class AutomaticMatchReportTests(unittest.TestCase):
         return export_id
 
     def test_wait_and_update_once_when_complete_matchstats_is_late(self):
-        cut, package = self.import_match()
+        confirmed_at = time.time()
+        with patch("atlas.automatic_match_reports.time.time", return_value=confirmed_at):
+            cut, package = self.import_match()
         self.assertEqual(self.fixture.importer.import_validated(package, root=None, move_after=False).status, "duplicate")
         self.assertEqual(self.state(cut)["state"], "waiting_matchstats")
-        self.assertGreater(self.queue()[0]["ready_at"] - time.time(), 20)
-        self.assertFalse(self.worker.run_once())
-        self.due()
-        self.assertTrue(self.worker.run_once())
+        with patch("atlas.automatic_match_reports.time.time", return_value=confirmed_at + 59):
+            self.assertFalse(self.worker.run_once())
+        with patch("atlas.automatic_match_reports.time.time", return_value=confirmed_at + 60):
+            self.assertTrue(self.worker.run_once())
         limited = self.state(cut)
         self.assertEqual((limited["state"], limited["complete"]), ("ready", False))
         self.assertIn("matchstats_missing", {fact["id"] for fact in limited["result"]["fact_catalog"]})
