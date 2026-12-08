@@ -443,11 +443,13 @@ class EntityQueryMixin:
                 reconstructed_matches = [row for row in reconstructed_matches
                                          if (row.get("date") or "") >= identity.start_date]
             detailed_matches = detailed_player_matches(conn, int(snap["career_id"]), player_id,
-                                                       as_of_import_sequence=int(snap["import_sequence"]), identity=identity)
+                                                       as_of_import_sequence=int(snap["import_sequence"]), identity=identity,
+                                                       profile_snapshot_id=snapshot_id)
             goalkeeper_season = None
             # The current registration does not determine the role in past fixtures.
             # Reuse fixture evidence, including emergency keepers and guarded attribution.
-            contexts = contexts_for_exports(conn, [int(match["exportId"]) for match in detailed_matches],
+            contexts = contexts_for_exports(conn, [int(match["exportId"]) for match in detailed_matches
+                                                    if not match["partialRecovery"]],
                                             as_of_import_sequence=int(snap["import_sequence"]))
             season_sides = []
             for match in detailed_matches:
@@ -462,10 +464,10 @@ class EntityQueryMixin:
                 goalkeeper_season = summarize_keeper_matches(season_sides)
             detailed_season_stats = detailed_player_season_summary(
                 conn, int(snap["career_id"]), player_id, season_indices=[int(snap["season_index"])],
-                as_of_import_sequence=int(snap["import_sequence"]), identity=identity)
+                as_of_import_sequence=int(snap["import_sequence"]), identity=identity, matches=detailed_matches)
             detailed_season_history = detailed_player_season_history(
                 conn, int(snap["career_id"]), player_id,
-                as_of_import_sequence=int(snap["import_sequence"]), identity=identity)
+                as_of_import_sequence=int(snap["import_sequence"]), identity=identity, matches=detailed_matches)
             history = conn.execute(
                 """SELECT s.id snapshot_id,s.career_id,s.career_date,s.season_index,s.import_sequence,
                           s.managed_team_ea_id,s.external_snapshot_id,
@@ -552,6 +554,12 @@ class EntityQueryMixin:
         ]
         totals = {
             "appearances": sum(as_int(row["appearances"]) or 0 for row in combined_stats),
+            "post_snapshot_appearances": sum(
+                1 for match in detailed_matches
+                if match["postSnapshot"] and match["seasonIndex"] == snap["season_index"]
+                and (current_team_id is None or current_team_id ==
+                     match["homeTeamEaId" if match["teamIndex"] == 0 else "awayTeamEaId"])
+            ),
             "goals": sum(as_int(row["goals"]) or 0 for row in combined_stats),
             "assists": sum(as_int(row["assists"]) or 0 for row in combined_stats),
             "clean_sheets": sum(as_int(row["clean_sheets"]) or 0 for row in combined_stats),

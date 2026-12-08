@@ -586,8 +586,7 @@ def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int 
     if not teams:
         return None
     player_rows = conn.execute(
-        """SELECT d.player_ea_id,d.team_index,d.minutes_played,d.game_rating,d.man_of_the_match,
-                  d.stats_json,p.display_name,p.primary_position,p.team_ea_id
+        """SELECT d.*,p.display_name,p.primary_position,p.team_ea_id
            FROM match_player_detailed_stats d
            LEFT JOIN player_states p ON p.snapshot_id=? AND p.ea_player_id=d.player_ea_id
            WHERE d.export_id=? ORDER BY d.team_index,d.game_rating DESC,d.minutes_played DESC""",
@@ -599,7 +598,8 @@ def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int 
         if export["export_status"] == "partial_save_recovery":
             stats.setdefault("minutes_played", row["minutes_played"])
             stats.setdefault("game_rating", row["game_rating"])
-            stats.setdefault("man_of_the_match", bool(row["man_of_the_match"]))
+            if "man_of_the_match" in row.keys():
+                stats.setdefault("man_of_the_match", bool(row["man_of_the_match"]))
             if stats.get("source") == "fc26_save_mxif+mflp":
                 # MXIF uses source-native names; expose only direct or safely
                 # count-derived aliases needed by the single-fixture view.
@@ -653,7 +653,7 @@ def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int 
 def detailed_player_matches(
     conn: sqlite3.Connection, career_id: int, player_id: int, *, season_indices: list[int] | None = None,
     as_of_import_sequence: int | None = None,
-    identity: Any = None,
+    identity: Any = None, profile_snapshot_id: int | None = None,
 ) -> list[dict[str, Any]]:
     params: list[Any] = [career_id, player_id]
     season_filter = ""
@@ -670,31 +670,69 @@ def detailed_player_matches(
         "WHERE successor.id=mse.superseded_by_export_id AND successor_snapshot.import_sequence>?))")
     if as_of_import_sequence is not None:
         params.append(int(as_of_import_sequence))
+    fixture_source = "fixture_observations"
+    result_source = "NULL"
+    participant_fields = "NULL AS minutes_played, NULL AS game_rating"
+    home_score, away_score = "fo.home_score", "fo.away_score"
+    home_penalties, away_penalties = "fo.home_penalties", "fo.away_penalties"
+    confirmed_result_join = ""
+    join_params = []
+    allowed_statuses = sorted(COMPLETE_EXPORT_STATUSES)
+    profile_filter = ""
+    if profile_snapshot_id is not None:
+        # The fixture view applies Hub results only at the career's latest snapshot.
+        fixture_source = "current_fixture_observations"
+        result_source = "fo.result_source"
+        participant_fields = "mpds.minutes_played,mpds.game_rating"
+        # A full snapshot can already confirm the score before the watcher
+        # moves the Hub export to it. The selected raw observation is proof.
+        confirmed_result_join = """LEFT JOIN hub_match_results hub ON hub.fixture_id=mse.fixture_id
+                                     AND hub.snapshot_id=mse.snapshot_id AND mse.linkage_method='hub_fixture_verified'
+                                   LEFT JOIN fixture_observations confirmed ON confirmed.snapshot_id=?
+                                     AND confirmed.fixture_id=hub.fixture_id AND confirmed.is_completed=1
+                                     AND confirmed.home_score=hub.home_score AND confirmed.away_score=hub.away_score"""
+        join_params.append(profile_snapshot_id)
+        home_score = "COALESCE(confirmed.home_score,fo.home_score)"
+        away_score = "COALESCE(confirmed.away_score,fo.away_score)"
+        home_penalties = "COALESCE(confirmed.home_penalties,fo.home_penalties)"
+        away_penalties = "COALESCE(confirmed.away_penalties,fo.away_penalties)"
+        allowed_statuses.append("partial_save_recovery")
+        profile_filter = """AND (mse.linkage_method IS NOT 'hub_fixture_verified'
+                                  OR (mse.snapshot_id=? AND fo.result_source='fc26_hub')
+                                  OR confirmed.fixture_id IS NOT NULL)
+                            AND (mse.export_status!='partial_save_recovery' OR fo.is_completed=1)"""
+    params.extend(allowed_statuses)
+    if profile_snapshot_id is not None:
+        params.append(profile_snapshot_id)
     rows = conn.execute(
         f"""SELECT mse.id export_id,mse.fixture_id,mse.snapshot_id,mse.linkage_confidence,
+                   mse.export_status,{result_source} result_source,{participant_fields},
                    mpds.team_index,mpds.stats_json,s.season_index,s.career_date,
                    f.fixture_key,fo.date,fo.competition_name,fo.home_team_name,fo.away_team_name,
-                   fo.home_score,fo.away_score,fo.home_penalties,fo.away_penalties,
+                   {home_score} home_score,{away_score} away_score,
+                   {home_penalties} home_penalties,{away_penalties} away_penalties,
                    f.home_team_ea_id,f.away_team_ea_id
             FROM match_player_detailed_stats mpds
             JOIN match_stat_exports mse ON mse.id=mpds.export_id
             JOIN snapshots s ON s.id=mse.snapshot_id
             JOIN fixtures f ON f.id=mse.fixture_id
-            LEFT JOIN fixture_observations fo ON fo.snapshot_id=mse.snapshot_id AND fo.fixture_id=mse.fixture_id
+            LEFT JOIN {fixture_source} fo ON fo.snapshot_id=mse.snapshot_id AND fo.fixture_id=mse.fixture_id
+            {confirmed_result_join}
             WHERE mse.career_id=? AND mpds.player_ea_id=? {season_filter}
               AND {supersession_filter}
-              AND mse.linkage_status='linked' AND mse.export_status IN ('complete_participant_export',
-                  'participant_export_complete_with_unresolved_nonparticipant')
+              AND mse.linkage_status='linked' AND mse.export_status IN ({','.join('?' for _ in allowed_statuses)})
+              {profile_filter}
             ORDER BY COALESCE(fo.date,s.career_date) DESC,mse.id DESC""",
-        tuple(params),
+        tuple(join_params + params),
     ).fetchall()
     result: list[dict[str, Any]] = []
+    profile_matches: dict[int, dict[str, Any]] = {}
     for row in rows:
         if identity is not None and (not identity.includes(row["snapshot_id"])
                                     or (identity.reused and (row["date"] or "") < identity.start_date)):
             continue
         stats = _json_object(row["stats_json"])
-        result.append({
+        match = {
             "exportId": int(row["export_id"]), "fixtureId": int(row["fixture_id"]), "fixtureKey": row["fixture_key"],
             "snapshotId": int(row["snapshot_id"]), "seasonIndex": int(row["season_index"]),
             "date": row["date"] or row["career_date"], "competitionName": row["competition_name"],
@@ -703,7 +741,22 @@ def detailed_player_matches(
             "homePenalties": row["home_penalties"], "awayPenalties": row["away_penalties"],
             "homeTeamEaId": row["home_team_ea_id"], "awayTeamEaId": row["away_team_ea_id"],
             "teamIndex": int(row["team_index"]), "linkageConfidence": row["linkage_confidence"], "stats": stats,
-        })
+        }
+        if profile_snapshot_id is None:
+            result.append(match)
+            continue
+        partial = row["export_status"] == "partial_save_recovery"
+        if partial:
+            stats.setdefault("minutes_played", row["minutes_played"])
+            stats.setdefault("game_rating", row["game_rating"])
+        match.update(partialRecovery=partial, resultSource=row["result_source"],
+                     postSnapshot=(not partial and row["result_source"] == "fc26_hub"
+                                   and row["minutes_played"] is not None and row["minutes_played"] > 0))
+        previous = profile_matches.get(match["fixtureId"])
+        if previous is None or (previous["partialRecovery"] and not partial):
+            profile_matches[match["fixtureId"]] = match
+    if profile_snapshot_id is not None:
+        return sorted(profile_matches.values(), key=lambda match: (match["date"] or "", match["exportId"]), reverse=True)
     return result
 
 
@@ -756,14 +809,29 @@ def _player_team_share(player: dict[str, Any], team: dict[str, Any]) -> dict[str
     return result
 
 
+def _player_match_coverage(matches: list[dict[str, Any]], official: int | None) -> dict[str, Any]:
+    covered = len({int(item["fixtureId"]) for item in matches})
+    live = len({int(item["fixtureId"]) for item in matches if item.get("postSnapshot")})
+    known = official + live if official is not None else None
+    return {
+        "matchesCovered": covered, "officialAppearances": official,
+        "postSnapshotAppearances": live, "knownAppearances": known,
+        "coveragePct": round(covered / known * 100.0, 1) if known and covered <= known else None,
+    }
+
+
 def detailed_player_season_history(conn: sqlite3.Connection, career_id: int, player_id: int,
-                                   *, as_of_import_sequence: int | None = None, identity: Any = None) -> list[dict[str, Any]]:
-    matches = detailed_player_matches(conn, career_id, player_id, as_of_import_sequence=as_of_import_sequence,
-                                      identity=identity)
+                                   *, as_of_import_sequence: int | None = None, identity: Any = None,
+                                   matches: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    if matches is None:
+        matches = detailed_player_matches(conn, career_id, player_id, as_of_import_sequence=as_of_import_sequence,
+                                          identity=identity)
     grouped: dict[int, list[dict[str, Any]]] = defaultdict(list)
     grouped_matches: dict[int, list[dict[str, Any]]] = defaultdict(list)
     competitions: dict[int, dict[str, list[dict[str, Any]]]] = defaultdict(lambda: defaultdict(list))
     for item in matches:
+        if item.get("partialRecovery"):
+            continue
         season_index = int(item.get("seasonIndex") or 0)
         stats = item.get("stats") or {}
         grouped[season_index].append(stats)
@@ -775,12 +843,9 @@ def detailed_player_season_history(conn: sqlite3.Connection, career_id: int, pla
         official = _official_player_appearances(conn, career_id, player_id, [season_index],
                                                as_of_import_sequence=as_of_import_sequence, identity=identity)
         team = _player_team_context(conn, grouped_matches[season_index])
-        covered = len({int(item["fixtureId"]) for item in grouped_matches[season_index]})
         result.append({
             "seasonIndex": season_index,
-            "matchesCovered": covered,
-            "officialAppearances": official,
-            "coveragePct": round(covered / official * 100.0, 1) if official and official > 0 else None,
+            **_player_match_coverage(grouped_matches[season_index], official),
             "aggregate": aggregate,
             "teamShare": _player_team_share(aggregate, team),
             "competitions": [
@@ -794,10 +859,13 @@ def detailed_player_season_history(conn: sqlite3.Connection, career_id: int, pla
 def detailed_player_season_summary(
     conn: sqlite3.Connection, career_id: int, player_id: int, *, season_indices: list[int] | None = None,
     as_of_import_sequence: int | None = None,
-    identity: Any = None,
+    identity: Any = None, matches: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    matches = detailed_player_matches(conn, career_id, player_id, season_indices=season_indices,
-                                      as_of_import_sequence=as_of_import_sequence, identity=identity)
+    if matches is None:
+        matches = detailed_player_matches(conn, career_id, player_id, season_indices=season_indices,
+                                          as_of_import_sequence=as_of_import_sequence, identity=identity)
+    matches = [item for item in matches if not item.get("partialRecovery")
+               and (not season_indices or item["seasonIndex"] in season_indices)]
     aggregate = aggregate_detailed_stats([item["stats"] for item in matches])
     competitions: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in matches:
@@ -807,13 +875,10 @@ def detailed_player_season_summary(
                                             as_of_import_sequence=as_of_import_sequence, identity=identity)
                 if resolved_seasons else None)
     team = _player_team_context(conn, matches)
-    covered = len({int(item["fixtureId"]) for item in matches})
     return {
         "modelId": DETAILED_MODEL_ID,
         "available": bool(matches),
-        "matchesCovered": covered,
-        "officialAppearances": official,
-        "coveragePct": round(covered / official * 100.0, 1) if official and official > 0 else None,
+        **_player_match_coverage(matches, official),
         "aggregate": aggregate,
         "teamShare": _player_team_share(aggregate, team),
         "competitions": [

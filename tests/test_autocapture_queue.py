@@ -13,13 +13,14 @@ LUA=os.environ.get('ATLAS_LUA') or shutil.which('lua')
 class AutoCaptureQueueTests(unittest.TestCase):
     def run_lua(self,scenario):
         source=(ROOT/'exporter/FC26_AutoCapture_v1.1.1.lua').read_text(encoding='utf-8')
-        controller=source[source.index('local function process_pending_snapshot'):source.index('state.on_match_stats_hub_finish = function()')]
+        controller=source[source.index('local function log_pending_snapshot'):source.index('state.on_match_stats_hub_finish = function()')]
         setup='''
 local now, calls, count, signature = 100, 0, 4, 'finished'
 local in_career, team, fingerprint, active, started, verified = true, 1929, 'career', true, false, true
 local state = {managed_team_id=1929,managed_team_name='Club',last_count=4,last_snapshot_count=3,
     next_retry_time=0,last_completed_capture_id='finished_capture',active_capture_fingerprint='career'}
-local function append_log(_) end
+local logs={}
+local function append_log(row) logs[#logs+1]=row end
 local function hash32(s) return s end
 local function IsInCM() return in_career end
 local function get_managed_team_id() return team end
@@ -57,15 +58,22 @@ local function loaded()
     now=101;assert(not process_pending_snapshot(68));assert(calls==0)
 end
 local function finish()
-    now=106;assert(not process_pending_snapshot(68));assert(calls==0)
-    now=107;assert(process_pending_snapshot(68));assert(calls==1)
+    now=106;assert(process_pending_snapshot(68));assert(calls==1)
 end
 '''
         result=subprocess.run([LUA,'-'],input=setup+controller+routine+scenario,text=True,capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr)
 
-    def test_waits_for_loaded_screen_and_two_stable_checks(self):
-        self.run_lua("queued();now=106;assert(not process_pending_snapshot(80));assert(calls==0);loaded();finish()")
+    def test_first_settled_loaded_screen_confirms_hub_and_exports(self):
+        self.run_lua("queued();now=106;assert(not process_pending_snapshot(80));assert(calls==0);finish()")
+
+    def test_early_screen_waits_for_settle_and_reports_blocker_on_cancel(self):
+        self.run_lua("""queued();loaded()
+assert(logs[#logs][2]=='snapshot_queue_waiting' and logs[#logs][7]:find('reason=settling'))
+now=104;assert(not process_pending_snapshot(80));assert(#logs==2)
+assert(not process_pending_snapshot(37))
+assert(logs[#logs][2]=='snapshot_queue_cancelled' and logs[#logs][7]:find('previous_wait=settling'))
+assert(calls==0)""")
 
     def test_hub_save_and_load_transition_never_export(self):
         self.run_lua("queued();loaded();now=106;for _,event in ipairs({26,28,29,30}) do assert(not process_pending_snapshot(event)) end;assert(calls==0);finish()")
@@ -83,10 +91,10 @@ end
         self.run_lua("queued();loaded();now=106;started=true;assert(not process_pending_snapshot(68));assert(calls==0)")
 
     def test_changed_signature_restarts_stability(self):
-        self.run_lua("queued();loaded();now=106;process_pending_snapshot(68);now=107;signature='changed';assert(not process_pending_snapshot(68));assert(state.pending_snapshot.stable_checks==0);signature='finished';now=108;assert(not process_pending_snapshot(68));now=109;assert(process_pending_snapshot(68))")
+        self.run_lua("queued();loaded();now=107;signature='changed';assert(not process_pending_snapshot(68));assert(state.pending_snapshot.stable_checks==0);signature='finished';now=108;assert(not process_pending_snapshot(68));assert(not process_pending_snapshot(68));now=109;assert(process_pending_snapshot(68))")
 
     def test_retry_time_and_same_second_do_not_repeat_export(self):
-        self.run_lua("queued();loaded();state.next_retry_time=110;now=106;assert(not process_pending_snapshot(68));now=111;assert(not process_pending_snapshot(68));assert(not process_pending_snapshot(68));now=112;assert(process_pending_snapshot(68));now=120;assert(not process_pending_snapshot(68));assert(calls==1)")
+        self.run_lua("queued();loaded();state.next_retry_time=110;now=106;assert(not process_pending_snapshot(68));now=111;assert(process_pending_snapshot(68));assert(not process_pending_snapshot(68));now=120;assert(not process_pending_snapshot(68));assert(calls==1)")
 
     def test_pairs_finished_capture_instead_of_next_armed_capture(self):
         self.run_lua("queued();loaded();finish();assert(exports[1].capture=='finished_capture');assert(exports[1].reason=='auto_stable_screen_after_hub')")

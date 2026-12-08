@@ -1340,6 +1340,50 @@ test("opening another player returns to Overview with his recorded minutes, rati
     assert.match(page.innerHTML, />RB</);
 });
 
+test("a MatchStats revision refreshes the open player at the same snapshot", async () => {
+    const {page, requests, run} = app();
+    run(`state.route = "player"; state.routeData = {id:246723};
+        state.status = {snapshotCount:1, matchStats:{revision:"before"}, settings:{language:"pt-BR"}};
+        state.careerClock = {careerDate:"2026-08-22"};
+        updateSystemUi = () => {};
+        render = () => renderPlayer(() => true);`);
+    const profile = {snapshot:{career_date:"2026-08-22"}, player:{ea_player_id:246723,display_name:"Brendan Wiredu"},
+        totals:{appearances:3}, history:[], performances:[{fixture_id:468168,date:"2026-08-15",minutes_played:90,
+            home_team_name:"Plymouth Argyle",away_team_name:"Cardiff City"}]};
+    const renderBefore = run("render()");
+    requests[0].resolve(profile);
+    await renderBefore;
+    assert.match(page.innerHTML, /Cardiff City/);
+
+    const polling = run("pollStatus()");
+    assert.equal(requests[1].path, "/api/status");
+    requests[1].resolve({snapshotCount:1, matchStats:{revision:"after"}, settings:{language:"pt-BR"}});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requests[2].path, "/api/careers/1/clock?view=summary");
+    requests[2].resolve({careerDate:"2026-08-22"});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requests[3].path, "/api/snapshots/113/players/246723");
+    const updated = {...profile, totals:{appearances:3,post_snapshot_appearances:1}, detailedMatches:[
+        {fixtureId:482538,date:"2026-08-25",homeTeamName:"Plymouth Argyle",awayTeamName:"Oxford United",
+            homeScore:4,awayScore:0,seasonIndex:2,postSnapshot:true,stats:{minutes_played:92,game_rating:8}},
+        {fixtureId:474175,date:"2026-07-25",homeTeamName:"Plymouth Argyle",awayTeamName:"Cultural Leonesa",
+            homeScore:7,awayScore:0,seasonIndex:2,partialRecovery:true,stats:{minutes_played:67}},
+    ]};
+    requests[3].resolve(updated);
+    await polling;
+    assert.match(page.innerHTML, /Plymouth Argyle 4–0 Oxford United/);
+    assert.match(page.innerHTML, /1 após o snapshot/);
+    assert.doesNotMatch(page.innerHTML, /Cardiff City/);
+    assert.equal(run("state.snapshotId"), 113);
+
+    run('state.routeData.tab = "matches"');
+    const matches = run("render()");
+    requests[4].resolve(updated);
+    await matches;
+    assert.match(page.innerHTML, /Plymouth Argyle 4–0 Oxford United/);
+    assert.match(page.innerHTML, /Dados parciais/);
+});
+
 for (const [language,outside,empty,transition] of [
     ['pt-BR','Fora das fases observadas neste corte','Sem observação profissional comprovada neste corte.','Passagem observada'],
     ['en-GB','Outside the observed stages at this cutoff','No confirmed senior-squad observation at this cutoff.','Observed transition'],

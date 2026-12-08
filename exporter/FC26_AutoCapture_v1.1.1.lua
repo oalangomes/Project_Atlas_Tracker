@@ -1,4 +1,4 @@
--- FC26 AutoCapture v1.1.11
+-- FC26 AutoCapture v1.1.12
 -- Single-file career monitor with full snapshot + detailed MatchStats exporters embedded.
 -- Run once after loading a career. It creates a startup snapshot and arms
 -- MatchStats. After a completed match it publishes MatchStats and rearms when
@@ -22,7 +22,7 @@ require 'imports/career_mode/enums'
 
 assert(IsInCM(), "FC26 AutoCapture must be executed while a career is loaded")
 
-local VERSION = "1.1.11"
+local VERSION = "1.1.12"
 local EMBEDDED_EXPORTER_VERSION = "1.1.1"
 local EMBEDDED_MATCH_STATS_VERSION = "1.1.2"
 local STATE_KEY = "FC26_EXPORT_AUTO_CAPTURE_STATE"
@@ -6694,42 +6694,64 @@ end
 -- Only queue work here. Exporting in the native Hub/final-match callback has
 -- crashed Live Editor in the past. A later screen and two stable observations
 -- are required; no sleeping, memory writes, or invented timer/event API.
+local function log_pending_snapshot(pending, event_id, event_name, reason)
+    append_log({os.date("%Y-%m-%d %H:%M:%S"), event_name,
+        state.managed_team_id, state.managed_team_name, pending.count, hash32(pending.signature or ""),
+        "reason=" .. reason .. ";event_id=" .. tostring(event_id) .. ";capture_id=" .. tostring(pending.capture_id)
+        .. ";stable_checks=" .. tostring(pending.stable_checks)
+        .. ";previous_wait=" .. tostring(pending.wait_reason or "")})
+end
+
+local function wait_for_pending_snapshot(pending, event_id, reason)
+    if pending.wait_reason ~= reason then
+        log_pending_snapshot(pending, event_id, "snapshot_queue_waiting", reason)
+        pending.wait_reason = reason
+    end
+    return false
+end
+
 local function process_pending_snapshot(event_id)
     local pending = state.pending_snapshot
     if not pending or state.exporting then return false end
-    if NEXT_MATCH_EVENTS[event_id] or not IsInCM() then
+    local in_career = IsInCM()
+    if NEXT_MATCH_EVENTS[event_id] or not in_career then
+        log_pending_snapshot(pending, event_id, "snapshot_queue_cancelled",
+            in_career and "next_match" or "career_closed")
         state.pending_snapshot = nil
-        append_log({os.date("%Y-%m-%d %H:%M:%S"), "snapshot_queue_cancelled",
-            state.managed_team_id, state.managed_team_name, pending.count, "", "career_or_match_transition"})
         return false
     end
     if event_id == HUB_ENTERED or event_id == ENUM_CM_EVENT_MSG_PREPARE_FOR_SAVE
        or event_id == ENUM_CM_EVENT_MSG_PREPARE_FOR_FIRST_SAVE
        or event_id == ENUM_CM_EVENT_MSG_POST_LOAD_PREPARE then return false end
     local now = os.time()
-    if event_id == SCREEN_LOADED and not pending.screen_loaded_at then
-        pending.screen_loaded_at = now
-        return false
+    if event_id == SCREEN_LOADED then pending.screen_loaded = true end
+    if not pending.screen_loaded then return wait_for_pending_snapshot(pending, event_id, "screen_loading") end
+    if now < pending.queued_at + SNAPSHOT_SETTLE_SECONDS then
+        return wait_for_pending_snapshot(pending, event_id, "settling")
     end
-    if not pending.screen_loaded_at or now <= pending.screen_loaded_at
-       or now < pending.queued_at + SNAPSHOT_SETTLE_SECONDS or now < state.next_retry_time
-       or now <= (pending.last_check or 0) then return false end
+    if now < state.next_retry_time then return wait_for_pending_snapshot(pending, event_id, "retry_delay") end
+    if now <= (pending.last_check or 0) then return false end
     pending.last_check = now
     local active, ms = match_stats_active()
-    if not active or (ms and ms.match_started) then return false end
+    if not active or (ms and ms.match_started) then
+        return wait_for_pending_snapshot(pending, event_id, "matchstats_unavailable_or_started")
+    end
     local identity = career_identity()
     if get_managed_team_id() ~= state.managed_team_id or not identity
        or identity.fingerprint ~= pending.fingerprint then
+        log_pending_snapshot(pending, event_id, "snapshot_queue_cancelled", "career_identity_changed")
         state.pending_snapshot = nil
         return false
     end
     local count, signature = completed_state(state.managed_team_id)
     if count ~= pending.count or signature ~= pending.signature then
         pending.stable_checks = 0
-        return false
+        return wait_for_pending_snapshot(pending, event_id, "fixture_state_changed")
     end
     pending.stable_checks = pending.stable_checks + 1
-    if pending.stable_checks < MIN_STABLE_CHECKS then return false end
+    if pending.stable_checks < MIN_STABLE_CHECKS then
+        return wait_for_pending_snapshot(pending, event_id, "fixture_stability_check")
+    end
     -- Rearming the next capture must not pair that new ID to the finished game.
     state.last_completed_capture_id = pending.capture_id
     return run_export("auto_stable_screen_after_hub")
@@ -6738,12 +6760,13 @@ end
 state.rearm_after_hub = function(count, signature, reason)
     defer_post_match_snapshot(count, signature, reason)
     if publish_hub_result(count, signature) then
+        -- The verified Hub receipt is the first observation of this fixture state.
         state.pending_snapshot = {count=count, signature=signature,
             capture_id=state.last_completed_capture_id, fingerprint=state.active_capture_fingerprint,
-            queued_at=os.time(), stable_checks=0}
+            queued_at=os.time(), stable_checks=1, wait_reason="screen_loading"}
         append_log({os.date("%Y-%m-%d %H:%M:%S"), "snapshot_queued_after_hub",
             state.managed_team_id, state.managed_team_name, count, hash32(signature),
-            "capture_id=" .. tostring(state.last_completed_capture_id or "")})
+            "capture_id=" .. tostring(state.last_completed_capture_id or "") .. ";wait_reason=screen_loading"})
     end
     local armed = ensure_match_stats_armed("post_match_hub_rearm")
     if armed then state.post_match_candidate_finalized = false end

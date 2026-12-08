@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 from atlas.db import Database
 from atlas.manual_data import ManualDataService
+from atlas.match_stats_importer import MatchStatsImporter
 from atlas.server_queries import QueryApiMixin
 
 
@@ -119,6 +120,77 @@ class PlayerGoalkeeperContextTests(unittest.TestCase):
         self.assertIn('goalkeeperEvidence',matches[1])
         self.assertIn('goalkeeperEvidence',matches[4])
         self.assertNotIn('goalkeeperEvidence',matches[2])  # Correction is now within the cutoff.
+
+    def test_profile_reconciles_live_appearance_and_partial_match_at_the_selected_cut(self):
+        self.seed()
+        with self.db.transaction() as conn:
+            for fixture, opponent, completed, status in (
+                (50, 'Sparta', 1, 'complete_participant_export'),
+                (51, 'Cultural', 1, 'partial_save_recovery'),
+                (52, 'Cardiff', 1, 'complete_participant_export'),
+                (53, 'Oxford', 0, 'complete_participant_export'),
+            ):
+                conn.execute("""INSERT INTO fixtures(id,career_id,fixture_key,home_team_ea_id,away_team_ea_id)
+                    VALUES(?,1,?,10,20)""", (fixture, str(fixture)))
+                conn.execute("""INSERT INTO fixture_observations(snapshot_id,fixture_id,fixture_key,
+                    home_team_name,away_team_name,date,is_completed,home_score,away_score,managed_team_involved,raw_json)
+                    VALUES(5,?,?,'Club',?,'2026-07-01',?,?,?,1,'{}')""",
+                    (fixture, str(fixture), opponent, completed, 1 if completed else None, 0 if completed else None))
+                if completed:
+                    self._add_profile_export(conn, fixture, status, 'pipeline_capture_verified')
+            conn.execute("""INSERT INTO season_stat_states(snapshot_id,player_ea_id,represented_team_ea_id,
+                competition_object_id,appearances,raw_json) VALUES(5,7,10,1,3,'{}')""")
+        before = self.api._player(5, 7)
+        self.assertEqual(before["detailedSeasonStats"]["coveragePct"], 66.7)
+        self.assertEqual(before["totals"]["post_snapshot_appearances"], 0)
+
+        with self.db.transaction() as conn:
+            conn.execute("INSERT INTO hub_match_results VALUES(5,53,'oxford',4,0,NULL,NULL,'W')")
+            self._add_profile_export(conn, 53, 'complete_participant_export', 'hub_fixture_verified')
+        live = self.api._player(5, 7)
+        oxford = next(match for match in live["detailedMatches"] if match["fixtureId"] == 53)
+        self.assertEqual((oxford["homeScore"], oxford["awayScore"], oxford["resultSource"]), (4, 0, 'fc26_hub'))
+        self.assertEqual((oxford["stats"]["minutes_played"], oxford["stats"]["game_rating"]), (92, 8.0))
+        self.assertTrue(next(match for match in live["detailedMatches"] if match["fixtureId"] == 51)["partialRecovery"])
+        self.assertEqual(live["totals"]["appearances"], 3)
+        self.assertEqual(live["totals"]["post_snapshot_appearances"], 1)
+        for summary in (live["detailedSeasonStats"], live["detailedSeasonHistory"][0]):
+            self.assertEqual((summary["matchesCovered"], summary["knownAppearances"], summary["coveragePct"]),
+                             (3, 4, 75.0))
+
+        with self.db.transaction() as conn:
+            conn.execute("""INSERT INTO snapshots(id,career_id,external_snapshot_id,schema_version,season_index,
+                import_sequence,career_date,career_date_sort,managed_team_ea_id,managed_team_name,exported_at_utc,
+                content_hash,import_status,source_path,imported_at)
+                VALUES(6,1,'6','1',2,6,'2026-07-02',0,10,'Club','','6','valid','','')""")
+            conn.execute("""INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,team_ea_id,
+                team_name,overall,potential,primary_position,raw_json) VALUES(6,7,7,'Alex',10,'Club',60,80,'CB','{}')""")
+            conn.execute("""INSERT INTO fixture_observations(snapshot_id,fixture_id,fixture_key,
+                home_team_name,away_team_name,date,is_completed,home_score,away_score,managed_team_involved,raw_json)
+                VALUES(6,53,'53','Club','Oxford','2026-07-01',1,4,0,1,'{}')""")
+            conn.execute("""INSERT INTO season_stat_states(snapshot_id,player_ea_id,represented_team_ea_id,
+                competition_object_id,appearances,raw_json) VALUES(6,7,10,1,4,'{}')""")
+        confirming = self.api._player(6, 7)
+        self.assertEqual(confirming["totals"]["post_snapshot_appearances"], 0)
+        self.assertEqual(confirming["detailedSeasonStats"]["coveragePct"], 75.0)
+        self.assertEqual(next(match for match in confirming["detailedMatches"] if match["fixtureId"] == 53)["homeScore"], 4)
+        MatchStatsImporter(self.db)._promote_hub_links()
+
+        current = self.api._player(6, 7)
+        self.assertEqual((current["totals"]["appearances"], current["totals"]["post_snapshot_appearances"]), (4, 0))
+        self.assertEqual(current["detailedSeasonStats"]["coveragePct"], 75.0)
+        self.assertEqual([match["fixtureId"] for match in current["detailedMatches"]].count(53), 1)
+        historical = self.api._player(5, 7)
+        self.assertEqual(historical["totals"]["post_snapshot_appearances"], 0)
+        self.assertEqual(historical["detailedSeasonStats"]["coveragePct"], 66.7)
+        self.assertNotIn(53, [match["fixtureId"] for match in historical["detailedMatches"]])
+
+    def _add_profile_export(self, conn, fixture, status, method):
+        conn.execute("""INSERT INTO match_stat_exports(id,external_export_id,content_hash,career_id,fixture_id,
+            snapshot_id,export_status,linkage_status,linkage_method,imported_at)
+            VALUES(?,?,?,1,?,5,?,'linked',?,'')""", (fixture, str(fixture), str(fixture), fixture, status, method))
+        conn.execute("""INSERT INTO match_player_detailed_stats(export_id,player_ea_id,team_index,minutes_played,
+            game_rating,stats_json) VALUES(?,7,0,92,8,'{"minutes_played":92,"game_rating":8}')""", (fixture,))
 
 
 if __name__ == '__main__':

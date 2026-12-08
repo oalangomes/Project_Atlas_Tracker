@@ -345,3 +345,25 @@ nem a atualização visual. Não houve visita à interface nesta conferência.
 Evidências privadas: `artifacts/postmatch-monitor-2026-12-08/`, incluindo
 `save-proof-before-import.json`, `derby-api.json`, `import-verification.json`,
 logs de inicialização e cópia do save.
+
+### Atualização do perfil e AutoCapture 1.1.12
+
+No snapshot mais recente, o perfil usa o mesmo placar verificado pelo Hub que
+a ficha da partida. Uma participação com minutos confirmados após o snapshot
+entra uma vez no total de jogos exibido. A cobertura usa o acumulado oficial
+mais essas participações como denominador, quando o acumulado está disponível.
+O histórico identifica recuperações parciais, que ficam fora do numerador e
+dos agregados detalhados. Gols, assistências e demais acumulados oficiais
+seguem a fonte do snapshot. Com a promoção do vínculo pelo próximo snapshot,
+a participação passa a vir do acumulado oficial. Cortes históricos seguem o
+estado do respectivo snapshot.
+
+O AutoCapture 1.1.12 usa o estado do recibo confirmado no Hub como primeira
+observação. Uma leitura compatível após o carregamento da tela e o intervalo de
+estabilidade pode liberar o snapshot. Se a assinatura mudar, a fila volta a
+exigir duas leituras compatíveis. O monitor registra `snapshot_queue_waiting`
+quando muda o motivo da espera e registra o evento, o motivo e a espera anterior
+no cancelamento. A verificação em jogo deve seguir o mesmo capture ID do
+`hub_result_ready` até `snapshot_created` ou até o cancelamento e conferir a
+importação do novo corte no Atlas. A fila continua dependente de eventos de
+carreira elegíveis e o teste do controlador em Lua é feito com APIs simuladas.
