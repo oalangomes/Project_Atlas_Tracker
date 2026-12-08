@@ -89,6 +89,30 @@ def persist_save_participation(conn: sqlite3.Connection, fixture_id: int, snapsh
         (fixture_id, snapshot_id, state.team_id),
     ).fetchall()
     by_id = {row["player_ea_id"]: row for row in rows}
+    if not rows:
+        # Hub-only fixtures have no post-match career rating history yet.
+        # Use the captured participant set, but never equate MatchStats' match
+        # clock with MFLP's internal minutes. Roles/minutes remain save facts.
+        exports = conn.execute(
+            """SELECT e.id FROM match_stat_exports e JOIN hub_match_results h
+                 ON h.capture_id=e.pipeline_capture_id AND h.fixture_id=e.fixture_id AND h.snapshot_id=e.snapshot_id
+               JOIN current_fixture_observations f ON f.snapshot_id=h.snapshot_id AND f.fixture_id=h.fixture_id
+                 AND f.result_source='fc26_hub'
+               JOIN snapshots s ON s.id=e.snapshot_id AND s.career_id=e.career_id
+               WHERE e.fixture_id=? AND e.snapshot_id=? AND s.managed_team_ea_id=?
+                 AND e.linkage_status='linked' AND e.superseded_by_export_id IS NULL
+                 AND e.export_status IN ('complete_participant_export','participant_export_complete_with_unresolved_nonparticipant')""",
+            (fixture_id,snapshot_id,state.team_id)).fetchall()
+        if len(exports) != 1:
+            return 0
+        ids = [row[0] for row in conn.execute(
+            """SELECT p.player_ea_id FROM match_player_detailed_stats p
+               JOIN match_team_detailed_stats t ON t.export_id=p.export_id AND t.team_index=p.team_index
+               WHERE p.export_id=? AND t.team_ea_id=? AND p.minutes_played>0""",(exports[0][0],state.team_id))]
+        if len(set(ids)) != len(ids) or set(ids) != {p.player_id for p in state.players}:
+            return 0
+        by_id = {p.player_id:{'minutes_played':p.minutes,'actual_position_source':None} for p in state.players}
+        rows = list(by_id.values())
     # A record in the roster is insufficient. Match the entire participant set
     # and their internal minutes against the linked fixture observation.
     if len(rows) != len(by_id) or set(by_id) != {p.player_id for p in state.players}:

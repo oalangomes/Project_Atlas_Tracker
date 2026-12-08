@@ -51,11 +51,6 @@ class HotFolderWatcher:
             for name in ("incoming", "ready", "imported", "failed"):
                 (root / name).mkdir(parents=True, exist_ok=True)
             self.last_results = self.importer.import_ready_root(root)
-        try:
-            self.save_possession.scan_once()
-        except Exception:
-            # A save read or write failure must not block MatchStats or notifications.
-            LOGGER.exception("FC26 save possession scan failed")
         if self.match_stats_importer is not None:
             try:
                 self.match_stats_importer.scan_once()
@@ -64,6 +59,12 @@ class HotFolderWatcher:
                     self.on_match_stats(linked)
             except Exception:
                 pass
+        try:
+            # Hub/MatchStats establishes fixture proof before the save reader
+            # tries to enrich it; its revision also retries late confirmations.
+            self.save_possession.scan_once()
+        except Exception:
+            LOGGER.exception("FC26 save possession scan failed")
         self.last_scan_at = time.time()
         if self.last_results and self.on_results:
             self.on_results(self.last_results)

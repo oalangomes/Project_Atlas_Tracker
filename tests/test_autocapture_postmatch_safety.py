@@ -17,7 +17,7 @@ class AutoCapturePostMatchSafetyTests(unittest.TestCase):
 
     def test_postmatch_rearms_at_hub_without_sync_snapshot(self):
         source = self.autocapture
-        self.assertIn("local VERSION = \"1.1.10\"", source)
+        self.assertIn("local VERSION = \"1.1.11\"", source)
         self.assertNotIn("post_match_export_suppressed", source)
         self.assertIn("auto_capture_state.post_match_candidate_finalized = true", source)
         self.assertIn("reason == 'entered_career_hub_after_match'", source)
@@ -50,7 +50,9 @@ class AutoCapturePostMatchSafetyTests(unittest.TestCase):
         result_start = source.index("local function publish_hub_result")
         hub_end = source.index("state.on_match_stats_hub_finish", result_start)
         hub = source[result_start:hub_end]
-        self.assertNotIn('run_export(', hub)
+        immediate = hub[hub.index('state.rearm_after_hub = function'):]
+        self.assertNotIn('run_export(', immediate)
+        self.assertIn('pcall(process_pending_snapshot, event_id)', source)
         self.assertIn('publish_hub_result(count, signature)', hub)
         self.assertIn('count ~= state.last_hub_count + 1 or #added ~= 1', hub)
         self.assertIn('os.rename(path .. ".partial", path)', hub)

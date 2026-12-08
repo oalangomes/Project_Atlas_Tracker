@@ -201,3 +201,111 @@ substitui MatchStats completo. EXT-01 mantém os ciclos nativos pós-jogo,
 recibo, vínculo, atualização visual e rearmamento; DAD-02 conserva os cinco
 pares reais faltantes. Não foi alegada homologação de estabilidade ou captura
 completa a partir do evento de armação.
+
+## Correção da captura integrada — 08/12/2026
+
+O monitor 1.1.9 removeu o snapshot automático após a tela do Hub; a versão
+1.1.10 herdou esse comportamento. MatchStats e recibo do Hub continuaram sendo
+produzidos, mas o importador do save exigia conclusão/placar e histórico de
+atuações no snapshot bruto. Assim, o jogo podia aparecer concluído na aplicação
+sem posse e tipos adicionais de passes, mesmo quando o arquivo da carreira
+continha esses dados. A revisão do importador também ignorava novas confirmações
+do Hub se nem o save nem a quantidade de snapshots mudassem.
+
+### Enriquecimento automático no Atlas
+
+`SavePossessionImporter` preserva o caminho de snapshot confirmado e acrescenta
+a prova combinada de Hub + MatchStats completo: mesma carreira, fixture, data,
+clubes, placar, snapshot e capture ID; export ativo/vinculado, duas equipes e
+participantes compatíveis com os IDs do save. Ambiguidade entre carreiras,
+participantes incompatíveis, export parcial ou substituído e placar conflitante
+não autorizam o vínculo. Não transforma o recibo em snapshot completo nem
+reescreve a observação bruta como concluída.
+
+A revisão de varredura inclui os snapshots, recibos e estados dos exports;
+mudança de vínculo/confirmação reavalia o save inalterado. A prova e a revisão
+são reconferidas dentro da transação/guarda de escrita existente. O watcher
+processa MatchStats/Hub antes do save no mesmo ciclo; falha no enriquecimento
+não impede as demais importações.
+
+Posse e passes mantêm hash MXIF, fixture e corte de origem. A participação MFLP
+também pode ser admitida com o conjunto completo dos participantes do clube no
+export confirmado, sem declarar equivalentes seus minutos internos e o relógio
+MatchStats. Tática e feed da carreira não são retrodatados para um snapshot
+anterior à partida. Quando houver um snapshot genuíno posterior, esse contexto
+pode ser observado nele, preservando a origem anterior dos fatos da partida.
+
+### AutoCapture 1.1.11
+
+O arquivo compatível continua `FC26_AutoCapture_v1.1.1.lua`; sua versão efetiva
+agora é **1.1.11**, com Snapshot incorporado 1.1.1 e MatchStats 1.1.2. Apenas o
+controle externo do monitor mudou; os dois motores incorporados foram preservados.
+
+Depois de publicar um recibo verificado, o monitor enfileira o snapshot completo.
+O callback imediato do Hub continua sem exportação pesada. A fila espera uma
+tela carregada posterior, pelo menos cinco segundos desde o Hub e duas leituras
+estáveis em segundos distintos. Confere carreira/clube, assinatura das partidas
+e MatchStats rearmado sem nova partida iniciada. Não exporta durante eventos de
+preparação de save/carregamento. Usa os eventos de carreira documentados pelo
+[Live Editor](https://github.com/xAranaktu/FC-26-Live-Editor/wiki/LUA-API-v2-Events),
+sem inventar timer nativo, bloquear em espera ou escrever na memória do jogo.
+
+O snapshot usa o capture ID da partida terminada, nunca o que acabou de ser
+armado. Mudança de assinatura reinicia a estabilidade; nova partida/saída da
+carreira cancela uma fila antiga. Falha respeita o intervalo de retry existente.
+Se não houver novos eventos de tela/carreira elegíveis, a fila aguarda: não é
+um timer independente, nem garantia de atualização enquanto a tela fica ociosa.
+
+Eventos operacionais: `snapshot_queued_after_hub`, `snapshot_created` com trigger
+`auto_stable_screen_after_hub`, `snapshot_queue_cancelled` e
+`snapshot_queue_failed`. `hub_result_ready` sozinho continua significando apenas
+o recibo; confirmar `snapshot_created` e a importação para atestar o snapshot.
+
+### Aplicação e evidência
+
+O ensaio isolado de Cardiff copiou somente a prova de uma fixture/export, em
+SQLite de **1.093.632 B**, e uma cópia do save. Primeira varredura enriqueceu uma
+partida; segunda não duplicou dados. Integridade e FKs aprovadas, sem alteração
+do snapshot bruto ou escrita nas fontes reais. Sete regressões novas cobrem
+confirmação tardia, atualização sem snapshot novo, conflitos, corte, participação,
+ordem do watcher e contexto de carreira posterior.
+
+Oito cenários executaram o controlador real em Lua 5.4.6 isolado, com APIs de jogo
+simuladas: espera/estabilidade, eventos proibidos, carreira/clube, nova partida,
+assinatura alterada, retry, idempotência e capture ID correto. O Lua completo
+passou na verificação de sintaxe. Esse ensaio não executa o Live Editor nem
+certifica ausência de crash nativo.
+
+Suítes da candidata: Windows **830 testes, oito skips de Lua indisponível**;
+Linux **838 testes, oito skips esperados de proteção Windows**, com os oito
+cenários Lua executados. O ajuste final de observação do contexto de carreira
+passou novamente nos 30 testes dirigidos Windows e na suíte Linux completa.
+**172 frontend**, compilação Python, tipos/bundle e matriz do catálogo aprovados.
+Os dados reais recuperados também passaram por **87 conferências de apresentação
+em DOM simulado**, cobrindo os 29 atletas nos três idiomas; não são visita nativa.
+
+Com jogo/editor fechados, foi instalado somente o AutoCapture 1.1.11, com backup
+da versão anterior, hashes e preservação dos **44 outros arquivos** da pasta de
+scripts. SHA-256 instalado:
+`de8f8b1227e2ed70fa7c7479a59073f7753f31c0b5e1b4360f6a2ab80edb8355`.
+Backup e manifesto: `artifacts/capture-fix-2026-12-08/installation.json` e
+`installed-autocapture-before.lua`. Não houve execução do Lua no jogo nesta etapa.
+
+O Atlas estava encerrado e foi iniciado no workspace ARGILA existente, sem abrir
+navegador. O watcher importou automaticamente o save já disponível de
+**Plymouth–Cardiff, 15/08/2026**, fixture 468168, no contexto do snapshot 131.
+API confirmou **33/36 passes filtrados, 4/7 por cima, nove quebras de linha e
+posse 55–45** do Plymouth; **29 atletas** receberam passes adicionais e **16**
+do Plymouth receberam participação do save. MatchStats permaneceu completo.
+Saves, snapshots, observações brutas dos três jogos recentes, recibos, exports,
+detalhes MatchStats, configurações e os **1.695 relatórios** conservaram hashes.
+
+Artefatos privados: `artifacts/capture-regression-2026-12-08/` contém diagnóstico,
+CSV/banco/API; `artifacts/capture-fix-2026-12-08/` contém candidata, logs, ensaio
+isolado, instalação e `runtime-verification.json`. Passes dos jogos anteriores
+dependem dos saves históricos preservados; o save atual não os recria.
+
+**EXT-01 continua em homologação nativa:** validar a versão 1.1.11 carregada e um
+ciclo pós-jogo real até o snapshot completo/importação/rearmamento, incluindo
+erros e transições. A captura e o enriquecimento de Cardiff foram conferidos por
+API; não se afirma visita visual nem execução real da nova fila no FC26.
