@@ -346,6 +346,37 @@ Evidências privadas: `artifacts/postmatch-monitor-2026-12-08/`, incluindo
 `save-proof-before-import.json`, `derby-api.json`, `import-verification.json`,
 logs de inicialização e cópia do save.
 
+### Ciclo real Plymouth–Oxford — 08/12/2026
+
+Avaliação exclusivamente por arquivos e leituras locais do banco/API.
+**Plymouth 4–0 Oxford United**, em 25/08/2026 na carreira: recibo e fila às
+10:29:39, captura seguinte rearmada às 10:29:42. Capture ID
+`pmc_20261208_094542_aece42c7`, export 77, fixture **482538**, snapshot 132.
+O Atlas estava ativo e o watcher já havia importado o MatchStats completo e
+os complementos do save, sem intervenção manual de importação.
+
+A API confirmou **28 participantes** com MatchStats e passes adicionais,
+e participação do save para **16 jogadores** do Plymouth. Posse **55–45**;
+Plymouth com enfiadas rasteiras **21/24**, pelo alto **1/2**, **sete** quebras
+de linha, **oito** passes abertos e uma tabela concluída em uma tentativa.
+Dez verificações dirigidas passaram, incluindo **212 comparações** de
+contadores/quantidades de linhas entre CSV e banco e **140 valores individuais**
+de passe entre save e API, sem divergências. Identidade, placar, hash MXIF e
+contadores adicionais dos dois times foram conferidos. Save preservado em cópia;
+hashes dos arquivos do pacote permaneceram iguais durante a conferência.
+
+O arquivo do snapshot completo pós-jogo **continua sem publicação**. O corte
+132 ainda é o snapshot inicial com seis partidas concluídas, enquanto o novo
+recibo confirma a oitava. O log registrou às **10:02:33** o cancelamento da fila
+anterior de Derby por transição de carreira/partida, antes do recibo de Oxford;
+essa fila não concluiu entre os jogos. O cancelamento é observado; a condição
+que impediu sua conclusão ainda não está diagnosticada. A captura dos detalhes
+das duas partidas funciona, mas não certifica atualização completa da carreira.
+
+Evidências privadas:
+`artifacts/postmatch-monitor-2026-12-08/pmc_20261208_094542_aece42c7/`, com
+`verification.json`, `match-api.json`, `status.json` e cópia íntegra do save.
+
 ### Atualização do perfil e AutoCapture 1.1.12
 
 No snapshot mais recente, o perfil usa o mesmo placar verificado pelo Hub que
