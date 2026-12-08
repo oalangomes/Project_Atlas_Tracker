@@ -1,4 +1,4 @@
--- FC26 AutoCapture v1.1.13
+-- FC26 AutoCapture v1.1.14
 -- Single-file career monitor with full snapshot + detailed MatchStats exporters embedded.
 -- Run once after loading a career. It creates a startup snapshot and arms
 -- MatchStats. After a completed match it publishes MatchStats and rearms when
@@ -11,6 +11,7 @@ local MEMORY = require 'imports/core/memory'
 -- on every call. Preserve its native function before other Lua code can replace
 -- that global during a long-running career session.
 local native_read_short = ReadShort
+local native_read_bytes = ReadBytes
 assert(type(native_read_short) == 'function', 'Live Editor ReadShort API is unavailable')
 function MEMORY:ReadShort(addr)
     return native_read_short(addr)
@@ -22,15 +23,12 @@ require 'imports/career_mode/enums'
 
 assert(IsInCM(), "FC26 AutoCapture must be executed while a career is loaded")
 
-local VERSION = "1.1.13"
+local VERSION = "1.1.14"
 local EMBEDDED_EXPORTER_VERSION = "1.1.1"
-local EMBEDDED_MATCH_STATS_VERSION = "1.1.2"
+local EMBEDDED_MATCH_STATS_VERSION = "1.1.3"
 local STATE_KEY = "FC26_EXPORT_AUTO_CAPTURE_STATE"
-local CHECK_INTERVAL_SECONDS = 2
-local STABILITY_SECONDS = 4
 local MIN_STABLE_CHECKS = 2
 local RETRY_DELAY_SECONDS = 60
-local ORPHANED_MATCHSTATS_GRACE_SECONDS = 12
 local CREATE_STARTUP_SNAPSHOT = true
 local HUB_ENTERED = ENUM_CM_EVENT_MSG_ENTERED_HUB_FIRST_TIME
 local SCREEN_LOADED = ENUM_CM_EVENT_MSG_SCREEN_HAS_DONE_LOADING
@@ -2134,7 +2132,7 @@ end
 ]====]
 
 local MATCH_STATS_EXPORTER_SOURCE = [========[
--- FC26 MatchStatsExport v1.1.2
+-- FC26 MatchStatsExport v1.1.3
 -- Production community exporter for Project Atlas Tracker.
 -- Run once in a loaded Manager Career Hub before a normally played match.
 -- The exporter is read-only and writes only the canonical Tracker match package
@@ -2153,7 +2151,7 @@ assert(type(AddEventHandler) == 'function',
     'Live Editor CareerModeEvent API is unavailable.')
 assert(type(GetPlugin) == 'function', 'GetPlugin is unavailable.')
 
-local VERSION = '1.1.2'
+local VERSION = '1.1.3'
 local CSV_BOM = '\239\187\191'
 local EXPORT_DIAGNOSTICS = false
 local STATE_KEY = 'FC26_EXPORT_MATCH_STATS_AUTOMATIC_PLAYER_EXPORTER_STATE'
@@ -6002,6 +6000,8 @@ state.stop = stop_probe
 local function on_event(phase, _, event_id, _)
     if not state.active then return end
     event_id = tonumber(event_id) or -1
+    if event_id == EVENT_PREPARE_FOR_SAVE or event_id == ENUM_CM_EVENT_MSG_PREPARE_FOR_FIRST_SAVE
+       or event_id == ENUM_CM_EVENT_MSG_POST_LOAD_PREPARE then return end
     if phase == 'post' and event_id == EVENT_ABOUT_TO_ENTER_MATCH and
        not state.match_started then
         state.match_started = true
@@ -6033,9 +6033,6 @@ local function on_event(phase, _, event_id, _)
             should_sample = true
             trigger = 'late_match_candidate_event_' .. tostring(event_id)
             capture_mode = 'forced'
-        elseif event_id == EVENT_PREPARE_FOR_SAVE then
-            should_sample = true
-            trigger = 'prepare_for_save'
         elseif event_id == EVENT_ENTERED_HUB then
             should_sample = true
             trigger = 'entered_career_hub'
@@ -6301,6 +6298,13 @@ local function get_fce_data_manager()
     return MEMORY:ReadMultilevelPointer(interface, {0x18, 0x10, 0x08, 0x00})
 end
 
+local function read_fixture_byte(address)
+    local value = native_read_bytes(address, 1)
+    if type(value) == "table" then value = value[1] end
+    assert(type(value) == "number", "fixture byte unavailable")
+    return value
+end
+
 local function read_valid_standings()
     local result = {}
     local manager = get_fce_data_manager()
@@ -6309,7 +6313,7 @@ local function read_valid_standings()
     local max_items = MEMORY:ReadInt(list + 0x1C) - 1
     for index = 0, max_items do
         local current = begin_ptr + (0x18 * index)
-        if MEMORY:ReadBool(current + 0x16) then
+        if read_fixture_byte(current + 0x16) ~= 0 then
             local team_id = MEMORY:ReadInt(current + 0x04)
             if team_id > 0 then result[index] = team_id end
         end
@@ -6325,7 +6329,7 @@ local function read_valid_fixtures()
     local max_items = MEMORY:ReadInt(list + 0x1C) - 1
     for index = 0, max_items do
         local current = begin_ptr + (0x18 * index)
-        if MEMORY:ReadBool(current + 0x14) then
+        if read_fixture_byte(current + 0x14) ~= 0 then
             result[#result + 1] = {
                 date_raw = MEMORY:ReadInt(current + 0x00),
                 time_raw = MEMORY:ReadShort(current + 0x04),
@@ -6333,12 +6337,12 @@ local function read_valid_fixtures()
                 compobjid = MEMORY:ReadShort(current + 0x08),
                 home_index = MEMORY:ReadShort(current + 0x0A),
                 away_index = MEMORY:ReadShort(current + 0x0C),
-                group_id = MEMORY:ReadChar(current + 0x0E),
-                home_score = MEMORY:ReadChar(current + 0x0F),
-                home_pen = MEMORY:ReadChar(current + 0x10),
-                away_score = MEMORY:ReadChar(current + 0x11),
-                away_pen = MEMORY:ReadChar(current + 0x12),
-                completed = MEMORY:ReadBool(current + 0x13)
+                group_id = read_fixture_byte(current + 0x0E),
+                home_score = read_fixture_byte(current + 0x0F),
+                home_pen = read_fixture_byte(current + 0x10),
+                away_score = read_fixture_byte(current + 0x11),
+                away_pen = read_fixture_byte(current + 0x12),
+                completed = read_fixture_byte(current + 0x13) ~= 0
             }
         end
     end
@@ -6443,18 +6447,12 @@ state = {
     managed_team_name = safe_team_name(initial_team_id),
     last_count = initial_count,
     last_signature = initial_signature,
-    pending_signature = nil,
-    pending_count = nil,
-    pending_first_seen = 0,
-    pending_stable_checks = 0,
-    last_check_time = 0,
     next_retry_time = 0,
     exporting = false,
     handler_id = nil,
     active_capture_id = nil,
     capture_counter = 0,
     awaiting_match_stats_rearm = false,
-    inactive_capture_first_seen = 0,
     post_match_candidate_finalized = false,
     last_hub_count = initial_count,
     last_hub_signature = initial_signature,
@@ -6536,11 +6534,9 @@ local function arm_match_stats(reason)
     if success then
         state.active_capture_id = capture_id
         state.awaiting_match_stats_rearm = false
-        state.inactive_capture_first_seen = 0
     else
         state.active_capture_id = nil
         state.awaiting_match_stats_rearm = true
-        state.inactive_capture_first_seen = 0
     end
     append_log({os.date('%Y-%m-%d %H:%M:%S'), success and 'matchstats_armed' or 'matchstats_arm_failed',
         state.managed_team_id, state.managed_team_name, state.last_count,
@@ -6566,6 +6562,8 @@ local function ensure_match_stats_armed(reason)
     if state.exporting then return false end
     return arm_match_stats(reason or 'automatic_rearm')
 end
+
+local request_atlas_service
 
 local function run_export(reason)
     if state.exporting then return false end
@@ -6594,13 +6592,14 @@ local function run_export(reason)
 
     local success = call_ok and type(result) == "table" and result.success == true
     if success then
-        state.last_snapshot_count = state.pending_count or state.last_count
+        state.last_snapshot_count = state.last_count
         state.last_completed_capture_id = nil
         state.pending_snapshot = nil
+        pcall(request_atlas_service, paired_capture_id or result.ready_dir)
     end
     append_log({os.date("%Y-%m-%d %H:%M:%S"), success and "snapshot_created" or "snapshot_failed",
-        state.managed_team_id, state.managed_team_name, state.pending_count or state.last_count,
-        hash32(state.pending_signature or state.last_signature or ""),
+        state.managed_team_id, state.managed_team_name, state.last_count,
+        hash32(state.last_signature or ""),
         (success and tostring(result.ready_dir or "") or tostring(call_error or (result and result.error) or "unknown"))
         .. ";capture_id=" .. tostring(paired_capture_id or "") .. ";trigger=" .. reason})
     if not success then state.next_retry_time = os.time() + RETRY_DELAY_SECONDS end
@@ -6615,10 +6614,6 @@ local function reset_for_team(team_id, reason)
     state.managed_team_name = safe_team_name(team_id)
     state.last_count = count
     state.last_signature = signature
-    state.pending_signature = nil
-    state.pending_count = nil
-    state.pending_first_seen = 0
-    state.pending_stable_checks = 0
     state.last_snapshot_count = count
     state.last_completed_capture_id = nil
     state.last_hub_count = count
@@ -6635,10 +6630,6 @@ local function defer_post_match_snapshot(count, signature, reason)
         "reason=" .. tostring(reason or "completed_fixture") .. ";matchstats_rearm=on_hub"})
     state.last_count = count
     state.last_signature = signature
-    state.pending_signature = nil
-    state.pending_count = nil
-    state.pending_first_seen = 0
-    state.pending_stable_checks = 0
     local match_result = _G.FC26_EXPORT_MATCH_STATS_LAST_EXPORT_RESULT
     if state.active_capture_id then
         local matched = type(match_result) == 'table' and match_result.success == true and
@@ -6647,7 +6638,6 @@ local function defer_post_match_snapshot(count, signature, reason)
     end
     state.active_capture_id = nil
     state.awaiting_match_stats_rearm = true
-    state.inactive_capture_first_seen = 0
     state.post_match_candidate_finalized = true
 end
 
@@ -6691,10 +6681,8 @@ local function publish_hub_result(count, signature)
     return true
 end
 
-local function request_atlas_service()
-    local now = os.time()
-    if state.last_atlas_request and now - state.last_atlas_request < 30 then return end
-    state.last_atlas_request = now
+request_atlas_service = function(update_id)
+    if not update_id or state.last_atlas_update == update_id then return end
     local local_app_data = os.getenv("LOCALAPPDATA")
     if not local_app_data then return end
     local launcher = io.open(local_app_data .. "\\ProjectAtlasTracker\\atlas-hub-launch.cmd", "rb")
@@ -6703,6 +6691,7 @@ local function request_atlas_service()
     -- The checkout registers this fixed launcher. It returns without waiting for Atlas.
     -- The Atlas installation lock decides whether the service needs to start.
     local started = os.execute('start "" /b cmd.exe /d /c ""%LOCALAPPDATA%\\ProjectAtlasTracker\\atlas-hub-launch.cmd""')
+    if started then state.last_atlas_update = update_id end
     append_log({os.date("%Y-%m-%d %H:%M:%S"), started and "atlas_launch_requested" or "atlas_launch_failed",
         state.managed_team_id, state.managed_team_name, state.last_count, "", ""})
 end
@@ -6758,19 +6747,23 @@ end
 local function process_pending_snapshot(event_id)
     local pending = state.pending_snapshot
     if not pending or state.exporting then return false end
-    local in_career = IsInCM()
-    if NEXT_MATCH_EVENTS[event_id] or not in_career then
+    if NEXT_MATCH_EVENTS[event_id] or event_id == ENUM_CM_EVENT_MSG_POST_LOAD_PREPARE then
         log_pending_snapshot(pending, event_id, "snapshot_queue_cancelled",
-            in_career and "next_match" or "career_closed")
+            NEXT_MATCH_EVENTS[event_id] and "next_match" or "career_reload")
         state.pending_snapshot = nil
         return false
     end
-    if event_id == HUB_ENTERED or event_id == ENUM_CM_EVENT_MSG_PREPARE_FOR_SAVE
-       or event_id == ENUM_CM_EVENT_MSG_PREPARE_FOR_FIRST_SAVE
-       or event_id == ENUM_CM_EVENT_MSG_POST_LOAD_PREPARE then return false end
+    if event_id == ENUM_CM_EVENT_MSG_PREPARE_FOR_SAVE or event_id == ENUM_CM_EVENT_MSG_PREPARE_FOR_FIRST_SAVE then
+        pending.queued_at = os.time()
+        return false
+    end
+    if event_id ~= SCREEN_LOADED then return false end
+    if not IsInCM() then
+        log_pending_snapshot(pending, event_id, "snapshot_queue_cancelled", "career_closed")
+        state.pending_snapshot = nil
+        return false
+    end
     local now = os.time()
-    if event_id == SCREEN_LOADED then pending.screen_loaded = true end
-    if not pending.screen_loaded then return wait_for_pending_snapshot(pending, event_id, "screen_loading") end
     if now < pending.queued_at + SNAPSHOT_SETTLE_SECONDS then
         return wait_for_pending_snapshot(pending, event_id, "settling")
     end
@@ -6805,155 +6798,96 @@ end
 state.rearm_after_hub = function(count, signature, reason)
     defer_post_match_snapshot(count, signature, reason)
     local published_capture
+    local is_new_match = count > state.last_hub_count
     if publish_hub_result(count, signature) then
         published_capture = state.last_completed_capture_id
+    end
+    if is_new_match then
         -- The verified Hub receipt is the first observation of this fixture state.
         state.pending_snapshot = {count=count, signature=signature,
-            capture_id=state.last_completed_capture_id, fingerprint=state.active_capture_fingerprint,
+            capture_id=published_capture, fingerprint=state.active_capture_fingerprint,
             queued_at=os.time(), stable_checks=1, wait_reason="screen_loading"}
         append_log({os.date("%Y-%m-%d %H:%M:%S"), "snapshot_queued_after_hub",
             state.managed_team_id, state.managed_team_name, count, hash32(signature),
             "capture_id=" .. tostring(state.last_completed_capture_id or "") .. ";wait_reason=screen_loading"})
     end
     local armed = ensure_match_stats_armed("post_match_hub_rearm")
-    if armed then state.post_match_candidate_finalized = false end
+    state.post_match_candidate_finalized = false
     if published_capture then
         local ok, result = pcall(publish_hub_season_stats, published_capture)
         append_log({os.date("%Y-%m-%d %H:%M:%S"), ok and result and "hub_season_stats_ready" or "hub_season_stats_failed",
             state.managed_team_id, state.managed_team_name, count, hash32(signature),
             "capture_id=" .. published_capture .. (ok and "" or ";error=" .. tostring(result))})
+        pcall(request_atlas_service, published_capture)
     end
     return armed
 end
 
-state.on_match_stats_hub_finish = function()
-    if not state.active or not state.post_match_candidate_finalized then return end
-    local ok, err = pcall(function()
-        local count, signature, read_error = completed_state(state.managed_team_id)
-        if count == nil then error(tostring(read_error or 'fixture_state_unavailable')) end
-        state.rearm_after_hub(count, signature, "matchstats_hub_finalization")
-    end)
-    if not ok then
-        append_log({os.date("%Y-%m-%d %H:%M:%S"), "post_match_hub_rearm_failed",
-            state.managed_team_id, state.managed_team_name, state.last_count,
-            hash32(state.last_signature or ""), tostring(err)})
+local function finish_hub_update()
+    if not IsInCM() then return end
+    local team_id = get_managed_team_id()
+    if team_id <= 0 then return end
+    if state.career_reload_pending or team_id ~= state.managed_team_id then
+        state.career_reload_pending = false
+        local active, previous = match_stats_active()
+        if active and previous and previous.stop then pcall(previous.stop, "career_reloaded") end
+        if reset_for_team(team_id, "career_reloaded") then
+            ensure_match_stats_armed("career_reloaded")
+        end
+        return
+    end
+    local count, signature, err = completed_state(team_id)
+    if count == nil then error(tostring(err or "fixture_state_unavailable")) end
+    if count < state.last_hub_count then
+        reset_for_team(team_id, "season_state_reloaded")
+        ensure_match_stats_armed("season_state_reloaded")
+    elseif count > state.last_hub_count then
+        state.rearm_after_hub(count, signature, "completed_match_hub")
+    else
+        ensure_match_stats_armed("hub_without_new_fixture")
     end
 end
 
-local function check_for_new_completed_match(event_id)
+state.on_match_stats_hub_finish = function()
     if not state.active or state.exporting then return end
-    if state.post_match_candidate_finalized then
-        if event_id ~= HUB_ENTERED then return end
-        local count, signature, err = completed_state(state.managed_team_id)
-        if count == nil then
-            append_log({os.date("%Y-%m-%d %H:%M:%S"), "post_match_hub_check_failed",
-                state.managed_team_id, state.managed_team_name, state.last_count,
-                hash32(state.last_signature or ""), tostring(err or "")})
-            return
-        end
-        state.rearm_after_hub(count, signature, "matchstats_final_candidate")
-        return
+    if not (state.post_match_candidate_finalized or state.match_update_pending or state.career_reload_pending) then return end
+    if state.match_update_pending and not state.post_match_candidate_finalized and not state.career_reload_pending then
+        local active, capture = match_stats_active()
+        -- The embedded handler may run after this handler on the same Hub event.
+        if active and capture and capture.match_started then return end
     end
-    local now = os.time()
-    if now - state.last_check_time < CHECK_INTERVAL_SECONDS then return end
-    state.last_check_time = now
-
-    local ms_active_now = match_stats_active()
-    if ms_active_now then
-        state.inactive_capture_first_seen = 0
-    elseif state.awaiting_match_stats_rearm or not state.active_capture_id then
-        ensure_match_stats_armed("career_event_rearm")
-    elseif state.inactive_capture_first_seen == 0 then
-        -- A one-shot MatchStats run has finished. Preserve its capture ID for a
-        -- short grace period because the completed fixture may appear a few
-        -- seconds later than the return-to-hub event.
-        state.inactive_capture_first_seen = now
-    end
-
-    local current_team = get_managed_team_id()
-    if current_team <= 0 then return end
-    if current_team ~= state.managed_team_id then
-        reset_for_team(current_team, "managed_team_changed")
-        return
-    end
-
-    local count, signature, err = completed_state(current_team)
-    if count == nil then
-        append_log({os.date("%Y-%m-%d %H:%M:%S"), "fixture_check_failed", current_team,
-            state.managed_team_name, state.last_count, hash32(state.last_signature or ""), err or ""})
-        return
-    end
-
-    if count < state.last_count then
-        reset_for_team(current_team, "career_or_season_state_reloaded")
-        return
-    end
-
-    if signature == state.last_signature then
-        state.pending_signature = nil
-        state.pending_count = nil
-        state.pending_first_seen = 0
-        state.pending_stable_checks = 0
-        if not match_stats_active() and state.active_capture_id
-           and state.inactive_capture_first_seen > 0
-           and now - state.inactive_capture_first_seen >= ORPHANED_MATCHSTATS_GRACE_SECONDS then
-            append_log({os.date("%Y-%m-%d %H:%M:%S"), "matchstats_finished_without_completed_fixture", current_team,
-                state.managed_team_name, state.last_count, hash32(state.last_signature or ""),
-                "discard_capture_id=" .. tostring(state.active_capture_id) .. ";rearming"})
-            state.active_capture_id = nil
-            state.awaiting_match_stats_rearm = true
-            state.inactive_capture_first_seen = 0
-            ensure_match_stats_armed("no_completed_fixture_rearm")
-        end
-        return
-    end
-
-    if state.pending_signature ~= signature then
-        state.pending_signature = signature
-        state.pending_count = count
-        state.pending_first_seen = now
-        state.inactive_capture_first_seen = 0
-        state.pending_stable_checks = 1
-        local count_increased = count > state.last_count
-        append_log({os.date("%Y-%m-%d %H:%M:%S"), "new_completed_fixture_detected", current_team,
-            state.managed_team_name, count, hash32(signature),
-            count_increased and "completed_count_increased;queue_snapshot" or "waiting_for_stability"})
-        -- A full export in the match transition was followed by a native Live
-        -- Editor crash. This callback only records the fixture and rearms capture.
-        if count_increased and now >= state.next_retry_time then
-            if event_id == HUB_ENTERED then
-                state.rearm_after_hub(count, signature, "completed_count_increased")
-            else
-                defer_post_match_snapshot(count, signature, "completed_count_increased")
-            end
-        end
-        return
-    end
-
-    state.pending_stable_checks = state.pending_stable_checks + 1
-    local stable_for = now - state.pending_first_seen
-    if stable_for < STABILITY_SECONDS or state.pending_stable_checks < MIN_STABLE_CHECKS then return end
-    if now < state.next_retry_time then return end
-
-    if event_id == HUB_ENTERED then
-        state.rearm_after_hub(count, signature, "stable_fixture_change")
-    else
-        defer_post_match_snapshot(count, signature, "stable_fixture_change")
+    state.post_match_candidate_finalized = false
+    state.match_update_pending = false
+    local ok, err = pcall(finish_hub_update)
+    if not ok then
+        append_log({os.date("%Y-%m-%d %H:%M:%S"), "post_match_hub_check_failed",
+            state.managed_team_id, state.managed_team_name, state.last_count,
+            hash32(state.last_signature or ""), tostring(err)})
     end
 end
 
 function FC26ExportAutoCapture_PostCareerModeEvent(events_manager, event_id, event_pointer)
     if not state.active or state.exporting then return end
     event_id = tonumber(event_id)
-    if event_id == HUB_ENTERED then pcall(request_atlas_service) end
+    if event_id == ENUM_CM_EVENT_MSG_USER_MATCH_COMPLETED
+       or event_id == ENUM_CM_EVENT_MSG_USER_INTERNATIONAL_MATCH_COMPLETED then
+        state.match_update_pending = true
+        return
+    end
+    if event_id == ENUM_CM_EVENT_MSG_POST_LOAD_PREPARE then
+        state.career_reload_pending = true
+        state.post_match_candidate_finalized = false
+        state.match_update_pending = false
+    elseif event_id == HUB_ENTERED then
+        state.on_match_stats_hub_finish()
+        return
+    end
     local ok, result = pcall(process_pending_snapshot, event_id)
     if not ok then
         state.next_retry_time = os.time() + RETRY_DELAY_SECONDS
         append_log({os.date("%Y-%m-%d %H:%M:%S"), "snapshot_queue_failed",
             state.managed_team_id, state.managed_team_name, state.last_count, "", tostring(result)})
     elseif result then return end
-    if NEXT_MATCH_EVENTS[event_id] then return end
-    check_for_new_completed_match(event_id)
 end
 
 -- Register MatchStats first so its finalization flag is visible to this handler
@@ -6962,7 +6896,6 @@ if CREATE_STARTUP_SNAPSHOT then
     run_export("auto_monitor_startup")
 end
 arm_match_stats("auto_monitor_startup")
-pcall(request_atlas_service)
 
 local before = handler_ids("post__CareerModeEvent")
 AddEventHandler("post__CareerModeEvent", FC26ExportAutoCapture_PostCareerModeEvent)
@@ -6977,7 +6910,7 @@ append_log({os.date("%Y-%m-%d %H:%M:%S"), "monitor_started", state.managed_team_
 pcall(function()
     MessageBox(
         "FC26 AutoCapture is active for " .. state.managed_team_name .. ".\n\n"
-        .. "MatchStats is armed. Returning to the Career Hub requests Atlas, publishes the result and club season totals, and queues a full snapshot for a later stable screen. Check the monitor log.\n"
+        .. "MatchStats is armed. A completed match requests Atlas, publishes the result and club season totals, and queues a full snapshot for a later stable screen. Check the monitor log.\n"
         .. "No date-based or transfer pulse exports are created. Repeated runs without a newly completed match do not create duplicate snapshots.\n\n"
         .. "Exports:\n" .. COMMUNITY_ROOT .. "\n\n"
         .. "Monitor log:\n" .. LOG_PATH,

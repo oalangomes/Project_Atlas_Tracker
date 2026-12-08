@@ -221,6 +221,7 @@ class AutomaticMatchReportWorker:
     def __init__(self, database: Database):
         self.database = database
         self._stop = threading.Event()
+        self._wake = threading.Event()
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
@@ -245,17 +246,29 @@ class AutomaticMatchReportWorker:
 
     def stop(self) -> None:
         self._stop.set()
+        self.notify()
         if self._thread:
             self._thread.join(timeout=2)
 
+    def notify(self) -> None:
+        self._wake.set()
+
     def _run(self) -> None:
         while not self._stop.is_set():
+            self._wake.clear()
             try:
                 if self.run_once():
                     continue
+                with self.database.connect() as conn:
+                    ready_at = conn.execute(
+                        "SELECT MIN(ready_at) FROM automatic_match_reports WHERE state='queued'"
+                    ).fetchone()[0]
+                delay = max(0, ready_at - time.time()) if ready_at is not None else None
             except Exception:
                 LOGGER.exception("Automatic match report worker failed to process the queue")
-            self._stop.wait(2)
+                delay = 2
+            if not self._stop.is_set():
+                self._wake.wait(delay)
 
     def run_once(self) -> bool:
         from .commission import get_commission_report_for_database

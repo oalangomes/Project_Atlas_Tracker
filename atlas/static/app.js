@@ -3230,7 +3230,7 @@ function followAutomaticMatchReport(section, careerId, fixtureId, snapshotId, is
             };
             note.textContent = messages[status.state] || "";
             note.hidden = !note.textContent;
-            if (["missing", "paused", "historical"].includes(status.state) || (status.state === "ready" && status.complete))
+            if (!["waiting_matchstats", "queued", "running"].includes(status.state))
                 return;
         }
         catch {

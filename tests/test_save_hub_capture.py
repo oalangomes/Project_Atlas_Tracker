@@ -120,5 +120,27 @@ class SaveHubCaptureTests(unittest.TestCase):
         with patch('atlas.watcher.read_snapshot_root',return_value=None):watcher.scan_once()
         with self.db.connect() as conn:self.assertEqual(conn.execute('SELECT COUNT(*) FROM fc26_save_possession').fetchone()[0],1)
 
+    def test_idle_scan_leaves_save_reader_asleep_until_link_or_stable_update(self):
+        links = SimpleNamespace(scan_once=lambda: None, last_linked_matches=[])
+        watcher = HotFolderWatcher(SimpleNamespace(database=self.db), match_stats_importer=links)
+        reads, notifications = [], []
+        watcher.save_possession = SimpleNamespace(scan_once=lambda: reads.append("read"))
+        watcher.on_update = lambda: notifications.append("linked")
+        with patch('atlas.watcher.read_snapshot_root', return_value=None):
+            watcher.scan_once(read_save=False)
+            watcher.scan_once(read_save=False)
+            self.assertEqual(reads, [])
+            links.last_linked_matches = [{"fixture_id": 9}]
+            watcher.scan_once(read_save=False)
+            self.assertEqual((reads, notifications), (["read"], ["linked"]))
+            links.last_linked_matches = []
+            with patch('atlas.watcher.time.monotonic', return_value=10.0):
+                watcher._save_changed()
+                watcher.scan_once(read_save=False)
+            with patch('atlas.watcher.time.monotonic', return_value=12.0):
+                watcher.scan_once(read_save=False)
+                watcher.scan_once(read_save=False)
+        self.assertEqual(reads, ["read", "read"])
+
 
 if __name__=='__main__':unittest.main()

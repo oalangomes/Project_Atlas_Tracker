@@ -448,3 +448,21 @@ Para verificar em jogo, conferir `atlas_launch_requested`,
 com o Atlas fechado e aberto, e confirmar o reuso da instância. O teste em Lua
 simula o jogo, e a leitura de `GetPlayersStats()` no retorno real ao Hub ainda
 requer homologação.
+
+### AutoCapture 1.1.14 e leitura por evento
+
+O Hub processa uma partida quando recebe a indicação de conclusão do jogo ou
+quando o MatchStats finaliza a captura. A abertura do Hub sem uma dessas
+indicações não lê o calendário. O launcher recebe um pedido por publicação
+de resultado ou de snapshot. A fila do snapshot completo só reavalia o
+jogo quando chega um evento de tela carregada e respeita a espera após
+eventos de preparação do save. O capturador de partidas pula a amostragem nos
+eventos de preparação de gravação ou carga.
+
+O watcher continua descobrindo pacotes nas pastas do Atlas. A leitura do
+save do FC26 ocorre após um vínculo novo, um snapshot novo, uma alteração
+notificada pelo Windows ou uma varredura manual. O sinal do Windows aguarda
+a estabilização do arquivo e o importador abre o save em modo somente leitura,
+conferindo tamanho e data de modificação antes e depois. A fila de análise
+coletiva dorme quando está vazia e aguarda o prazo apenas para trabalhos já
+registrados. A ficha acompanha o andamento até um estado terminal.

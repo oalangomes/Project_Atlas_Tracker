@@ -517,7 +517,7 @@ function followAutomaticMatchReport(section: HTMLElement, careerId: number, fixt
             };
             note.textContent = messages[status.state] || "";
             note.hidden = !note.textContent;
-            if (["missing", "paused", "historical"].includes(status.state) || (status.state === "ready" && status.complete)) return;
+            if (!["waiting_matchstats", "queued", "running"].includes(status.state)) return;
         } catch {
             // The manual control stays available while the next status check retries.
         }

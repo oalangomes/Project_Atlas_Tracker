@@ -13,7 +13,7 @@ LUA=os.environ.get('ATLAS_LUA') or shutil.which('lua')
 class AutoCaptureQueueTests(unittest.TestCase):
     def run_lua(self,scenario):
         source=(ROOT/'exporter/FC26_AutoCapture_v1.1.1.lua').read_text(encoding='utf-8')
-        controller=source[source.index('local function log_pending_snapshot'):source.index('state.on_match_stats_hub_finish = function()')]
+        controller=source[source.index('local function log_pending_snapshot'):source.index('local function finish_hub_update()')]
         setup='''
 local now, calls, count, signature = 100, 0, 4, 'finished'
 local in_career, team, fingerprint, active, started, verified = true, 1929, 'career', true, false, true
@@ -30,6 +30,7 @@ local function completed_state(_) return count,signature end
 local function defer_post_match_snapshot(_,_) end
 local function publish_hub_result(_,_) return verified end
 local function publish_hub_season_stats(capture) assert(capture=='finished_capture');return true end
+local function request_atlas_service(_) end
 local function ensure_match_stats_armed(_)
     state.active_capture_id='next_capture'
     return active
@@ -50,6 +51,7 @@ local ENUM_CM_EVENT_MSG_POST_LOAD_PREPARE=29
 '''
         routine='''
 local function queued()
+    state.last_hub_count=count-1
     assert(state.rearm_after_hub(count,signature,'test'))
     assert(calls==0)
     assert(state.pending_snapshot.capture_id=='finished_capture')
@@ -77,7 +79,8 @@ assert(logs[#logs][2]=='snapshot_queue_cancelled' and logs[#logs][7]:find('previ
 assert(calls==0)""")
 
     def test_hub_save_and_load_transition_never_export(self):
-        self.run_lua("queued();loaded();now=106;for _,event in ipairs({26,28,29,30}) do assert(not process_pending_snapshot(event)) end;assert(calls==0);finish()")
+        self.run_lua("queued();loaded();now=106;for _,event in ipairs({26,28,30}) do assert(not process_pending_snapshot(event)) end;assert(calls==0);now=109;assert(not process_pending_snapshot(68));now=111;assert(process_pending_snapshot(68));assert(calls==1)")
+        self.run_lua("queued();loaded();now=106;assert(not process_pending_snapshot(29));assert(state.pending_snapshot==nil);assert(calls==0)")
 
     def test_next_match_cancels_old_queue(self):
         self.run_lua("queued();loaded();now=108;assert(not process_pending_snapshot(37));assert(state.pending_snapshot==nil);assert(calls==0)")
@@ -88,7 +91,7 @@ assert(calls==0)""")
                 self.run_lua("queued();loaded();now=106;"+change+";assert(not process_pending_snapshot(68));assert(state.pending_snapshot==nil);assert(calls==0)")
 
     def test_armed_match_and_unverified_receipt_never_export(self):
-        self.run_lua("verified=false;state.rearm_after_hub(count,signature,'test');assert(state.pending_snapshot==nil);assert(calls==0)")
+        self.run_lua("verified=false;state.last_hub_count=count;state.rearm_after_hub(count,signature,'test');assert(state.pending_snapshot==nil);assert(calls==0)")
         self.run_lua("queued();loaded();now=106;started=true;assert(not process_pending_snapshot(68));assert(calls==0)")
 
     def test_changed_signature_restarts_stability(self):
@@ -102,7 +105,7 @@ assert(calls==0)""")
 
     def test_hub_dispatch_wakes_atlas_and_publishes_only_managed_team_totals(self):
         source = (ROOT / 'exporter/FC26_AutoCapture_v1.1.1.lua').read_text(encoding='utf-8')
-        producer = source[source.index('local function request_atlas_service'):source.index('-- Only queue work here.')]
+        producer = source[source.index('request_atlas_service = function(update_id)'):source.index('-- Only queue work here.')]
         setup = r'''
 local now, launches, closed, ready = 100, 0, 0, nil
 local csv
@@ -136,9 +139,10 @@ local os = {
 }
 '''
         checks = r'''
-request_atlas_service()
-now=109;request_atlas_service()
-now=130;request_atlas_service()
+request_atlas_service("a")
+now=109;request_atlas_service("a")
+now=110;request_atlas_service()
+now=111;request_atlas_service("b")
 assert(launches==2)
 assert(publish_hub_season_stats("capture"))
 assert(ready=="hub\\capture.season.csv")
@@ -149,5 +153,37 @@ assert(not csv:find("capture,1929,2,824,",1,true))
         result = subprocess.run([LUA, '-'], input=setup + producer + checks, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_idle_hub_events_do_not_read_game_or_request_atlas(self):
+        source = (ROOT / 'exporter/FC26_AutoCapture_v1.1.1.lua').read_text(encoding='utf-8')
+        dispatch = source[source.index('local function finish_hub_update()'):source.index('-- Register MatchStats first')]
+        setup = '''
+local state = {active=true,managed_team_id=1929,last_count=8,last_hub_count=8}
+local reads, updates = 0, 0
+local function IsInCM() return true end
+local function get_managed_team_id() reads=reads+1;return 1929 end
+local function completed_state(_) reads=reads+1;return 9,"new" end
+local function match_stats_active() return true,{match_started=true} end
+local function process_pending_snapshot(_) return false end
+local function append_log(_) error("unexpected failure") end
+local function reset_for_team() error("unexpected reset") end
+function state.rearm_after_hub() updates=updates+1;state.last_hub_count=9 end
+local HUB_ENTERED=26
+local ENUM_CM_EVENT_MSG_USER_MATCH_COMPLETED=7
+local ENUM_CM_EVENT_MSG_USER_INTERNATIONAL_MATCH_COMPLETED=10
+local ENUM_CM_EVENT_MSG_POST_LOAD_PREPARE=29
+'''
+        checks = '''
+for _,event in ipairs({26,68,80,26}) do FC26ExportAutoCapture_PostCareerModeEvent(nil,event) end
+assert(reads==0 and updates==0)
+FC26ExportAutoCapture_PostCareerModeEvent(nil,7)
+FC26ExportAutoCapture_PostCareerModeEvent(nil,26)
+assert(reads==0 and state.match_update_pending)
+state.post_match_candidate_finalized=true
+state.on_match_stats_hub_finish()
+FC26ExportAutoCapture_PostCareerModeEvent(nil,26)
+assert(reads==2 and updates==1)
+'''
+        result = subprocess.run([LUA, '-'], input=setup + dispatch + checks, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 if __name__=='__main__':unittest.main()

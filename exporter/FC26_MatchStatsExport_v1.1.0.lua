@@ -1,4 +1,4 @@
--- FC26 MatchStatsExport v1.1.1
+-- FC26 MatchStatsExport v1.1.2
 -- Production community exporter for Project Atlas Tracker.
 -- Run once in a loaded Manager Career Hub before a normally played match.
 -- The exporter is read-only and writes only the canonical Tracker match package
@@ -17,7 +17,7 @@ assert(type(AddEventHandler) == 'function',
     'Live Editor CareerModeEvent API is unavailable.')
 assert(type(GetPlugin) == 'function', 'GetPlugin is unavailable.')
 
-local VERSION = '1.1.1'
+local VERSION = '1.1.2'
 local CSV_BOM = '\239\187\191'
 local EXPORT_DIAGNOSTICS = false
 local STATE_KEY = 'FC26_EXPORT_MATCH_STATS_AUTOMATIC_PLAYER_EXPORTER_STATE'
@@ -3847,6 +3847,8 @@ state.stop = stop_probe
 local function on_event(phase, _, event_id, _)
     if not state.active then return end
     event_id = tonumber(event_id) or -1
+    if event_id == EVENT_PREPARE_FOR_SAVE or event_id == ENUM_CM_EVENT_MSG_PREPARE_FOR_FIRST_SAVE
+       or event_id == ENUM_CM_EVENT_MSG_POST_LOAD_PREPARE then return end
     if phase == 'post' and event_id == EVENT_ABOUT_TO_ENTER_MATCH and
        not state.match_started then
         state.match_started = true
@@ -3878,9 +3880,6 @@ local function on_event(phase, _, event_id, _)
             should_sample = true
             trigger = 'late_match_candidate_event_' .. tostring(event_id)
             capture_mode = 'forced'
-        elseif event_id == EVENT_PREPARE_FOR_SAVE then
-            should_sample = true
-            trigger = 'prepare_for_save'
         elseif event_id == EVENT_ENTERED_HUB then
             should_sample = true
             trigger = 'entered_career_hub'

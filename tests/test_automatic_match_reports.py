@@ -268,6 +268,32 @@ class AutomaticMatchReportTests(unittest.TestCase):
             self.worker.stop()
         self.assertEqual(self.state(cut)["state"], "ready")
 
+    def test_idle_worker_sleeps_until_notified_and_keeps_existing_deadline(self):
+        waiting = threading.Event()
+        intervals = []
+        real_wait = self.worker._wake.wait
+
+        def observe_wait(timeout=None):
+            intervals.append(timeout)
+            waiting.set()
+            return real_wait(timeout)
+
+        self.enterContext(patch.object(self.worker._wake, "wait", side_effect=observe_wait))
+        self.worker.start()
+        self.addCleanup(self.worker.stop)
+        self.assertTrue(waiting.wait(3))
+        self.assertEqual(intervals, [None])
+        cut, _ = self.import_match()
+        with self.db.transaction() as conn:
+            conn.execute("UPDATE automatic_match_reports SET ready_at=?", (time.time() + 0.2,))
+        self.worker.notify()
+        deadline = time.monotonic() + 5
+        while self.state(cut)["state"] != "ready" and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertEqual(self.state(cut)["state"], "ready")
+        self.assertEqual(self.provider.call_count, 1)
+        self.assertTrue(any(interval is not None and interval > 0 for interval in intervals))
+
     def test_reset_removes_the_rolled_back_match_and_its_pending_work(self):
         self.import_match()
         CareerResetService(self.db).reset_to_snapshot(self.career, self.fixture.a2.database_snapshot_id)

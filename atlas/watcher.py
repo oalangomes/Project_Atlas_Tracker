@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from typing import Callable
 
-from .fc26_save_possession import SavePossessionImporter
+from .fc26_save_possession import SAVE_SETTLE_NS, SavePossessionImporter
 from .importer import ImportResult, SnapshotImporter
 from .paths import read_snapshot_root
 
@@ -22,8 +23,13 @@ class HotFolderWatcher:
         self.on_results = on_results
         self.match_stats_importer = match_stats_importer
         self.on_match_stats = on_match_stats
+        self.on_update: Callable[[], None] | None = None
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._scan_lock = threading.Lock()
+        self._save_lock = threading.Lock()
+        self._save_deadline: float | None = None
+        self._save_notifications = None
         self._thread: threading.Thread | None = None
         self.last_scan_at: float | None = None
         self.last_results: list[ImportResult] = []
@@ -32,51 +38,90 @@ class HotFolderWatcher:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
+        if os.name == "nt" and self.save_possession.root and self.save_possession.root.is_dir():
+            from .save_directory_notifications import SaveDirectoryNotifications
+            try:
+                self._save_notifications = SaveDirectoryNotifications(self.save_possession.root, self._save_changed)
+                self._save_notifications.start()
+            except OSError:
+                LOGGER.warning("FC26 save notifications unavailable", exc_info=True)
         self._thread = threading.Thread(target=self._run, name="snapshot-hot-folder", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
         self._stop.set()
         self._wake.set()
+        if self._save_notifications:
+            self._save_notifications.stop()
+            self._save_notifications = None
         if self._thread:
             self._thread.join(timeout=5)
 
     def trigger(self) -> None:
         self._wake.set()
 
-    def scan_once(self) -> list[ImportResult]:
+    def _save_changed(self) -> None:
+        with self._save_lock:
+            self._save_deadline = time.monotonic() + SAVE_SETTLE_NS / 1_000_000_000
+        self._wake.set()
+
+    def _save_update_ready(self) -> bool:
+        with self._save_lock:
+            if self._save_deadline is None or time.monotonic() < self._save_deadline:
+                return False
+            self._save_deadline = None
+            return True
+
+    def match_changed(self) -> None:
+        """A manual fixture link committed outside the watcher."""
+        self._save_changed()
+        if self.on_update:
+            self.on_update()
+
+    def scan_once(self, *, read_save: bool = True) -> list[ImportResult]:
+        with self._scan_lock:
+            return self._scan_once(read_save=read_save)
+
+    def _scan_once(self, *, read_save: bool) -> list[ImportResult]:
         root = read_snapshot_root()
         self.last_results = []
         if root is not None:
             for name in ("incoming", "ready", "imported", "failed"):
                 (root / name).mkdir(parents=True, exist_ok=True)
             self.last_results = self.importer.import_ready_root(root)
+        linked = []
         if self.match_stats_importer is not None:
             try:
                 self.match_stats_importer.scan_once()
                 linked = list(getattr(self.match_stats_importer, "last_linked_matches", []) or [])
-                if linked and self.on_match_stats:
-                    self.on_match_stats(linked)
             except Exception:
                 pass
-        try:
-            # Hub/MatchStats establishes fixture proof before the save reader
-            # tries to enrich it; its revision also retries late confirmations.
-            self.save_possession.scan_once()
-        except Exception:
-            LOGGER.exception("FC26 save possession scan failed")
+        imported_snapshot = any(result.status == "imported" for result in self.last_results)
+        save_changed = self._save_update_ready()
+        if read_save or imported_snapshot or linked or save_changed:
+            try:
+                # Fixture proof must be available before reading save evidence.
+                self.save_possession.scan_once()
+            except Exception:
+                LOGGER.exception("FC26 save possession scan failed")
+        if linked and self.on_match_stats:
+            self.on_match_stats(linked)
+        if self.on_update and (imported_snapshot or linked):
+            self.on_update()
         self.last_scan_at = time.time()
         if self.last_results and self.on_results:
             self.on_results(self.last_results)
         return self.last_results
 
     def _run(self) -> None:
-        # Complete scan on startup, then poll. A wake event supports immediate manual scans.
         while not self._stop.is_set():
+            self._wake.clear()
             try:
-                self.scan_once()
+                self.scan_once(read_save=False)
             except Exception:
                 # Importer records individual failures. A watcher-level exception must not terminate monitoring.
                 pass
-            self._wake.wait(self.interval)
-            self._wake.clear()
+            with self._save_lock:
+                deadline = self._save_deadline
+            wait = self.interval if deadline is None else min(self.interval, max(0.0, deadline - time.monotonic()))
+            self._wake.wait(wait)

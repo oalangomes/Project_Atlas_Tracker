@@ -941,7 +941,7 @@ test("the automatic match status reuses its revision and stops after navigation"
         commissionReportMarkup=(report,snapshot)=>report.title+' @ '+snapshot;
         followAutomaticMatchReport(section,1,17,113,()=>current);`);
     assert.equal(requests[0].path, '/api/careers/1/commission/automatic-matches/17?snapshot_id=113&known=');
-    requests[0].resolve({state:'ready',complete:false,revision:'limited',snapshot_id:113,result:{title:'Leitura inicial'}});
+    requests[0].resolve({state:'queued',complete:false,revision:'limited',snapshot_id:113,result:{title:'Leitura inicial'}});
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(run('output.innerHTML'), 'Leitura inicial @ 113');
     run('timers.shift()()');
@@ -951,6 +951,20 @@ test("the automatic match status reuses its revision and stops after navigation"
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(run('output.innerHTML'), 'Leitura inicial @ 113');
     assert.equal(run('timers.length'), 0);
+});
+
+test("a limited or failed automatic report does not poll after the job stops", async () => {
+    for (const state of ["ready", "failed", "missing"]) {
+        const {run, requests} = app();
+        run(`let scheduled = 0;
+            const controls = {'[data-automatic-match-status]':{},'[data-commission-report-output]':{},
+                '[data-commission-report]':{disabled:false}};
+            globalThis.setTimeout = () => scheduled++;
+            followAutomaticMatchReport({isConnected:true,querySelector:key=>controls[key]},1,17,113,()=>true);`);
+        requests[0].resolve({state, complete:false});
+        await new Promise(resolve=>setImmediate(resolve));
+        assert.equal(run("scheduled"), 0);
+    }
 });
 
 test('UX-02 competition never infers a winner from missing or invalid scores', () => {

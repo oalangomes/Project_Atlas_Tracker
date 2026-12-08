@@ -726,6 +726,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         if match:
             career_id = int(match.group(1))
             linked = self.state.match_stats.link_export(career_id, payload)
+            self.state.watcher.match_changed()
             self._json(linked)
             return
 
