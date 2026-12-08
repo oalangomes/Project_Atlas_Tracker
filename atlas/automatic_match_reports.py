@@ -16,16 +16,36 @@ LOGGER = logging.getLogger(__name__)
 WAIT_FOR_MATCHSTATS_SECONDS = 60
 RETRY_DELAYS = (15, 60)
 ACTIVATION_KEY = "automatic_match_reports_activated_at"
+LOCAL_MODEL_KEY = "automatic_match_reports_local_model"
 
 
 def automatic_match_reports_enabled() -> bool:
     return os.environ.get("ATLAS_AUTO_MATCH_ANALYSIS", "").lower() in {"1", "true", "on"}
 
 
-def activate_automatic_match_reports(database: Database) -> None:
-    if automatic_match_reports_enabled():
-        with database.transaction() as conn:
-            conn.execute("INSERT OR IGNORE INTO app_meta(key,value) VALUES(?,?)", (ACTIVATION_KEY, str(int(time.time()))))
+def activate_automatic_match_reports(database: Database, *, local_model: str | None = None,
+                                     fixture_id: int | None = None) -> None:
+    with database.connect() as conn:
+        saved_model = conn.execute("SELECT value FROM app_meta WHERE key=?", (LOCAL_MODEL_KEY,)).fetchone()
+    if local_model or (saved_model and "ATLAS_AUTO_MATCH_ANALYSIS" not in os.environ):
+        os.environ["ATLAS_AUTO_MATCH_ANALYSIS"] = "1"
+    if not automatic_match_reports_enabled():
+        return
+    with database.transaction() as conn:
+        if local_model:
+            if local_model.lower().endswith((":cloud", "-cloud")):
+                raise ValueError("The automatic local model cannot be an Ollama cloud model.")
+            conn.execute("INSERT INTO app_meta(key,value) VALUES(?,?) ON CONFLICT(key) "
+                         "DO UPDATE SET value=excluded.value", (LOCAL_MODEL_KEY, local_model))
+        conn.execute("INSERT OR IGNORE INTO app_meta(key,value) VALUES(?,?)", (ACTIVATION_KEY, str(int(time.time()))))
+        if fixture_id is not None:
+            linked = conn.execute(
+                """SELECT e.id FROM match_stat_exports e JOIN snapshots s ON s.id=e.snapshot_id
+                   WHERE e.fixture_id=? AND e.linkage_status='linked' AND e.superseded_by_export_id IS NULL
+                   ORDER BY s.import_sequence DESC,e.id DESC LIMIT 1""", (fixture_id,),
+            ).fetchone()
+            if linked is None or not record_complete_matchstats(conn, linked["id"], enqueue_existing=True):
+                raise ValueError("The selected fixture has no eligible complete MatchStats export.")
 
 
 def record_completed_matches(conn: sqlite3.Connection, career_id: int, snapshot_id: int) -> None:
@@ -61,35 +81,56 @@ def record_completed_matches(conn: sqlite3.Connection, career_id: int, snapshot_
     )
 
 
-def record_complete_matchstats(conn: sqlite3.Connection, export_id: int) -> None:
-    """Release the first report or its single upgrade inside the linkage transaction."""
+def record_complete_matchstats(conn: sqlite3.Connection, export_id: int, *, enqueue_existing: bool = False) -> bool:
+    """Release complete evidence and queue verified live Hub matches."""
     if not automatic_match_reports_enabled():
-        return
-    statuses = sorted(COMPLETE_EXPORT_STATUSES)
-    placeholders = ",".join("?" for _ in statuses)
-    conn.execute(
-        f"""UPDATE automatic_match_reports AS job
-            SET detail_snapshot_id=source.cut_id,
-                state=CASE WHEN job.state='running' THEN 'running' ELSE 'queued' END,
-                attempts=CASE WHEN job.state='running' THEN job.attempts ELSE 0 END,
-                ready_at=?
-            FROM (
-                SELECT job.career_id,job.fixture_id,
-                       CASE WHEN s.import_sequence>origin.import_sequence THEN s.id ELSE origin.id END AS cut_id
-                FROM match_stat_exports e JOIN automatic_match_reports job
-                  ON job.career_id=e.career_id AND job.fixture_id=e.fixture_id
-                JOIN snapshots s ON s.id=e.snapshot_id AND s.career_id=e.career_id
-                JOIN snapshots origin ON origin.id=job.snapshot_id AND origin.season_index=s.season_index
-                JOIN fixture_observations fo ON fo.snapshot_id=s.id AND fo.fixture_id=e.fixture_id
-                WHERE e.id=? AND e.linkage_status='linked' AND e.superseded_by_export_id IS NULL
-                  AND e.linkage_method IS NOT 'hub_fixture_verified' AND e.export_status IN ({placeholders})
-                  AND fo.managed_team_involved=1 AND fo.is_completed=1
-                  AND fo.home_score>=0 AND fo.away_score>=0
-            ) source
-            WHERE job.career_id=source.career_id AND job.fixture_id=source.fixture_id
-              AND job.detail_snapshot_id IS NULL AND job.result_complete=0""",
-        (time.time(), export_id, *statuses),
-    )
+        return False
+    source = conn.execute(
+        """SELECT e.career_id,e.fixture_id,e.snapshot_id,e.linkage_method,e.imported_at,
+                  s.import_sequence,s.season_index,fo.result_source
+           FROM match_stat_exports e JOIN snapshots s ON s.id=e.snapshot_id AND s.career_id=e.career_id
+           JOIN current_fixture_observations fo ON fo.snapshot_id=s.id AND fo.fixture_id=e.fixture_id
+           WHERE e.id=? AND e.linkage_status='linked' AND e.superseded_by_export_id IS NULL
+             AND e.export_status IN (?,?) AND fo.managed_team_involved=1 AND fo.is_completed=1
+             AND fo.home_score>=0 AND fo.away_score>=0 AND (
+               (fo.result_source IS NULL AND e.linkage_method IS NOT 'hub_fixture_verified')
+               OR (fo.result_source='fc26_hub' AND e.linkage_method='hub_fixture_verified' AND EXISTS (
+                 SELECT 1 FROM hub_match_results h WHERE h.snapshot_id=s.id AND h.fixture_id=e.fixture_id
+                   AND h.capture_id=e.pipeline_capture_id
+               ))
+             )""", (export_id, *sorted(COMPLETE_EXPORT_STATUSES)),
+    ).fetchone()
+    if source is None:
+        return False
+    now = time.time()
+    if enqueue_existing or source["result_source"] == "fc26_hub":
+        conn.execute(
+            """INSERT OR IGNORE INTO automatic_match_reports
+               (career_id,fixture_id,snapshot_id,detail_snapshot_id,ready_at)
+               SELECT ?,?,?,?,? WHERE ? OR EXISTS (
+                  SELECT 1 FROM app_meta WHERE key=? AND unixepoch(?)>=CAST(value AS INTEGER)
+               )""", (source["career_id"], source["fixture_id"], source["snapshot_id"], source["snapshot_id"], now,
+                       enqueue_existing, ACTIVATION_KEY, source["imported_at"]),
+        )
+    job = conn.execute(
+        """SELECT a.*,s.import_sequence AS origin_sequence,s.season_index AS origin_season,
+                  target.import_sequence AS detail_sequence
+           FROM automatic_match_reports a JOIN snapshots s ON s.id=a.snapshot_id
+           LEFT JOIN snapshots target ON target.id=a.detail_snapshot_id
+           WHERE a.career_id=? AND a.fixture_id=?""", (source["career_id"], source["fixture_id"]),
+    ).fetchone()
+    if job and not job["result_complete"] and source["season_index"] == job["origin_season"]:
+        if job["detail_sequence"] is None or source["import_sequence"] > job["detail_sequence"] or (
+            enqueue_existing and job["state"] == "failed"
+        ):
+            cut = source["snapshot_id"] if source["import_sequence"] > job["origin_sequence"] else job["snapshot_id"]
+            conn.execute(
+                """UPDATE automatic_match_reports SET detail_snapshot_id=?,
+                      state=CASE WHEN state='running' THEN 'running' ELSE 'queued' END,
+                      attempts=CASE WHEN state='running' THEN attempts ELSE 0 END, ready_at=?
+                   WHERE job_id=?""", (cut, now, job["job_id"]),
+            )
+    return job is not None
 
 
 def _job_at_cut(conn: sqlite3.Connection, career_id: int, fixture_id: int, snapshot_id: int) -> sqlite3.Row | None:
@@ -194,8 +235,8 @@ class AutomaticMatchReportWorker:
             for row in conn.execute(
                 """SELECT export.id FROM automatic_match_reports a JOIN match_stat_exports export
                      ON export.fixture_id=a.fixture_id AND export.career_id=a.career_id
-                   WHERE a.result_complete=0 AND a.detail_snapshot_id IS NULL AND export.superseded_by_export_id IS NULL
-                     AND export.linkage_status='linked' AND export.linkage_method IS NOT 'hub_fixture_verified'"""
+                   WHERE a.result_complete=0 AND export.superseded_by_export_id IS NULL
+                     AND export.linkage_status='linked'"""
             ).fetchall():
                 record_complete_matchstats(conn, row["id"])
         self._stop.clear()
@@ -224,6 +265,7 @@ class AutomaticMatchReportWorker:
                 "SELECT * FROM automatic_match_reports WHERE state='queued' AND ready_at<=? ORDER BY ready_at LIMIT 1",
                 (time.time(),),
             ).fetchone()
+            local_model = conn.execute("SELECT value FROM app_meta WHERE key=?", (LOCAL_MODEL_KEY,)).fetchone()
         if job is None:
             return False
         token = uuid.uuid4().hex
@@ -265,7 +307,8 @@ class AutomaticMatchReportWorker:
 
         try:
             result = get_commission_report_for_database(self.database, job["career_id"], snapshot_id, "match",
-                                                        fixture_id=job["fixture_id"], _publish=publish)
+                                                        fixture_id=job["fixture_id"], _publish=publish,
+                                                        _local_model=local_model["value"] if local_model else None)
         except Exception:
             LOGGER.exception("Automatic match report failed for fixture %s", job["fixture_id"])
             result = {}

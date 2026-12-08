@@ -107,7 +107,7 @@ class CompetitionQueryMixin:
                           SUM(CASE WHEN fo.is_completed=1 THEN 1 ELSE 0 END) completed,
                           SUM(CASE WHEN fo.managed_team_involved=1 THEN 1 ELSE 0 END) managed_matches,
                           COUNT(DISTINCT f.home_team_ea_id)+COUNT(DISTINCT f.away_team_ea_id) participant_refs,
-                          (SELECT COUNT(*) FROM season_stat_states ss
+                          (SELECT COUNT(*) FROM current_season_stat_states ss
                            WHERE ss.snapshot_id=c.snapshot_id AND ss.competition_object_id=c.competition_object_id) stat_count
                    FROM competition_states c
                    LEFT JOIN fixtures f ON f.career_id=? AND f.competition_object_id=c.competition_object_id
@@ -168,7 +168,7 @@ class CompetitionQueryMixin:
             stats = rows_to_dicts(conn.execute(
                 """SELECT player_ea_id,display_name,represented_team_ea_id,represented_team_name,
                           appearances,goals,assists,average_rating,clean_sheets
-                   FROM season_stat_states
+                   FROM current_season_stat_states
                    WHERE snapshot_id=? AND competition_object_id=?""",
                 (snapshot_id, competition_id),
             ).fetchall())

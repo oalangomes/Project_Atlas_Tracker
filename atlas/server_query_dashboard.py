@@ -51,7 +51,7 @@ class DashboardQueryMixin:
                                THEN SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN average_rating*appearances ELSE 0 END)
                                   / SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN appearances ELSE 0 END)
                           END average_rating
-                   FROM season_stat_states
+                   FROM current_season_stat_states
                    WHERE snapshot_id=? AND represented_team_ea_id=?
                    GROUP BY player_ea_id,display_name
                    ORDER BY goals DESC,assists DESC,appearances DESC LIMIT 8""",
@@ -196,7 +196,7 @@ class DashboardQueryMixin:
                                  THEN SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN average_rating*appearances ELSE 0 END)
                                     / SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN appearances ELSE 0 END)
                             END average_rating
-                     FROM season_stat_states WHERE snapshot_id=?
+                     FROM current_season_stat_states WHERE snapshot_id=?
                      GROUP BY snapshot_id,player_ea_id,represented_team_ea_id
                    ) stats ON stats.snapshot_id=p.snapshot_id AND stats.player_ea_id=p.ea_player_id AND stats.represented_team_ea_id=p.team_ea_id
                    LEFT JOIN contract_states c ON c.snapshot_id=p.snapshot_id AND c.player_ea_id=p.ea_player_id

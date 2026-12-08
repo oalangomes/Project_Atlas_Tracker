@@ -131,6 +131,55 @@ class AutomaticMatchReportTests(unittest.TestCase):
             self.assertEqual(conn.execute("SELECT snapshot_id FROM match_stat_exports WHERE id=?", (export_id,)).fetchone()[0], cut)
         self.assertEqual(self.provider.call_count, 1)
 
+    def link_live_hub(self, hub_cut, imported_at):
+        with self.db.transaction() as conn:
+            fixture_id = conn.execute(
+                "SELECT fixture_id FROM fixture_observations WHERE snapshot_id=? AND fixture_key='scheduled'",
+                (hub_cut,),
+            ).fetchone()["fixture_id"]
+            capture = "pmc_20260103_120000_01234567"
+            export_id = conn.execute(
+                """INSERT INTO match_stat_exports(external_export_id,content_hash,export_status,imported_at,pipeline_capture_id)
+                   VALUES('live','live-hash','complete_participant_export',?,?)""", (imported_at, capture),
+            ).lastrowid
+            conn.executemany("INSERT INTO match_team_detailed_stats(export_id,team_index,stats_json) VALUES(?,?,?)", [
+                (export_id, 0, json.dumps({"goals_derived": 2, "shots": 5})),
+                (export_id, 1, json.dumps({"goals_derived": 0, "shots": 2})),
+            ])
+            conn.execute("""INSERT INTO hub_match_results(snapshot_id,fixture_id,capture_id,home_score,away_score,managed_team_result)
+                            VALUES(?,?,?,?,?,?)""", (hub_cut, fixture_id, capture, 2, 0, 'W'))
+            MatchStatsImporter._activate_fixture_export(
+                conn, export_id, career_id=self.career, fixture_id=fixture_id,
+                snapshot_id=hub_cut, confidence=1.0, mapping={0: 10, 1: 20}, method="hub_fixture_verified",
+            )
+        return fixture_id
+
+    def test_verified_hub_match_generates_once_before_snapshot_promotion(self):
+        hub_cut, _ = self.import_match(completed=False)
+        self.link_live_hub(hub_cut, "2026-01-03T12:00:00Z")
+        self.assertEqual(self.state(hub_cut)["state"], "queued")
+        self.assertTrue(self.worker.run_once())
+        live = self.state(hub_cut)
+        self.assertTrue(live["complete"])
+        facts = {f["id"]: f for f in live["result"]["fact_catalog"]}
+        self.assertEqual(facts["match"]["value"]["score"], [2, 0])
+        self.assertEqual(facts["match"]["source"], "Verified FC26 Hub result")
+        cut, _ = self.import_match(4)
+        MatchStatsImporter(self.db)._promote_hub_links()
+        self.assertFalse(self.worker.run_once())
+        self.assertEqual(self.state(cut)["revision"], live["revision"])
+        self.assertEqual(self.provider.call_count, 1)
+
+    def test_activation_can_enqueue_one_existing_hub_fixture_with_local_model(self):
+        hub_cut, _ = self.import_match(completed=False)
+        fixture_id = self.link_live_hub(hub_cut, "2026-01-02T21:00:00Z")
+        self.assertEqual(self.queue(), [])
+        activate_automatic_match_reports(self.db, local_model="qwen3.5:9b", fixture_id=fixture_id)
+        with patch("atlas.commission.get_commission_report_for_database", return_value={}) as generate:
+            self.assertTrue(self.worker.run_once())
+        self.assertEqual(generate.call_args.kwargs["_local_model"], "qwen3.5:9b")
+        self.assertEqual(generate.call_args.kwargs["fixture_id"], fixture_id)
+
     def test_late_complete_report_cannot_escape_its_snapshot_cut(self):
         initial_cut, _ = self.import_match()
         self.due()

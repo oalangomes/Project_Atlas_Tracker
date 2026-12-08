@@ -19,6 +19,7 @@ from .db import Database
 from .automatic_match_reports import record_complete_matchstats
 from .paths import read_snapshot_root, database_path as active_workspace_database_path
 from .career_identity import CareerIdentityGuard
+from .hub_season_stats import import_hub_season_stats
 from .derived_state import fixture_evidence_at_cuts, invalidate_player_dynamics
 from .fc26_save_comparison import (
     save_passing_comparison_enabled, save_shooting_defending_comparison_enabled,
@@ -259,6 +260,7 @@ class MatchStatsImporter:
                         results.append(MatchStatsImportResult("failed", str(path), message=str(exc)))
                         self._archive_ready_artifact(path, "failed")
         self.reconcile_pending()
+        import_hub_season_stats(self.database, self.roots())
         with self.database.connect() as conn:
             rows = conn.execute(
                 """SELECT id,career_id,fixture_id,snapshot_id FROM match_stat_exports
@@ -846,12 +848,17 @@ class MatchStatsImporter:
             career_setups = conn.execute(
                 "SELECT snapshot_id,payload_sha256 FROM fc26_save_career_setup ORDER BY snapshot_id"
             ).fetchall()
+            hub_season_stats = conn.execute(
+                "SELECT h.snapshot_id,h.capture_id,b.content_hash FROM current_hub_season_stats h "
+                "JOIN hub_season_stat_batches b USING(capture_id) ORDER BY h.snapshot_id"
+            ).fetchall()
         # Relinks and save-backed evidence can change match details without a new MatchStats export.
         revision = hashlib.sha256(json.dumps({
             "matchstats": [tuple(row) for row in rows],
             "savePossession": [tuple(row) for row in save_possession],
             "saveCareerFeed": [tuple(row) for row in career_feeds],
             "saveCareerSetup": [tuple(row) for row in career_setups],
+            "hubSeasonStats": [tuple(row) for row in hub_season_stats],
         }).encode("utf-8")).hexdigest()
         linked = sum(row["fixture_id"] is not None for row in rows)
         return {

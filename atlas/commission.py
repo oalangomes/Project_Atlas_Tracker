@@ -1026,13 +1026,19 @@ def get_commission_for_database(database: Any, career_id: int, snapshot_id: int)
     return result
 
 
-def ollama_models(timeout: float = 2.0) -> dict[str, Any]:
-    base = os.environ.get("ATLAS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+def ollama_models(timeout: float = 2.0, *, base_url: str | None = None,
+                  local_only: bool = False) -> dict[str, Any]:
+    base = (base_url or os.environ.get("ATLAS_OLLAMA_URL", "http://127.0.0.1:11434")).rstrip("/")
     request = urllib.request.Request(base + "/api/tags", headers={"Accept": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             models = json.loads(response.read().decode("utf-8"))
-        return {"available": True, "models": [m.get("name") for m in models.get("models", []) if m.get("name")]}
+        return {"available": True, "models": [
+            m["name"] for m in models.get("models", []) if m.get("name") and (
+                not local_only or (int(m.get("size") or 0) > 0 and not m.get("remote_host") and not m.get("remote_model")
+                                   and not m["name"].lower().endswith((":cloud", "-cloud")))
+            )
+        ]}
     except (OSError, ValueError, urllib.error.URLError) as exc:
         return {"available": False, "models": [], "message": f"Ollama offline ou indisponível: {exc.__class__.__name__}"}
 
@@ -1152,7 +1158,7 @@ def _prepare_fixture_briefing(
         if value is not None:
             facts.append({"id": key, "label": label, "value": value, "source": source})
 
-    observation_source = "fixture_observations" if completed_match else fixture_calendar_source(conn)
+    observation_source = fixture_calendar_source(conn)
     row = conn.execute(
         f"""SELECT fo.*,f.fixture_key,f.home_team_ea_id,f.away_team_ea_id,f.competition_object_id
              FROM {observation_source} fo JOIN fixtures f ON f.id=fo.fixture_id
@@ -1180,7 +1186,8 @@ def _prepare_fixture_briefing(
         match["score"] = [row["home_score"], row["away_score"]]
         match["managed_score"] = row["home_score"] if managed_is_home else row["away_score"]
         match["opponent_score"] = row["away_score"] if managed_is_home else row["home_score"]
-    fact("match", "Fixture", match, "Atlas fixture calendar")
+    hub_result = "result_source" in row.keys() and row["result_source"] == "fc26_hub"
+    fact("match", "Fixture", match, "Verified FC26 Hub result" if hub_result else "Atlas fixture calendar")
     if row["date"] and opponent_id > 0:
         from .match_competitive_context import pre_match_competitive_context
         competitive = pre_match_competitive_context(
@@ -1223,7 +1230,15 @@ def _prepare_fixture_briefing(
 
         export_scope = {"career_id": career_id, "season_index": int(snapshot["season_index"]),
                         "as_of_import_sequence": int(snapshot["import_sequence"]), "confirmed_only": confirmed_matchstats}
+        if hub_result:
+            receipt = conn.execute("SELECT capture_id FROM hub_match_results WHERE snapshot_id=? AND fixture_id=?",
+                                   (snapshot_id, fixture_id)).fetchone()
+            if receipt is None:
+                raise ValueError("The verified Hub receipt is unavailable.")
+            export_scope.update(confirmed_only=False, hub_capture_id=receipt["capture_id"])
         export = linked_match_export(conn, int(fixture_id), **export_scope)
+        if hub_result and (not export or export["snapshot_id"] != snapshot_id):
+            raise ValueError("A Hub report requires the complete MatchStats export from the same capture.")
         if export:
             detailed = detailed_match(conn, int(fixture_id), **export_scope)
             if not detailed or int(detailed.get("exportId") or -1) != int(export["id"]):
@@ -4106,13 +4121,14 @@ class _ReportPreparation:
     api_key: str
     source_hash: str
     cached: Any
+    ollama_url: str | None = None
 
 
 def _prepare_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
                                fixture_id: int | None, player_ea_id: int | None,
                                model: str | None, language: str | None,
                                clarifications: list[dict[str, str]] | None, *,
-                               confirmed_matchstats: bool = False) -> _ReportPreparation:
+                               confirmed_matchstats: bool = False, local_model: str | None = None) -> _ReportPreparation:
     evidence_options = {"confirmed_matchstats": True} if confirmed_matchstats else {}
     context, fact_ids, scope = _briefing_facts(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
                                             language, clarifications, **evidence_options)
@@ -4120,11 +4136,12 @@ def _prepare_commission_report(conn: Any, career_id: int, snapshot_id: int, mode
     if clarifications:
         suffix = hashlib.sha256(json.dumps(clarifications, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
         scope = f"{scope}:coach:{suffix}"
-    provider, selected, api_key = resolve_report_model(conn, model)
+    provider, selected, api_key = ("ollama", local_model, "") if local_model else resolve_report_model(conn, model)
     _ensure_report_cache(conn)
     source_hash = _report_source_hash(context, career_id, mode, scope)
     cached = _cached_report_row(conn, career_id, snapshot_id, mode, scope, source_hash)
-    return _ReportPreparation(deepcopy(context), fact_ids, scope, provider, selected, api_key, source_hash, cached)
+    return _ReportPreparation(deepcopy(context), fact_ids, scope, provider, selected, api_key, source_hash, cached,
+                              "http://127.0.0.1:11434" if local_model else None)
 
 
 def _store_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
@@ -4152,14 +4169,16 @@ def get_commission_report_for_database(database: Any, career_id: int, snapshot_i
                                        language: str | None = None,
                                        clarifications: list[dict[str, str]] | None = None, *,
                                        _replay_scope: tuple[str, dict] | None = None,
-                                       _publish: Callable[[Any, dict[str, Any]], bool] | None = None) -> dict[str, Any]:
+                                       _publish: Callable[[Any, dict[str, Any]], bool] | None = None,
+                                       _local_model: str | None = None) -> dict[str, Any]:
     """Prepare and publish under the writer guard; generate on a read-only connection."""
     with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
         if _replay_scope is not None and not _replay_scope_exists(conn, career_id, *_replay_scope):
             raise _ReplayScopeRemoved()
         identity = _report_snapshot_identity(conn, career_id, snapshot_id)
         prepared = _prepare_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
-                                             model, language, clarifications, confirmed_matchstats=_publish is not None)
+                                             model, language, clarifications, confirmed_matchstats=_publish is not None,
+                                             local_model=_local_model)
     failure = None
     result: dict[str, Any] = {}
     with database.connect() as conn:
@@ -4187,7 +4206,8 @@ def get_commission_report_for_database(database: Any, career_id: int, snapshot_i
             if _report_snapshot_identity(conn, career_id, snapshot_id) != identity:
                 return changed()
             current = _prepare_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
-                                                model, language, clarifications, confirmed_matchstats=_publish is not None)
+                                                model, language, clarifications, confirmed_matchstats=_publish is not None,
+                                                local_model=_local_model)
         except ValueError:
             return changed()
         if current.scope != prepared.scope or current.source_hash != prepared.source_hash:
@@ -4243,7 +4263,8 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
         return {"available": False, "fallback": True, "cached": False,
                 "message": "O elenco deste corte não preenche onze vagas em uma formação suportada."}
     if provider == "ollama":
-        tags = ollama_models(timeout=2.0)
+        tags = (ollama_models(timeout=2.0, base_url=prepared.ollama_url, local_only=True)
+                if prepared.ollama_url else ollama_models(timeout=2.0))
         if not tags.get("available") or selected not in tags.get("models", []):
             return unavailable("Ollama indisponível ou modelo não instalado.")
     elif not api_key:
@@ -4369,7 +4390,7 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                     "messages": [{"role": "system", "content": system},
                                  {"role": "user", "content": prompt_text}],
                     "keep_alive": "10m", "options": {"temperature": 0.2, "num_predict": 1200 if mode == "match_player" else 4600}}
-            base = os.environ.get("ATLAS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+            base = (prepared.ollama_url or os.environ.get("ATLAS_OLLAMA_URL", "http://127.0.0.1:11434")).rstrip("/")
             req = urllib.request.Request(base + "/api/chat", data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
                                          headers={"Content-Type": "application/json"}, method="POST")
             with _OLLAMA_REPORT_LOCK:

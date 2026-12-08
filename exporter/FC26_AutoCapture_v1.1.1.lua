@@ -1,4 +1,4 @@
--- FC26 AutoCapture v1.1.12
+-- FC26 AutoCapture v1.1.13
 -- Single-file career monitor with full snapshot + detailed MatchStats exporters embedded.
 -- Run once after loading a career. It creates a startup snapshot and arms
 -- MatchStats. After a completed match it publishes MatchStats and rearms when
@@ -22,7 +22,7 @@ require 'imports/career_mode/enums'
 
 assert(IsInCM(), "FC26 AutoCapture must be executed while a career is loaded")
 
-local VERSION = "1.1.12"
+local VERSION = "1.1.13"
 local EMBEDDED_EXPORTER_VERSION = "1.1.1"
 local EMBEDDED_MATCH_STATS_VERSION = "1.1.2"
 local STATE_KEY = "FC26_EXPORT_AUTO_CAPTURE_STATE"
@@ -6691,6 +6691,51 @@ local function publish_hub_result(count, signature)
     return true
 end
 
+local function request_atlas_service()
+    local now = os.time()
+    if state.last_atlas_request and now - state.last_atlas_request < 30 then return end
+    state.last_atlas_request = now
+    local local_app_data = os.getenv("LOCALAPPDATA")
+    if not local_app_data then return end
+    local launcher = io.open(local_app_data .. "\\ProjectAtlasTracker\\atlas-hub-launch.cmd", "rb")
+    if not launcher then return end
+    launcher:close()
+    -- The checkout registers this fixed launcher. It returns without waiting for Atlas.
+    -- The Atlas installation lock decides whether the service needs to start.
+    local started = os.execute('start "" /b cmd.exe /d /c ""%LOCALAPPDATA%\\ProjectAtlasTracker\\atlas-hub-launch.cmd""')
+    append_log({os.date("%Y-%m-%d %H:%M:%S"), started and "atlas_launch_requested" or "atlas_launch_failed",
+        state.managed_team_id, state.managed_team_name, state.last_count, "", ""})
+end
+
+local function publish_hub_season_stats(capture_id)
+    local stats = GetPlayersStats()
+    if type(stats) ~= "table" then return false end
+    local lines = {
+        "capture_id,represented_team_id,player_ea_id,competition_object_id,competition_name,average_rating,"
+        .. "appearances,man_of_the_match,goals,assists,yellow_cards,second_yellow_cards,red_cards,saves,goals_conceded,clean_sheets"
+    }
+    for _, row in ipairs(stats) do
+        local apps = tonumber(row.app) or 0
+        if tonumber(row.teamid) == state.managed_team_id and apps > 0
+           and (tonumber(row.playerid) or 0) > 0 and (tonumber(row.compobjid) or 0) > 0 then
+            local values = {capture_id, tostring(state.managed_team_id), tostring(row.playerid),
+                tostring(row.compobjid), csv_escape(row.compname), string.format("%.2f", (tonumber(row.avg) or 0) / apps / 10),
+                tostring(apps), tostring(row.motm or 0), tostring(row.goals or 0),
+                tostring(row.assists or 0), tostring(row.yellow or 0), tostring(row.two_yellow or 0),
+                tostring(row.red or 0), tostring(row.saves or 0), tostring(row.goals_conceded or 0),
+                tostring(row.clean_sheets or 0)}
+            lines[#lines + 1] = table.concat(values, ",")
+        end
+    end
+    if #lines < 2 then return false end
+    local path = HUB_RESULTS_ROOT .. "\\" .. capture_id .. ".season.csv"
+    local file = io.open(path .. ".partial", "wb")
+    if not file then return false end
+    local written = file:write(table.concat(lines, "\r\n"), "\r\n")
+    local closed = file:close()
+    return written and closed and os.rename(path .. ".partial", path)
+end
+
 -- Only queue work here. Exporting in the native Hub/final-match callback has
 -- crashed Live Editor in the past. A later screen and two stable observations
 -- are required; no sleeping, memory writes, or invented timer/event API.
@@ -6759,7 +6804,9 @@ end
 
 state.rearm_after_hub = function(count, signature, reason)
     defer_post_match_snapshot(count, signature, reason)
+    local published_capture
     if publish_hub_result(count, signature) then
+        published_capture = state.last_completed_capture_id
         -- The verified Hub receipt is the first observation of this fixture state.
         state.pending_snapshot = {count=count, signature=signature,
             capture_id=state.last_completed_capture_id, fingerprint=state.active_capture_fingerprint,
@@ -6770,6 +6817,12 @@ state.rearm_after_hub = function(count, signature, reason)
     end
     local armed = ensure_match_stats_armed("post_match_hub_rearm")
     if armed then state.post_match_candidate_finalized = false end
+    if published_capture then
+        local ok, result = pcall(publish_hub_season_stats, published_capture)
+        append_log({os.date("%Y-%m-%d %H:%M:%S"), ok and result and "hub_season_stats_ready" or "hub_season_stats_failed",
+            state.managed_team_id, state.managed_team_name, count, hash32(signature),
+            "capture_id=" .. published_capture .. (ok and "" or ";error=" .. tostring(result))})
+    end
     return armed
 end
 
@@ -6892,6 +6945,7 @@ end
 function FC26ExportAutoCapture_PostCareerModeEvent(events_manager, event_id, event_pointer)
     if not state.active or state.exporting then return end
     event_id = tonumber(event_id)
+    if event_id == HUB_ENTERED then pcall(request_atlas_service) end
     local ok, result = pcall(process_pending_snapshot, event_id)
     if not ok then
         state.next_retry_time = os.time() + RETRY_DELAY_SECONDS
@@ -6908,6 +6962,7 @@ if CREATE_STARTUP_SNAPSHOT then
     run_export("auto_monitor_startup")
 end
 arm_match_stats("auto_monitor_startup")
+pcall(request_atlas_service)
 
 local before = handler_ids("post__CareerModeEvent")
 AddEventHandler("post__CareerModeEvent", FC26ExportAutoCapture_PostCareerModeEvent)
@@ -6922,7 +6977,7 @@ append_log({os.date("%Y-%m-%d %H:%M:%S"), "monitor_started", state.managed_team_
 pcall(function()
     MessageBox(
         "FC26 AutoCapture is active for " .. state.managed_team_name .. ".\n\n"
-        .. "MatchStats is armed. Returning to the Career Hub publishes the result and queues a full career snapshot for a later loaded, stable career screen. Check snapshot_queued_after_hub and snapshot_created in the monitor log.\n"
+        .. "MatchStats is armed. Returning to the Career Hub requests Atlas, publishes the result and club season totals, and queues a full snapshot for a later stable screen. Check the monitor log.\n"
         .. "No date-based or transfer pulse exports are created. Repeated runs without a newly completed match do not create duplicate snapshots.\n\n"
         .. "Exports:\n" .. COMMUNITY_ROOT .. "\n\n"
         .. "Monitor log:\n" .. LOG_PATH,

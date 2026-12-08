@@ -1,5 +1,6 @@
 """FUT-02: profile context follows fixture roles, not the current registration."""
 import json
+import csv
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -7,6 +8,7 @@ import unittest
 from unittest.mock import Mock
 
 from atlas.db import Database
+from atlas.hub_season_stats import FIELDS, import_hub_season_stats
 from atlas.manual_data import ManualDataService
 from atlas.match_stats_importer import MatchStatsImporter
 from atlas.server_queries import QueryApiMixin
@@ -144,9 +146,13 @@ class PlayerGoalkeeperContextTests(unittest.TestCase):
         self.assertEqual(before["detailedSeasonStats"]["coveragePct"], 66.7)
         self.assertEqual(before["totals"]["post_snapshot_appearances"], 0)
 
+        capture_id = 'pmc_20261208_155531_5ad40054'
         with self.db.transaction() as conn:
-            conn.execute("INSERT INTO hub_match_results VALUES(5,53,'oxford',4,0,NULL,NULL,'W')")
+            conn.execute("INSERT INTO hub_match_results VALUES(5,53,?,4,0,NULL,NULL,'W')", (capture_id,))
+            conn.execute("UPDATE fixtures SET competition_object_id=1 WHERE id=53")
             self._add_profile_export(conn, 53, 'complete_participant_export', 'hub_fixture_verified')
+            conn.execute("UPDATE match_stat_exports SET pipeline_capture_id=?,team0_ea_id=10,team1_ea_id=20 WHERE id=53",
+                         (capture_id,))
         live = self.api._player(5, 7)
         oxford = next(match for match in live["detailedMatches"] if match["fixtureId"] == 53)
         self.assertEqual((oxford["homeScore"], oxford["awayScore"], oxford["resultSource"]), (4, 0, 'fc26_hub'))
@@ -157,6 +163,32 @@ class PlayerGoalkeeperContextTests(unittest.TestCase):
         for summary in (live["detailedSeasonStats"], live["detailedSeasonHistory"][0]):
             self.assertEqual((summary["matchesCovered"], summary["knownAppearances"], summary["coveragePct"]),
                              (3, 4, 75.0))
+
+        roots = [self.root / 'MatchStats' / 'ready']
+        receipt = roots[0].parent / 'hub-results' / f'{capture_id}.season.csv'
+        receipt.parent.mkdir(parents=True)
+        stats_importer = MatchStatsImporter(self.db)
+        original_revision = stats_importer.status()['revision']
+        row = dict.fromkeys(FIELDS, 0)
+        row.update(capture_id=capture_id, represented_team_id=10, player_ea_id=7, competition_object_id=1,
+                   competition_name='Carabao Cup', average_rating=7.4, appearances=3, goals=1)
+        for appearances in (3, 4, 4):
+            row['appearances'] = appearances
+            with receipt.open('w', encoding='utf-8', newline='') as stream:
+                writer = csv.DictWriter(stream, FIELDS)
+                writer.writeheader()
+                writer.writerow(row)
+            import_hub_season_stats(self.db, roots)
+            if appearances == 3:
+                self.assertEqual(stats_importer.status()['revision'], original_revision)
+        self.assertNotEqual(stats_importer.status()['revision'], original_revision)
+        official = self.api._player(5, 7)
+        self.assertEqual((official["totals"]["appearances"], official["totals"]["post_snapshot_appearances"]), (4, 0))
+        self.assertEqual((official["totals"]["goals"], official["detailedSeasonStats"]["coveragePct"]), (1, 75.0))
+        self.assertTrue(any(row.get("source") == "fc26_hub" for row in official["seasonStats"]))
+        with self.db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM hub_season_stat_batches").fetchone()[0], 1)
+            self.assertEqual(conn.execute("SELECT appearances FROM season_stat_states WHERE snapshot_id=5").fetchone()[0], 3)
 
         with self.db.transaction() as conn:
             conn.execute("""INSERT INTO snapshots(id,career_id,external_snapshot_id,schema_version,season_index,
@@ -183,6 +215,7 @@ class PlayerGoalkeeperContextTests(unittest.TestCase):
         historical = self.api._player(5, 7)
         self.assertEqual(historical["totals"]["post_snapshot_appearances"], 0)
         self.assertEqual(historical["detailedSeasonStats"]["coveragePct"], 66.7)
+        self.assertFalse(any(row.get("source") == "fc26_hub" for row in historical["seasonStats"]))
         self.assertNotIn(53, [match["fixtureId"] for match in historical["detailedMatches"]])
 
     def _add_profile_export(self, conn, fixture, status, method):

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import base64
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -109,6 +111,37 @@ def write_runtime_state(url: str, pid: int) -> None:
     os.replace(temp, path)
 
 
+def register_hub_launcher(directory: Path) -> None:
+    def quote(value: str) -> str:
+        return "'" + value.replace("'", "''") + "'"
+
+    # The generated file contains local installation paths only. Encode the
+    # command so cmd.exe need not interpret path characters or Unicode names.
+    run_path = quote(f'"{PROJECT_ROOT / "run.py"}"')
+    script = (
+        f"Start-Process -FilePath {quote(sys.executable)} "
+        f"-WorkingDirectory {quote(str(PROJECT_ROOT))} -WindowStyle Hidden "
+        f"-ArgumentList @({run_path}, "
+        "'--no-browser', '--ensure-running')"
+    )
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    path = directory / "atlas-hub-launch.cmd"
+    temp = path.with_suffix(".tmp")
+    temp.write_text(f"@echo off\npowershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand {encoded}\n",
+                    encoding="ascii")
+    os.replace(temp, path)
+
+
+def running_atlas_url(directory: Path) -> str | None:
+    try:
+        url = json.loads((directory / "runtime_state.json").read_text(encoding="utf-8"))["url"]
+        if isinstance(url, str) and re.fullmatch(r"http://127\.0\.0\.1:[0-9]{1,5}/", url):
+            return url
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
 def build_frontend():
     """Try to compile TypeScript frontend to JavaScript."""
     try:
@@ -130,15 +163,29 @@ def main() -> int:
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--desktop", action="store_true", help="Open the interface in a dedicated Edge app window")
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--ensure-running", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--scan", action="store_true", help="Scan the hot folder once and exit")
     parser.add_argument("--import-snapshot", type=Path, help="Validate and import one snapshot without moving it")
     parser.add_argument("--workspace", help="Workspace ID for this run only")
+    parser.add_argument("--enable-auto-match-analysis", metavar="LOCAL_MODEL",
+                        help="Enable automatic collective reports with an installed local Ollama model")
+    parser.add_argument("--enqueue-auto-match", type=int, metavar="FIXTURE_ID",
+                        help="Also request the report for one already-linked match")
     args = parser.parse_args()
+    if args.enqueue_auto_match is not None and not args.enable_auto_match_analysis:
+        parser.error("--enqueue-auto-match requires --enable-auto-match-analysis")
 
     instance_lock = SingleInstanceLock()
     try:
         instance_lock.acquire(workspace_id=args.workspace)
     except AtlasAlreadyRunning as exc:
+        if args.ensure_running:
+            return 0
+        if args.desktop:
+            url = running_atlas_url(app_data_dir())
+            if url:
+                launch_desktop(url, lambda message: print(message, flush=True))
+                return 0
         print(str(exc), file=sys.stderr, flush=True)
         return 2
     atexit.register(instance_lock.release)
@@ -169,7 +216,8 @@ def main() -> int:
             log("Frontend compilation skipped or failed (Check if Node.js/npm is installed).")
 
         db, importer = build_core()
-        activate_automatic_match_reports(db)
+        activate_automatic_match_reports(db, local_model=args.enable_auto_match_analysis,
+                                         fixture_id=args.enqueue_auto_match)
         if args.import_snapshot:
             result = importer.import_folder(args.import_snapshot, move_after=False)
             log(str(result))
@@ -203,6 +251,11 @@ def main() -> int:
         media_watcher.start()
         url = f"http://127.0.0.1:{port}/"
         write_runtime_state(url, os.getpid())
+        if os.name == "nt":
+            try:
+                register_hub_launcher(app_data_dir())
+            except OSError as exc:
+                log(f"Could not register the Hub launcher: {exc}")
         log(f"Local server: {url}")
         root = read_snapshot_root()
         log(f"Snapshot root: {root if root else 'not configured yet'}")

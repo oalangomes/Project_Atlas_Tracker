@@ -4,9 +4,9 @@ A Comissão Técnica é uma camada do Project Atlas Tracker existente. Ela usa a
 
 ## Análise automática de partidas
 
-A geração automática abrange a análise coletiva de novas partidas com placar confirmado em um snapshot. O primeiro snapshot de cada carreira estabelece a linha de base. A ativação registra um limite persistente por workspace, e importações antigas e repetidas ficam fora do agendamento. Os relatórios individuais continuam sob demanda.
+A geração automática abrange a análise coletiva de novas partidas com placar confirmado no snapshot ou com recibo validado do Hub e MatchStats completo da mesma captura. O primeiro snapshot de cada carreira estabelece a linha de base. A ativação registra um limite persistente por workspace, e importações antigas e repetidas ficam fora do agendamento. Os relatórios individuais continuam sob demanda.
 
-A importação registra a pendência no SQLite junto com o snapshot. Uma única thread da Comissão usa o provedor configurado, respeita o consentimento para serviços em nuvem e reutiliza o cache. O MatchStats completo e com vínculo confirmado libera a análise de imediato. Após um minuto, a análise pode começar com os dados disponíveis. Quando o detalhe chega após a publicação, o Atlas atualiza o relatório uma vez e mantém a leitura anterior enquanto aguarda. Um resultado provisório do Hub precisa da confirmação no snapshot.
+A importação registra a pendência no SQLite junto com o snapshot ou o vínculo do Hub. Uma única thread da Comissão processa a fila e reutiliza o cache. O MatchStats completo libera a análise de imediato. Após um minuto, a via de snapshot pode começar com os dados disponíveis. Quando o detalhe chega após uma leitura limitada, o Atlas atualiza o relatório uma vez e mantém a leitura anterior enquanto aguarda. Um relatório completo produzido pelo Hub permanece disponível após a promoção do vínculo.
 
 A ficha acompanha a fila sem montar o contexto do relatório. Um pedido manual para o mesmo corte acompanha o trabalho automático em andamento. O Atlas retoma trabalhos interrompidos ao reiniciar. Falhas de geração recebem até duas retentativas, após 15 e 60 segundos. Depois disso, a ficha oferece o pedido manual de análise.
 
@@ -17,9 +17,18 @@ $env:ATLAS_AUTO_MATCH_ANALYSIS = '1'
 .\launch_windows.ps1 -Mode start
 ```
 
-Para pausar a fila, reinicie o Atlas com a variável ausente ou igual a `0`. As pendências permanecem no banco do workspace. A fila volta a processá-las na próxima inicialização habilitada.
+Para habilitar a fila de forma persistente em um workspace com um modelo instalado no Ollama local, inicie com `--enable-auto-match-analysis qwen3.5:9b`. A opção `--enqueue-auto-match ID` inclui uma partida já vinculada e exige a opção de ativação. Essa configuração se aplica à fila automática e usa o Ollama em `127.0.0.1:11434`. Os pedidos manuais continuam usando o provedor de Configurações.
+
+Para pausar a fila, reinicie com `ATLAS_AUTO_MATCH_ANALYSIS=0`. Sem a configuração persistente, remover a variável também pausa a fila. As pendências ficam no workspace e voltam a ser processadas na próxima inicialização habilitada.
 
 Os testes de integração usam pacotes sintéticos e provedor controlado. Eles cobrem importação, vínculo tardio, promoção do Hub, retomada, falha e geração concorrente com a importação. [Medições do caminho de leitura](atlas-read-performance.md#fila-de-análise-coletiva-de-partidas)
+
+Em 08/12/2026, a fila local foi habilitada no ARGILA com `qwen3.5:9b`. A
+análise de Plymouth 3–0 Stoke City foi publicada no snapshot 137, que já
+continha a confirmação do placar. A saída ficou com revisão pendente porque
+o modelo forneceu referências inválidas. O Atlas exibiu os fatos validados.
+A geração antes de um novo snapshot foi verificada com recibo e MatchStats
+em banco descartável.
 
 ## Cobertura entre módulos do Atlas
 

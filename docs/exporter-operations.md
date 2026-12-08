@@ -398,3 +398,53 @@ no cancelamento. A verificação em jogo deve seguir o mesmo capture ID do
 `hub_result_ready` até `snapshot_created` ou até o cancelamento e conferir a
 importação do novo corte no Atlas. A fila continua dependente de eventos de
 carreira elegíveis e o teste do controlador em Lua é feito com APIs simuladas.
+
+### Ciclo real Plymouth–Stoke — 08/12/2026
+
+O monitor 1.1.12 estava carregado desde 15h55. Às 16h29 o Plymouth venceu o
+Stoke por 3–0, na fixture 468193 de 29/08/2026 na carreira. O recibo
+`pmc_20261208_155531_5ad40054` enfileirou o snapshot com
+`wait_reason=screen_loading`, o próximo MatchStats foi rearmado e o Atlas
+vinculou o export completo 78 com 28 participantes ao snapshot 136. Até a
+conferência, a fila continuava sem publicação do snapshot com a nona partida.
+O snapshot 136 tinha oito partidas concluídas.
+
+Com o Atlas reaberto em segundo plano, o watcher estava ativo. No mesmo corte,
+a API da ficha mostrou o 3–0 e a API do perfil trouxe Wiredu com 91 minutos,
+nota 6,8 e cinco participações conhecidas na temporada, sendo quatro oficiais
+no snapshot e uma confirmada após o corte. A cobertura detalhada foi de 4/5.
+Uma leitura do perfil levou 35,5 s e a leitura seguinte levou 5,6 s.
+Foi conferida a resposta da API, com a renderização da janela ainda pendente.
+O ciclo comprova a importação e o vínculo do MatchStats sem snapshot novo.
+A publicação automática do snapshot completo permanece pendente no EXT-01.
+
+### AutoCapture 1.1.13 e acumulados no Hub
+
+Na primeira abertura com a versão atualizada, o Atlas registra
+`%LOCALAPPDATA%\ProjectAtlasTracker\atlas-hub-launch.cmd`. Ao abrir o Hub, o
+AutoCapture solicita a execução em segundo plano e limita a frequência do
+pedido. O bloqueio de instância do Atlas decide se há um serviço ativo. Se a
+janela do Atlas for aberta com o serviço em execução, ela usa o endereço local
+registrado pelo próprio Atlas.
+
+Depois de publicar o recibo e rearmar o MatchStats, o Hub lê
+`GetPlayersStats()` e publica somente as linhas do clube gerenciado em
+`MatchStats/hub-results/<capture_id>.season.csv`. A publicação usa renomeação
+após fechar o arquivo. O watcher aceita os dados no corte mais recente após
+vincular o MatchStats completo ao mesmo recibo. Confere clube, competição e
+participações confirmadas que o snapshot ainda não contém. Um pacote com
+contadores pré-jogo fica fora da visão atual.
+
+Perfil, elenco, gestão, competição e painel leem os acumulados oficiais
+aceitos pelo watcher. O perfil identifica a origem `FC26 Hub` e evita contar
+novamente uma atuação já incluída nesses acumulados. O snapshot seguinte
+assume a leitura oficial quando for importado. Cortes históricos mantêm os
+dados importados originalmente. A fila de exportação completa continua
+responsável pelo restante da carreira.
+
+Para verificar em jogo, conferir `atlas_launch_requested`,
+`hub_result_ready` e `hub_season_stats_ready` no log, a revisão em
+`/api/status` e os acumulados no perfil com o mesmo ID de snapshot. Repetir
+com o Atlas fechado e aberto, e confirmar o reuso da instância. O teste em Lua
+simula o jogo, e a leitura de `GetPlayersStats()` no retorno real ao Hub ainda
+requer homologação.

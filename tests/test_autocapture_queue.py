@@ -29,6 +29,7 @@ local function match_stats_active() return active,{match_started=started} end
 local function completed_state(_) return count,signature end
 local function defer_post_match_snapshot(_,_) end
 local function publish_hub_result(_,_) return verified end
+local function publish_hub_season_stats(capture) assert(capture=='finished_capture');return true end
 local function ensure_match_stats_armed(_)
     state.active_capture_id='next_capture'
     return active
@@ -70,7 +71,7 @@ end
     def test_early_screen_waits_for_settle_and_reports_blocker_on_cancel(self):
         self.run_lua("""queued();loaded()
 assert(logs[#logs][2]=='snapshot_queue_waiting' and logs[#logs][7]:find('reason=settling'))
-now=104;assert(not process_pending_snapshot(80));assert(#logs==2)
+now=104;assert(not process_pending_snapshot(80));assert(#logs==3)
 assert(not process_pending_snapshot(37))
 assert(logs[#logs][2]=='snapshot_queue_cancelled' and logs[#logs][7]:find('previous_wait=settling'))
 assert(calls==0)""")
@@ -98,6 +99,55 @@ assert(calls==0)""")
 
     def test_pairs_finished_capture_instead_of_next_armed_capture(self):
         self.run_lua("queued();loaded();finish();assert(exports[1].capture=='finished_capture');assert(exports[1].reason=='auto_stable_screen_after_hub')")
+
+    def test_hub_dispatch_wakes_atlas_and_publishes_only_managed_team_totals(self):
+        source = (ROOT / 'exporter/FC26_AutoCapture_v1.1.1.lua').read_text(encoding='utf-8')
+        producer = source[source.index('local function request_atlas_service'):source.index('-- Only queue work here.')]
+        setup = r'''
+local now, launches, closed, ready = 100, 0, 0, nil
+local csv
+local state = {managed_team_id=1929,managed_team_name="Plymouth"}
+local HUB_RESULTS_ROOT = "hub"
+local function csv_escape(value) return '"' .. tostring(value or '') .. '"' end
+local function append_log(_) end
+local function GetPlayersStats()
+    return {
+        {teamid=1929,playerid=246723,compobjid=824,app=4,avg=320,goals=1,compname="Championship"},
+        {teamid=1806,playerid=1,compobjid=824,app=4,avg=300},
+        {teamid=1929,playerid=2,compobjid=824,app=0},
+    }
+end
+local io = {
+    open=function(path, mode)
+        if mode=="rb" then
+            assert(path:find("atlas-hub-launch.cmd",1,true))
+            return {close=function() return true end}
+        end
+        assert(path=="hub\\capture.season.csv.partial" and mode=="wb")
+        return {write=function(_, value) csv=value;return true end,close=function() closed=closed+1;return true end}
+    end
+}
+local os = {
+    getenv=function(key) assert(key=="LOCALAPPDATA");return "test" end,
+    time=function() return now end,
+    date=function() return "" end,
+    execute=function(command) assert(command:find('start "" /b cmd.exe',1,true));launches=launches+1;return true end,
+    rename=function(src,dst) assert(closed==1 and src==dst..".partial");ready=dst;return true end
+}
+'''
+        checks = r'''
+request_atlas_service()
+now=109;request_atlas_service()
+now=130;request_atlas_service()
+assert(launches==2)
+assert(publish_hub_season_stats("capture"))
+assert(ready=="hub\\capture.season.csv")
+assert(csv:find('capture,1929,246723,824,"Championship",8.00,4,0,1,',1,true))
+assert(not csv:find("capture,1806,",1,true))
+assert(not csv:find("capture,1929,2,824,",1,true))
+'''
+        result = subprocess.run([LUA, '-'], input=setup + producer + checks, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__=='__main__':unittest.main()

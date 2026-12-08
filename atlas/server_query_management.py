@@ -65,7 +65,7 @@ class ManagementQueryMixin:
                                THEN SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN average_rating*appearances ELSE 0 END)
                                   / SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN appearances ELSE 0 END)
                           END average_rating
-                   FROM season_stat_states WHERE snapshot_id=? AND represented_team_ea_id=? GROUP BY player_ea_id""",
+                   FROM current_season_stat_states WHERE snapshot_id=? AND represented_team_ea_id=? GROUP BY player_ea_id""",
                 (snapshot_id, snap["managed_team_ea_id"]),
             ).fetchall()
             stats_by_player = {int(row["player_ea_id"]): dict(row) for row in stat_rows}

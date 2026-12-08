@@ -322,6 +322,62 @@ LEFT JOIN hub_match_results hub ON hub.snapshot_id=fo.snapshot_id AND hub.fixtur
            OR (newer.import_sequence=source.import_sequence AND newer.id>source.id))
   );
 
+CREATE TABLE IF NOT EXISTS hub_season_stat_batches (
+    capture_id TEXT PRIMARY KEY REFERENCES hub_match_results(capture_id) ON DELETE CASCADE,
+    content_hash TEXT NOT NULL,
+    rows_json TEXT NOT NULL
+);
+
+CREATE VIEW IF NOT EXISTS current_hub_season_stats AS
+SELECT r.snapshot_id, MAX(r.capture_id) capture_id
+FROM hub_match_results r
+JOIN hub_season_stat_batches b USING (capture_id)
+JOIN snapshots s ON s.id=r.snapshot_id
+WHERE NOT EXISTS (
+    SELECT 1 FROM snapshots newer WHERE newer.career_id=s.career_id
+    AND (newer.import_sequence,newer.id)>(s.import_sequence,s.id)
+)
+GROUP BY r.snapshot_id;
+
+CREATE VIEW IF NOT EXISTS hub_season_stat_rows AS
+SELECT h.snapshot_id, json_extract(j.value,'$.player_ea_id') player_ea_id,
+       s.managed_team_ea_id represented_team_ea_id,
+       COALESCE(p.team_ea_id,s.managed_team_ea_id) current_club_ea_id,
+       json_extract(j.value,'$.competition_object_id') competition_object_id,
+       json_extract(j.value,'$.appearances') appearances,
+       json_extract(j.value,'$.average_rating') average_rating,
+       json_extract(j.value,'$.man_of_the_match') man_of_the_match,
+       json_extract(j.value,'$.goals') goals, json_extract(j.value,'$.assists') assists,
+       json_extract(j.value,'$.yellow_cards') yellow_cards,
+       json_extract(j.value,'$.second_yellow_cards') second_yellow_cards,
+       json_extract(j.value,'$.red_cards') red_cards, json_extract(j.value,'$.saves') saves,
+       json_extract(j.value,'$.goals_conceded') goals_conceded,
+       json_extract(j.value,'$.clean_sheets') clean_sheets,
+       p.display_name, s.managed_team_name represented_team_name,
+       json_extract(j.value,'$.competition_name') competition_name,
+       '{}' raw_json, 'fc26_hub' stats_origin
+FROM current_hub_season_stats h
+JOIN hub_season_stat_batches b USING(capture_id)
+JOIN snapshots s ON s.id=h.snapshot_id
+JOIN json_each(b.rows_json) j
+LEFT JOIN player_states p ON p.snapshot_id=h.snapshot_id
+    AND p.ea_player_id=json_extract(j.value,'$.player_ea_id');
+
+CREATE VIEW IF NOT EXISTS current_season_stat_states AS
+SELECT * FROM hub_season_stat_rows
+UNION ALL
+SELECT ss.snapshot_id, ss.player_ea_id, ss.represented_team_ea_id, ss.current_club_ea_id,
+       ss.competition_object_id, ss.appearances, ss.average_rating, ss.man_of_the_match,
+       ss.goals, ss.assists, ss.yellow_cards, ss.second_yellow_cards, ss.red_cards,
+       ss.saves, ss.goals_conceded, ss.clean_sheets, ss.display_name, ss.represented_team_name,
+       ss.competition_name, ss.raw_json, 'snapshot' stats_origin
+FROM season_stat_states ss
+WHERE NOT EXISTS (
+    SELECT 1 FROM hub_season_stat_rows h WHERE h.snapshot_id=ss.snapshot_id
+    AND h.player_ea_id=ss.player_ea_id AND h.represented_team_ea_id=ss.represented_team_ea_id
+    AND h.competition_object_id=ss.competition_object_id
+);
+
 CREATE TABLE IF NOT EXISTS fc26_save_possession (
     fixture_id INTEGER PRIMARY KEY REFERENCES fixtures(id) ON DELETE CASCADE,
     snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,

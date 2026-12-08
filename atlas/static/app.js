@@ -3901,7 +3901,7 @@ function playerSeasonStatsTable(rows) {
         const yearLabel = first.season_label || (first.start_year && first.end_year ? `${first.start_year}/${String(first.end_year).slice(-2)}` : "Season unknown");
         seasonRows.forEach((row, index) => {
             const competition = row.competition_object_id ? competitionLink(row.competition_object_id, row.competition_name) : esc(row.competition_name || "–");
-            const sourceBadge = row.source === "manual" ? statusBadge("Manual", "good") : row.source === "atlas_simulation" ? statusBadge("Atlas simulation", "blue") : statusBadge("Imported");
+            const sourceBadge = row.source === "manual" ? statusBadge("Manual", "good") : row.source === "atlas_simulation" ? statusBadge("Atlas simulation", "blue") : row.source === "fc26_hub" ? statusBadge("FC26 Hub", "good") : statusBadge("Imported");
             const shotsFaced = row.saves != null && row.goals_conceded != null ? Number(row.saves) + Number(row.goals_conceded) : null, savePct = shotsFaced != null && shotsFaced > 0 ? `${num(Number(row.saves) / shotsFaced * 100, 1)} %` : "–";
             body.push(`<tr>${index === 0 ? `<td class="season-stat-season" rowspan="${seasonRows.length}"><strong>${esc(yearLabel)}</strong><small>${row.career_season_number ? `${num(row.career_season_number)}. Career season` : ""}</small></td>` : ""}<td>${competition}</td><td>${sourceBadge}</td><td>${row.represented_team_ea_id ? clubLink(row.represented_team_ea_id, row.represented_team_name) : esc(row.represented_team_name || "–")}</td><td class="num">${num(row.appearances)}</td><td class="num"><b>${num(row.goals)}</b></td><td class="num">${num(row.assists)}</td><td class="num">${num(row.man_of_the_match)}</td><td class="num">${num(row.clean_sheets)}</td><td class="num">${ratingValue(row.average_rating, true)}</td><td class="num">${row.saves == null ? "–" : num(row.saves)}</td><td class="num">${row.goals_conceded == null ? "–" : num(row.goals_conceded)}</td><td class="num">${savePct}</td><td class="num">${row.yellow_cards == null ? "–" : num(row.yellow_cards)}</td><td class="num">${row.second_yellow_cards == null ? "–" : num(row.second_yellow_cards)}</td><td class="num">${row.red_cards == null ? "–" : num(row.red_cards)}</td></tr>`);
         });
@@ -6767,7 +6767,7 @@ async function handleAction(action) {
 }
 const matchStatsRoutes = new Set([
     "overview", "match-center", "schedule", "results", "match", "analysis", "commission",
-    "player", "snapshots", "imports", "chronology", "squad",
+    "player", "snapshots", "imports", "chronology", "squad", "club", "competition", "competitions",
 ]);
 let statusPollInProgress = false;
 function matchStatsChanged(previous, next) {

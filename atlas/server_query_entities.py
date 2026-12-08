@@ -418,7 +418,7 @@ class EntityQueryMixin:
             identity = player_identities(conn, snap, [player_id])[player_id]
             youth_journey = academy_journey(conn, snap, state, identity)
             stats = conn.execute(
-                """SELECT * FROM season_stat_states WHERE snapshot_id=? AND player_ea_id=?
+                """SELECT * FROM current_season_stat_states WHERE snapshot_id=? AND player_ea_id=?
                    ORDER BY competition_name""",
                 (snapshot_id, player_id),
             ).fetchall()
@@ -464,10 +464,12 @@ class EntityQueryMixin:
                 goalkeeper_season = summarize_keeper_matches(season_sides)
             detailed_season_stats = detailed_player_season_summary(
                 conn, int(snap["career_id"]), player_id, season_indices=[int(snap["season_index"])],
-                as_of_import_sequence=int(snap["import_sequence"]), identity=identity, matches=detailed_matches)
+                as_of_import_sequence=int(snap["import_sequence"]), identity=identity,
+                matches=detailed_matches, use_hub_totals=True)
             detailed_season_history = detailed_player_season_history(
                 conn, int(snap["career_id"]), player_id,
-                as_of_import_sequence=int(snap["import_sequence"]), identity=identity, matches=detailed_matches)
+                as_of_import_sequence=int(snap["import_sequence"]), identity=identity,
+                matches=detailed_matches, use_hub_totals=True)
             history = conn.execute(
                 """SELECT s.id snapshot_id,s.career_id,s.career_date,s.season_index,s.import_sequence,
                           s.managed_team_ea_id,s.external_snapshot_id,
@@ -556,7 +558,8 @@ class EntityQueryMixin:
             "appearances": sum(as_int(row["appearances"]) or 0 for row in combined_stats),
             "post_snapshot_appearances": sum(
                 1 for match in detailed_matches
-                if match["postSnapshot"] and match["seasonIndex"] == snap["season_index"]
+                if match["postSnapshot"] and not match["countedInOfficialStats"]
+                and match["seasonIndex"] == snap["season_index"]
                 and (current_team_id is None or current_team_id ==
                      match["homeTeamEaId" if match["teamIndex"] == 0 else "awayTeamEaId"])
             ),
@@ -686,14 +689,19 @@ class EntityQueryMixin:
             previous = latest_imported.get(key)
             if previous is None or (as_int(row.get("import_sequence")) or 0) >= (as_int(previous.get("import_sequence")) or 0):
                 latest_imported[key] = row
+        for row in stats:
+            if row["stats_origin"] == "fc26_hub":
+                key = (snap["season_index"], row["competition_object_id"], row["represented_team_ea_id"])
+                latest_imported[key] = {**dict(row), "season_index": snap["season_index"],
+                                        "career_date": snap["career_date"], "import_sequence": snap["import_sequence"]}
         season_stats: list[dict[str, Any]] = []
         for row in latest_imported.values():
             start_year = season_start_from_date(row.get("career_date"))
             season_index = as_int(row.get("season_index")) or 0
             item = dict(row)
             item.update({
-                "source": "snapshot",
-                "source_label": "Imported",
+                "source": row.get("stats_origin", "snapshot"),
+                "source_label": "FC26 Hub" if row.get("stats_origin") == "fc26_hub" else "Imported",
                 "season_label": f"{start_year}/{str(start_year + 1)[-2:]}" if start_year is not None else "Unknown season",
                 "start_year": start_year,
                 "end_year": start_year + 1 if start_year is not None else None,
@@ -850,7 +858,7 @@ class EntityQueryMixin:
                 """WITH canonical_stats AS (
                        SELECT ss.player_ea_id,COALESCE(ss.goals,0) goals,COALESCE(ss.assists,0) assists,
                               COALESCE(ss.appearances,0) appearances,ss.average_rating rating,'observed' source
-                       FROM season_stat_states ss
+                       FROM current_season_stat_states ss
                        JOIN player_states p ON p.snapshot_id=ss.snapshot_id AND p.ea_player_id=ss.player_ea_id
                        WHERE ss.snapshot_id=? AND ss.represented_team_ea_id=? AND p.team_ea_id=?
                        UNION ALL
