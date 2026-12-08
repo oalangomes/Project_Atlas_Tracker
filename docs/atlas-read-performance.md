@@ -21,15 +21,27 @@ Nas medições diretas de Análise, a resolução de mídia foi substituída pel
 - **Elenco.** A agregação de `season_stat_states` recebe o snapshot antes do agrupamento. A associação continua usando o clube representado pelo atleta, inclusive em elencos com empréstimos e múltiplas competições.
 - **Análise.** `GET /api/careers/{career_id}/analysis` aceita `view=overview|performance|squad|seasons|records|season-report`. As telas pedem sua projeção. Desempenho usa MatchStats e contexto defensivo. Elenco usa composição, evolução e resumo de MatchStats. Comparação calcula a tabela por temporada. Visão geral, recordes e relatório limitam movimentações aos clubes geridos no período. O formato agregado continua disponível ao omitir `view`. `season_index=-1` seleciona todas as temporadas disponíveis.
 - **Movimentações.** Uma comparação restrita ao clube parte dos jogadores vinculados a ele em cada lado do par de snapshots. Isso cobre entradas e saídas mesmo quando o atleta pertencia a outro clube no início do par. O perfil restringe a comparação pelo ID do atleta. A deduplicação de acordos e a exclusão de transferências explicadas por empréstimos continuam no caminho comum.
-- **Comissão.** Os antecedentes coletivos reutilizam a seleção de export elegível e a normalização de métricas de equipe. As métricas individuais são hidratadas apenas quando consumidas, com uma junção para nome, posição registrada e clube no snapshot de origem. A partida agenda relatórios em segundo plano e consulta o relatório individual ao expandir o atleta. No perfil, apenas Análise e Comissão fazem a consulta à Comissão.
+- **Comissão.** Os antecedentes coletivos reutilizam a seleção de export elegível e a normalização de métricas de equipe. As métricas individuais são hidratadas apenas quando consumidas, com uma junção para nome, posição registrada e clube no snapshot de origem. Quando habilitada, a fila gera somente a análise coletiva das novas partidas. A ficha consulta o estado da fila e recupera a análise publicada quando a revisão muda. Os relatórios individuais são solicitados sob demanda.
 
 ## Cache e próximos pontos de medição
 
 O frontend compartilha a promessa de um GET idêntico em curso para Análise, Rotação, Elenco e status de relatório da Comissão. Ao concluir, o próximo GET consulta novamente a API. A invalidação já usada pelas importações e alterações da interface também limpa essas promessas.
 
-### Agendamento de relatórios da Comissão
+### Fila de análise coletiva de partidas
 
-As fichas e a importação normal usam a geração sob demanda desde a entrega [Abrir pelo futebol](auditoria-ux-funcional-2026-11-27.md). A medição abaixo descreve o processamento em lote.
+Em 08/12/2026, seis bancos descartáveis com as mesmas fixtures sintéticas compararam a fila desativada com a fila ligada durante uma chamada ao provedor controlado. Cada condição teve três primeiras leituras após montar o estado do Atlas e 21 repetições aquecidas. O teste cronometrava o importador e os handlers em Python, sem navegador. O provedor ficou aguardando uma barreira do teste, o que mede a concorrência enquanto a chamada está pendente. Ainda faltam medir uso de CPU e memória durante a inferência real, tempo de publicação após o provedor responder e o fluxo por uma partida real do AutoCapture.
+
+| Operação, em ms | Desativada, p50/p95 na primeira leitura | Em geração, p50/p95 na primeira leitura | Desativada, p50/p95 aquecido | Em geração, p50/p95 aquecido |
+| --- | ---: | ---: | ---: | ---: |
+| Importar snapshot | 71,49 / 72,59 | 61,31 / 106,91 | 65,77 / 73,99 | 65,11 / 83,72 |
+| Rota de detalhe da partida | 68,43 / 82,39 | 62,59 / 63,41 | 58,99 / 84,11 | 60,32 / 77,70 |
+| Rota de status do Atlas | 36,13 / 44,57 | 35,69 / 36,13 | 23,01 / 27,76 | 23,66 / 27,49 |
+
+A fila usa um índice para localizar o próximo trabalho, reserva a execução em uma transação curta e chama o provedor sem bloquear a escrita no SQLite. A publicação usa o mesmo cache da Comissão e confirma a versão das fontes antes de marcar o trabalho como concluído. Na ficha, a consulta indexada traz o estado e carrega o relatório apenas quando a revisão exibida muda. [Configuração e operação](comissao-tecnica-atlas.md#análise-automática-de-partidas)
+
+### Agendamento anterior em lote
+
+A entrega [Abrir pelo futebol](auditoria-ux-funcional-2026-11-27.md) retirou o agendamento anterior da abertura da ficha e da importação. A medição abaixo descreve esse processamento em lote.
 
 `queue_auto_commission_reports` abre uma transação de leitura para checar a partida e os atletas. A carreira, a partida e o snapshot selecionado delimitam o contexto, incluindo a sequência de importação que define os exports elegíveis. Calendário, contexto do adversário, histórico coletivo e MatchStats da partida são carregados uma vez. Cada relatório conserva seus fatos individuais, a comparação por atleta e o hash de evidências.
 

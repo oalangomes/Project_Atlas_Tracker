@@ -237,7 +237,7 @@ function updateCommissionSavedCard(card: HTMLElement, cache: JsonRecord, snapsho
 
 async function openRequestedReport(careerId: number, scope: JsonRecord, checkSaved: boolean, visible: () => boolean): Promise<JsonRecord | null> {
     const base = `/api/careers/${careerId}/commission`;
-    let pendingId: string | undefined;
+    let pending: JsonRecord | undefined;
     if (checkSaved && !scope.force_refresh) {
         const query = new URLSearchParams({snapshot_id: String(scope.snapshot_id), mode: String(scope.mode)});
         if (scope.fixture_id) query.set("fixture_id", String(scope.fixture_id));
@@ -247,12 +247,14 @@ async function openRequestedReport(careerId: number, scope: JsonRecord, checkSav
         const status = commissionSavedState(saved);
         if (status === "ready") return {...saved.result, available: true, cached: true};
         if (status === "unavailable") throw new Error(commissionSavedWords().unavailableNote);
-        if (status === "queued" || status === "running") pendingId = saved.job_id;
+        if ((status === "queued" || status === "running") && saved.job_id) {
+            pending = {status, job_id: saved.job_id, automatic: saved.automatic};
+        }
     }
-    let job: JsonRecord = pendingId ? {status: "running", job_id: pendingId}
-        : await api<JsonRecord>(`${base}/report-jobs`, {method: "POST", body: JSON.stringify(scope)});
+    let job: JsonRecord = pending ?? await api<JsonRecord>(`${base}/report-jobs`, {method: "POST", body: JSON.stringify(scope)});
     if (!visible()) return null;
     const id = job.job_id;
+    const scopedJob = job.automatic ? `?snapshot_id=${encodeURIComponent(String(scope.snapshot_id))}` : "";
     if (["queued", "running"].includes(job.status) && (typeof id !== "string" || !id.trim()))
         throw new Error(tr("readingFailed"));
     for (let attempt = 0; job.status === "queued" || job.status === "running"; attempt++) {
@@ -260,7 +262,7 @@ async function openRequestedReport(careerId: number, scope: JsonRecord, checkSav
         if (attempt >= 240) throw new Error(tr("readingTimeout"));
         await new Promise(resolve => setTimeout(resolve, 1500));
         if (!visible()) return null;
-        job = await api(`${base}/report-jobs/${encodeURIComponent(id)}`);
+        job = await api(`${base}/report-jobs/${encodeURIComponent(id)}${scopedJob}`);
     }
     if (!visible()) return null;
     if (job.status === "failed") throw new Error(job.error || tr("readingFailed"));

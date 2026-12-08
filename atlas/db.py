@@ -269,6 +269,27 @@ CREATE INDEX IF NOT EXISTS idx_fixture_obs_managed
 ON fixture_observations(snapshot_id, managed_team_involved, is_completed, fixture_id)
 WHERE managed_team_involved=1;
 
+CREATE TABLE IF NOT EXISTS automatic_match_reports (
+    career_id INTEGER NOT NULL REFERENCES careers(id),
+    fixture_id INTEGER NOT NULL REFERENCES fixtures(id),
+    snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+    job_id TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(16)))),
+    detail_snapshot_id INTEGER REFERENCES snapshots(id) ON DELETE SET NULL,
+    result_snapshot_id INTEGER REFERENCES snapshots(id) ON DELETE SET NULL,
+    result_model TEXT,
+    result_hash TEXT,
+    result_complete INTEGER NOT NULL DEFAULT 0,
+    limited_result_model TEXT,
+    limited_result_hash TEXT,
+    state TEXT NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','running','ready','failed')),
+    ready_at REAL NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    claim_token TEXT,
+    PRIMARY KEY(career_id,fixture_id)
+);
+CREATE INDEX IF NOT EXISTS idx_automatic_match_reports_due
+ON automatic_match_reports(ready_at) WHERE state='queued';
+
 CREATE TABLE IF NOT EXISTS hub_match_results (
     snapshot_id INTEGER NOT NULL,
     fixture_id INTEGER NOT NULL,

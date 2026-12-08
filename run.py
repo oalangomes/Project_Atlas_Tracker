@@ -27,6 +27,7 @@ from atlas.media import MediaLibrary, MediaWatcher
 from atlas.reference import ReferenceImporter
 from atlas.watcher import HotFolderWatcher
 from atlas.match_stats_importer import MatchStatsImporter
+from atlas.automatic_match_reports import AutomaticMatchReportWorker, activate_automatic_match_reports
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 CONTRACT_PATH = PROJECT_ROOT / "schemas" / "FC26_CareerTracker_Snapshot_Contract_v1.2.0.json"
@@ -168,6 +169,7 @@ def main() -> int:
             log("Frontend compilation skipped or failed (Check if Node.js/npm is installed).")
 
         db, importer = build_core()
+        activate_automatic_match_reports(db)
         if args.import_snapshot:
             result = importer.import_folder(args.import_snapshot, move_after=False)
             log(str(result))
@@ -195,6 +197,8 @@ def main() -> int:
         watcher.on_results = reconcile_media_after_snapshot
         port = available_port(args.port)
         server = AtlasHttpServer(("127.0.0.1", port), state)
+        automatic_reports = AutomaticMatchReportWorker(db)
+        automatic_reports.start()
         watcher.start()
         media_watcher.start()
         url = f"http://127.0.0.1:{port}/"
@@ -230,6 +234,7 @@ def main() -> int:
             log("Stopped by user.")
         finally:
             watcher.stop()
+            automatic_reports.stop()
             media_watcher.stop()
             media_library.stop()
             server.server_close()

@@ -2,6 +2,25 @@
 
 A Comissão Técnica é uma camada do Project Atlas Tracker existente. Ela usa a carreira e o snapshot selecionados, preserva os cálculos estatísticos canônicos e não escreve no save EA FC. MatchStats, histórico, posição cadastrada e posição observada mantêm a proveniência própria.
 
+## Análise automática de partidas
+
+A geração automática abrange a análise coletiva de novas partidas com placar confirmado em um snapshot. O primeiro snapshot de cada carreira estabelece a linha de base. A ativação registra um limite persistente por workspace, e importações antigas e repetidas ficam fora do agendamento. Os relatórios individuais continuam sob demanda.
+
+A importação registra a pendência no SQLite junto com o snapshot. Uma única thread da Comissão usa o provedor configurado, respeita o consentimento para serviços em nuvem e reutiliza o cache. O MatchStats completo e com vínculo confirmado libera a análise de imediato. Após 30 segundos, a análise pode começar com os dados disponíveis. Quando o detalhe chega após a publicação, o Atlas atualiza o relatório uma vez e mantém a leitura anterior enquanto aguarda. Um resultado provisório do Hub precisa da confirmação no snapshot.
+
+A ficha acompanha a fila sem montar o contexto do relatório. Um pedido manual para o mesmo corte acompanha o trabalho automático em andamento. O Atlas retoma trabalhos interrompidos ao reiniciar. Falhas de geração recebem até duas retentativas, após 15 e 60 segundos. Depois disso, a ficha oferece o pedido manual de análise.
+
+A configuração vem desativada por padrão até a homologação em uma partida real. Para testar no Windows, inicie o Atlas com a variável de ambiente no mesmo terminal:
+
+```powershell
+$env:ATLAS_AUTO_MATCH_ANALYSIS = '1'
+.\launch_windows.ps1 -Mode start
+```
+
+Para pausar a fila, reinicie o Atlas com a variável ausente ou igual a `0`. As pendências permanecem no banco do workspace. A fila volta a processá-las na próxima inicialização habilitada.
+
+Os testes de integração usam pacotes sintéticos e provedor controlado. Eles cobrem importação, vínculo tardio, promoção do Hub, retomada, falha e geração concorrente com a importação. [Medições do caminho de leitura](atlas-read-performance.md#fila-de-análise-coletiva-de-partidas)
+
 ## Cobertura entre módulos do Atlas
 
 | Módulo | Dados e cálculos canônicos | Apresentação preservada | Evolução desta entrega | Lacuna atual |

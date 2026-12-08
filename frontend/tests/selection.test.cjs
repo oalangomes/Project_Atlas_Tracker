@@ -931,6 +931,28 @@ test("a basic result renders its score and separates unknown appearances without
     assert.doesNotMatch(page.innerHTML, /data-coach-diary|data-commission-followup/);
 });
 
+test("the automatic match status reuses its revision and stops after navigation", async () => {
+    const {run, requests} = app();
+    run(`let current=true;
+        const timers=[], note={}, output={querySelectorAll:()=>[]}, button={disabled:false};
+        const controls={'[data-automatic-match-status]':note,'[data-commission-report-output]':output,'[data-commission-report]':button};
+        const section={isConnected:true,querySelector:selector=>controls[selector]};
+        globalThis.setTimeout=callback=>timers.push(callback);
+        commissionReportMarkup=(report,snapshot)=>report.title+' @ '+snapshot;
+        followAutomaticMatchReport(section,1,17,113,()=>current);`);
+    assert.equal(requests[0].path, '/api/careers/1/commission/automatic-matches/17?snapshot_id=113&known=');
+    requests[0].resolve({state:'ready',complete:false,revision:'limited',snapshot_id:113,result:{title:'Leitura inicial'}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(run('output.innerHTML'), 'Leitura inicial @ 113');
+    run('timers.shift()()');
+    assert.match(requests[1].path,/known=limited$/);
+    run('current=false');
+    requests[1].resolve({state:'ready',complete:true,revision:'complete',snapshot_id:113,result:{title:'Completa'}});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(run('output.innerHTML'), 'Leitura inicial @ 113');
+    assert.equal(run('timers.length'), 0);
+});
+
 test('UX-02 competition never infers a winner from missing or invalid scores', () => {
     const {run}=app();
     for (const value of [null, '', ' ', -1, 1.5, '1.5', true, 'Infinity', '0x1']) {

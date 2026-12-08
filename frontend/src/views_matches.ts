@@ -476,6 +476,56 @@ function participationCoverageMarkup(teamId: number | null | undefined, match: a
         `${esc(name || "–")} (${teamId != null && id === teamId ? labels.recorded : labels.unavailable})`).join(" · ")}</div>`;
 }
 
+function followAutomaticMatchReport(section: HTMLElement, careerId: number, fixtureId: number,
+                                    snapshotId: number, isCurrent: () => boolean): void {
+    const note = $<HTMLElement>("[data-automatic-match-status]", section);
+    const output = $<HTMLElement>("[data-commission-report-output]", section);
+    const button = $<HTMLButtonElement>("[data-commission-report]", section);
+    if (!note || !output || !button) return;
+    const labels = {
+        "pt-BR": {wait: "Aguardando o MatchStats", pending: "Análise automática em andamento",
+            update: "Atualizando a análise com o MatchStats", limited: "Análise inicial com os dados disponíveis",
+            failed: "A geração automática falhou. Você pode solicitar a análise novamente.", paused: "Análise automática pausada"},
+        "en-GB": {wait: "Waiting for MatchStats", pending: "Automatic analysis in progress",
+            update: "Updating the analysis with MatchStats", limited: "Initial analysis using available data",
+            failed: "Automatic analysis failed. You can request a new analysis.", paused: "Automatic analysis paused"},
+        "es-ES": {wait: "Esperando MatchStats", pending: "Análisis automático en curso",
+            update: "Actualizando el análisis con MatchStats", limited: "Análisis inicial con los datos disponibles",
+            failed: "El análisis automático falló. Puedes solicitar un nuevo análisis.", paused: "Análisis automático en pausa"},
+    };
+    const words = labels[atlasLanguage() as keyof typeof labels] ?? labels["pt-BR"];
+    let revision = "";
+    const visible = () => section.isConnected && isCurrent();
+    const schedule = () => setTimeout(() => void poll(), 5000);
+    const poll = async () => {
+        if (!visible()) return;
+        if (document.hidden || button.disabled) { schedule(); return; }
+        try {
+            const query = new URLSearchParams({snapshot_id: String(snapshotId), known: revision});
+            const status = await api(`/api/careers/${careerId}/commission/automatic-matches/${fixtureId}?${query}`);
+            if (!visible()) return;
+            if (status.result && !button.disabled) {
+                output.innerHTML = commissionReportMarkup(status.result, Number(status.snapshot_id));
+                bindPlayerAndMatchLinks(output);
+                revision = status.revision;
+            }
+            const messages: Record<string, string> = {
+                waiting_matchstats: words.wait, queued: revision ? words.update : words.pending,
+                running: revision ? words.update : words.pending,
+                ready: revision && !status.complete ? words.limited : "", historical: revision ? words.limited : "",
+                failed: words.failed, paused: words.paused,
+            };
+            note.textContent = messages[status.state] || "";
+            note.hidden = !note.textContent;
+            if (["missing", "paused", "historical"].includes(status.state) || (status.state === "ready" && status.complete)) return;
+        } catch {
+            // The manual control stays available while the next status check retries.
+        }
+        schedule();
+    };
+    void poll();
+}
+
 async function renderMatch(isCurrent: () => boolean) {
     const {routeData} = state;
     // Rotation can include an earlier season whose fixtures are absent from this snapshot's calendar.
@@ -597,7 +647,7 @@ async function renderMatch(isCurrent: () => boolean) {
     const performanceBody = `<div class="tabbar match-performance-tabs">${teamTabs.join("")}</div>` +
         performanceGroups.map((group, index) => `<div data-match-performance-panel="${group.key}" ${index ? "hidden" : ""}>${group.lineup}${performanceTable(group.rows)}</div>`).join("") + duplicateNote;
     const matchReportSection = m.is_completed
-        ? `<section id="p0-match-commission" class="card pad"><h2>${esc(tr("matchReading"))}</h2>${sportReportControl("match", Number(snapshotId), Number(m.fixture_id))}</section>` : "";
+        ? `<section id="p0-match-commission" class="card pad"><h2>${esc(tr("matchReading"))}</h2><p class="data-note" data-automatic-match-status role="status" hidden></p>${sportReportControl("match", Number(snapshotId), Number(m.fixture_id))}</section>` : "";
 
     // P0: uses only canonical MatchStats and pre-match evidence already available in Atlas.
     const p0Lexicon = {
@@ -650,6 +700,10 @@ async function renderMatch(isCurrent: () => boolean) {
       <div class="match-p0-main"><div class="match-p0-primary" id="p0-match-comparison">${comparison||`<section class="card pad">${esc(p0T.noStats)}</section>`}${p0ContextPanel}</div><aside class="match-p0-secondary">${p0HighlightsPanel}</aside></div>
       ${events}${matchReportSection}${stadiumSection}<details class="match-p0-fold match-p0-provenance" id="p0-match-coverage" data-history-detail="match-coverage"><summary>${esc(p0T.coverage)}</summary><section class="card pad match-coverage-section"><h3 class="card-title">Data coverage</h3><div class="grid metrics compact">${metric("Match ratings",d.capabilities?.matchRatings?"Available":"Partial","ratings and minutes")}${metric("Detailed FC26 data",hasDetailed?"Available":"Not available",hasDetailed?`${num(detailed.players?.length||0)} participants`:"snapshot data fallback",hasDetailed?"green":"amber")}${metric("Events",hasDetailed?num(detailed.events?.length||0):"–",hasDetailed?"not chronological · no confirmed minutes":"no detailed source")}${metric("Link confidence",hasDetailed?`${num(detailed.linkageConfidence*100,0)} %`:"–","import linkage metadata")}${metric("xG model",hasDetailed?(homeStats.expected_goals_derived!=null||awayStats.expected_goals_derived!=null?"Team-xG + NPK-xG":"NPK-xG"):"–",hasDetailed?(homeStats.expected_goals_derived!=null||awayStats.expected_goals_derived!=null?"Team-xG = NPK-xG + 0.7 × penalty attempts":"direct FC26 NPK value"):"")}</div><p class="data-note">${esc(detailed.xgNote||"")} ${esc(detailed.eventTimingNote||"")}</p>${matchSourceAudit(d.savePassingComparison,m,d.performances,"passing")}${matchSourceAudit(d.saveShootingDefendingComparison,m,d.performances,"shootingDefending")}${matchEvidenceMarkup(d.evidence)}</section></details>
     </div>`;
+    if (d.automaticMatchAnalysis && state.careerId) {
+        const section = $<HTMLElement>("#p0-match-commission", content);
+        if (section) followAutomaticMatchReport(section, Number(state.careerId), Number(m.fixture_id), Number(snapshotId), isCurrent);
+    }
     $$("[data-match-performance-team]",content).forEach((button:any)=>button.onclick=()=>{
         const key=button.dataset.matchPerformanceTeam;
         $$("[data-match-performance-team]",content).forEach((item:any)=>item.classList.toggle("active",item.dataset.matchPerformanceTeam===key));

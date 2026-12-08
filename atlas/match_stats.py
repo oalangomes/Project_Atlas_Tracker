@@ -515,10 +515,12 @@ def _linked_export_scope(career_id: int | None, season_index: int | None,
 def linked_match_export(conn: sqlite3.Connection, fixture_id: int, *, career_id: int | None = None,
                         as_of_import_sequence: int | None = None,
                         season_index: int | None = None,
-                        include_partial_recovery: bool = False) -> sqlite3.Row | None:
+                        include_partial_recovery: bool = False, confirmed_only: bool = False) -> sqlite3.Row | None:
     clauses, params = _linked_export_scope(career_id, season_index, as_of_import_sequence,
                                            include_partial_recovery=include_partial_recovery)
     clauses.append("mse.fixture_id=?")
+    if confirmed_only:
+        clauses.append("mse.linkage_method IS NOT 'hub_fixture_verified'")
     params.append(fixture_id)
     return conn.execute(
         "SELECT mse.* FROM match_stat_exports mse LEFT JOIN snapshots source_snapshot ON source_snapshot.id=mse.snapshot_id WHERE "
@@ -573,10 +575,10 @@ def detailed_match_teams(conn: sqlite3.Connection, export_id: int, *, partial_re
 def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int | None = None,
                    as_of_import_sequence: int | None = None,
                    season_index: int | None = None,
-                   include_partial_recovery: bool = False) -> dict[str, Any] | None:
+                   include_partial_recovery: bool = False, confirmed_only: bool = False) -> dict[str, Any] | None:
     export = linked_match_export(conn, fixture_id, career_id=career_id,
                                  as_of_import_sequence=as_of_import_sequence, season_index=season_index,
-                                 include_partial_recovery=include_partial_recovery)
+                                 include_partial_recovery=include_partial_recovery, confirmed_only=confirmed_only)
     if not export:
         return None
     partial_recovery = export["export_status"] == "partial_save_recovery"

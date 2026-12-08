@@ -17,7 +17,7 @@ from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass
 from threading import Lock
-from typing import Any
+from typing import Any, Callable
 
 from .commission_prompt_policy import (FORMATION_SLOTS, build_system_prompt, claim_signature, compatible_formations,
                                        is_generic_claim, report_focus, report_subject)
@@ -1141,7 +1141,7 @@ class _FixtureBriefing:
 
 
 def _prepare_fixture_briefing(
-    conn: Any, snapshot: sqlite3.Row, fixture_id: int, *, completed_match: bool,
+    conn: Any, snapshot: sqlite3.Row, fixture_id: int, *, completed_match: bool, confirmed_matchstats: bool = False,
 ) -> _FixtureBriefing:
     career_id = int(snapshot["career_id"])
     snapshot_id = int(snapshot["id"])
@@ -1219,26 +1219,13 @@ def _prepare_fixture_briefing(
     detailed = None
     observed_positions: dict[int, tuple[str, str]] = {}
     if completed_match:
-        export = conn.execute(
-            """SELECT e.id FROM match_stat_exports e JOIN snapshots source_snapshot ON source_snapshot.id=e.snapshot_id
-                 WHERE e.fixture_id=? AND e.career_id=? AND source_snapshot.season_index=?
-                 AND source_snapshot.import_sequence<=?
-                 AND e.linkage_status='linked' AND e.export_status IN
-                     ('complete_participant_export','participant_export_complete_with_unresolved_nonparticipant')
-                 AND (e.superseded_by_export_id IS NULL OR EXISTS (
-                     SELECT 1 FROM match_stat_exports successor
-                     JOIN snapshots successor_snapshot ON successor_snapshot.id=successor.snapshot_id
-                     WHERE successor.id=e.superseded_by_export_id
-                       AND successor_snapshot.import_sequence>?))
-                 ORDER BY source_snapshot.import_sequence DESC,e.id DESC LIMIT 1""",
-            (fixture_id, career_id, int(snapshot["season_index"]), int(snapshot["import_sequence"]),
-             int(snapshot["import_sequence"])),
-        ).fetchone()
+        from .match_stats import detailed_match, linked_match_export
+
+        export_scope = {"career_id": career_id, "season_index": int(snapshot["season_index"]),
+                        "as_of_import_sequence": int(snapshot["import_sequence"]), "confirmed_only": confirmed_matchstats}
+        export = linked_match_export(conn, int(fixture_id), **export_scope)
         if export:
-            from .match_stats import detailed_match
-            detailed = detailed_match(conn, int(fixture_id), career_id=career_id,
-                                      as_of_import_sequence=int(snapshot["import_sequence"]),
-                                      season_index=int(snapshot["season_index"]))
+            detailed = detailed_match(conn, int(fixture_id), **export_scope)
             if not detailed or int(detailed.get("exportId") or -1) != int(export["id"]):
                 raise ValueError("The selected MatchStats export changed while the report context was being assembled.")
             teams = detailed.get("teams") or []
@@ -1279,7 +1266,8 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
                     fixture_id: int | None, player_ea_id: int | None,
                     language_override: str | None = None,
                     clarifications: list[dict[str, str]] | None = None, *,
-                    prepared_fixture: _FixtureBriefing | None = None) -> tuple[dict[str, Any], list[str], str]:
+                    prepared_fixture: _FixtureBriefing | None = None,
+                    confirmed_matchstats: bool = False) -> tuple[dict[str, Any], list[str], str]:
     """Assemble small, career-scoped fact packs for dynamic local reports."""
     if prepared_fixture is not None:
         snapshot = prepared_fixture.snapshot
@@ -1302,7 +1290,7 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
         if fixture_id is None:
             raise ValueError("Select a match from the current career calendar.")
         briefing = prepared_fixture or _prepare_fixture_briefing(
-            conn, snapshot, fixture_id, completed_match=mode != "next_match",
+            conn, snapshot, fixture_id, completed_match=mode != "next_match", confirmed_matchstats=confirmed_matchstats,
         )
         row = briefing.fixture
         facts.extend(deepcopy(briefing.facts) if prepared_fixture is not None else briefing.facts)
@@ -4123,9 +4111,11 @@ class _ReportPreparation:
 def _prepare_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
                                fixture_id: int | None, player_ea_id: int | None,
                                model: str | None, language: str | None,
-                               clarifications: list[dict[str, str]] | None) -> _ReportPreparation:
+                               clarifications: list[dict[str, str]] | None, *,
+                               confirmed_matchstats: bool = False) -> _ReportPreparation:
+    evidence_options = {"confirmed_matchstats": True} if confirmed_matchstats else {}
     context, fact_ids, scope = _briefing_facts(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
-                                            language, clarifications)
+                                            language, clarifications, **evidence_options)
     clarifications = _normalize_report_clarifications(clarifications)
     if clarifications:
         suffix = hashlib.sha256(json.dumps(clarifications, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
@@ -4161,14 +4151,15 @@ def get_commission_report_for_database(database: Any, career_id: int, snapshot_i
                                        model: str | None = None, force_refresh: bool = False,
                                        language: str | None = None,
                                        clarifications: list[dict[str, str]] | None = None, *,
-                                       _replay_scope: tuple[str, dict] | None = None) -> dict[str, Any]:
+                                       _replay_scope: tuple[str, dict] | None = None,
+                                       _publish: Callable[[Any, dict[str, Any]], bool] | None = None) -> dict[str, Any]:
     """Prepare and publish under the writer guard; generate on a read-only connection."""
     with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
         if _replay_scope is not None and not _replay_scope_exists(conn, career_id, *_replay_scope):
             raise _ReplayScopeRemoved()
         identity = _report_snapshot_identity(conn, career_id, snapshot_id)
         prepared = _prepare_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
-                                             model, language, clarifications)
+                                             model, language, clarifications, confirmed_matchstats=_publish is not None)
     failure = None
     result: dict[str, Any] = {}
     with database.connect() as conn:
@@ -4196,14 +4187,18 @@ def get_commission_report_for_database(database: Any, career_id: int, snapshot_i
             if _report_snapshot_identity(conn, career_id, snapshot_id) != identity:
                 return changed()
             current = _prepare_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
-                                                model, language, clarifications)
+                                                model, language, clarifications, confirmed_matchstats=_publish is not None)
         except ValueError:
             return changed()
         if current.scope != prepared.scope or current.source_hash != prepared.source_hash:
             return changed()
         if failure is not None:
             raise failure
-        return _store_commission_report(conn, career_id, snapshot_id, mode, current, result) if result.get("available") else result
+        if not result.get("available"):
+            return result
+        if _publish is not None and not _publish(conn, result):
+            return changed()
+        return _store_commission_report(conn, career_id, snapshot_id, mode, current, result)
 
 
 def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,

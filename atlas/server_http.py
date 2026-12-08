@@ -140,6 +140,17 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             from .commission import ollama_models
             self._json(ollama_models())
             return
+        match = re.fullmatch(r"/api/careers/(\d+)/commission/automatic-matches/(\d+)", path)
+        if match:
+            from .automatic_match_reports import automatic_match_status
+            snapshot_id = as_int((query.get("snapshot_id") or [None])[0])
+            if snapshot_id is None:
+                raise ValueError("Snapshot ID is missing.")
+            known = str((query.get("known") or [""])[0])
+            with self.state.database.connect() as conn:
+                response = automatic_match_status(conn, int(match.group(1)), int(match.group(2)), snapshot_id, known)
+            self._json(response)
+            return
         match = re.fullmatch(r"/api/careers/(\d+)/commission/report-cache", path)
         if match:
             career_id = int(match.group(1))
@@ -152,12 +163,27 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 raise ValueError("Snapshot ID is missing.")
             from .commission import get_cached_commission_report
             with self.state.database.connect() as conn:
-                self._json(get_cached_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id, model))
+                pending = None
+                if mode == "match" and fixture_id is not None and model is None:
+                    from .automatic_match_reports import pending_automatic_match_job
+                    pending = pending_automatic_match_job(conn, career_id, fixture_id, snapshot_id)
+                response = ({**pending, "state": pending["status"], "cached": False} if pending else
+                            get_cached_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id, model))
+            self._json(response)
             return
         match = re.fullmatch(r"/api/careers/(\d+)/commission/report-jobs/([a-f0-9]{32})", path)
         if match:
+            career_id, job_id = int(match.group(1)), match.group(2)
+            snapshot_id = as_int((query.get("snapshot_id") or [None])[0])
+            if snapshot_id is not None:
+                from .automatic_match_reports import automatic_match_job
+                with self.state.database.connect() as conn:
+                    job = automatic_match_job(conn, career_id, job_id, snapshot_id)
+                if job is not None:
+                    self._json(job)
+                    return
             from .commission import get_commission_report_job
-            self._json(get_commission_report_job(int(match.group(1)), match.group(2)))
+            self._json(get_commission_report_job(career_id, job_id))
             return
         match = re.fullmatch(r"/api/careers/(\d+)/commission/retroactive-report-jobs/([a-f0-9]{32})", path)
         if match:
@@ -820,6 +846,13 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                                      _briefing_facts, _report_source_hash)
             dedupe_key = None
             database = self.state.database
+            if mode == "match" and fixture_id is not None and not clarifications and model is None:
+                from .automatic_match_reports import pending_automatic_match_job
+                with database.connect() as conn:
+                    pending = pending_automatic_match_job(conn, career_id, fixture_id, snapshot_id)
+                if pending:
+                    self._json(pending)
+                    return
             # Any repeated click for the same evidence must reuse the job that is already
             # queued or running; otherwise every click adds another report to the queue
             # and the newest request appears to hang forever behind duplicates.

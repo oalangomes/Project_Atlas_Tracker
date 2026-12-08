@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from .db import Database
+from .automatic_match_reports import record_complete_matchstats
 from .paths import read_snapshot_root, database_path as active_workspace_database_path
 from .career_identity import CareerIdentityGuard
 from .derived_state import fixture_evidence_at_cuts, invalidate_player_dynamics
@@ -421,6 +422,7 @@ class MatchStatsImporter:
             current_evidence = fixture_evidence_at_cuts(conn, careers, fixtures)
             invalidate_player_dynamics(conn, [cut for cut, evidence in prior_evidence.items()
                                               if evidence != current_evidence[cut]])
+        record_complete_matchstats(conn, export_id)
 
     def _hub_result_candidate(self, conn, token: str, fingerprint: str):
         if not re.fullmatch(r"pmc_[0-9]{8}_[0-9]{6}_[0-9a-f]{8}", token) or not fingerprint:
@@ -641,6 +643,7 @@ class MatchStatsImporter:
                     )
                     if changed.rowcount:
                         sources.extend((hub_snapshot_id, snapshot_id))
+                        record_complete_matchstats(conn, export_id)
                 invalidate_player_dynamics(conn, sources)
 
     def reconcile_pending(self) -> None:

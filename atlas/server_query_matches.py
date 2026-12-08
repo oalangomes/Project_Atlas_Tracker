@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
+from .automatic_match_reports import automatic_match_reports_enabled
 from .fixture_identity import observed_fixture_metadata
 from .match_stats import reconstruct_match_stats, detailed_match
 from .match_lineups import match_lineup_phases, save_match_formation_estimates
@@ -378,6 +379,7 @@ class MatchQueryMixin:
         return {
             "snapshot": dict(snap),
             "coachDiary": diary,
+            "automaticMatchAnalysis": automatic_match_reports_enabled(),
             "priorMatchContext": prior_context,
             "preMatch": pre_match,
             "match": match_item,

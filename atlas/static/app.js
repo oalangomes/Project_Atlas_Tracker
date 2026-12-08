@@ -3184,6 +3184,61 @@ function participationCoverageMarkup(teamId, match) {
     const sides = [[match.home_team_ea_id, match.home_team_name], [match.away_team_ea_id, match.away_team_name]];
     return `<div class="data-note"><strong>${esc(labels.participation)}</strong> · ${sides.map(([id, name]) => `${esc(name || "–")} (${teamId != null && id === teamId ? labels.recorded : labels.unavailable})`).join(" · ")}</div>`;
 }
+function followAutomaticMatchReport(section, careerId, fixtureId, snapshotId, isCurrent) {
+    const note = $("[data-automatic-match-status]", section);
+    const output = $("[data-commission-report-output]", section);
+    const button = $("[data-commission-report]", section);
+    if (!note || !output || !button)
+        return;
+    const labels = {
+        "pt-BR": { wait: "Aguardando o MatchStats", pending: "Análise automática em andamento",
+            update: "Atualizando a análise com o MatchStats", limited: "Análise inicial com os dados disponíveis",
+            failed: "A geração automática falhou. Você pode solicitar a análise novamente.", paused: "Análise automática pausada" },
+        "en-GB": { wait: "Waiting for MatchStats", pending: "Automatic analysis in progress",
+            update: "Updating the analysis with MatchStats", limited: "Initial analysis using available data",
+            failed: "Automatic analysis failed. You can request a new analysis.", paused: "Automatic analysis paused" },
+        "es-ES": { wait: "Esperando MatchStats", pending: "Análisis automático en curso",
+            update: "Actualizando el análisis con MatchStats", limited: "Análisis inicial con los datos disponibles",
+            failed: "El análisis automático falló. Puedes solicitar un nuevo análisis.", paused: "Análisis automático en pausa" },
+    };
+    const words = labels[atlasLanguage()] ?? labels["pt-BR"];
+    let revision = "";
+    const visible = () => section.isConnected && isCurrent();
+    const schedule = () => setTimeout(() => void poll(), 5000);
+    const poll = async () => {
+        if (!visible())
+            return;
+        if (document.hidden || button.disabled) {
+            schedule();
+            return;
+        }
+        try {
+            const query = new URLSearchParams({ snapshot_id: String(snapshotId), known: revision });
+            const status = await api(`/api/careers/${careerId}/commission/automatic-matches/${fixtureId}?${query}`);
+            if (!visible())
+                return;
+            if (status.result && !button.disabled) {
+                output.innerHTML = commissionReportMarkup(status.result, Number(status.snapshot_id));
+                bindPlayerAndMatchLinks(output);
+                revision = status.revision;
+            }
+            const messages = {
+                waiting_matchstats: words.wait, queued: revision ? words.update : words.pending,
+                running: revision ? words.update : words.pending,
+                ready: revision && !status.complete ? words.limited : "", historical: revision ? words.limited : "",
+                failed: words.failed, paused: words.paused,
+            };
+            note.textContent = messages[status.state] || "";
+            note.hidden = !note.textContent;
+            if (["missing", "paused", "historical"].includes(status.state) || (status.state === "ready" && status.complete))
+                return;
+        }
+        catch {
+        }
+        schedule();
+    };
+    void poll();
+}
 async function renderMatch(isCurrent) {
     const { routeData } = state;
     const cutoff = currentSnapshot();
@@ -3318,7 +3373,7 @@ async function renderMatch(isCurrent) {
     const performanceBody = `<div class="tabbar match-performance-tabs">${teamTabs.join("")}</div>` +
         performanceGroups.map((group, index) => `<div data-match-performance-panel="${group.key}" ${index ? "hidden" : ""}>${group.lineup}${performanceTable(group.rows)}</div>`).join("") + duplicateNote;
     const matchReportSection = m.is_completed
-        ? `<section id="p0-match-commission" class="card pad"><h2>${esc(tr("matchReading"))}</h2>${sportReportControl("match", Number(snapshotId), Number(m.fixture_id))}</section>` : "";
+        ? `<section id="p0-match-commission" class="card pad"><h2>${esc(tr("matchReading"))}</h2><p class="data-note" data-automatic-match-status role="status" hidden></p>${sportReportControl("match", Number(snapshotId), Number(m.fixture_id))}</section>` : "";
     const p0Lexicon = {
         "pt-BR": { nav: "Seções da partida", stats: "Estatísticas", commission: "Comissão técnica", players: "Jogadores", key: "Indicadores da partida", npkxg: "NPK-xG", shots: "Finalizações", target: "No alvo", passing: "Passes certos", keypasses: "Passes-chave", won: "Recuperações de posse", match: "Nesta partida", last5: "Até 5 anteriores", season: "Histórico anterior", indicator: "Indicador", context: "Partida em contexto", contextNote: "Médias por partida, calculadas apenas sobre registros anteriores vinculados.", noHistory: "Sem partidas anteriores com dados comparáveis neste corte.", noStats: "MatchStats detalhados indisponíveis; os dados existentes permanecem acessíveis.", highlights: "Destaques objetivos", highlightsNote: "Líderes estatísticos, não classificação tática.", rating: "Maior nota registrada", xg: "Maior NPK-xG individual", recovery: "Mais recuperações registradas", noPlayers: "Sem desempenho individual detalhado suficiente.", coverage: "Cobertura e proveniência" },
         "en-GB": { nav: "Match sections", stats: "Statistics", commission: "Technical commission", players: "Players", key: "Match indicators", npkxg: "NPK-xG", shots: "Shots", target: "On target", passing: "Pass accuracy", keypasses: "Key passes", won: "Possession won", match: "This match", last5: "Up to 5 earlier", season: "Prior history", indicator: "Indicator", context: "Match in context", contextNote: "Per-match averages from linked records strictly before this fixture.", noHistory: "No earlier matches with comparable data in this snapshot.", noStats: "Detailed MatchStats unavailable; existing records remain accessible.", highlights: "Objective highlights", highlightsNote: "Statistical leaders, not a tactical ranking.", rating: "Highest recorded rating", xg: "Highest individual NPK-xG", recovery: "Most possession won", noPlayers: "Insufficient detailed player data.", coverage: "Coverage and provenance" },
@@ -3368,6 +3423,11 @@ async function renderMatch(isCurrent) {
       <div class="match-p0-main"><div class="match-p0-primary" id="p0-match-comparison">${comparison || `<section class="card pad">${esc(p0T.noStats)}</section>`}${p0ContextPanel}</div><aside class="match-p0-secondary">${p0HighlightsPanel}</aside></div>
       ${events}${matchReportSection}${stadiumSection}<details class="match-p0-fold match-p0-provenance" id="p0-match-coverage" data-history-detail="match-coverage"><summary>${esc(p0T.coverage)}</summary><section class="card pad match-coverage-section"><h3 class="card-title">Data coverage</h3><div class="grid metrics compact">${metric("Match ratings", d.capabilities?.matchRatings ? "Available" : "Partial", "ratings and minutes")}${metric("Detailed FC26 data", hasDetailed ? "Available" : "Not available", hasDetailed ? `${num(detailed.players?.length || 0)} participants` : "snapshot data fallback", hasDetailed ? "green" : "amber")}${metric("Events", hasDetailed ? num(detailed.events?.length || 0) : "–", hasDetailed ? "not chronological · no confirmed minutes" : "no detailed source")}${metric("Link confidence", hasDetailed ? `${num(detailed.linkageConfidence * 100, 0)} %` : "–", "import linkage metadata")}${metric("xG model", hasDetailed ? (homeStats.expected_goals_derived != null || awayStats.expected_goals_derived != null ? "Team-xG + NPK-xG" : "NPK-xG") : "–", hasDetailed ? (homeStats.expected_goals_derived != null || awayStats.expected_goals_derived != null ? "Team-xG = NPK-xG + 0.7 × penalty attempts" : "direct FC26 NPK value") : "")}</div><p class="data-note">${esc(detailed.xgNote || "")} ${esc(detailed.eventTimingNote || "")}</p>${matchSourceAudit(d.savePassingComparison, m, d.performances, "passing")}${matchSourceAudit(d.saveShootingDefendingComparison, m, d.performances, "shootingDefending")}${matchEvidenceMarkup(d.evidence)}</section></details>
     </div>`;
+    if (d.automaticMatchAnalysis && state.careerId) {
+        const section = $("#p0-match-commission", content);
+        if (section)
+            followAutomaticMatchReport(section, Number(state.careerId), Number(m.fixture_id), Number(snapshotId), isCurrent);
+    }
     $$("[data-match-performance-team]", content).forEach((button) => button.onclick = () => {
         const key = button.dataset.matchPerformanceTeam;
         $$("[data-match-performance-team]", content).forEach((item) => item.classList.toggle("active", item.dataset.matchPerformanceTeam === key));
@@ -6090,7 +6150,7 @@ function updateCommissionSavedCard(card, cache, snapshotId, saved = true) {
 }
 async function openRequestedReport(careerId, scope, checkSaved, visible) {
     const base = `/api/careers/${careerId}/commission`;
-    let pendingId;
+    let pending;
     if (checkSaved && !scope.force_refresh) {
         const query = new URLSearchParams({ snapshot_id: String(scope.snapshot_id), mode: String(scope.mode) });
         if (scope.fixture_id)
@@ -6105,14 +6165,15 @@ async function openRequestedReport(careerId, scope, checkSaved, visible) {
             return { ...saved.result, available: true, cached: true };
         if (status === "unavailable")
             throw new Error(commissionSavedWords().unavailableNote);
-        if (status === "queued" || status === "running")
-            pendingId = saved.job_id;
+        if ((status === "queued" || status === "running") && saved.job_id) {
+            pending = { status, job_id: saved.job_id, automatic: saved.automatic };
+        }
     }
-    let job = pendingId ? { status: "running", job_id: pendingId }
-        : await api(`${base}/report-jobs`, { method: "POST", body: JSON.stringify(scope) });
+    let job = pending ?? await api(`${base}/report-jobs`, { method: "POST", body: JSON.stringify(scope) });
     if (!visible())
         return null;
     const id = job.job_id;
+    const scopedJob = job.automatic ? `?snapshot_id=${encodeURIComponent(String(scope.snapshot_id))}` : "";
     if (["queued", "running"].includes(job.status) && (typeof id !== "string" || !id.trim()))
         throw new Error(tr("readingFailed"));
     for (let attempt = 0; job.status === "queued" || job.status === "running"; attempt++) {
@@ -6123,7 +6184,7 @@ async function openRequestedReport(careerId, scope, checkSaved, visible) {
         await new Promise(resolve => setTimeout(resolve, 1500));
         if (!visible())
             return null;
-        job = await api(`${base}/report-jobs/${encodeURIComponent(id)}`);
+        job = await api(`${base}/report-jobs/${encodeURIComponent(id)}${scopedJob}`);
     }
     if (!visible())
         return null;

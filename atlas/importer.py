@@ -16,6 +16,7 @@ from .paths import current_workspace_id, database_path as active_workspace_datab
 from .manifest import SnapshotValidationError, SnapshotValidator, ValidatedSnapshot, validate_fixture_identity
 from .career_identity import CareerIdentityGuard
 from .derived_state import invalidate_player_dynamics
+from .automatic_match_reports import record_completed_matches
 
 
 def utc_now() -> str:
@@ -185,6 +186,7 @@ class SnapshotImporter:
                 self._import_core_files(conn, career_id, snapshot_db_id, item.path, entity_cache)
                 self._import_optional_files(conn, career_id, snapshot_db_id, item.path, entity_cache)
                 self._resequence(conn, career_id)
+                record_completed_matches(conn, career_id, snapshot_db_id)
             if active_profile:
                 CareerIdentityGuard.finalize_after_commit(item.manifest["career"])
             destination = self._move_imported(item.path, root, career_id) if move_after and root else None

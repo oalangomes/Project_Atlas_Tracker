@@ -254,6 +254,18 @@ class CareerResetService:
                     conn.execute(f"""DELETE FROM technical_commission_replay_tasks WHERE job_id IN (
                         SELECT job_id FROM technical_commission_replay_runs WHERE snapshot_id IN ({marks}))""",
                         later_snapshot_ids)
+                if "automatic_match_reports" in tables:
+                    # Foreign keys are off on the private copy. Keep a retained
+                    # limited report when only its later upgrade was rolled back.
+                    conn.execute(f"""UPDATE automatic_match_reports
+                                     SET result_snapshot_id=CASE WHEN limited_result_hash IS NOT NULL THEN snapshot_id END,
+                                     result_model=limited_result_model,result_hash=limited_result_hash,result_complete=0,
+                                     state=CASE WHEN limited_result_hash IS NULL THEN 'queued' ELSE 'ready' END,
+                                     claim_token=NULL, attempts=0
+                                     WHERE result_snapshot_id IN ({marks})""", later_snapshot_ids)
+                    conn.execute(f"""UPDATE automatic_match_reports SET detail_snapshot_id=NULL,
+                                     state=CASE WHEN result_snapshot_id IS NULL THEN 'queued' ELSE 'ready' END,
+                                     claim_token=NULL, attempts=0 WHERE detail_snapshot_id IN ({marks})""", later_snapshot_ids)
                 for table in tables:
                     if table in {"snapshots", "match_stat_exports"}:
                         continue
