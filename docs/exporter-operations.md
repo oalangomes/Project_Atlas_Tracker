@@ -451,6 +451,20 @@ requer homologação.
 
 ### AutoCapture 1.1.14 e leitura por evento
 
+#### Política de revisão de recibos no Ciclo 3
+
+O último `monitor_started` observado na instalação foi da 1.1.13 em 08/12. O recibo de Stoke tem ID `pmc_20261208_155531_5ad40054`. O snapshot 137 foi criado na inicialização com o campo `capture_id` vazio. A restauração da assinatura Win32 tem cobertura de regressão em Windows. O aceite em uma nova partida com a versão 1.1.14 ou posterior carregada continua em homologação.
+
+| Entrada após o aceite | Tratamento |
+|---|---|
+| Duplicata de bytes ou do conteúdo esportivo com metadados voláteis | Reutiliza a evidência já registrada. Uma corrida de importação recebe estado `duplicate_semantic` quando a identidade e o conteúdo coincidem. |
+| Conteúdo divergente sob o mesmo capture ID e candidato verificável | Conserva os dois pacotes para diagnóstico. Somente a evidência anteriormente aceita permanece vinculada. O candidato recebe `capture_conflict` e não volta para a fila automática. |
+| Correção oficial observada ou revisão legítima | Exige prova explícita de origem, identidade e sucessão. Um novo pacote com identidade própria segue a verificação normal. A promoção pelo snapshot pareado reutiliza o registro original. Uma correção de acumulados sob o mesmo ID exige um contrato de supersessão com proveniência, motivo e retenção do predecessor. |
+| Recibo incompleto | Aguarda os dados obrigatórios e as participações que provam avanço nos acumulados. A ausência de qualquer campo mantém a evidência anterior. |
+| Conflito de identidade | A vinculação exige a mesma carreira, fixture, equipe e placar. Um capture ID já aceito não pode autorizar outro vínculo. |
+
+A regressão exercita o mesmo placar e o mesmo capture ID com minutos alterados. A segunda tentativa é preservada para inspeção e a evidência aceita continua ativa. O caminho tradicional de nova partida e o caminho de duplicata semântica são exercitados no mesmo teste.
+
 O Hub processa uma partida quando recebe a indicação de conclusão do jogo ou
 quando o MatchStats finaliza a captura. A abertura do Hub sem uma dessas
 indicações não lê o calendário. O launcher recebe um pedido por publicação

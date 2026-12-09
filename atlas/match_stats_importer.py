@@ -495,10 +495,12 @@ class MatchStatsImporter:
         """
         with self.database.connect() as conn:
             export = conn.execute(
-                "SELECT pipeline_capture_id,fixture_id,raw_summary_json FROM match_stat_exports WHERE id=?", (export_id,)
+                "SELECT pipeline_capture_id,fixture_id,raw_summary_json,linkage_status FROM match_stat_exports WHERE id=?", (export_id,)
             ).fetchone()
             if not export or export["fixture_id"] is not None:
                 return bool(export and export["fixture_id"] is not None)
+            if export["linkage_status"] in {"capture_conflict", "duplicate_semantic"}:
+                return False
             token = str(export["pipeline_capture_id"] or "").strip()
             if not token:
                 return False
@@ -589,8 +591,21 @@ class MatchStatsImporter:
                 return False
 
         with self.database.transaction() as conn:
-            current = conn.execute("SELECT fixture_id FROM match_stat_exports WHERE id=?", (export_id,)).fetchone()
+            current = conn.execute("SELECT fixture_id,semantic_hash FROM match_stat_exports WHERE id=?", (export_id,)).fetchone()
             if current and current["fixture_id"] is None:
+                accepted = conn.execute(
+                    """SELECT fixture_id,career_id,semantic_hash FROM match_stat_exports
+                       WHERE pipeline_capture_id=? AND linkage_status='linked' AND fixture_id IS NOT NULL
+                       ORDER BY id LIMIT 1""", (token,),
+                ).fetchone()
+                if accepted is not None:
+                    identical = (current["semantic_hash"] is not None
+                                 and accepted["semantic_hash"] == current["semantic_hash"]
+                                 and accepted["fixture_id"] == fixture["fixture_id"]
+                                 and accepted["career_id"] == snap["career_id"])
+                    status = "duplicate_semantic" if identical else "capture_conflict"
+                    conn.execute("UPDATE match_stat_exports SET linkage_status=? WHERE id=?", (status, export_id))
+                    return False
                 if hub_result and not fixture["persisted"]:
                     conn.execute(
                         """INSERT INTO hub_match_results
@@ -651,7 +666,10 @@ class MatchStatsImporter:
     def reconcile_pending(self) -> None:
         self._promote_hub_links()
         with self.database.connect() as conn:
-            ids = [int(row[0]) for row in conn.execute("SELECT id FROM match_stat_exports WHERE fixture_id IS NULL ORDER BY id").fetchall()]
+            ids = [int(row[0]) for row in conn.execute(
+                """SELECT id FROM match_stat_exports WHERE fixture_id IS NULL
+                   AND linkage_status NOT IN ('capture_conflict', 'duplicate_semantic') ORDER BY id"""
+            ).fetchall()]
         for export_id in ids:
             try:
                 self.reconcile_export(export_id)

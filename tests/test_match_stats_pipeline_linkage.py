@@ -124,6 +124,15 @@ class MatchStatsPipelineLinkageTests(unittest.TestCase):
                 self.assertFalse(package["includedDetailedAtCutoff"])
                 self.assertEqual(next(row for row in current["fixtures"] if row["fixtureId"] == 2)["state"], "complete")
 
+                divergent = _write_ready(ready, "divergent", "pmc-first")
+                participants = divergent / "16_match_participants_wide.csv"
+                participants.write_text(participants.read_text(encoding="utf-8").replace("1,0,90", "1,0,89", 1),
+                                        encoding="utf-8")
+                conflict, = importer.scan_once()
+                self.assertEqual(conflict.message, "capture_conflict")
+                self.assertIsNone(conflict.fixture_id)
+                self.assertFalse(importer.last_linked_matches)
+
                 _add_snapshot(db, 3, "pmc-second")
                 _write_ready(ready, "second", "pmc-second")
                 second, = importer.scan_once()
@@ -142,6 +151,7 @@ class MatchStatsPipelineLinkageTests(unittest.TestCase):
             self.assertEqual([tuple(row) for row in rows], [
                 (legacy.export_id, 1, 1, "roster_and_scoreline", None),
                 (first.export_id, 2, 2, "pipeline_capture_verified", None),
+                (conflict.export_id, None, None, None, None),
                 (second.export_id, 3, 3, "pipeline_capture_verified", None),
             ])
 
