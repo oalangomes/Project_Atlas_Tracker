@@ -103,6 +103,12 @@ em homologação**: faltam UI nativa, instalação/conta adicional, troca real d
 usuário e inventário das exposições históricas sem imprimir/apagar segredos.
 SEG-02 conserva autenticação, consentimento e contrato reais dos provedores.
 
+Em 08/12, duas fixtures DPAPI na conta local validaram a migração de um
+marcador sintético. O marcador estava presente antes e ficou ausente tanto
+no SQLite serializado em memória quanto na cópia da API de backup, com
+`secure_delete` em 0 e em 1. Os cenários de WAL em disco, segunda conta,
+instalação e vestígios históricos continuam abertos.
+
 ## AT-002 — Corte temporal das posições
 
 ### Diagnóstico a confirmar
