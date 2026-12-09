@@ -527,6 +527,31 @@ class SavePossessionTests(unittest.TestCase):
             self.assertNotIn("1016", players)
             self.assertIsNone(fixture_save_participation(conn, {**snapshot, "import_sequence": 1}, 9))
 
+    def test_alternate_exit_status_requires_a_unique_position_and_minute_pair(self):
+        block = bytearray(make_participation_block(31))
+        block[26 + 0x58] = 12
+        decoded = decode_save_possession(make_save() + block)
+        self.assertEqual(len(decoded.participation.players), 16)
+        self.assertEqual(decoded.participation.players[0].status, 12)
+
+        minutes = {**dict.fromkeys(range(1000, 1005), 68), **dict.fromkeys(range(1011, 1016), 24)}
+        self.add_observation(minutes_by_player=minutes)
+        path = self.root / "CmMgrAlternateExit"
+        path.write_bytes(make_save() + block)
+        os.utime(path, (1, 1))
+        self.assertEqual(self.importer.scan_once(), 1)
+        with self.db.connect() as conn:
+            snapshot = dict(conn.execute("SELECT * FROM snapshots WHERE id=2").fetchone())
+            players = fixture_save_participation(conn, snapshot, 9)["players"]
+            self.assertEqual(players["1000"]["role"], "starter_substituted")
+            self.assertEqual(players["1011"]["replacedPlayerEaId"], 1000)
+
+        block[26 + 11 * 90 + 0x4F] = 69
+        self.assertIsNone(decode_save_possession(make_save() + block).participation)
+        overlap = bytearray(make_participation_block(31, overlap=True))
+        overlap[26 + 0x58] = 12
+        self.assertIsNone(decode_save_possession(make_save() + overlap).participation)
+
     def test_fallback_requires_save_reconciliation_and_absence_of_matchstats(self):
         self.add_observation()
         data = bytearray(make_save())

@@ -231,7 +231,12 @@ não impede as demais importações.
 Posse e passes mantêm hash MXIF, fixture e corte de origem. A participação MFLP
 também pode ser admitida com o conjunto completo dos participantes do clube no
 export confirmado, sem declarar equivalentes seus minutos internos e o relógio
-MatchStats. Tática e feed da carreira não são retrodatados para um snapshot
+MatchStats. Contra o Wrexham (fixture 468194), o código MFLP 12 apareceu na
+saída de um titular. O leitor aceita esse código quando há uma única entrada e
+uma única saída na mesma posição conhecida e no mesmo minuto interno. Um par
+ausente ou ambíguo impede a admissão do bloco de participação.
+
+Tática e feed da carreira não são retrodatados para um snapshot
 anterior à partida. Quando houver um snapshot genuíno posterior, esse contexto
 pode ser observado nele, preservando a origem anterior dos fatos da partida.
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from struct import unpack_from
@@ -18,7 +18,10 @@ SOURCE = "fc26_save_mflp"
 _HEADER_SIZE = 26
 _RECORD_SIZE = 90
 _TRAILER_SIZE = 4
-_ROLES = {0: "starter_finished", 8: "starter_substituted", 16: "substitute_entered"}
+_ALTERNATE_EXIT_STATUS = 12
+_EXIT_STATUSES = {8, _ALTERNATE_EXIT_STATUS}
+_ROLES = {0: "starter_finished", 8: "starter_substituted",
+          _ALTERNATE_EXIT_STATUS: "starter_substituted", 16: "substitute_entered"}
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,17 @@ def read_saved_participation(data: bytes, match: SavedMatch) -> SavedParticipati
         players[player_id] = PlayerParticipation(player_id, status, entry, minutes, position)
     if sum(player.status != 16 for player in players.values()) != 11:
         return None
+    # Wrexham–Plymouth recorded a starter with status 12. Accept the role
+    # only when the save independently identifies a unique incoming player
+    # at the same position and internal minute.
+    alternate_exits = [player for player in players.values() if player.status == _ALTERNATE_EXIT_STATUS]
+    if alternate_exits:
+        exits = Counter((p.position_code, p.minutes) for p in players.values() if p.status in _EXIT_STATUSES)
+        entries = Counter((p.position_code, p.entry_minute) for p in players.values() if p.status == 16)
+        for player in alternate_exits:
+            key = (player.position_code, player.minutes)
+            if player.position_code not in POSITION_BY_ID or exits[key] != 1 or entries[key] != 1:
+                return None
     return SavedParticipation(team_id, tuple(players[key] for key in sorted(players)),
                               hashlib.sha256(memoryview(data)[start:end]).hexdigest())
 
@@ -137,7 +151,7 @@ def persist_save_participation(conn: sqlite3.Connection, fixture_id: int, snapsh
             "entryMinuteInternal": player.entry_minute if player.status == 16 else None,
         }
         if player.position_code in POSITION_BY_ID:
-            if player.status == 8:
+            if player.status in _EXIT_STATUSES:
                 outgoing[(player.position_code, player.minutes)].append(player.player_id)
             elif player.status == 16:
                 incoming[(player.position_code, player.entry_minute)].append(player.player_id)
