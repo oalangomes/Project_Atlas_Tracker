@@ -2562,8 +2562,14 @@ def _claim_has_structural_conflict(context: dict[str, Any], mode: str, text: str
         return True
     unsupported_metric_claims = (
         ("possession share", ("possession share", "possession percentage", "posse de bola", "porcentagem de posse", "posesión del balón")),
-        ("pressing", ("high press", "pressing intensity", "pressure situations", "in pressure situations", "situações de pressão", "em situações de pressão", "situaciones de presión", "pressão alta", "intensidade de pressão", "presión alta")),
-        ("line height", ("defensive line height", "line height", "altura da linha", "linha defensiva alta", "altura de la línea")),
+        ("pressing", ("high press", "pressing intensity", "collective pressing", "team pressing",
+                      "pressure situations", "situações de pressão", "situaciones de presión", "pressão alta",
+                      "pressão coletiva", "intensidade de pressão", "presión alta", "presión colectiva")),
+        ("line height", ("defensive line height", "line height", "high defensive line", "low defensive line",
+                         "altura da linha", "linha defensiva alta", "linha defensiva baixa", "altura de la línea",
+                         "línea defensiva alta", "línea defensiva baja")),
+        ("defensive posture", ("active defensive posture", "passive defensive posture", "postura defensiva ativa",
+                               "postura defensiva passiva", "postura defensiva activa", "postura defensiva pasiva")),
         ("injury or availability", ("injury", "injured", "lesão", "lesões", "lesionado", "suspensão", "suspended", "availability", "disponibilidade", "disponible", "condição física", "carga física", "workload", "physical condition", "fitness")),
         ("starting XI", ("starting xi", "starting eleven", "titularidade", "titular", "equipe inicial", "alineación titular")),
     )

@@ -24,7 +24,7 @@ class ScoreClaimBindingTests(unittest.TestCase):
         item = {"text": text, "kind": kind, "limitations": "Hipótese sem evidência direta da partida.",
                 "fact_refs": refs}
         reasons = []
-        result = _validate_report_item(ctx, ctx.get("mode", "match_player"), item, {"match", "selected_match_player"},
+        result = _validate_report_item(ctx, ctx.get("mode", "match_player"), item, {fact["id"] for fact in ctx["facts"]},
                                        rejection_reasons=reasons)
         self.assertEqual(result, expected, (text, reasons))
         bindings, issues = score_claim_bindings(ctx, item)
@@ -98,6 +98,26 @@ class ScoreClaimBindingTests(unittest.TestCase):
         match_context["mode"] = "match"
         self.check_claim("Se o visitante cedesse espaços, o cenário exigiria uma revisão defensiva.", True,
                          ctx=match_context, kind="hypothesis")
+
+    def test_duel_counters_do_not_establish_team_tactics(self):
+        match_context = context(home="Plymouth Argyle", away="Bradford City", score=(2, 0), managed="home")
+        match_context["mode"] = "match"
+        match_context["facts"].append({"id": "matchstats", "value": [
+            {"team": "Plymouth Argyle", "tackles": 41, "pressure_pass_accuracy_pct": 62},
+            {"team": "Bradford City", "tackles": 3},
+        ]})
+        for phrase, expected in (
+            ("O Plymouth Argyle superou o Bradford City em desarmes (41 contra 3), indicando uma postura defensiva ativa.", False),
+            ("Os 41 desarmes do Plymouth Argyle comprovam que a equipe executou pressão coletiva.", False),
+            ("The 41 tackles demonstrate a high defensive line.", False),
+            ("El equipo registró 41 entradas, confirmando la presión colectiva.", False),
+            ("O Plymouth Argyle registrou 41 desarmes.", True),
+            ("O Plymouth Argyle teve 62% de acerto nos passes sob pressão.", True),
+            ("The source cannot establish the defensive line height.", True),
+            ("No hay datos para confirmar la presión colectiva.", True),
+        ):
+            with self.subTest(phrase=phrase):
+                self.check_claim(phrase, expected, ctx=match_context, refs=["matchstats"])
 
 
 if __name__ == "__main__":

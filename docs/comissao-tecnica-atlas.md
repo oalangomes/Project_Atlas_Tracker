@@ -566,3 +566,20 @@ temporário encerrado; evidências privadas em
 `artifacts/ux02-commission-partial-2026-12-07/`. VM não homologa layout/foco/
 teclado nativos. Demais superfícies de UX-02, pares reais de DAD-02/EXT-03 e
 aceites de IA-02/03 continuam pendentes.
+
+## IA-02 — limite tático de contadores · 08/12/2026
+
+A regra esportiva rejeita a inferência de pressão coletiva, altura da linha
+ou postura defensiva ativa/passiva a partir de contagens de desarmes. Os testes
+cobrem PT/EN/ES, aceitam a descrição do contador e a taxa observada de passes
+sob pressão, e aceitam explicitar indisponibilidade de evidência espacial.
+
+Na cópia isolada da carreira 1, a auditoria examinou 1.695 linhas e a amostra
+fixa de sete relatórios v37, com 20 afirmações. O caso real Plymouth–Bradford
+que inferia postura defensiva de 41 contra 3 desarmes passou a falhar a regra.
+O total ficou em 18 afirmações aceitas e dois relatórios inelegíveis na amostra.
+Relatórios já gravados foram preservados e rechecados em leitura imutável.
+O artefato local está em `artifacts/atlas-audit-2026-12-08/commission-quality.json`.
+`next_match`, `player_form` e `player_season` seguem sem amostra atual no
+recorte. A revisão humana e a avaliação de um reserva com participação
+comprovada ainda condicionam IA-02 e IA-03.
