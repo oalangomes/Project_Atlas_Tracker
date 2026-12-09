@@ -3812,3 +3812,24 @@ linha de base do fallback. A abertura fria da instalação com índice, latênci
 visual, criação de índice e concorrência com ingestão seguem em homologação.
 `artifacts/atlas-audit-2026-12-08/perf03-http.json` contém as amostras e
 `measure-read-api.py` reproduz o processo no mesmo diretório local.
+
+## PERF-03 — agregado com o índice instalado, Ciclo 2
+
+O mesmo harness HTTP consultou a instalação indexada em modo imutável e
+sem WAL pendente, com o índice de atribuição presente. O teste usou somente
+o agregado da carreira 1, temporada 1 e corte 120. Dez respostas tiveram
+1.929.832 B, com o mesmo JSON canônico da cópia sem índice. O arquivo de
+origem preservou tamanho e horário de modificação.
+
+| Origem | Backend no primeiro GET | HTTP no primeiro GET | Backend p50 / p95 | HTTP p50 / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Cópia sem índice, Ciclo 1 | 8,362 s | 9,369 s | 4,154 / 5,112 s | 4,626 / 5,603 s |
+| Instalação indexada, Ciclo 2 | 6,715 s | 7,189 s | 2,212 / 2,311 s | 2,675 / 2,749 s |
+
+O backend mede até iniciar a serialização. HTTP inclui receber o corpo.
+Cada p50/p95 usa os nove GETs após o primeiro. Os ensaios usam origens e
+condições de cache do sistema distintas. A paridade permite comparar os
+tempos observados sem atribuir toda a diferença ao índice. O primeiro GET
+mede um processo novo. Abertura fria da interface, latência visual,
+concorrência de ingestão e custo de criação do índice seguem pendentes.
+Evidência em `artifacts/atlas-cycle2-2026-12-08/perf03-indexed-http.json`.
