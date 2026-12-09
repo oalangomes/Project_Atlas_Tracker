@@ -84,7 +84,7 @@ def invalidate_player_dynamics(conn: sqlite3.Connection, snapshot_ids: Iterable[
     affected = dependent_dynamic_cuts(conn, snapshot_ids)
     invalidate_generation_receipts(conn, affected, kind='dynamics')
     cursor = conn.execute(
-        "DELETE FROM player_dynamic_states WHERE snapshot_id IN (SELECT value FROM json_each(?))",
+        "DELETE FROM main.player_dynamic_states WHERE snapshot_id IN (SELECT value FROM json_each(?))",
         (json.dumps(affected),),
     )
     return cursor.rowcount

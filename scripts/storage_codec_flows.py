@@ -33,8 +33,10 @@ from scripts.storage_codec_prototype import copy_selected, create_variant, verif
 def adapted_source(source: str) -> str:
     """Fail on reader drift rather than silently testing an incomplete adaptation."""
     replacements = (
-        ('json.loads(item.pop("stats_json") or "{}")', '_storage_research_json(item.pop("stats_json"))', 2),
-        ('json.loads(item.pop("breakdown_json") or "{}")', '_storage_research_json(item.pop("breakdown_json"))', 2),
+        ('json.loads(item.pop("stats_json") or "{}")', '_storage_research_json(item.pop("stats_json"))', 1),
+        ('json.loads(item.pop("breakdown_json") or "{}")', '_storage_research_json(item.pop("breakdown_json"))', 1),
+        ('json.loads(stats_by_id[item["player_ea_id"]] or "{}")', '_storage_research_json(stats_by_id[item["player_ea_id"]])', 1),
+        ('json.loads(item["breakdown_json"] or "{}")', '_storage_research_json(item["breakdown_json"])', 1),
         ('json.loads(row["breakdown_json"] or "{}")', '_storage_research_json(row["breakdown_json"])', 1),
         ('parse_raw(row["breakdown_json"])', '_storage_research_json(row["breakdown_json"], tolerant_legacy=True)', 1),
         # ARM-01 has no production TEXT receipt contract. Invalidate metadata

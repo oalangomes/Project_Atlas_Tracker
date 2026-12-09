@@ -51,14 +51,25 @@ class Publication:
         if self.record:
             if self.record.get("protocol") != 1:
                 raise ValueError("Unsupported laboratory publication journal")
-            state = self.record["state"]
-            if state in ("published", "reversal_pending"):
-                # Across process lifetimes there is no proof of exclusive ownership.
-                self._record("reversal_pending", reason="restart")
-                self._record("reverted")
-            elif state not in ("reverted", "recoverable_failure"):
-                self._record("recoverable_failure", reason="interrupted:" + state)
+            self._restore_publication()
         self.database.publication = self
+
+    def _restore_publication(self):
+        if self.record.get("writer") == "hybrid" and self.record["state"] == "published":
+            raise RuntimeError("Open writable publication with its direct coordinator")
+        state = self.record["state"]
+        if state in ("published", "reversal_pending"):
+            # Across process lifetimes there is no proof of exclusive ownership.
+            self._record("reversal_pending", reason="restart")
+            self._record("reverted")
+        elif state not in ("reverted", "recoverable_failure"):
+            self._record("recoverable_failure", reason="interrupted:" + state)
+
+    def _prepare_candidate(self, candidate, directory, static, packed):
+        return candidate, {}
+
+    def _activate(self, candidate):
+        self.active = candidate
 
     def _record(self, state, **fields):
         record = {**self.record, **fields, "state": state}
@@ -141,13 +152,14 @@ class Publication:
                     if origin["derived_receipt_inventory"] != receipt_inventory(conn):
                         raise ValueError("Receipt inventory differs")
                     verified = self._verify_receipts(conn, settings)
+                candidate, write_policy = self._prepare_candidate(candidate, generation, static, packed)
                 readers = verify_readers(candidate) if verify_readers else {}
                 if verify_readers and (not readers or not all(readers.values())):
                     raise ValueError("Reader compatibility gate failed")
                 checkpoint("validating")
                 self._advance("ready", source=identify(sealed), static=identify(static), dynamic=identify(packed),
                               validation=origin, dynamic_rows=rows, dynamic_write_s=write_s, receipt_outputs=verified,
-                              reader_compatibility=readers)
+                              reader_compatibility=readers, **write_policy)
                 with self.database._write_lock, live:
                     live.execute("BEGIN IMMEDIATE")
                     if self.revision != revision or live.execute("PRAGMA data_version").fetchone()[0] != data_version:
@@ -155,7 +167,7 @@ class Publication:
                     self._record("publishing")
                     checkpoint("before_manifest")
                     self._record("published")
-                    self.active = candidate
+                    self._activate(candidate)
                     checkpoint("after_manifest")
                 return candidate
         except Exception:

@@ -107,19 +107,22 @@ def sample_signature(path: Path) -> tuple[int, int]:
     return st.st_size, st.st_mtime_ns
 
 
-def _schema(conn, dedup, compact):
+def _schema(conn, dedup, compact, *, integrated=False):
     payload_type = "BLOB" if compact else "TEXT"
     fields = ",".join(f"{name} {kind}" for name, kind in zip(FIELDS, (*FIELD_TYPES, f"{payload_type} NOT NULL")))
-    conn.executescript("""
+    # Execute individually so integrated migration can keep DDL and data in one transaction.
+    snapshot_fk = ",FOREIGN KEY(snapshot_id,career_id) REFERENCES snapshots(id,career_id)" if integrated else ""
+    schema = f"""
         CREATE TABLE experiment(key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE cuts(snapshot_id INTEGER PRIMARY KEY, career_id INTEGER NOT NULL, sequence INTEGER NOT NULL,
-                          complete_rows INTEGER NOT NULL);
-    """)
+                          complete_rows INTEGER NOT NULL{snapshot_fk});
+    """
     if dedup:
-        conn.executescript(f"""
+        entity_fk = ",FOREIGN KEY(entity_id) REFERENCES entities(id)" if integrated else ""
+        schema += f"""
             CREATE UNIQUE INDEX cuts_scope ON cuts(snapshot_id,career_id);
             CREATE TABLE versions(id INTEGER PRIMARY KEY, career_id INTEGER NOT NULL, incarnation INTEGER NOT NULL,
-                                  fingerprint BLOB NOT NULL,{fields},UNIQUE(id,career_id,ea_player_id,incarnation));
+                                  fingerprint BLOB NOT NULL,{fields},UNIQUE(id,career_id,ea_player_id,incarnation){entity_fk});
             CREATE INDEX versions_lookup ON versions(career_id,incarnation,ea_player_id,fingerprint);
             CREATE TABLE observations(snapshot_id INTEGER NOT NULL,career_id INTEGER NOT NULL,
                                       ea_player_id INTEGER NOT NULL,incarnation INTEGER NOT NULL,
@@ -128,20 +131,25 @@ def _schema(conn, dedup, compact):
                                       FOREIGN KEY(version_id,career_id,ea_player_id,incarnation)
                                           REFERENCES versions(id,career_id,ea_player_id,incarnation),
                                       PRIMARY KEY(snapshot_id,ea_player_id));
-            CREATE VIEW player_states AS
+        """
+        if not integrated:
+            schema += f"""CREATE VIEW player_states AS
                 SELECT o.snapshot_id,v.entity_id,o.ea_player_id,o.display_name,o.team_ea_id,
                        {",".join("v." + key for key in FIELDS[4:])}
                 FROM observations o JOIN versions v ON v.id=o.version_id;
-        """)
+            """
     else:
         conn.execute(f"""CREATE TABLE player_states(snapshot_id INTEGER NOT NULL REFERENCES cuts(snapshot_id),{fields},
                          PRIMARY KEY(snapshot_id,ea_player_id))""")
     table = "observations" if dedup else "player_states"
-    conn.executescript(f"""
+    schema += f"""
         CREATE INDEX player_team ON {table}(snapshot_id,team_ea_id);
         CREATE INDEX player_name ON {table}(snapshot_id,display_name);
         CREATE INDEX player_assignment ON {table}(snapshot_id,ea_player_id,team_ea_id);
-    """)
+    """
+    for statement in schema.split(";"):
+        if statement.strip():
+            conn.execute(statement)
 
 
 @lru_cache(maxsize=32768)
@@ -230,13 +238,18 @@ class RecentVersions:
 
 
 def _source_cut(source, snapshot, career, identities, has_youth):
-    if identities is None:
-        yield from ((row, None) for row in source.execute(READ_CUT, (snapshot,)))
-        return
-    youth = {row[0]: row[1:] for row in source.execute(
+    youth = {row[0]: tuple(row)[1:] for row in source.execute(
         "SELECT player_ea_id,display_name,raw_json FROM youth_player_states WHERE snapshot_id=?", (snapshot,)
-    )} if has_youth else {}
-    for row in source.execute(READ_CUT, (snapshot,)):
+    )} if has_youth and identities is not None else {}
+    yield from cut_identities(source.execute(READ_CUT, (snapshot,)), snapshot, career, identities, youth)
+
+
+def cut_identities(rows, snapshot, career, identities, youth):
+    if identities is None:
+        yield from ((tuple(row), None) for row in rows)
+        return
+    for record in rows:
+        row = tuple(record)
         _, _, ea_id, name, *_ = row
         youth_name, youth_raw = youth.pop(ea_id, (None, None))
         fp = _fingerprint_cached(name, row[9], row[-1], youth_name, youth_raw)

@@ -183,8 +183,9 @@ class SnapshotImporter:
                 self._insert_import_files(conn, snapshot_db_id, item)
                 self._insert_snapshot_metadata(conn, snapshot_db_id, item.path)
                 entity_cache: dict[tuple[str, str], int] = {}
-                self._import_core_files(conn, career_id, snapshot_db_id, item.path, entity_cache)
+                players = self._import_core_files(conn, career_id, snapshot_db_id, item.path, entity_cache)
                 self._import_optional_files(conn, career_id, snapshot_db_id, item.path, entity_cache)
+                self._persist_player_states(conn, career_id, snapshot_db_id, players)
                 self._resequence(conn, career_id)
                 record_completed_matches(conn, career_id, snapshot_db_id)
             if active_profile:
@@ -326,7 +327,7 @@ class SnapshotImporter:
         cache[key] = entity_id
         return entity_id
 
-    def _import_core_files(self, conn: sqlite3.Connection, career_id: int, snapshot_id: int, folder: Path, cache: dict[tuple[str, str], int]) -> None:
+    def _import_core_files(self, conn: sqlite3.Connection, career_id: int, snapshot_id: int, folder: Path, cache: dict[tuple[str, str], int]) -> list[tuple]:
         teams = []
         for r in read_csv_rows(folder / "teams.csv"):
             team_id = as_int(r.get("team_id"))
@@ -358,8 +359,6 @@ class SnapshotImporter:
                 raise SnapshotValidationError("Player without a valid ID or name in players.csv", code="invalid_player")
             entity = self._entity(conn, career_id, snapshot_id, "player", player_id, cache)
             players.append((snapshot_id, entity, player_id, name, as_int(r.get("team_id")), r.get("team_name"), as_int(r.get("overall")), as_int(r.get("potential")), r.get("primary_position"), as_int(r.get("nationality_id")), r.get("contract_valid_until"), as_int(r.get("height")), as_int(r.get("weight")), as_int(r.get("preferred_foot_id")), compact_json(r)))
-        conn.executemany("INSERT INTO player_states VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", players)
-
         rosters = []
         for r in read_csv_rows(folder / "rosters.csv"):
             player_id, team_id = as_int(r.get("player_id")), as_int(r.get("team_id"))
@@ -369,6 +368,10 @@ class SnapshotImporter:
             te = self._entity(conn, career_id, snapshot_id, "team", team_id, cache)
             rosters.append((snapshot_id, pe, te, player_id, team_id, as_int(r.get("jersey_number")), as_int(r.get("teamsheet_slot_raw")), r.get("teamsheet_slot_label"), r.get("primary_position"), as_int(r.get("form")), as_int(r.get("injury")), compact_json(r)))
         conn.executemany("INSERT INTO roster_states VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", rosters)
+        return players
+
+    def _persist_player_states(self, conn, career_id, snapshot_id, players):
+        conn.executemany("INSERT INTO player_states VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", players)
 
     def _import_optional_files(self, conn: sqlite3.Connection, career_id: int, snapshot_id: int, folder: Path, cache: dict[tuple[str, str], int]) -> None:
         self._import_leagues(conn, career_id, snapshot_id, folder, cache)
@@ -553,11 +556,15 @@ class SnapshotImporter:
         conn.executemany("INSERT INTO competition_progress_states VALUES(?,?,?,?,?,?,?,?)",values)
 
     @staticmethod
-    def _resequence(conn: sqlite3.Connection, career_id: int) -> None:
-        rows=conn.execute("""SELECT id,season_index,career_date_sort,managed_completed_fixture_count,import_sequence,
-          global_completed_fixture_count,exported_at_utc,external_snapshot_id FROM snapshots
+    def _chronological_snapshots(conn: sqlite3.Connection, career_id: int):
+        return conn.execute("""SELECT id,season_index,career_date_sort,managed_completed_fixture_count,import_sequence,
+          global_completed_fixture_count,exported_at_utc,external_snapshot_id,content_hash FROM snapshots
           WHERE career_id=? ORDER BY season_index,career_date_sort,managed_completed_fixture_count,
           global_completed_fixture_count,exported_at_utc,external_snapshot_id""",(career_id,)).fetchall()
+
+    @staticmethod
+    def _resequence(conn: sqlite3.Connection, career_id: int) -> None:
+        rows = SnapshotImporter._chronological_snapshots(conn, career_id)
         changed_from = next((seq for seq, row in enumerate(rows, start=1)
                              if row["import_sequence"] != seq), None)
         same_day: dict[tuple[int,int],int]={}

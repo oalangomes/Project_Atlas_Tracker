@@ -796,6 +796,7 @@ class PlayerDynamicsService:
                 previous_morale_scores = {}
 
             now = str(snapshot["imported_at"] or "")
+            encode_payload = getattr(self.database, "encode_dynamic_payload", str)
             snapshot_key = str(snapshot["external_snapshot_id"] or snapshot_id)
             capabilities = development_capabilities(conn, int(snapshot["career_id"]))
             managed_team_id = as_int(snapshot["managed_team_ea_id"])
@@ -1098,12 +1099,13 @@ class PlayerDynamicsService:
                         "average_rating": None,
                     }
                 conn.execute(
-                    "INSERT INTO player_dynamic_states(career_id,snapshot_id,player_ea_id,base_overall,potential,dynamic_overall,dynamic_delta,form_score,morale_score,fitness_score,performance_source,confidence,stats_json,breakdown_json,model_version,created_at,updated_at) "
+                    "INSERT INTO main.player_dynamic_states(career_id,snapshot_id,player_ea_id,base_overall,potential,dynamic_overall,dynamic_delta,form_score,morale_score,fitness_score,performance_source,confidence,stats_json,breakdown_json,model_version,created_at,updated_at) "
                     "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_id,player_ea_id) DO UPDATE SET "
                     "base_overall=excluded.base_overall,potential=excluded.potential,dynamic_overall=excluded.dynamic_overall,dynamic_delta=excluded.dynamic_delta,form_score=excluded.form_score,morale_score=excluded.morale_score,fitness_score=excluded.fitness_score,performance_source=excluded.performance_source,confidence=excluded.confidence,stats_json=excluded.stats_json,breakdown_json=excluded.breakdown_json,model_version=excluded.model_version,updated_at=excluded.updated_at",
                     (snapshot["career_id"], snapshot_id, player_id, overall, potential, dynamic_exact, delta,
                      round(form_score, 2), round(morale_score, 2), round(fitness_score, 2), performance_source,
-                     round(confidence, 3), json.dumps(stored_stats, ensure_ascii=False), json.dumps(breakdown, ensure_ascii=False),
+                     round(confidence, 3), encode_payload(json.dumps(stored_stats, ensure_ascii=False)),
+                     encode_payload(json.dumps(breakdown, ensure_ascii=False)),
                      MODEL_ID, now, now),
                 )
 
@@ -1199,31 +1201,67 @@ class PlayerDynamicsService:
             "dynamic_desc": "ds.dynamic_overall DESC,ds.dynamic_delta DESC,p.display_name",
         }[sort]
         query_key = str(query or "").strip().casefold()
+        selected: list[tuple[dict, dict, str]] = []
+        counts = {"observed": 0, "hybrid": 0, "simulated": 0}
+        limit = max(1, min(limit, 1000))
+        player_columns = []
+        if position != "all":
+            player_columns.append("p.primary_position")
+        if query_key:
+            player_columns.extend(("p.team_name", "t.league_name"))
+        filter_columns = "".join("," + column for column in player_columns)
+        league_join = ("LEFT JOIN team_states t ON t.snapshot_id=p.snapshot_id AND t.ea_team_id=p.team_ea_id "
+                       if query_key else "")
+        filtered = source != "all" or bool(player_columns)
         with self.database.connect() as conn:
+            conn.execute("BEGIN")
             snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             rows = conn.execute(
-                "SELECT ds.*,p.display_name,p.primary_position,p.team_ea_id,p.team_name,p.overall,p.potential,p.raw_json player_raw_json,t.league_ea_id,t.league_name "
+                "SELECT ds.player_ea_id,ds.performance_source,ds.dynamic_overall,ds.dynamic_delta,ds.form_score,"
+                f"ds.morale_score,ds.fitness_score,ds.confidence,p.display_name{filter_columns} "
                 "FROM player_dynamic_states ds JOIN player_states p ON p.snapshot_id=ds.snapshot_id AND p.ea_player_id=ds.player_ea_id "
-                "LEFT JOIN team_states t ON t.snapshot_id=p.snapshot_id AND t.ea_team_id=p.team_ea_id "
+                + league_join +
                 f"WHERE ds.snapshot_id=? ORDER BY {order_sql}",
                 (snapshot_id,),
-            ).fetchall()
+            )
+            while len(selected) < limit:
+                batch = rows.fetchmany(256 if filtered else min(256, limit - len(selected)))
+                if not batch:
+                    break
+                ids = json.dumps([row["player_ea_id"] for row in batch])
+                stats_by_id = dict(conn.execute(
+                    "SELECT player_ea_id,stats_json FROM player_dynamic_states WHERE snapshot_id=? "
+                    "AND player_ea_id IN (SELECT value FROM json_each(?))", (snapshot_id, ids),
+                ).fetchall())
+                for row in batch:
+                    item = dict(row)
+                    stats = json.loads(stats_by_id[item["player_ea_id"]] or "{}")
+                    coverage = str(stats.get("coverage") or item["performance_source"])
+                    counts[coverage] = counts.get(coverage, 0) + 1
+                    if source != "all" and coverage != source:
+                        continue
+                    if position != "all" and position_group(item["primary_position"]) != position:
+                        continue
+                    if query_key and query_key not in f"{item['display_name']} {item['team_name']} {item['league_name']}".casefold():
+                        continue
+                    selected.append((item, stats, coverage))
+                    if len(selected) == limit:
+                        break
+            rows.close()
+            payloads = {row["player_ea_id"]: dict(row) for row in conn.execute(
+                "SELECT ds.player_ea_id,ds.breakdown_json,p.raw_json,p.primary_position,p.team_ea_id,"
+                "p.team_name,p.overall,p.potential,t.league_ea_id,t.league_name FROM player_dynamic_states ds "
+                "JOIN player_states p ON p.snapshot_id=ds.snapshot_id AND p.ea_player_id=ds.player_ea_id "
+                "LEFT JOIN team_states t ON t.snapshot_id=p.snapshot_id AND t.ea_team_id=p.team_ea_id "
+                "WHERE ds.snapshot_id=? AND ds.player_ea_id IN (SELECT value FROM json_each(?))",
+                (snapshot_id, json.dumps([item["player_ea_id"] for item, *_ in selected])),
+            )}
         items: list[dict[str, Any]] = []
-        counts = {"observed": 0, "hybrid": 0, "simulated": 0}
-        for row in rows:
-            item = dict(row)
-            player_raw = parse_raw(item.pop("player_raw_json", None))
-            stats = json.loads(item.pop("stats_json") or "{}")
-            coverage = str(stats.get("coverage") or item["performance_source"])
-            counts[coverage] = counts.get(coverage, 0) + 1
-            group = position_group(item.get("primary_position"))
-            if source != "all" and coverage != source:
-                continue
-            if position != "all" and group != position:
-                continue
-            if query_key and query_key not in f"{item.get('display_name','')} {item.get('team_name','')} {item.get('league_name','')}".casefold():
-                continue
-            breakdown = json.loads(item.pop("breakdown_json") or "{}")
+        for item, stats, coverage in selected:
+            item.update(payloads[item["player_ea_id"]])
+            player_raw = parse_raw(item["raw_json"])
+            breakdown = json.loads(item["breakdown_json"] or "{}")
+            group = position_group(item["primary_position"])
             items.append({
                 "playerEaId": item["player_ea_id"], "displayName": item["display_name"],
                 "position": item["primary_position"], "positionGroup": group,
@@ -1249,8 +1287,6 @@ class PlayerDynamicsService:
                 "slumpPenalty": breakdown.get("slumpPenalty") or 0,
                 "simulatedMomentum": breakdown.get("simulatedMomentum") or 0,
             })
-            if len(items) >= max(1, min(limit, 1000)):
-                break
         return {
             "snapshot": dict(snapshot) if snapshot else None,
             "modelId": MODEL_ID,
