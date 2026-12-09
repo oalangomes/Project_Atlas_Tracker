@@ -115,6 +115,89 @@ e déficit de 43.037.000.908 B. O ensaio de escala segue bloqueado. A comparaç�
 TEXT/zlib já registrada fornece a referência do codec. Falta comparar Zstandard,
 page size, CPU/RAM de importação e tamanho físico sob as mesmas consultas.
 
+## Ciclo 2 — deduplicação física de player_states
+
+O [protótipo](../scripts/storage_player_states_prototype.py) materializa só
+`player_states`, marcas de cortes e respectivos índices na bancada. A cópia
+de entrada permanece imutável. B e D separam observações por corte e versões
+imutáveis por carreira e identidade temporal. O SHA-256 encontra candidatas.
+A comparação de escalares e bytes UTF-8 decide igualdade. Chaves estrangeiras
+compostas protegem carreira, EA ID e ocorrência da identidade. Os escalares
+consultáveis ficam disponíveis sem decodificar JSON. Cada corte confirma suas
+linhas e sua marca na mesma transação. A retomada reconstrói a sequência de
+identidades a partir da fonte e pula cortes confirmados.
+
+### Série completa de 126 cortes
+
+SQLite 3.43.1 no Windows, páginas de 4 KiB, WAL com checkpoint a cada corte,
+uma execução por layout e processos separados. Todos os layouts reconstruíram
+**2.691.279 observações**, campo a campo. B e D armazenaram **197.800 versões**.
+O tamanho inclui tabela, índices, referências e metadados do protótipo.
+
+| Layout | Bytes após fechar | Economia vs. A | Pico WAL, MB | Tempo de escrita, s | CPU de escrita, s | RSS de pico na escrita, MB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A · TEXT por corte | 5.736.378.368 | 0% | 45,99 | 148,37 | 72,09 | 27,37 |
+| B · referências + TEXT | 731.246.592 | 87,25% | 47,88 | 136,39 | 115,41 | 152,83 |
+| C · zlib por corte | 2.420.805.632 | 57,80% | 19,50 | 206,63 | 170,06 | 27,61 |
+| D · referências + zlib | 487.587.840 | 91,50% | 25,55 | 137,59 | 120,45 | 139,92 |
+
+WAL final de 0 B nos quatro layouts. O pico dos três arquivos SQLite após
+um commit foi 5,782 GB em A e 0,513 GB em D, conforme as amostras
+por corte. `integrity_check` e `foreign_key_check` passaram. A regressão
+de bancada força colisões, introduz mudança de identidade e ausência,
+rejeita referência a versão de outra carreira e retoma um corte interrompido.
+
+| Leitura, p50 de cinco repetições | A | B | C | D |
+| --- | ---: | ---: | ---: | ---: |
+| Jogador incluindo o payload, ms | 0,013 | 0,011 | 0,022 | 0,026 |
+| Elenco com apenas escalares, ms | 1,360 | 3,598 | 2,242 | 3,238 |
+| Histórico do jogador por corte, só escalares, ms | 0,157 | 0,260 | 0,162 | 0,167 |
+
+As leituras são microconsultas com cache aquecido. O elenco escolhe a equipe
+com mais jogadores no último corte e o histórico faz buscas pela chave de
+cada snapshot. A medição não representa endpoints, criação de backup integral
+ou concorrência operacional. A diferença de CPU e RAM inclui preparação das
+identidades, hashes e cache de versões. O menor tempo de parede de B/D no
+ensaio dependeu do custo de I/O no ambiente.
+
+### Páginas e Zstandard em 12 cortes
+
+O recorte tem as mesmas 256.140 linhas em todos os ensaios abaixo.
+A compactação seletiva usa ATJ/zlib e compara a DLL existente Zstandard
+1.5.2 no mesmo nível nominal 6. A implementação experimental Zstandard
+verifica limite, fronteira da frame e SHA-256 do texto. O nível nominal
+comum não iguala o esforço de compressão dos dois algoritmos.
+
+| Ensaio | 4 KiB | 8 KiB | 16 KiB |
+| --- | ---: | ---: | ---: |
+| A · TEXT, bytes | 545.697.792 | 439.992.320 | 401.555.456 |
+| D · referências + zlib, bytes | 64.835.584 | 64.782.336 | 63.242.240 |
+
+Em 4 KiB, C ocupou **230.166.528 B** com os dois codecs. Zstandard usou
+13,52 s de CPU ante 15,44 s de zlib nessa execução. Em D, Zstandard ocupou
+64.905.216 B ante 64.835.584 B do zlib e não trouxe ganho de CPU medido.
+O recorte de páginas não justifica alterar o page size do banco operacional.
+
+**Decisão para ARM-02.** Levar B e D ao ensaio de leitores reais para
+comparar o custo do elenco, importação sob carga e a compatibilidade das
+consultas. D é a referência de menor tamanho, e B fornece a comparação sem
+decodificação. `player_states` é apenas uma tabela. Antes de considerar
+migração, exigem-se paridade dos consumidores, backup/restore em escala e
+reversão. ARM-01 mantém TEXT no banco de produção.
+
+Para reproduzir, executar de cada vez em diretório novo:
+
+```text
+python -B -m scripts.storage_player_states_prototype --source <copia-checkpointada> --directory <diretorio-novo> --variant D
+```
+
+Usar `--cuts 12` no recorte, `--page-size 8192` ou `16384` na banca de
+páginas, `--zstd-library <DLL>` para C/D e `--resume` após interrupção
+com a mesma configuração e cópia. O script registra medidas e paridade em
+`report.json`. Nos artefatos locais `artifacts/atlas-cycle2-2026-12-08/`,
+`full-4KiB-*` contém os quatro ensaios completos e `sample-final-4KiB-*`,
+`sample-8192-*`, `sample-16384-*` e `sample-zstd-*` contêm o recorte final.
+
 ## Referências internas
 
 - [Inventário e protótipos](atlas-storage-optimization.md)
