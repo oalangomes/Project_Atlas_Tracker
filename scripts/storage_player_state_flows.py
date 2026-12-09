@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import closing
+from contextlib import closing, nullcontext
 import ctypes
 import hashlib
 import json
@@ -28,27 +28,35 @@ from atlas.json_storage_codec import unpack_json_text
 
 class ReadSidecar:
     connection_factory = ClosingConnection
+    read_only = staticmethod(nullcontext)  # Connections already enforce query_only.
 
-    def __init__(self, source, sidecar, variant, joined=False, dynamic_sidecar=None, roster_sidecar=None):
+    def __init__(self, source, sidecar, variant, joined=False, dynamic_sidecar=None, roster_sidecar=None,
+                 *, decode_dynamic=False):
         self.path, self.sidecar, self.variant = source, sidecar, variant
         self.joined = joined
         self.dynamic_sidecar = dynamic_sidecar
         self.roster_sidecar = roster_sidecar
+        self.decode_dynamic = decode_dynamic
 
     def connect(self):
         conn = sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True, factory=self.connection_factory)
         try:
             conn.row_factory = sqlite3.Row
             conn.execute("ATTACH DATABASE ? AS experiment", (self.sidecar.as_uri() + "?mode=ro&immutable=1",))
+            conn.create_function("bench_unpack", 1, unpack_json_text, deterministic=True)
             if self.dynamic_sidecar:
                 conn.execute("ATTACH DATABASE ? AS dynamic_experiment",
                              (self.dynamic_sidecar.as_uri() + "?mode=ro&immutable=1",))
-                conn.execute("CREATE TEMP VIEW player_dynamic_states AS SELECT * FROM dynamic_experiment.states")
+                columns = "*"
+                if self.decode_dynamic:
+                    from scripts.storage_codec_prototype import COLUMNS
+                    columns = ",".join(f"bench_unpack({key}) AS {key}" if key in ("stats_json", "breakdown_json")
+                                       else key for key in COLUMNS)
+                conn.execute(f"CREATE TEMP VIEW player_dynamic_states AS SELECT {columns} FROM dynamic_experiment.states")
             if self.roster_sidecar:
                 conn.execute("ATTACH DATABASE ? AS roster_experiment",
                              (self.roster_sidecar.as_uri() + "?mode=ro&immutable=1",))
                 conn.execute("CREATE TEMP VIEW roster_states AS SELECT * FROM roster_experiment.roster_states")
-            conn.create_function("bench_unpack", 1, unpack_json_text, deterministic=True)
             if self.variant == "A" or self.joined:
                 payload = "bench_unpack(raw_json) AS raw_json" if self.variant == "D" else "raw_json"
                 conn.execute(f"CREATE TEMP VIEW player_states AS SELECT snapshot_id,{','.join(FIELDS[:-1])},{payload} FROM experiment.player_states")
@@ -77,7 +85,7 @@ class ReadSidecar:
             raise
 
 
-def worker(db, snapshot, first, second):
+def worker(db, snapshot, first, second, *, stored_profile=False, competitions=False):
     from atlas.club_names import ClubNameService
     from atlas.commission import _briefing_facts
     from atlas.finance_core import FinanceCoreService
@@ -94,6 +102,8 @@ def worker(db, snapshot, first, second):
     media.database = db
     financial = FinancialService(db, ROOT / "reference/financial" / PROFILE_FILE)
     core, dynamics, settings = FinanceCoreService(db), PlayerDynamicsService(db), SettingsService(db)
+    if (sealed_settings := getattr(db, "settings_payload", None)) is not None:
+        settings._read_global_payload = lambda **_options: sealed_settings.copy()
     dynamics.world.settings, dynamics.world.media = settings, media
 
     def require_persisted(table, selected):
@@ -141,7 +151,7 @@ def worker(db, snapshot, first, second):
     base = f"/api/snapshots/{snapshot}"
     analysis = f"/api/careers/{career}/analysis?snapshot_id={snapshot}"
     routes = {
-        "profile_with_attribute_history": f"{base}/players/{first}",
+        "profile_with_attribute_history": f"{base}/players/{first}" + ("?derived=stored" if stored_profile else ""),
         "full_squad": f"{base}/squad?view=full",
         "comparison": f"{base}/player-comparison?first={first}&second={second}",
         "aggregate": f"{analysis}&view=overview",
@@ -150,6 +160,8 @@ def worker(db, snapshot, first, second):
         "commission_fact_preparation": "/api/bench/commission",
         "sports_mcp_player_progress": "/api/bench/sports",
     }
+    if competitions:
+        routes["competitions"] = f"{base}/competitions"
     return Handler, AtlasHttpServer, state, routes
 
 
@@ -167,8 +179,8 @@ def transfers():
     return None
 
 
-def run_trial(db, snapshot, first, second, samples, timeout, excluded):
-    handler, server_class, state, routes = worker(db, snapshot, first, second)
+def run_trial(db, snapshot, first, second, samples, timeout, excluded, **options):
+    handler, server_class, state, routes = worker(db, snapshot, first, second, **options)
     http = server_class(("127.0.0.1", 0), state)
     http.RequestHandlerClass = handler
     thread = threading.Thread(target=http.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)

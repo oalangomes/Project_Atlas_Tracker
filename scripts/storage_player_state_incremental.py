@@ -20,19 +20,28 @@ from atlas.manifest import SnapshotContract, SnapshotValidator
 from scripts.storage_player_state_flows import transfers
 from scripts.storage_player_state_ingestion import record_import
 from scripts.storage_player_states_prototype import (
-    READ_CUT, RecentVersions, _peak_rss_bytes, _schema, _sizes, _source_cut, append_observations, state_hash,
+    READ_CUT, RecentVersions, _peak_rss_bytes, _schema, _sizes, _source_cut, append_identity_batches,
+    append_observations, state_hash,
 )
 
 
 class Projection:
-    def __init__(self, path):
+    def __init__(self, path, *, identity_batches=False):
         self.path = path
+        self.identity_batches = identity_batches
         self.scope, self.identities, self.recent = None, {}, RecentVersions()
         if not path.exists():
             with closing(sqlite3.connect(path)) as target:
                 _schema(target, True, False)
                 target.execute("ALTER TABLE cuts ADD COLUMN source_hash TEXT NOT NULL")
                 target.execute("PRAGMA journal_mode=WAL")
+                if identity_batches:
+                    with target:
+                        target.execute("INSERT INTO experiment VALUES ('projection','identity-batches')")
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as target:
+            batched = target.execute("SELECT value FROM experiment WHERE key='projection'").fetchone()
+            if batched != (("identity-batches",) if identity_batches else None):
+                raise ValueError("Projection lookup mode differs from the existing file")
 
     def apply(self, source_path, *, hold_reader=False, fail_after=None, fingerprint_of=state_hash):
         with closing(sqlite3.connect(source_path.as_uri() + "?mode=ro", uri=True)) as source, \
@@ -75,8 +84,12 @@ class Projection:
                     target.execute("INSERT INTO cuts VALUES(?,?,?,0,?)", (snapshot, career, sequence, sha))
                     probes = dict(hashes=0, versionLookups=0, newVersions=0, unchanged=0)
                     rows = _source_cut(source, snapshot, career, identities, True)
-                    count = append_observations(target, rows, snapshot, career, recent, fingerprint_of, probes,
-                                                fail_after=fail_after)
+                    if self.identity_batches:
+                        count = append_identity_batches(target, rows, snapshot, career, recent, probes,
+                                                        fail_after=fail_after)
+                    else:
+                        count = append_observations(target, rows, snapshot, career, recent, fingerprint_of, probes,
+                                                    fail_after=fail_after)
                     target.execute("UPDATE cuts SET complete_rows=? WHERE snapshot_id=?", (count, snapshot))
                     rows_by_cut.append(dict(snapshot=snapshot, rows=count, **probes))
                     written += count

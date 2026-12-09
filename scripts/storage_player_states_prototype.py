@@ -272,6 +272,56 @@ def append_observations(conn, rows, snapshot, career, recent, fingerprint_of, co
     return count
 
 
+def append_identity_batches(conn, rows, snapshot, career, recent, counters, *, fail_after=None):
+    """Try B with a bounded identity lookup and exact comparison, without hashing JSON."""
+    count = 0
+    last_id = conn.execute("SELECT COALESCE(max(id),0) FROM versions").fetchone()[0]
+    empty = last_id == 0
+    while batch := list(islice(rows, 512)):
+        incoming = [(row[1:], incarnation) for row, incarnation in batch]
+        known, pending = {}, {}
+        for state, incarnation in incoming:
+            identity = (incarnation, state[1])
+            key = (career, *identity)
+            hit = recent.rows.get(key)
+            if hit is not None and hit[0] == state:
+                counters["unchanged"] += 1
+                known[identity] = hit[1]
+            else:
+                pending[identity] = state
+        if pending and not empty:
+            pairs = ",".join("(?,?)" for _ in pending)
+            bindings = (*[part for identity in pending for part in identity], career)
+            candidates = conn.execute(f"""WITH wanted(incarnation,ea_id) AS (VALUES {pairs})
+                SELECT v.id,v.incarnation,{','.join('v.' + field for field in FIELDS)}
+                FROM wanted w CROSS JOIN versions v
+                WHERE v.career_id=? AND v.incarnation=w.incarnation AND v.ea_player_id=w.ea_id""",
+                bindings)
+            counters["versionLookups"] += 1
+            for version, incarnation, *state in candidates:
+                identity = (incarnation, state[1])
+                if pending[identity] == tuple(state):
+                    known.setdefault(identity, version)
+        versions, observations = [], []
+        for state, incarnation in incoming:
+            identity = (incarnation, state[1])
+            version = known.get(identity)
+            if version is None:
+                last_id += 1
+                version = last_id
+                # The experiment is tagged separately. No consumer of its versions uses digest lookup.
+                versions.append((version, career, incarnation, b"", *state))
+            recent.remember((career, *identity), state, version)
+            observations.append((snapshot, career, state[1], incarnation, state[2], state[3], version))
+        conn.executemany(INSERT_NUMBERED_VERSION, versions)
+        conn.executemany(INSERT_OBSERVATION, observations)
+        counters["newVersions"] += len(versions)
+        count += len(batch)
+        if fail_after is not None and count >= fail_after:
+            raise RuntimeError("Injected interruption inside a cut.")
+    return count
+
+
 def _sizes(conn, path):
     files = (path, Path(str(path) + "-wal"), Path(str(path) + "-shm"))
     main, wal, shm = [p.stat().st_size if p.exists() else 0 for p in files]
@@ -321,7 +371,8 @@ def _read_benchmark(conn, snapshot, codec):
 
 
 def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cuts=None, resume=False,
-        fail_after=None, fingerprint_of=state_hash, zstd_library=None, incremental=False, io_counters=None) -> dict:
+        fail_after=None, fingerprint_of=state_hash, zstd_library=None, incremental=False, io_counters=None,
+        identity_batches=False, write_profile=None) -> dict:
     """Resume only from the original checkpointed source/configuration."""
     source_path = source_path.resolve(strict=True)
     source_signature = sample_signature(source_path)
@@ -334,6 +385,8 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
     dedup, compact = VARIANTS[variant]
     if incremental and variant != "B":
         raise ValueError("Incremental version reuse is implemented for TEXT variant B.")
+    if identity_batches and not incremental:
+        raise ValueError("Batched identity lookup requires incremental B.")
     if zstd_library is not None and not compact:
         raise ValueError("Zstandard only applies to compact variants.")
     codec = ZstdCodec(zstd_library) if zstd_library is not None else json_storage_codec if compact else None
@@ -346,6 +399,8 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
         if not scope:
             raise ValueError("No snapshots in source.")
         config = json.dumps([FORMAT, str(source_path), source_signature, variant, codec_id, page_size, scope])
+        if identity_batches:
+            config = json.dumps([config, "identity-batches"])
         if not resume:
             # Reserve room for the variant, indexes, and a transient WAL. The
             # estimate intentionally ignores prospective compaction savings.
@@ -390,14 +445,21 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
                         for _ in rows:
                             pass  # Rebuild the identity timeline from the same source.
                     continue
+                if write_profile:
+                    profiler = write_profile(snapshot)
+                    profiler.enable()
                 begin = time.perf_counter()
                 counters = dict(hashes=0, versionLookups=0, newVersions=0, unchanged=0)
                 with conn:
                     conn.execute("INSERT INTO cuts VALUES(?,?,?,0)", (snapshot, career, seq))
                     if incremental:
                         remaining = None if fail_after is None else fail_after - written
-                        count = append_observations(conn, rows, snapshot, career, recent, fingerprint_of, counters,
-                                                    fail_after=remaining)
+                        if identity_batches:
+                            count = append_identity_batches(conn, rows, snapshot, career, recent, counters,
+                                                            fail_after=remaining)
+                        else:
+                            count = append_observations(conn, rows, snapshot, career, recent, fingerprint_of, counters,
+                                                        fail_after=remaining)
                         written += count
                     else:
                         count = 0
@@ -418,6 +480,8 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
                 sizes = _sizes(conn, target)
                 peak_wal, peak_total = max(peak_wal, sizes["wal"]), max(peak_total, sizes["total"])
                 checkpoint = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                if write_profile:
+                    profiler.disable()
                 file_size = target.stat().st_size
                 cut_writes.append({"snapshot": snapshot, "rows": count, "database_growth_bytes": file_size - previous_file_size,
                                    "database_bytes": file_size, "wal_before_checkpoint_bytes": sizes["wal"],
@@ -450,7 +514,7 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
     result = dict(variant=variant, codec=codec_id, pageSize=page_size, snapshots=len(scope), rows=checked, versions=unique,
                   rowsWritten=written, sizeAfterClose=target.stat().st_size, finalOpen=final, peakWal=peak_wal,
                   cutWrites=cut_writes,
-                  incremental=incremental,
+                  incremental=incremental, identityBatches=identity_batches,
                   writeProcessIoBytes=[b - a for a, b in zip(io_before, io_after)] if io_before and io_after else None,
                   peakFilesAtCommit=peak_total, writeSeconds=round(elapsed, 3), writeCpuSeconds=round(cpu_seconds, 3),
                   peakWriteRssBytes=peak_write_rss, peakProcessRssBytes=_peak_rss_bytes(),

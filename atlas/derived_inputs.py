@@ -53,7 +53,9 @@ def _rows(conn, sql, params=()):
 
 def _table(conn, table, snapshot_ids, *, exclude=(), order_by=None):
     assert table in TABLES  # Internal SQL identifiers, never CLI/user input.
-    schema = conn.execute(f'PRAGMA table_info({table})').fetchall()
+    # A verified read adapter may shadow the table with a TEMP view. The main
+    # schema still defines the signed column order and primary key.
+    schema = conn.execute(f'PRAGMA main.table_info({table})').fetchall()
     # Generation timestamps are output metadata, not inputs to the models.
     columns = [row['name'] for row in schema if row['name'] not in ('created_at', 'updated_at', *exclude)]
     order = order_by or [row['name'] for row in sorted(schema, key=lambda row: row['pk']) if row['pk']]
