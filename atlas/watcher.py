@@ -11,6 +11,7 @@ from .importer import ImportResult, SnapshotImporter
 from .paths import read_snapshot_root
 
 LOGGER = logging.getLogger(__name__)
+SAVE_NOTIFICATION_RETRY_SECONDS = 15.0
 
 
 class HotFolderWatcher:
@@ -29,6 +30,8 @@ class HotFolderWatcher:
         self._save_lock = threading.Lock()
         self._save_deadline: float | None = None
         self._save_notifications = None
+        self._save_notification_lock = threading.Lock()
+        self._save_notification_retry_at = 0.0
         self._thread: threading.Thread | None = None
         self.last_scan_at: float | None = None
         self.last_results: list[ImportResult] = []
@@ -37,27 +40,46 @@ class HotFolderWatcher:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
-        save_directory_exists = self.save_possession.root and self.save_possession.root.is_dir()
-        if os.name == "nt" and save_directory_exists:
-            from .save_directory_notifications import SaveDirectoryNotifications
-            try:
-                self._save_notifications = SaveDirectoryNotifications(self.save_possession.root, self._save_changed)
-                self._save_notifications.start()
-            except OSError:
-                self._save_notifications = None
-                LOGGER.warning("FC26 save notifications unavailable", exc_info=True)
-        if save_directory_exists:
+        self._save_notification_retry_at = 0.0
+        if self._ensure_save_notifications() or (self.save_possession.root and self.save_possession.root.is_dir()):
             # Changes made before we subscribed have no directory event to replay.
             self._save_changed()
         self._thread = threading.Thread(target=self._run, name="snapshot-hot-folder", daemon=True)
         self._thread.start()
 
+    def _ensure_save_notifications(self) -> bool:
+        if os.name != "nt":
+            return False
+        with self._save_notification_lock:
+            if self._stop.is_set() or time.monotonic() < self._save_notification_retry_at:
+                return False
+            if self._save_notifications:
+                if self._save_notifications.is_running():
+                    return False
+                self._save_notifications.stop()
+                self._save_notifications = None
+            root = self.save_possession.root
+            if not root or not root.is_dir():
+                self._save_notification_retry_at = time.monotonic() + SAVE_NOTIFICATION_RETRY_SECONDS
+                return False
+            from .save_directory_notifications import SaveDirectoryNotifications
+            try:
+                notifications = SaveDirectoryNotifications(root, self._save_changed)
+                notifications.start()
+            except OSError:
+                self._save_notification_retry_at = time.monotonic() + SAVE_NOTIFICATION_RETRY_SECONDS
+                LOGGER.warning("FC26 save notifications unavailable", exc_info=True)
+                return False
+            self._save_notifications = notifications
+            return True
+
     def stop(self) -> None:
         self._stop.set()
         self._wake.set()
-        if self._save_notifications:
-            self._save_notifications.stop()
-            self._save_notifications = None
+        with self._save_notification_lock:
+            if self._save_notifications:
+                self._save_notifications.stop()
+                self._save_notifications = None
         if self._thread:
             self._thread.join(timeout=5)
 
@@ -119,6 +141,9 @@ class HotFolderWatcher:
         while not self._stop.is_set():
             self._wake.clear()
             try:
+                if self._ensure_save_notifications():
+                    # Reconcile writes missed during the subscription gap.
+                    self._save_changed()
                 self.scan_once(read_save=False)
             except Exception:
                 # Importer records individual failures. A watcher-level exception must not terminate monitoring.

@@ -527,3 +527,32 @@ idiomas. O xG preserva a descrição MXIF fornecida pela API. Os agregados
 completos usam partidas com MatchStats completo. Uma regressão renderiza uma
 partida controlada com rival diferente do Cultural e cobre o aviso anterior
 com quantidade fixa de registros. A confirmação na janela permanece em UX-02.
+
+### Ciclo 2 — recuperação de notificações e ensaio de recibos
+
+Em uma pasta temporária do Windows, a falha injetada em
+`FindNextChangeNotification` encerrou a assinatura e uma segunda escrita
+deixou de despertar o watcher. O watcher agora usa a iteração existente para
+reapontar a assinatura encerrada e fazer uma conferência do save após a
+janela de estabilidade. Se a assinatura não abrir, tenta novamente após 15 s.
+O teste nativo passou com a falha, a nova assinatura e outra escrita
+notificada. O teste não usou o save do FC26.
+
+Em SQLite descartável, dois recibos para o mesmo corte devem cobrir as
+aparições dos dois jogos. O segundo foi rejeitado com quatro aparições e
+aceito com cinco. Uma revisão com captura nova pôde corrigir gols de cinco
+para quatro e mudou a revisão do status. A alteração posterior do CSV
+associado ao mesmo capture ID aceito foi ignorada, com revisão estável.
+Falta uma prova explícita de correção para distinguir um pacote legítimo de
+uma substituição do arquivo. O contrato mantém a publicação imutável por
+capture ID. O Sports MCP invalida a página se o hash Hub efetivo muda.
+
+O último ciclo nativo observado continua em 1.1.12 no gol de Stoke e
+1.1.13 na inicialização posterior. O snapshot 137 comprova importação e
+promoção após a inicialização. A próxima partida deve registrar a linha de
+versão carregada, resultado, export, recibo, acumulados e snapshot completo
+com o mesmo capture ID. Depois, conferir vínculo, primeira atualização da
+janela, publicação da Comissão, nova captura armada e a instância atendendo
+ao pedido de abertura. Repetir com Atlas fechado e aberto para distinguir
+partida real, criação do processo e reuso. As evidências deste ciclo estão
+em `artifacts/atlas-cycle2-2026-12-08/`.

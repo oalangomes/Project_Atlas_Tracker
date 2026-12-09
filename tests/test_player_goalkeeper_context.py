@@ -221,6 +221,53 @@ class PlayerGoalkeeperContextTests(unittest.TestCase):
         self.assertFalse(any(row.get("source") == "fc26_hub" for row in historical["seasonStats"]))
         self.assertNotIn(53, [match["fixtureId"] for match in historical["detailedMatches"]])
 
+    def test_two_hub_receipts_promote_only_complete_latest_totals(self):
+        self.seed()
+        earlier = "pmc_20261208_120000_11111111"
+        later = "pmc_20261208_130000_22222222"
+        with self.db.transaction() as conn:
+            conn.execute("""INSERT INTO season_stat_states(snapshot_id,player_ea_id,represented_team_ea_id,
+                competition_object_id,appearances,goals,raw_json) VALUES(5,7,10,1,3,2,'{}')""")
+            for fixture, capture in ((53, earlier), (54, later)):
+                conn.execute("""INSERT INTO fixtures(id,career_id,fixture_key,competition_object_id,
+                    home_team_ea_id,away_team_ea_id) VALUES(?,1,?,1,10,20)""", (fixture, str(fixture)))
+                conn.execute("""INSERT INTO fixture_observations(snapshot_id,fixture_id,fixture_key,date,is_completed,
+                    managed_team_involved,raw_json) VALUES(5,?,?,'2026-07-01',0,1,'{}')""", (fixture, str(fixture)))
+                conn.execute("INSERT INTO hub_match_results VALUES(5,?,?,1,0,NULL,NULL,'W')", (fixture, capture))
+                self._add_profile_export(conn, fixture, "complete_participant_export", "hub_fixture_verified")
+                conn.execute("UPDATE match_stat_exports SET team0_ea_id=10,pipeline_capture_id=? WHERE id=?",
+                             (capture, fixture))
+        roots = [self.root / "MatchStats" / "ready"]
+        receipts = roots[0].parent / "hub-results"
+        receipts.mkdir(parents=True)
+
+        def deliver(capture, appearances, goals):
+            row = dict.fromkeys(FIELDS, 0)
+            row.update(capture_id=capture, represented_team_id=10, player_ea_id=7, competition_object_id=1,
+                       competition_name="Cup", average_rating=7, appearances=appearances, goals=goals)
+            with (receipts / f"{capture}.season.csv").open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.DictWriter(stream, FIELDS)
+                writer.writeheader()
+                writer.writerow(row)
+            import_hub_season_stats(self.db, roots)
+            with self.db.connect() as conn:
+                values = conn.execute("""SELECT appearances,goals,stats_origin FROM current_season_stat_states
+                    WHERE snapshot_id=5 AND player_ea_id=7 AND competition_object_id=1""").fetchall()
+                return [tuple(item) for item in values]
+
+        self.assertEqual(deliver(earlier, 4, 5), [(4, 5, "fc26_hub")])
+        revision = MatchStatsImporter(self.db).status()["revision"]
+        self.assertEqual(deliver(later, 4, 4), [(4, 5, "fc26_hub")])
+        self.assertEqual(MatchStatsImporter(self.db).status()["revision"], revision)
+        self.assertEqual(deliver(later, 5, 4), [(5, 4, "fc26_hub")])
+        latest_revision = MatchStatsImporter(self.db).status()["revision"]
+        self.assertNotEqual(latest_revision, revision)
+        # An already accepted capture ID currently denotes an immutable receipt.
+        self.assertEqual(deliver(later, 5, 3), [(5, 4, "fc26_hub")])
+        self.assertEqual(MatchStatsImporter(self.db).status()["revision"], latest_revision)
+        with self.db.connect() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM hub_season_stat_batches").fetchone()[0], 2)
+
     def _add_profile_export(self, conn, fixture, status, method):
         conn.execute("""INSERT INTO match_stat_exports(id,external_export_id,content_hash,career_id,fixture_id,
             snapshot_id,export_status,linkage_status,linkage_method,imported_at)

@@ -76,3 +76,6 @@ class SaveDirectoryNotifications:
             if not self._thread.is_alive():
                 self._kernel.CloseHandle(self._stop)
                 self._stop = None
+
+    def is_running(self) -> bool:
+        return bool(self._thread and self._thread.is_alive())
