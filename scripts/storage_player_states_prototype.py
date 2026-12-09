@@ -310,6 +310,8 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
             _fingerprint_cached.cache_clear()
             wall, cpu = time.perf_counter(), time.process_time()
             peak_wal, peak_total, written = 0, 0, 0
+            cut_writes = []
+            previous_file_size = target.stat().st_size
             for snapshot, career, seq, _ in scope:
                 rows = _source_cut(source, snapshot, career, identities, has_youth)
                 if snapshot in completed:
@@ -335,6 +337,10 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
                 sizes = _sizes(conn, target)
                 peak_wal, peak_total = max(peak_wal, sizes["wal"]), max(peak_total, sizes["total"])
                 conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                file_size = target.stat().st_size
+                cut_writes.append({"snapshot": snapshot, "rows": count, "database_growth_bytes": file_size - previous_file_size,
+                                   "database_bytes": file_size, "wal_before_checkpoint_bytes": sizes["wal"]})
+                previous_file_size = file_size
             elapsed, cpu_seconds = time.perf_counter() - wall, time.process_time() - cpu
             peak_write_rss = _peak_rss_bytes()
             if conn.execute("PRAGMA integrity_check").fetchone() != ("ok",) or conn.execute("PRAGMA foreign_key_check").fetchone():
@@ -355,6 +361,7 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
         raise RuntimeError("Source metadata changed during benchmark.")
     result = dict(variant=variant, codec=codec_id, pageSize=page_size, snapshots=len(scope), rows=checked, versions=unique,
                   rowsWritten=written, sizeAfterClose=target.stat().st_size, finalOpen=final, peakWal=peak_wal,
+                  cutWrites=cut_writes,
                   peakFilesAtCommit=peak_total, writeSeconds=round(elapsed, 3), writeCpuSeconds=round(cpu_seconds, 3),
                   peakWriteRssBytes=peak_write_rss, peakProcessRssBytes=_peak_rss_bytes(),
                   verifySeconds=round(verify_seconds, 3), reads=reads)
