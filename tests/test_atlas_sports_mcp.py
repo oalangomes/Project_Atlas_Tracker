@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from atlas.match_stats import detailed_match
 from scripts.atlas_sports_mcp import SportsTools, Stdio, ToolError, encode, open_read
+from scripts.atlas_sports_grounding import evidence_claim, validate_claim
 from tests import test_operational_recovery as samples
 
 
@@ -68,6 +69,37 @@ class SportsMcpTests(unittest.TestCase):
         result = self.call("match_stats", fixture_id=self.match)
         self.assertEqual(result["items"][0]["value"]["home_score"], 1)
         self.assertIn("This copy predates the Hub season-totals view.", result["limitations"])
+
+    def test_claims_must_match_value_provenance_revision_nature_and_scope(self):
+        result = self.call("match_stats", fixture_id=self.match)
+        score = evidence_claim(result, result["items"][0], "score")
+        derived = self.call("data_coverage")
+        coverage = evidence_claim(derived, derived["items"][0])
+        player = self.call("player_progress", player_id=7)
+        player_claim = evidence_claim(player, player["items"][0])
+        reference = score["references"][0]
+        seq = result["scope"]["import_sequence"]
+        cases = [
+            ("genuine score", score, seq, "verified"),
+            ("right value wrong origin", {**score, "origin": "fc26_hub"}, seq, "mismatch:origin"),
+            ("wrong score", {**score, "value": [0, 1]}, seq, "mismatch:value"),
+            ("wrong number type", {**score, "value": [True, 0]}, seq, "mismatch:value"),
+            ("missing proof", {**score, "references": [{**reference, "sha256": "1" * 64}]}, seq, "invalid_reference"),
+            ("another player", {**player_claim, "entity": {**player_claim["entity"], "eaPlayerId": 8}},
+             seq, "mismatch:entity"),
+            ("another fixture", {**score, "entity": {"fixture_id": self.match + 1}}, seq, "mismatch:entity"),
+            ("another cut", {**score, "scope": {**score["scope"], "snapshot_id": self.fixture.a1.database_snapshot_id}},
+             seq, "fixture_unavailable"),
+            ("later proof", score, seq - 1, "future_evidence"),
+            ("derived as observed", {**coverage, "nature": "observed"}, seq, "mismatch:nature"),
+            ("hypothesis as verified fact", {**score, "nature": "hypothesis"}, seq, "mismatch:nature"),
+            ("outdated memory revision", {**score, "revision": "old"}, seq, "stale_revision"),
+            ("valid reference wrong interpretation", {**score, "denominator": {"fixtures": 2}}, seq, "mismatch:denominator"),
+            ("unverified free text", {**score, "text": "Extra statement"}, seq, "invalid_contract"),
+        ]
+        for label, claim, cutoff, expected in cases:
+            with self.subTest(label=label):
+                self.assertEqual(validate_claim(self.tools, claim, through_sequence=cutoff), expected)
 
     def test_cut_scope_and_recycled_ea_id(self):
         with self.assertRaisesRegex(ToolError, "scope_denied"):

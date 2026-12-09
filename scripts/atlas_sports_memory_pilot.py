@@ -104,6 +104,89 @@ def recover(card, cutoff, career):
     return card
 
 
+def recall_revision(revisions, catalog, *, workspace, career, cutoff):
+    """Select the latest admitted revision and revalidate its original Atlas evidence."""
+    from scripts.atlas_sports_grounding import validate_claim
+
+    previous = None
+    for card in revisions:
+        scope = card["available_from"]
+        if scope["workspace"] != workspace or scope["career_id"] != career:
+            return None
+        if scope["import_sequence"] > cutoff:
+            break
+        if card["kind"] not in {"observation_note", "hypothesis", "coach_decision", "unexecuted_recommendation"}:
+            return None
+        if (card["supersedes"] != (previous["revision"] if previous else None)
+                or (previous and (card["card_id"] != previous["card_id"]
+                                  or card["revision"] <= previous["revision"]
+                                  or scope["import_sequence"] < previous["available_from"]["import_sequence"]))):
+            return None
+        previous = card
+    if previous is None:
+        return None
+    for proof in previous["original_evidence"] + previous["contradictory_evidence"]:
+        if validate_claim(catalog, proof, through_sequence=previous["available_from"]["import_sequence"]) != "verified":
+            return None
+    return {**previous, "is_primary_evidence": False}
+
+
+def governance_probe(source, memory, original):
+    from scripts.atlas_sports_grounding import evidence_claim
+
+    assert [row["ifname"] for row in json.loads(subprocess.check_output(["/usr/sbin/ip", "-j", "link"]))] == ["lo"]
+    catalog = SportsTools(source, "sports-pilot", 1, 119, immutable=True)
+    facts = [catalog.call("match_stats", {**SCOPE, "snapshot_id": cut, "fixture_id": 1723, "limit": 1}, Event())
+             for cut in (118, 119)]
+    early, late = facts
+    if (original["scope"], original["evidence"], original["source_revision"]) != (
+            early["scope"], early["items"][0]["evidence_refs"], early["source_revision"]):
+        raise ValueError("Historical memory anchor has no matching evidence")
+    original_proof = evidence_claim(early, early["items"][0], "completion")
+    outcome = evidence_claim(late, late["items"][0], "score")
+    first = {"card_id": "fixture-1723", "revision": 1, "supersedes": None, "status": "open",
+             "kind": "hypothesis", "text": original["claim"], "recommendation": original["recommendation"],
+             "recommendation_execution": "unknown", "available_from": early["scope"],
+             "original_evidence": [original_proof], "contradictory_evidence": []}
+    latest = {**first, "revision": 2, "supersedes": 1, "status": "superseded_by_observation",
+              "kind": "observation_note", "text": "O corte 119 registrou a conclusão da partida.",
+              "available_from": late["scope"], "contradictory_evidence": [outcome]}
+    with tempfile.TemporaryDirectory(prefix="atlas-memory-governance-") as temp:
+        root = Path(temp)
+        home, store = root / "home", root / "memory"
+        home.mkdir()
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "LANG": "C.UTF-8"}
+        version = subprocess.check_output([str(memory), "--version"], env=env, text=True).strip()
+        assert version.endswith("3.4.7")
+        subprocess.run([str(memory), "init", "--data-dir", str(store)], cwd=root, env=env, check=True,
+                       capture_output=True, timeout=30)
+        assert not tomllib.loads((store / "config.toml").read_text()).get("dream", {}).get("enabled")
+        with memory_client(memory, store, env) as page:
+            assert page("write", "career-1", body=json.dumps([first], ensure_ascii=False), create_only=True)
+        with memory_client(memory, store, env) as page:
+            recovered = json.loads(page("read", "career-1", max_chars=10000)["body"])
+            assert recovered == [first]
+            assert page("write", "career-1", body=json.dumps([*recovered, latest], ensure_ascii=False))
+        with memory_client(memory, store, env) as page:
+            recovered = json.loads(page("read", "career-1", max_chars=10000)["body"])
+            assert recovered == [first, latest]
+            assert page("read", "career-2", max_chars=10000) is None
+    high, low = late["scope"]["import_sequence"], early["scope"]["import_sequence"]
+
+    def recall(cards, cutoff, career=1):
+        return recall_revision(cards, catalog, workspace="sports-pilot", career=career, cutoff=cutoff)
+
+    assert recall(recovered, low)["revision"] == 1
+    assert recall(recovered, high)["revision"] == 2
+    assert recall(recovered, low - 1) is None and recall(recovered, high, 2) is None
+    assert recall([first, {**latest, "supersedes": 42}], high) is None
+    assert recall([first, {**latest, "contradictory_evidence": [{**outcome, "revision": "old"}]}], high) is None
+    assert not recall(recovered, high)["is_primary_evidence"]
+    return {"version": version, "sessions": 3, "earlier_revision": 1, "later_revision": 2,
+            "cross_career_and_future_denied": True, "invalid_lineage_and_stale_revision_denied": True,
+            "primary_evidence": "sports_mcp", "revisions": recovered}
+
+
 def run(card, memory):
     assert [row["ifname"] for row in json.loads(subprocess.check_output(["/usr/sbin/ip", "-j", "link"]))] == ["lo"]
     with tempfile.TemporaryDirectory(prefix="atlas-generated-memory-") as temp:
@@ -140,9 +223,18 @@ def run(card, memory):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("prior", "source", "ai-memory", "anchor", "output"):
+    for option in ("source", "ai-memory", "anchor"):
         parser.add_argument(f"--{option}", type=Path, required=True)
+    parser.add_argument("--prior", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--governance", action="store_true")
     args = parser.parse_args()
+    if args.governance:
+        print(json.dumps(governance_probe(args.source.resolve(), args.ai_memory.resolve(strict=True),
+                                          json.loads(args.anchor.read_text(encoding="utf-8"))), ensure_ascii=False))
+        sys.exit(0)
+    if not args.prior or not args.output:
+        parser.error("--prior and --output are required for the original pilot")
     prior = json.loads(args.prior.read_text(encoding="utf-8"))
     retrieved, report = run(make_card(prior, args.source.resolve()), args.ai_memory.resolve(strict=True))
     args.anchor.write_text(json.dumps(retrieved, ensure_ascii=False, indent=2), encoding="utf-8")

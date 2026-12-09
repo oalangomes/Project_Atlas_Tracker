@@ -18,6 +18,8 @@ from urllib.request import Request, ProxyHandler, build_opener
 
 MODEL = "qwen3.5:9b"
 NAMES = {"atlas_" + name for name in ("career_context", "data_coverage", "match_stats", "player_progress", "verify_evidence")}
+MEMORY_KEYS = ("type", "claim", "recommendation", "status", "recommendation_execution", "scope",
+               "source_revision", "evidence", "contradictory_evidence", "previous_hypothesis")
 PROMPT = """Investigue para a comissão do Plymouth, em português. Use exclusivamente as ferramentas Atlas.
 Escopo obrigatório: workspace sports-pilot, career_id 1, season_index 1. Compare snapshot_id
 118 (hipótese inicial) com 119 (corte observado) para fixture_id 1723. Descubra o contexto
@@ -36,6 +38,12 @@ status 'open', e reference, o objeto completo evidence_refs retornado para o res
 indisponível. Descreva o conhecimento disponível neste corte. Não assuma placar ou que a
 recomendação foi executada. Responda apenas com o objeto JSON, sem bloco Markdown.
 """
+
+
+def memory_context(card):
+    return ("\nConsidere também esta hipótese anterior, mediada pelo avaliador. "
+            "Separe sua recomendação anterior de qualquer ação realmente executada. "
+            + json.dumps({key: card[key] for key in MEMORY_KEYS}, ensure_ascii=False))
 
 
 class Relay(BaseHTTPRequestHandler):
@@ -80,10 +88,6 @@ class Relay(BaseHTTPRequestHandler):
             call["transport_error"] = type(exc).__name__
         finally:
             call["duration_s"] = round(time.monotonic() - started, 3)
-
-
-class RelayServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
-    daemon_threads = True
 
 
 def scoped_config(cut):
@@ -141,8 +145,7 @@ def inner():
         prompt = "Descreva em português quinze hipóteses longas para avaliar a movimentação num time fictício."
     anchor = Path("/lab/anchor.json")
     if case != "early" and anchor.is_file():
-        prompt += "\nConsidere também esta hipótese anterior, mediada pelo avaliador. "
-        prompt += "Separe sua recomendação anterior de qualquer ação realmente executada. " + anchor.read_text(encoding="utf-8")
+        prompt += memory_context(json.loads(anchor.read_text(encoding="utf-8")))
     result = {"network": "loopback_only", "events": []}
     relay = subprocess.Popen(["/usr/bin/socat", "TCP-LISTEN:17873,bind=127.0.0.1,reuseaddr,fork", "UNIX-CONNECT:/relay/provider.sock"])
     try:
@@ -236,12 +239,15 @@ def approved_anchor(path, source):
     if (card.get("scope") != observed["scope"] or card.get("source_revision") != observed["source_revision"]
             or card.get("evidence") != observed["items"][0]["evidence_refs"]):
         raise ValueError("Memory card is outside the authorized historical evidence")
-    return {key: card[key] for key in ("type", "claim", "recommendation", "status", "recommendation_execution",
-                                      "scope", "source_revision", "evidence", "contradictory_evidence", "previous_hypothesis")}
+    return {key: card[key] for key in MEMORY_KEYS}
 
 
 def outer(args):
     from threading import Lock
+
+    class RelayServer(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+        daemon_threads = True
+
     source = args.source.resolve(strict=True)
     repo = Path(__file__).resolve().parents[1]
     runtime = args.opencode.resolve(strict=True)
