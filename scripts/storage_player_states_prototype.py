@@ -15,7 +15,7 @@ import sqlite3
 import statistics
 import struct
 import time
-from itertools import zip_longest
+from itertools import islice, zip_longest
 
 from atlas import json_storage_codec
 from atlas.player_identity import _fingerprint
@@ -168,29 +168,65 @@ def _enc(row, codec):
     return (*row[:-1], codec.pack_json_text(row[-1])) if codec else row
 
 
-def _observe_version(conn, scope, state, codec, cache, fingerprint_of):
+VERSION_LOOKUP = f"""SELECT id,{','.join(FIELDS)} FROM versions
+        WHERE career_id=? AND incarnation=? AND ea_player_id=? AND fingerprint=?"""
+INSERT_VERSION = "INSERT INTO versions VALUES(NULL," + ",".join("?" for _ in range(len(FIELDS) + 3)) + ")"
+INSERT_NUMBERED_VERSION = "INSERT INTO versions VALUES(" + ",".join("?" for _ in range(len(FIELDS) + 4)) + ")"
+INSERT_OBSERVATION = "INSERT INTO observations VALUES(?,?,?,?,?,?,?)"
+
+
+def _observe_version(conn, scope, state, codec, cache, fingerprint_of, counters=None):
     career, incarnation = scope
     ea_id = state[1]
     fingerprint = fingerprint_of(state)
     key = (career, incarnation, ea_id, fingerprint)
-    hit = cache.get(key)
+    hit = cache.get(key) if cache is not None else None
     if hit is not None and hit[0] == state:
         cache.move_to_end(key)
         return hit[1]
-    rows = conn.execute(f"""SELECT id,{','.join(FIELDS)} FROM versions
-        WHERE career_id=? AND incarnation=? AND ea_player_id=? AND fingerprint=?""", key)
+    if counters is not None:
+        counters["versionLookups"] += 1
+    rows = conn.execute(VERSION_LOOKUP, key)
     for version_id, *candidate in rows:
         if _dec(tuple(candidate), codec) == state:
             break
     else:
-        values = (career, incarnation, fingerprint, *_enc(state, codec))
-        version_id = conn.execute(
-            f"INSERT INTO versions VALUES(NULL,{','.join('?' for _ in values)})", values).lastrowid
-    cache[key] = state, version_id
-    cache.move_to_end(key)
-    if len(cache) > 32768:
-        cache.popitem(last=False)
+        if counters is not None:
+            counters["newVersions"] += 1
+        version_id = conn.execute(INSERT_VERSION, (career, incarnation, fingerprint, *_enc(state, codec))).lastrowid
+    if cache is not None:
+        cache[key] = state, version_id
+        cache.move_to_end(key)
+        if len(cache) > 32768:
+            cache.popitem(last=False)
     return version_id
+
+
+class RecentVersions:
+    """Bounded reuse of a version established by exact equality in this transaction history."""
+
+    def __init__(self):
+        self.rows = OrderedDict()
+
+    def resolve(self, conn, career, incarnation, state, fingerprint_of, counters):
+        key = (career, incarnation, state[1])
+        hit = self.rows.get(key)
+        if hit is not None and hit[0] == state:
+            counters["unchanged"] += 1
+            self.rows.move_to_end(key)
+            return hit[1]
+        counters["hashes"] += 1
+        # The fallback still checks every candidate with the same digest, including
+        # versions older than the previous observation and forced collisions.
+        version = _observe_version(conn, (career, incarnation), state, None, None, fingerprint_of, counters)
+        self.remember(key, state, version)
+        return version
+
+    def remember(self, key, state, version):
+        self.rows[key] = state, version
+        self.rows.move_to_end(key)
+        if len(self.rows) > 32768:
+            self.rows.popitem(last=False)
 
 
 def _source_cut(source, snapshot, career, identities, has_youth):
@@ -207,6 +243,33 @@ def _source_cut(source, snapshot, career, identities, has_youth):
         yield row, _observe_identity(identities, career, ea_id, snapshot, fp)
     for ea_id, (name, raw) in youth.items():
         _observe_identity(identities, career, ea_id, snapshot, _fingerprint_cached(None, None, None, name, raw))
+
+
+def append_observations(conn, rows, snapshot, career, recent, fingerprint_of, counters, *, fail_after=None):
+    count = 0
+    # The caller has acquired the write transaction, and the source cut has a
+    # unique row per EA ID. An empty version table has no candidate to compare.
+    empty = conn.execute("SELECT 1 FROM versions LIMIT 1").fetchone() is None
+    while batch := list(islice(rows, 512)):
+        if empty:
+            versions, observations = [], []
+            for version, (row, incarnation) in enumerate(batch, start=count + 1):
+                state = row[1:]
+                versions.append((version, career, incarnation, fingerprint_of(state), *state))
+                observations.append((snapshot, career, row[2], incarnation, row[3], row[4], version))
+                recent.remember((career, incarnation, row[2]), state, version)
+            conn.executemany(INSERT_NUMBERED_VERSION, versions)
+            counters["hashes"] += len(batch)
+            counters["newVersions"] += len(batch)
+        else:
+            observations = [(snapshot, career, row[2], incarnation, row[3], row[4],
+                             recent.resolve(conn, career, incarnation, row[1:], fingerprint_of, counters))
+                            for row, incarnation in batch]
+        conn.executemany(INSERT_OBSERVATION, observations)
+        count += len(batch)
+        if fail_after is not None and count >= fail_after:
+            raise RuntimeError("Injected interruption inside a cut.")
+    return count
 
 
 def _sizes(conn, path):
@@ -258,7 +321,7 @@ def _read_benchmark(conn, snapshot, codec):
 
 
 def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cuts=None, resume=False,
-        fail_after=None, fingerprint_of=state_hash, zstd_library=None) -> dict:
+        fail_after=None, fingerprint_of=state_hash, zstd_library=None, incremental=False, io_counters=None) -> dict:
     """Resume only from the original checkpointed source/configuration."""
     source_path = source_path.resolve(strict=True)
     source_signature = sample_signature(source_path)
@@ -269,6 +332,8 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
         raise ValueError("Unsupported page size or empty cut count.")
     target = directory / "players.sqlite3"
     dedup, compact = VARIANTS[variant]
+    if incremental and variant != "B":
+        raise ValueError("Incremental version reuse is implemented for TEXT variant B.")
     if zstd_library is not None and not compact:
         raise ValueError("Zstandard only applies to compact variants.")
     codec = ZstdCodec(zstd_library) if zstd_library is not None else json_storage_codec if compact else None
@@ -303,15 +368,21 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=FULL")
             conn.execute("PRAGMA foreign_keys=ON")
-            completed = dict(conn.execute("SELECT snapshot_id,complete_rows FROM cuts"))
+            completed = {snapshot: (career, sequence) for snapshot, career, sequence in
+                         conn.execute("SELECT snapshot_id,career_id,sequence FROM cuts")}
+            expected_scope = {snapshot: (career, sequence) for snapshot, career, sequence, _ in scope}
+            if any(expected_scope.get(snapshot) != values for snapshot, values in completed.items()):
+                raise ValueError("Checkpoint cut is outside the source scope.")
             identities = {} if dedup else None
             cache = OrderedDict()
+            recent = RecentVersions()
             has_youth = bool(source.execute("SELECT 1 FROM sqlite_master WHERE name='youth_player_states'").fetchone())
             _fingerprint_cached.cache_clear()
             wall, cpu = time.perf_counter(), time.process_time()
             peak_wal, peak_total, written = 0, 0, 0
             cut_writes = []
             previous_file_size = target.stat().st_size
+            io_before = io_counters() if io_counters else None
             for snapshot, career, seq, _ in scope:
                 rows = _source_cut(source, snapshot, career, identities, has_youth)
                 if snapshot in completed:
@@ -319,40 +390,57 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
                         for _ in rows:
                             pass  # Rebuild the identity timeline from the same source.
                     continue
+                begin = time.perf_counter()
+                counters = dict(hashes=0, versionLookups=0, newVersions=0, unchanged=0)
                 with conn:
                     conn.execute("INSERT INTO cuts VALUES(?,?,?,0)", (snapshot, career, seq))
-                    count = 0
-                    for row, incarnation in rows:
-                        if dedup:
-                            version = _observe_version(conn, (career, incarnation), row[1:], codec, cache, fingerprint_of)
-                            conn.execute("INSERT INTO observations VALUES(?,?,?,?,?,?,?)",
-                                         (snapshot, career, row[2], incarnation, row[3], row[4], version))
-                        else:
-                            conn.execute("INSERT INTO player_states VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", _enc(row, codec))
-                        count += 1
-                        written += 1
-                        if written == fail_after:
-                            raise RuntimeError("Injected interruption inside a cut.")
+                    if incremental:
+                        remaining = None if fail_after is None else fail_after - written
+                        count = append_observations(conn, rows, snapshot, career, recent, fingerprint_of, counters,
+                                                    fail_after=remaining)
+                        written += count
+                    else:
+                        count = 0
+                        for row, incarnation in rows:
+                            if dedup:
+                                counters["hashes"] += 1
+                                version = _observe_version(conn, (career, incarnation), row[1:], codec, cache, fingerprint_of, counters)
+                                conn.execute(INSERT_OBSERVATION,
+                                             (snapshot, career, row[2], incarnation, row[3], row[4], version))
+                            else:
+                                conn.execute("INSERT INTO player_states VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", _enc(row, codec))
+                            count += 1
+                            written += 1
+                            if written == fail_after:
+                                raise RuntimeError("Injected interruption inside a cut.")
                     conn.execute("UPDATE cuts SET complete_rows=? WHERE snapshot_id=?", (count, snapshot))
+                transaction_s = time.perf_counter() - begin
                 sizes = _sizes(conn, target)
                 peak_wal, peak_total = max(peak_wal, sizes["wal"]), max(peak_total, sizes["total"])
-                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                checkpoint = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
                 file_size = target.stat().st_size
                 cut_writes.append({"snapshot": snapshot, "rows": count, "database_growth_bytes": file_size - previous_file_size,
-                                   "database_bytes": file_size, "wal_before_checkpoint_bytes": sizes["wal"]})
+                                   "database_bytes": file_size, "wal_before_checkpoint_bytes": sizes["wal"],
+                                   "transaction_s": transaction_s, "checkpoint": checkpoint, **counters})
                 previous_file_size = file_size
             elapsed, cpu_seconds = time.perf_counter() - wall, time.process_time() - cpu
+            io_after = io_counters() if io_counters else None
             peak_write_rss = _peak_rss_bytes()
             if conn.execute("PRAGMA integrity_check").fetchone() != ("ok",) or conn.execute("PRAGMA foreign_key_check").fetchone():
                 raise AssertionError("Integrity or foreign key check failed.")
             checked = 0
             started = time.perf_counter()
+            counts = dict(conn.execute("SELECT snapshot_id,complete_rows FROM cuts"))
             for snapshot, *_ in scope:
                 original, rebuilt = source.execute(READ_CUT, (snapshot,)), conn.execute(READ_CUT, (snapshot,))
+                cut_count = 0
                 for left, right in zip_longest(original, rebuilt):
                     if right is None or left != _dec(right, codec):
                         raise AssertionError(f"Reconstruction differs at snapshot {snapshot}.")
-                    checked += 1
+                    cut_count += 1
+                if counts.get(snapshot) != cut_count:
+                    raise AssertionError(f"Checkpoint row count differs at snapshot {snapshot}.")
+                checked += cut_count
             verify_seconds = time.perf_counter() - started
             reads = _read_benchmark(conn, scope[-1][0], codec)
             unique = conn.execute("SELECT COUNT(*) FROM versions").fetchone()[0] if dedup else None
@@ -362,6 +450,8 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
     result = dict(variant=variant, codec=codec_id, pageSize=page_size, snapshots=len(scope), rows=checked, versions=unique,
                   rowsWritten=written, sizeAfterClose=target.stat().st_size, finalOpen=final, peakWal=peak_wal,
                   cutWrites=cut_writes,
+                  incremental=incremental,
+                  writeProcessIoBytes=[b - a for a, b in zip(io_before, io_after)] if io_before and io_after else None,
                   peakFilesAtCommit=peak_total, writeSeconds=round(elapsed, 3), writeCpuSeconds=round(cpu_seconds, 3),
                   peakWriteRssBytes=peak_write_rss, peakProcessRssBytes=_peak_rss_bytes(),
                   verifySeconds=round(verify_seconds, 3), reads=reads)
@@ -377,10 +467,12 @@ def main():
     parser.add_argument("--page-size", type=int, choices=(4096, 8192, 16384), default=4096)
     parser.add_argument("--cuts", type=int, help="Use the first N cuts in canonical career order.")
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--incremental", action="store_true")
     parser.add_argument("--zstd-library", type=Path, help="Use an existing Zstandard library for C or D.")
     args = parser.parse_args()
     print(json.dumps(run(args.source, args.directory, args.variant, page_size=args.page_size,
-                         cuts=args.cuts, resume=args.resume, zstd_library=args.zstd_library), ensure_ascii=False, indent=2))
+                         cuts=args.cuts, resume=args.resume, zstd_library=args.zstd_library,
+                         incremental=args.incremental), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
