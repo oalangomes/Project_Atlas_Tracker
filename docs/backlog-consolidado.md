@@ -379,6 +379,19 @@ A matriz de novembro continua sendo a origem das fórmulas e alternativas, **nã
 
 ## Manutenção e critérios de fechamento
 
+### Evidências do Ciclo 4
+
+| Frente | Resultado e gate |
+| --- | --- |
+| ARM-02 / ARM-05 | B incremental preservou 128.381 estados em duas temporadas reais e cumpriu a margem de escrita agregada no recorte. Primeiro corte e virada seguem acima da margem. Staging recuperável e reversão foram ensaiados em bancada; publicação coordenada segue pendente. |
+| ARM-01 | Zlib reconstituiu 2.627.196 linhas nos 123 cortes com dinâmicos da cópia. B + zlib reduziu de 16,53 para 4,69 GB as duas famílias. Quatro jornadas em 14 cortes mantiveram paridade. A margem de Perfil é estreita e a cadeia de comprovantes em migração ainda precisa de validação. |
+| OPS-02 | Pico adicional de 67,14 GB no volume do reset ante preflight de 69,00 GB. Recusa controlada antes do backup. Preparada conferência dos 18 comprovantes atuais em uma futura restauração de escala. |
+| IA-02 / IA-03 | Falha de atribuição reproduzida a partir do traço real. Validação semântica e revisão local aceitaram as duas afirmações do caso Bradford. Revisão humana e expansão A/B/C continuam pendentes. |
+| PERF-03 | Histórico de elenco identificado como gargalo do Perfil. Índice de bancada e ordenação explícita reduziram a mediana de B de 5,05 para 3,31 s com JSON idêntico. |
+| EXT-01 / SEG-01 | Último runtime observado 1.1.13. Falta encadear uma nova captura autorizada na versão 1.1.14. Evidência sanitizada do `.env` e do backup D: registrada; segunda conta Windows pendente. |
+
+Metodologia, reprodução, medidas e condições de adoção estão nas [evidências do Ciclo 4](atlas-cycle4-benchmarks.md).
+
 Cada corte de trabalho deve citar os IDs deste backlog e as origens pertinentes. Ao terminar, atualizar a linha correspondente com commit/PR se houver, cenário, comandos, resultado, artefato permanente e limites. Mover para o inventário de entregas somente o escopo comprovado; registrar o restante como delta, sem duplicar a entrega inteira.
 
 Aceite técnico exige o contrato e seus casos negativos; aceite de UI exige o percurso real; captura exige export/log real; qualidade esportiva exige revisão das afirmações. A [governança anterior](plano-evolucao-2026-11-10/governanca-e-validacao.md) continua útil para evidência, backup e reversão, com sequência e escopo substituídos por este documento. Mudanças de arquitetura persistente exigem decisão durável conforme as convenções do projeto; este remapeamento não aprova migração ou novo framework.

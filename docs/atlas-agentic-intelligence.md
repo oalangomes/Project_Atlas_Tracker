@@ -205,3 +205,7 @@ O filtro temporal pertence ao mediador do Atlas. A integração dessa mediação
 com a sessão OpenCode e a comparação de qualidade A/B/C ainda são pendentes.
 As evidências são `opencode-acp.json`, `ai-memory-isolation.json` e
 `sports-evidence.json`, em `artifacts/atlas-cycle2-2026-12-08/`.
+
+O [Ciclo 4](atlas-cycle4-benchmarks.md#ia-02--fundamentação-e-memória) reproduziu
+a atribuição incorreta observada no piloto real e ensaiou a vinculação
+semântica das afirmações, com revisão limitada e memória versionada.

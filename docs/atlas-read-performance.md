@@ -3833,3 +3833,7 @@ tempos observados sem atribuir toda a diferença ao índice. O primeiro GET
 mede um processo novo. Abertura fria da interface, latência visual,
 concorrência de ingestão e custo de criação do índice seguem pendentes.
 Evidência em `artifacts/atlas-cycle2-2026-12-08/perf03-indexed-http.json`.
+
+O [Ciclo 4](atlas-cycle4-benchmarks.md#perf-03--perfil-individual) mediu o Perfil
+com o histórico de elenco indexado, documentou o efeito sobre duas inscrições
+no mesmo corte e comparou o JSON completo e o tempo de renderização.

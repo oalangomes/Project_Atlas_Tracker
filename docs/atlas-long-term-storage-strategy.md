@@ -200,6 +200,7 @@ com a mesma configuração e cópia. O script registra medidas e paridade em
 
 ## Referências internas
 
+- [Escrita incremental, formato híbrido e migração de bancada do Ciclo 4](atlas-cycle4-benchmarks.md).
 - [Inventário e protótipos](atlas-storage-optimization.md)
 - [Performance, determinismo e comprovantes](atlas-read-performance.md)
 - [Governança e restauração](plano-evolucao-2026-11-10/governanca-e-validacao.md)
