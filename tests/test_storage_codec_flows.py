@@ -1,10 +1,12 @@
 """Experimental adapters must preserve real readers and fail before data repair."""
 import hashlib
+from pathlib import Path
 import unittest
 
 from atlas.json_storage_codec import JsonStorageCodecError, pack_json_text
 from atlas.player_dynamics import PlayerDynamicsService
 from scripts.storage_codec_flows import ROOT, adapted_source, load_adapted_module, run_flows
+from scripts.storage_temporal_inventory import full_physical_dynamic
 from tests import test_reused_estimate_repair, test_squad_finance
 
 
@@ -27,6 +29,19 @@ class StorageCodecFlowTests(unittest.TestCase):
         self.assertEqual(adapted._storage_research_json('{', tolerant_legacy=True), {})
         with self.assertRaises(JsonStorageCodecError):
             adapted._storage_research_json(b'broken', tolerant_legacy=True)
+
+    def test_full_physical_check_runs_with_the_runtime_sqlite_build(self):
+        fixture = self.fixture(test_squad_finance.SquadFinanceTests)
+        db = fixture.database
+        PlayerDynamicsService(db).ensure_snapshot(2)
+        source = Path(db.create_backup("dynamic-inventory"))
+        with db.connect() as conn:
+            expected = conn.execute("SELECT count(*) FROM player_dynamic_states").fetchone()[0]
+            supports_dbstat = conn.execute("SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')").fetchone()[0]
+        report = full_physical_dynamic(source, source.parent, source.parent / "dynamic-progress.json")
+        self.assertGreater(expected, 0)
+        self.assertEqual(report["rows"], expected)
+        self.assertEqual(report["source_dynamic_dbstat_bytes"] is not None, bool(supports_dbstat))
 
     def test_previous_state_preserves_generation_and_corruption_rolls_back(self):
         fixture = self.fixture(test_squad_finance.SquadFinanceTests)

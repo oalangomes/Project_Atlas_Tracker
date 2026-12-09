@@ -106,9 +106,12 @@ def full_physical_dynamic(path, work_dir, progress):
     started = time.monotonic()
     signature = sample_signature(path)
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as source:
-        original_bytes = source.execute("""SELECT SUM(pgsize) FROM dbstat WHERE name IN (
-            SELECT name FROM sqlite_master WHERE tbl_name='player_dynamic_states')""").fetchone()[0]
-        if shutil.disk_usage(work_dir).free < original_bytes + 256 * 1024**2:
+        original_bytes = None
+        if source.execute("SELECT sqlite_compileoption_used('ENABLE_DBSTAT_VTAB')").fetchone()[0]:
+            original_bytes = source.execute("""SELECT SUM(pgsize) FROM dbstat WHERE name IN (
+                SELECT name FROM sqlite_master WHERE tbl_name='player_dynamic_states')""").fetchone()[0]
+        budget = original_bytes if original_bytes is not None else signature[0]
+        if shutil.disk_usage(work_dir).free < budget + 256 * 1024**2:
             raise ValueError("Insufficient space for the isolated dynamic series")
         cuts = [row[0] for row in source.execute("SELECT DISTINCT snapshot_id FROM player_dynamic_states ORDER BY 1")]
         rows, measurements = 0, []
