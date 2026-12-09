@@ -645,6 +645,22 @@ Um encerramento forçado ainda pode deixar um `.partial` para diagnóstico local
 A restauração em escala segue condicionada à capacidade registrada no
 [inventário](../atlas-long-term-storage-strategy.md#medição-da-série-isolada--08122026).
 
+### Ciclo 2 — concorrência de backup e dispositivo alternativo
+
+Durante o backup online em bancada, outra conexão SQLite sem a guarda Python
+gravou dois valores na mesma transação WAL. A listagem ficou vazia durante a
+cópia, o backup final passou em `integrity_check` e observou os registros como
+uma unidade. O ensaio usa duas conexões no mesmo processo e ambiente isolado.
+
+O volume C tinha 25,88 GB livres antes da bancada. O limiar documentado para
+a cópia de 22,26 GB é 69,00 GB. D: (disco 0, NTFS, 109,19 GB livres) e
+E: (disco 4, NTFS, 116,93 GB livres) são candidatos em dispositivos diferentes
+do C: (disco 1). O futuro ensaio deve configurar uma raiz dedicada no
+dispositivo escolhido, medir o espaço no destino imediatamente antes da
+operação, usar backup consistente, restaurar em destino separado, validar
+integridade e paridade e só então exercitar reversão. A restauração integral
+ainda requer autorização e uma janela operacional.
+
 ## Liberação e limites externos
 
 Testes reais cloud precisam de provedor configurado, escopo controlado e consentimento aplicável ao envio. Sem chave ou conexão, executar a cobertura simulada e registrar o teste real pendente; manter modo offline funcional.

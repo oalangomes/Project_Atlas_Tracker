@@ -109,6 +109,16 @@ no SQLite serializado em memória quanto na cópia da API de backup, com
 `secure_delete` em 0 e em 1. Os cenários de WAL em disco, segunda conta,
 instalação e vestígios históricos continuam abertos.
 
+No Ciclo 2, uma leitura imutável classificou dois slots configurados DPAPI na
+instalação ativa. O inventário verificou 283 logs e quatro backups pequenos
+para assinaturas ASCII de chaves dos provedores configuráveis, sem encontrar
+candidatos nesse recorte. Os quatro backups não continham a tabela de settings.
+O teste nativo de HTTP repetiu migração e uma gravação lenta sob contenção com
+valores sintéticos. Respostas e log permaneceram sanitizados. O relatório
+local contém somente contagens em `artifacts/atlas-cycle2-2026-12-08/credential-inventory.json`.
+Páginas antigas do arquivo principal, outros formatos de credenciais, WAL
+histórico e outra conta Windows ainda precisam de verificação.
+
 ## AT-002 — Corte temporal das posições
 
 ### Diagnóstico a confirmar

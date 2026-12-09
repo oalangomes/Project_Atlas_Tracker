@@ -151,6 +151,37 @@ class OperationalRecoveryTests(unittest.TestCase):
         self.assertEqual(list(self.db.backup_dir().iterdir()), [previous])
         self.assertEqual(self.facts(previous), expected)
 
+    def test_full_backup_publishes_a_consistent_pair_during_an_external_wal_commit(self):
+        real_connect = sqlite3.connect
+        committed = threading.Event()
+
+        class InterleavedCopy(sqlite3.Connection):
+            def backup(connection, target, *args, **kwargs):
+                def progress(state, remaining, total):
+                    if committed.is_set():
+                        return
+                    self.assertEqual(self.db.list_backups(), [])
+                    # A separate SQLite writer does not share the Atlas Python lock.
+                    with real_connect(self.db.path, timeout=3, factory=ClosingConnection) as other:
+                        other.executemany("INSERT INTO app_meta VALUES(?,?)",
+                                          (("concurrent_a", "new"), ("concurrent_b", "new")))
+                    committed.set()
+                return super().backup(target, pages=2, progress=progress)
+
+        def connect(path, *args, **kwargs):
+            if path == self.db.path:
+                kwargs["factory"] = InterleavedCopy
+            return real_connect(path, *args, **kwargs)
+
+        with patch("atlas.db.sqlite3.connect", side_effect=connect):
+            backup = self.db.create_backup("concurrent_external_writer")
+        self.assertTrue(committed.is_set())
+        with real_connect(backup, factory=ClosingConnection) as restored:
+            self.assertEqual(restored.execute("PRAGMA integrity_check").fetchone(), ("ok",))
+            count = restored.execute("SELECT COUNT(*) FROM app_meta WHERE key GLOB 'concurrent_?'").fetchone()[0]
+            self.assertIn(count, (0, 2))
+        self.assertEqual([row["name"] for row in self.db.list_backups()], [backup.name])
+
     def test_import_failure_rolls_back_partial_snapshot_entities_and_states(self):
         package = self.package('new-career', 3, invalid=True)
         original, packages = self.facts(), self.packages()
