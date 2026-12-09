@@ -1119,16 +1119,39 @@ class PlayerDynamicsService:
             return {}
         self.ensure_snapshot(snapshot_id)
         with self.database.connect() as conn:
-            rows = conn.execute(
-                "SELECT ds.*,p.display_name,p.primary_position,p.team_ea_id,p.team_name,t.league_ea_id,t.league_name "
-                "FROM player_dynamic_states ds JOIN player_states p ON p.snapshot_id=ds.snapshot_id AND p.ea_player_id=ds.player_ea_id "
-                "LEFT JOIN team_states t ON t.snapshot_id=p.snapshot_id AND t.ea_team_id=p.team_ea_id "
-                "WHERE ds.snapshot_id=? AND ds.player_ea_id IN (SELECT value FROM json_each(?))",
-                (snapshot_id, json.dumps(ids)),
-            ).fetchall()
+            rows = self._analysis_rows(conn, snapshot_id, ids)
         if len(rows) != len(ids):
             raise ValueError("Dynamic performance value could not be calculated.")
         return {int(row["player_ea_id"]): self._analysis_payload(row) for row in rows}
+
+    @staticmethod
+    def _analysis_rows(conn, snapshot_id, ids):
+        return conn.execute(
+            "SELECT ds.*,p.display_name,p.primary_position,p.team_ea_id,p.team_name,t.league_ea_id,t.league_name "
+            "FROM player_dynamic_states ds JOIN player_states p ON p.snapshot_id=ds.snapshot_id AND p.ea_player_id=ds.player_ea_id "
+            "LEFT JOIN team_states t ON t.snapshot_id=p.snapshot_id AND t.ea_team_id=p.team_ea_id "
+            "WHERE ds.snapshot_id=? AND ds.player_ea_id IN (SELECT value FROM json_each(?))",
+            (snapshot_id, json.dumps(ids)),
+        ).fetchall()
+
+    def stored_player(self, conn, snapshot_id: int, player_id: int):
+        """Read the committed model state for one player without starting generation."""
+        world = conn.execute("SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?",
+                             (snapshot_id,)).fetchone()
+        expected_world, _ = self.world.cache_context(read_only=True)
+        world_state = "missing" if not world else "ready" if world["model_version"] == expected_world else "stale"
+        rows = self._analysis_rows(conn, snapshot_id, (player_id,))
+        observed = rows[0]["model_version"] if rows else None
+        if not rows:
+            state = "missing"
+        elif observed != MODEL_ID:
+            state = "incompatible"
+        elif world_state != "ready":
+            state = "stale"
+        else:
+            state = "ready"
+        return {"state": state, "world": world_state, "requiredModel": MODEL_ID, "storedModel": observed}, (
+            self._analysis_payload(rows[0]) if state == "ready" else None)
 
     @staticmethod
     def _analysis_payload(row: sqlite3.Row) -> dict[str, Any]:

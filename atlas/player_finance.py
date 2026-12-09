@@ -250,52 +250,62 @@ class PlayerFinanceService:
             return {}
         dynamics = self.player_dynamics.analyze_many(snapshot_id, ids)
         with self.database.connect() as conn:
-            snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
-            if not snapshot:
-                raise ValueError("Snapshot not found.")
-            bindings = (snapshot_id, json.dumps(ids))
-            players = {row["ea_player_id"]: row for row in conn.execute(
-                "SELECT * FROM player_states WHERE snapshot_id=? AND ea_player_id IN (SELECT value FROM json_each(?))",
-                bindings,
-            )}
-            contracts = {row["player_ea_id"]: row for row in conn.execute(
-                "SELECT * FROM contract_states WHERE snapshot_id=? AND player_ea_id IN (SELECT value FROM json_each(?))",
-                bindings,
-            )}
-            rosters: dict[int, sqlite3.Row] = {}
-            for row in conn.execute(
-                "SELECT * FROM roster_states WHERE snapshot_id=? AND player_ea_id IN (SELECT value FROM json_each(?)) "
-                "ORDER BY team_ea_id", bindings,
-            ):
-                # Keep the first roster row in the existing primary-key order.
-                rosters.setdefault(row["player_ea_id"], row)
-            evaluation_date = effective_career_date(conn, snapshot)
-            clubs: dict[int | None, tuple[sqlite3.Row | None, dict[str, Any], float | None]] = {}
-            result = {}
-            for player_id in ids:
-                player = players.get(player_id)
-                if player is None:
-                    raise ValueError("Player not found in the selected snapshot.")
-                team_id = as_int(player["team_ea_id"])
-                if team_id not in clubs:
-                    team = None
-                    squad_average = None
-                    if team_id is not None:
-                        team = conn.execute(
-                            "SELECT * FROM team_states WHERE snapshot_id=? AND ea_team_id=?",
-                            (snapshot_id, team_id),
-                        ).fetchone()
-                        squad_average = live_squad_strength(conn, snapshot_id, team_id)["average"]
-                    clubs[team_id] = (team, self._league_market_context(team, snapshot, evaluation_date), squad_average)
-                team, league_context, squad_average = clubs[team_id]
-                contract = contracts.get(player_id)
-                legacy = self.financial.calculate_player(
-                    conn, snapshot, player, roster=rosters.get(player_id), contract=contract, team_state=team,
-                )
-                result[player_id] = self._analyze_player(
-                    conn, snapshot, player, contract, dynamics[player_id], legacy,
-                    evaluation_date, team, league_context, squad_average,
-                )
+            return self._analyze_many(conn, snapshot_id, ids, dynamics)
+
+    def stored_player(self, conn, snapshot_id: int, player_id: int):
+        status, dynamic = self.player_dynamics.stored_player(conn, snapshot_id, player_id)
+        if dynamic is None:
+            return status, None
+        result = self._analyze_many(conn, snapshot_id, (player_id,), {player_id: dynamic})
+        return status, result[player_id]
+
+    def _analyze_many(self, conn, snapshot_id, ids, dynamics):
+        snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
+        if not snapshot:
+            raise ValueError("Snapshot not found.")
+        bindings = (snapshot_id, json.dumps(ids))
+        players = {row["ea_player_id"]: row for row in conn.execute(
+            "SELECT * FROM player_states WHERE snapshot_id=? AND ea_player_id IN (SELECT value FROM json_each(?))",
+            bindings,
+        )}
+        contracts = {row["player_ea_id"]: row for row in conn.execute(
+            "SELECT * FROM contract_states WHERE snapshot_id=? AND player_ea_id IN (SELECT value FROM json_each(?))",
+            bindings,
+        )}
+        rosters: dict[int, sqlite3.Row] = {}
+        for row in conn.execute(
+            "SELECT * FROM roster_states WHERE snapshot_id=? AND player_ea_id IN (SELECT value FROM json_each(?)) "
+            "ORDER BY team_ea_id", bindings,
+        ):
+            # Keep the first roster row in the existing primary-key order.
+            rosters.setdefault(row["player_ea_id"], row)
+        evaluation_date = effective_career_date(conn, snapshot)
+        clubs: dict[int | None, tuple[sqlite3.Row | None, dict[str, Any], float | None]] = {}
+        result = {}
+        for player_id in ids:
+            player = players.get(player_id)
+            if player is None:
+                raise ValueError("Player not found in the selected snapshot.")
+            team_id = as_int(player["team_ea_id"])
+            if team_id not in clubs:
+                team = None
+                squad_average = None
+                if team_id is not None:
+                    team = conn.execute(
+                        "SELECT * FROM team_states WHERE snapshot_id=? AND ea_team_id=?",
+                        (snapshot_id, team_id),
+                    ).fetchone()
+                    squad_average = live_squad_strength(conn, snapshot_id, team_id)["average"]
+                clubs[team_id] = (team, self._league_market_context(team, snapshot, evaluation_date), squad_average)
+            team, league_context, squad_average = clubs[team_id]
+            contract = contracts.get(player_id)
+            legacy = self.financial.calculate_player(
+                conn, snapshot, player, roster=rosters.get(player_id), contract=contract, team_state=team,
+            )
+            result[player_id] = self._analyze_player(
+                conn, snapshot, player, contract, dynamics[player_id], legacy,
+                evaluation_date, team, league_context, squad_average,
+            )
         return result
 
     def comparison_many(self, conn: sqlite3.Connection, snapshot: Any,

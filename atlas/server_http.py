@@ -534,7 +534,13 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/players/(\d+)", path)
         if match:
-            self._json(self._player(int(match.group(1)), int(match.group(2))))
+            snapshot_id, player_id = int(match.group(1)), int(match.group(2))
+            if query.get("derived") == ["stored"]:
+                with self.state.database.read_only():
+                    result = self._player(snapshot_id, player_id, stored_only=True)
+                self._json(result)
+            else:
+                self._json(self._player(snapshot_id, player_id))
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/clubs/(\d+)/squad", path)
         if match:

@@ -49,7 +49,7 @@ class SettingsService:
     def __init__(self, database):
         self.database = database
 
-    def _read_global_payload(self) -> dict[str, Any]:
+    def _read_global_payload(self, *, migrate: bool = True) -> dict[str, Any]:
         path = global_settings_path()
         if path.is_file():
             try:
@@ -65,7 +65,8 @@ class SettingsService:
             if row:
                 raw = json.loads(row["value"])
                 if isinstance(raw, dict):
-                    self._write_global_payload(raw)
+                    if migrate:
+                        self._write_global_payload(raw)
                     return raw
         except Exception:
             pass
@@ -93,8 +94,9 @@ class SettingsService:
     def get(self) -> dict[str, Any]:
         return self._normalized(self._read_global_payload())
 
-    def world_simulation_context(self, model_id: str) -> tuple[str, bool]:
-        return self.world_context_from_payload(self._read_global_payload(), model_id)
+    def world_simulation_context(self, model_id: str, *, migrate: bool = True) -> tuple[str, bool]:
+        raw = self._read_global_payload() if migrate else self._read_global_payload(migrate=False)
+        return self.world_context_from_payload(raw, model_id)
 
     @classmethod
     def world_context_from_payload(cls, value: dict[str, Any], model_id: str) -> tuple[str, bool]:

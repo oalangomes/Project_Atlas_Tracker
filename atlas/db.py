@@ -1462,14 +1462,28 @@ class Database:
         self._write_lock = threading.RLock()
         self.automatic_reports_wake = threading.Event()
         self._automatic_reports_scan = threading.local()
+        self._read_scope = threading.local()
         self.initialize()
 
     def connect(self) -> ClosingConnection:
-        conn = sqlite3.connect(self.path, timeout=30.0, factory=ClosingConnection)
+        read_only = getattr(self._read_scope, "active", False)
+        target = self.path.resolve().as_uri() + "?mode=ro" if read_only else self.path
+        conn = sqlite3.connect(target, uri=read_only, timeout=30.0, factory=ClosingConnection)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA busy_timeout = 30000")
+        if read_only:
+            conn.execute("PRAGMA query_only=ON")
         return conn
+
+    @contextmanager
+    def read_only(self) -> Iterator[None]:
+        previous = getattr(self._read_scope, "active", False)
+        self._read_scope.active = True
+        try:
+            yield
+        finally:
+            self._read_scope.active = previous
 
     def initialize(self) -> None:
         existing_schema_version = 0

@@ -59,6 +59,8 @@ class EntityQueryMixin:
         player: dict[str, Any],
         growth: Any,
         totals: dict[str, Any],
+        *,
+        preserve_missing: bool = False,
     ) -> dict[str, Any]:
         player_raw = player.get("raw", {}) if isinstance(player.get("raw"), dict) else {}
         growth_raw = parse_raw(growth["raw_json"]) if growth is not None and growth["raw_json"] else {}
@@ -227,19 +229,20 @@ class EntityQueryMixin:
         }
         default_comparison = comparisons["club"]["group"]
 
-        appearances = as_int(totals.get("appearances")) or 0
-        goals = as_int(totals.get("goals")) or 0
-        assists = as_int(totals.get("assists")) or 0
-        clean_sheets = as_int(totals.get("clean_sheets")) or 0
+        appearances, goals, assists, clean_sheets = (
+            as_int(totals.get(field)) for field in ("appearances", "goals", "assists", "clean_sheets"))
+        if not preserve_missing:
+            appearances, goals, assists, clean_sheets = (value or 0 for value in (appearances, goals, assists, clean_sheets))
         performance = {
             "appearances": appearances,
             "goals": goals,
             "assists": assists,
             "clean_sheets": clean_sheets,
             "average_rating": totals.get("average_rating"),
-            "goals_per_game": round(goals / appearances, 2) if appearances else None,
-            "assists_per_game": round(assists / appearances, 2) if appearances else None,
-            "contributions_per_game": round((goals + assists) / appearances, 2) if appearances else None,
+            "goals_per_game": round(goals / appearances, 2) if appearances and goals is not None else None,
+            "assists_per_game": round(assists / appearances, 2) if appearances and assists is not None else None,
+            "contributions_per_game": round((goals + assists) / appearances, 2)
+                if appearances and goals is not None and assists is not None else None,
         }
         expected_fields = sorted({field for fields in category_fields.values() for field in fields})
         available_count = sum(1 for field in expected_fields if self._attribute_average(raw, [field]) is not None)
@@ -406,9 +409,12 @@ class EntityQueryMixin:
             ],
         }
 
-    def _player(self, snapshot_id: int, player_id: int) -> dict[str, Any]:
-        self.state.player_dynamics.ensure_snapshot(snapshot_id)
+    def _player(self, snapshot_id: int, player_id: int, *, stored_only: bool = False) -> dict[str, Any]:
+        if not stored_only:
+            self.state.player_dynamics.ensure_snapshot(snapshot_id)
         with self.state.database.connect() as conn:
+            if stored_only:
+                conn.execute("BEGIN")
             snap = self._snapshot(conn, snapshot_id)
             state = conn.execute(
                 "SELECT * FROM player_states WHERE snapshot_id=? AND ea_player_id=?", (snapshot_id, player_id)
@@ -422,11 +428,13 @@ class EntityQueryMixin:
                    ORDER BY competition_name""",
                 (snapshot_id, player_id),
             ).fetchall()
+            if stored_only:
+                derived_status, player_finance = self.state.player_finance.stored_player(conn, snapshot_id, player_id)
             simulated_stats = conn.execute(
                 """SELECT * FROM atlas_simulated_player_stats WHERE snapshot_id=? AND player_ea_id=?
                    ORDER BY competition_name""",
                 (snapshot_id, player_id),
-            ).fetchall()
+            ).fetchall() if not stored_only or derived_status["world"] == "ready" else []
             performances = conn.execute(
                 """SELECT pmp.*,f.id fixture_id,fo.competition_name,fo.home_team_name,fo.away_team_name,
                           fo.home_score,fo.away_score
@@ -585,6 +593,14 @@ class EntityQueryMixin:
             round(sum(rating * apps for rating, apps in stat_ratings) / sum(apps for _, apps in stat_ratings), 2)
             if stat_ratings else round(sum(ratings) / len(ratings), 2) if ratings else None
         )
+        if stored_only:
+            for field in totals.keys() - {"post_snapshot_appearances", "save_percentage"}:
+                if not any(field in row.keys() and row[field] is not None for row in combined_stats):
+                    totals[field] = None
+            if not detailed_matches:
+                totals["post_snapshot_appearances"] = None
+            if totals["saves"] is None or totals["goals_conceded"] is None:
+                totals["save_percentage"] = None
         contract_item = clean_raw(contract)
         if contract_item:
             raw_role = contract_item.get("raw", {}).get("player_role")
@@ -747,22 +763,24 @@ class EntityQueryMixin:
             season_stats.append(item)
         season_stats.sort(key=lambda item: (as_int(item.get("season_index")) or 0, str(item.get("competition_name") or ""), 0 if item.get("source") == "snapshot" else 1))
         with self.state.database.connect() as conn:
-            player_analysis = self._player_analysis(conn, snap, player_item or {}, growth, totals)
+            player_analysis = self._player_analysis(conn, snap, player_item or {}, growth, totals, preserve_missing=stored_only)
             player_career = self._player_career_path(conn, career_id, player_id, development_history,
                                                      as_of_date=str(snap["career_date"] or "") or None,
                                                      as_of_sequence=int(snap["import_sequence"]),
                                                      since_date=identity.start_date if identity.reused else None)
-        player_finance = self.state.player_finance.analyze(snapshot_id, player_id)
-        financial["market_value"] = {
-            "value": player_finance["market"].get("value"),
-            "available": True,
-            "source": "atlas_player_finance",
-            "label": "Atlas market value · independent model based on performance, league, club, age, potential and contract",
-        }
-        if player_item is not None:
-            player_item["market_value"] = player_finance["market"].get("value")
-            player_item["dynamic_overall"] = (player_finance.get("dynamic") or {}).get("dynamicOverall")
-            player_item["dynamic_delta"] = (player_finance.get("dynamic") or {}).get("delta")
+        if not stored_only:
+            player_finance = self.state.player_finance.analyze(snapshot_id, player_id)
+        if player_finance is not None:
+            financial["market_value"] = {
+                "value": player_finance["market"].get("value"),
+                "available": True,
+                "source": "atlas_player_finance",
+                "label": "Atlas market value · independent model based on performance, league, club, age, potential and contract",
+            }
+            if player_item is not None:
+                player_item["market_value"] = player_finance["market"].get("value")
+                player_item["dynamic_overall"] = (player_finance.get("dynamic") or {}).get("dynamicOverall")
+                player_item["dynamic_delta"] = (player_finance.get("dynamic") or {}).get("delta")
         reconstructed_by_fixture = {str(item.get("fixtureKey") or ""): item for item in reconstructed_matches}
         performance_items = rows_to_dicts(performances)
         for item in performance_items:
@@ -827,6 +845,8 @@ class EntityQueryMixin:
             "analysis": player_analysis,
             "careerPath": player_career,
             "playerFinance": player_finance,
+            **({"storedDerivatives": {**derived_status, "seasonStats": "available" if combined_stats else "missing"}}
+               if stored_only else {}),
         }
 
     def _club(self, snapshot_id: int, team_id: int) -> dict[str, Any]:

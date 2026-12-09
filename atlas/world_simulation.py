@@ -187,8 +187,12 @@ class WorldSimulationService:
         self.settings = settings
         self.media = media
 
-    def cache_context(self) -> tuple[str, bool]:
-        return self.settings.world_simulation_context(MODEL_ID) if self.settings else (MODEL_ID, False)
+    def cache_context(self, *, read_only: bool = False) -> tuple[str, bool]:
+        if self.settings is None:
+            return MODEL_ID, False
+        if read_only:
+            return self.settings.world_simulation_context(MODEL_ID, migrate=False)
+        return self.settings.world_simulation_context(MODEL_ID)
 
     def visibility_inputs_current(self, conn: sqlite3.Connection, snapshot_id: int) -> bool:
         version, _ = self.cache_context()
