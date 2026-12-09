@@ -27,15 +27,27 @@ from atlas.json_storage_codec import unpack_json_text
 
 
 class ReadSidecar:
-    def __init__(self, source, sidecar, variant, joined=False):
+    connection_factory = ClosingConnection
+
+    def __init__(self, source, sidecar, variant, joined=False, dynamic_sidecar=None, roster_sidecar=None):
         self.path, self.sidecar, self.variant = source, sidecar, variant
         self.joined = joined
+        self.dynamic_sidecar = dynamic_sidecar
+        self.roster_sidecar = roster_sidecar
 
     def connect(self):
-        conn = sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True, factory=ClosingConnection)
+        conn = sqlite3.connect(self.path.as_uri() + "?mode=ro&immutable=1", uri=True, factory=self.connection_factory)
         try:
             conn.row_factory = sqlite3.Row
             conn.execute("ATTACH DATABASE ? AS experiment", (self.sidecar.as_uri() + "?mode=ro&immutable=1",))
+            if self.dynamic_sidecar:
+                conn.execute("ATTACH DATABASE ? AS dynamic_experiment",
+                             (self.dynamic_sidecar.as_uri() + "?mode=ro&immutable=1",))
+                conn.execute("CREATE TEMP VIEW player_dynamic_states AS SELECT * FROM dynamic_experiment.states")
+            if self.roster_sidecar:
+                conn.execute("ATTACH DATABASE ? AS roster_experiment",
+                             (self.roster_sidecar.as_uri() + "?mode=ro&immutable=1",))
+                conn.execute("CREATE TEMP VIEW roster_states AS SELECT * FROM roster_experiment.roster_states")
             conn.create_function("bench_unpack", 1, unpack_json_text, deterministic=True)
             if self.variant == "A" or self.joined:
                 payload = "bench_unpack(raw_json) AS raw_json" if self.variant == "D" else "raw_json"

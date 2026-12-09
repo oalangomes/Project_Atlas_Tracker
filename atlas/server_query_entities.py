@@ -470,6 +470,8 @@ class EntityQueryMixin:
                 conn, int(snap["career_id"]), player_id,
                 as_of_import_sequence=int(snap["import_sequence"]), identity=identity,
                 matches=detailed_matches, use_hub_totals=True)
+            # A player can have both club and national-team roster rows in one cut.
+            # Keep their historical order independent of the index SQLite chooses.
             history = conn.execute(
                 """SELECT s.id snapshot_id,s.career_id,s.career_date,s.season_index,s.import_sequence,
                           s.managed_team_ea_id,s.external_snapshot_id,
@@ -482,7 +484,8 @@ class EntityQueryMixin:
                    LEFT JOIN roster_states r ON r.snapshot_id=p.snapshot_id AND r.player_ea_id=p.ea_player_id
                    LEFT JOIN contract_states c ON c.snapshot_id=p.snapshot_id AND c.player_ea_id=p.ea_player_id
                    LEFT JOIN loan_states l ON l.snapshot_id=p.snapshot_id AND l.player_ea_id=p.ea_player_id
-                   WHERE s.career_id=? AND p.ea_player_id=? AND s.import_sequence<=? ORDER BY s.import_sequence""",
+                   WHERE s.career_id=? AND p.ea_player_id=? AND s.import_sequence<=?
+                   ORDER BY s.import_sequence,r.team_ea_id""",
                 (snap["career_id"], player_id, snap["import_sequence"]),
             ).fetchall()
             stat_history = conn.execute(
@@ -497,7 +500,8 @@ class EntityQueryMixin:
                 (snap["career_id"], player_id, snap["import_sequence"]),
             ).fetchall()
             roster = conn.execute(
-                "SELECT * FROM roster_states WHERE snapshot_id=? AND player_ea_id=?", (snapshot_id, player_id)
+                """SELECT * FROM roster_states WHERE snapshot_id=? AND player_ea_id=?
+                   ORDER BY team_ea_id LIMIT 1""", (snapshot_id, player_id)
             ).fetchone()
             contract = conn.execute(
                 "SELECT * FROM contract_states WHERE snapshot_id=? AND player_ea_id=?", (snapshot_id, player_id)

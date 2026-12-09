@@ -4,10 +4,12 @@ from __future__ import annotations
 import argparse
 from contextlib import closing
 import hashlib
+from itertools import zip_longest
 import json
 import marshal
 from pathlib import Path
 import sqlite3
+import shutil
 import statistics
 import sys
 import tempfile
@@ -15,7 +17,8 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from scripts.storage_codec_prototype import copy_selected, create_variant, verify_lossless
+from scripts.storage_codec_prototype import SELECT_COLUMNS, copy_selected, create_variant, decode_row, verify_lossless
+from scripts.storage_player_states_prototype import sample_signature
 
 
 TABLES = {
@@ -98,12 +101,55 @@ def full_logical_volumes(path):
     return {"source_bytes": path.stat().st_size, "full_logical_volumes": results}
 
 
+def full_physical_dynamic(path, work_dir, progress):
+    """Verify each persisted observation against the original TEXT using bounded reads."""
+    started = time.monotonic()
+    signature = sample_signature(path)
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as source:
+        original_bytes = source.execute("""SELECT SUM(pgsize) FROM dbstat WHERE name IN (
+            SELECT name FROM sqlite_master WHERE tbl_name='player_dynamic_states')""").fetchone()[0]
+        if shutil.disk_usage(work_dir).free < original_bytes + 256 * 1024**2:
+            raise ValueError("Insufficient space for the isolated dynamic series")
+        cuts = [row[0] for row in source.execute("SELECT DISTINCT snapshot_id FROM player_dynamic_states ORDER BY 1")]
+        rows, measurements = 0, []
+        with tempfile.TemporaryDirectory(prefix="atlas-dynamic-full-", dir=work_dir) as directory:
+            target = Path(directory) / "packed.sqlite3"
+            with closing(create_variant(target, True)) as packed:
+                for cut in cuts:
+                    written, duration = copy_selected(source, packed, (cut,), None, True)
+                    start = time.monotonic()
+                    order = "WHERE snapshot_id=? ORDER BY player_ea_id"
+                    before = source.execute(f"SELECT {SELECT_COLUMNS} FROM player_dynamic_states {order}", (cut,))
+                    after = packed.execute(f"SELECT {SELECT_COLUMNS} FROM states {order}", (cut,))
+                    checked = 0
+                    for left, right in zip_longest(before, after):
+                        if left is None or right is None or left != decode_row(right, True):
+                            raise AssertionError(f"Dynamic reconstruction differs at cut {cut}")
+                        checked += 1
+                    if checked != written:
+                        raise AssertionError(f"Different write and verification totals for cut {cut}")
+                    rows += checked
+                    measurements.append({"cut": cut, "rows": checked, "write_s": duration,
+                                         "verify_s": time.monotonic() - start, "packed_file_bytes": target.stat().st_size})
+                    progress.write_text(json.dumps({"completed": len(measurements), "total_cuts": len(cuts),
+                                                    "rows": rows, "measurements": measurements}, indent=2), encoding="utf-8")
+                if packed.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+                    raise AssertionError("Packed integrity check failed")
+            packed_bytes = target.stat().st_size
+    if sample_signature(path) != signature:
+        raise ValueError("Source changed during the physical comparison")
+    return {"cuts": len(cuts), "rows": rows, "source_dynamic_dbstat_bytes": original_bytes,
+            "zlib_bytes": packed_bytes, "seconds": time.monotonic() - started, "measurements": measurements}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path)
-    parser.add_argument("--logical-only", action="store_true")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--logical-only", action="store_true")
+    modes.add_argument("--physical-all", action="store_true")
     args = parser.parse_args()
     source = args.source.resolve(strict=True)
     for suffix in ("-wal", "-journal"):
@@ -112,6 +158,9 @@ def main():
             parser.error("checkpoint the isolated source before running the inventory")
     if args.logical_only:
         result = full_logical_volumes(source)
+    elif args.physical_all:
+        result = full_physical_dynamic(source, args.work_dir or args.output.parent,
+                                       args.output.with_suffix(".progress.json"))
     else:
         result = run(source, (2, 40, 64, 81, 112, 125, 126), (2, 64, 126), args.work_dir)
     args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")

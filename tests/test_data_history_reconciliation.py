@@ -114,6 +114,20 @@ class HistoryReconciliationTests(unittest.TestCase):
         self.assertEqual([row["event_type"] for row in future["careerPath"]["movements"]], ["loan","transfer"])
         self.assertIsNone(future["careerPath"]["movements"][-1]["fee"])
 
+    def test_profile_roster_and_history_are_stable_across_index_plans(self):
+        with self.db.transaction() as conn:
+            conn.execute("""INSERT INTO entities(id,career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id)
+                            VALUES(30,1,'team','30',4,4)""")
+            conn.execute("""INSERT INTO roster_states(snapshot_id,team_ea_id,player_ea_id,player_entity_id,
+                            team_entity_id,jersey_number,raw_json) VALUES(4,30,7,1,30,17,'{}')""")
+        original = self.api._player(4, 7)
+        with self.db.transaction() as conn:
+            conn.execute("CREATE INDEX profile_roster_probe ON roster_states(snapshot_id, player_ea_id, team_ea_id DESC)")
+        indexed = self.api._player(4, 7)
+        self.assertEqual(indexed, original)
+        self.assertEqual(indexed["roster"]["team_ea_id"], 10)
+        self.assertEqual([r["jersey_number"] for r in indexed["history"] if r["snapshot_id"] == 4], [None, 17])
+
     def test_promotion_loan_return_and_aliases_keep_one_person_and_season_baselines(self):
         with self.db.connect() as conn:
             snapshots = {sid: conn.execute("SELECT * FROM snapshots WHERE id=?",(sid,)).fetchone() for sid in (1,2,4,6)}
