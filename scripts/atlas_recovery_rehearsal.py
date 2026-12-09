@@ -48,6 +48,20 @@ def copy_closed(source, target):
         origin.backup(dest)
 
 
+def receipt_inventory(conn):
+    from atlas.derived_receipts import receipt_storage_available
+
+    if not receipt_storage_available(conn):
+        return None
+    checksum = hashlib.sha256()
+    counts = {}
+    for row in conn.execute("SELECT * FROM derived_generation_receipts ORDER BY snapshot_id,kind"):
+        checksum.update(json.dumps(tuple(row), ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+        checksum.update(b"\n")
+        counts[row[1]] = counts.get(row[1], 0) + 1
+    return {"rows": sum(counts.values()), "by_kind": counts, "ordered_rows_sha256": checksum.hexdigest()}
+
+
 def validate(path):
     with readonly(path) as conn:
         assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
@@ -59,6 +73,7 @@ def validate(path):
         return {
             "snapshots": conn.execute("SELECT count(*) FROM snapshots").fetchone()[0],
             "integrity_check": "ok", "foreign_key_violations": 0, **counts,
+            "derived_receipt_inventory": receipt_inventory(conn),
             "schema_sha256": hashlib.sha256(repr(conn.execute(
                 "SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name"
             ).fetchall()).encode()).hexdigest(),
@@ -89,13 +104,16 @@ def run(args):
         from scripts.storage_player_states_prototype import _peak_rss_bytes
         while not stop.is_set():
             for directory in (lab, backup_dir):
-                entries = 0
+                files = {}
                 for file in directory.rglob("*"):
                     with suppress(FileNotFoundError):
                         if file.is_file():
-                            entries += file.stat().st_size
+                            files[file.relative_to(directory).as_posix()] = file.stat().st_size
+                entries = sum(files.values())
                 key = str(directory)
-                peak[key] = max(peak.get(key, 0), entries)
+                if entries > peak.get(key, 0):
+                    peak[key] = entries
+                    peak.setdefault("components_at_peak", {})[key] = files
             peak["process_rss_bytes"] = _peak_rss_bytes()
             stop.wait(0.25)
 
@@ -129,6 +147,8 @@ def run(args):
         (backup_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
         record("equality", **manifest)
         checks = validate(working)
+        with readonly(source) as conn:
+            assert checks["derived_receipt_inventory"] == receipt_inventory(conn)
         record("validated", **checks)
         with readonly(working) as conn:
             latest, prior = conn.execute("""SELECT id,career_id,source_path,content_hash FROM snapshots WHERE career_id=?

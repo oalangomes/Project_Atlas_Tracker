@@ -493,9 +493,15 @@ class OperationalRecoveryTests(unittest.TestCase):
 
     def test_insufficient_disk_is_rejected_before_backup_or_mutation(self):
         original, packages = self.facts(), self.packages()
-        with patch('atlas.career_reset.shutil.disk_usage', return_value=SimpleNamespace(free=0)), \
-             patch.object(self.db, 'create_backup', side_effect=AssertionError('No backup without capacity')):
-            with self.assertRaisesRegex(RuntimeError, 'Not enough free disk space'):
-                CareerResetService(self.db).reset_to_snapshot(self.a1.career_id, self.a1.database_snapshot_id)
+        with self.db.connect() as conn:
+            pages = conn.execute("PRAGMA page_count").fetchone()[0]
+            page_size = conn.execute("PRAGMA page_size").fetchone()[0]
+        required = pages * page_size * 3 + 1024**3
+        for free in (0, required - 1):
+            with self.subTest(free=free), \
+                 patch('atlas.career_reset.shutil.disk_usage', return_value=SimpleNamespace(free=free)), \
+                 patch.object(self.db, 'create_backup', side_effect=AssertionError('No backup without capacity')):
+                with self.assertRaisesRegex(RuntimeError, f"Estimated requirement: {required:,} bytes"):
+                    CareerResetService(self.db).reset_to_snapshot(self.a1.career_id, self.a1.database_snapshot_id)
         self.assertEqual(self.facts(), original)
         self.assertEqual(self.packages(), packages)
