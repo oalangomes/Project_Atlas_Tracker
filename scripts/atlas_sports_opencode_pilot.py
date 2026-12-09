@@ -134,8 +134,11 @@ def inner():
     assert [item["ifname"] for item in interfaces] == ["lo"]
     assert not subprocess.check_output(["/usr/sbin/ip", "route"]).strip()
     case = os.environ["ATLAS_PILOT_CASE"]
+    cancel_probe = os.environ.get("ATLAS_PILOT_CANCEL") == "1"
     Path("opencode.json").write_text(json.dumps(scoped_config(118 if case == "early" else 119)), encoding="utf-8")
     prompt = EARLY if case == "early" else PROMPT
+    if cancel_probe:
+        prompt = "Descreva em português quinze hipóteses longas para avaliar a movimentação num time fictício."
     anchor = Path("/lab/anchor.json")
     if case != "early" and anchor.is_file():
         prompt += "\nConsidere também esta hipótese anterior, mediada pelo avaliador. "
@@ -170,6 +173,10 @@ def inner():
                         update = message["params"].get("update", {})
                         if update.get("sessionUpdate", "").startswith(("agent_message", "tool_call")):
                             result["events"].append(update)
+                        if (cancel_probe and id_ == 4 and update.get("sessionUpdate") == "agent_message_chunk"
+                                and not result.get("cancel_requested_after_generation")):
+                            result["cancel_requested_after_generation"] = True
+                            write({"method": "session/cancel", "params": {"sessionId": params["sessionId"]}})
                     elif "method" in message and "id" in message:
                         write({"id": message["id"], "error": {"code": -32601, "message": "Client callback disabled"}})
                     elif message.get("id") == id_:
@@ -266,6 +273,7 @@ def outer(args):
                                "XDG_CONFIG_HOME": "/lab/config", "XDG_CACHE_HOME": "/lab/cache",
                                "XDG_DATA_HOME": "/lab/data", "XDG_STATE_HOME": "/lab/state",
                                "ATLAS_PILOT_CASE": args.case,
+                               "ATLAS_PILOT_CANCEL": "1" if args.cancel_probe else "0",
                                "OPENCODE_DISABLE_MODELS_FETCH": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1"}.items():
                 command += ["--setenv", key, value]
             before = (source.stat().st_size, source.stat().st_mtime_ns)
@@ -293,6 +301,7 @@ if __name__ == "__main__":
         parser.add_argument("--ollama-host", type=IPv4Address, required=True)
         parser.add_argument("--case", choices=("early", "paired"), default="paired")
         parser.add_argument("--anchor", type=Path)
+        parser.add_argument("--cancel-probe", action="store_true")
         parser.add_argument("--output", type=Path, required=True)
         args = parser.parse_args()
         if not args.ollama_host.is_private or args.ollama_host.is_unspecified:
