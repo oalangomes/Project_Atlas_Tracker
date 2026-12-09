@@ -402,6 +402,19 @@ A matriz de novembro continua sendo a origem das fórmulas e alternativas, **nã
 | EXT-01 | AutoCapture 1.1.14 carregada às 09:36:41 de 09/12. Snapshot observado é de inicialização. Pendente encadear uma partida nova autorizada até rearmamento e reutilização. |
 | SEG-01 | Procedimento de armazenamento protegido e rotação documentado. Decisão de rotação pertence ao operador. Segunda conta Windows pendente. |
 
+### Ciclo 6 · Estado para adoção
+
+| Frente | Resultado e condição pendente |
+| --- | --- |
+| ARM-01 / ARM-05 | Escrita direta nativa no híbrido verificada com 85.551 observações estáticas, oito comprovantes e nove jornadas. Reversão pós-escrita recusada com preservação do corte confirmado. Reconciliação e exclusividade entre processos seguem abertas. |
+| ARM-02 | Primeiro corte, muitas mudanças e virada passaram no importador completo, com 1,07×, 1,03× e 1,08× A. O estágio estático continua acima de 1,25× nesses cenários. Um incremental teve transação de 1,26×. Proposta de orçamento diferenciado sujeita a medição e decisão do operador. |
+| PERF-03 | Scouting passou em paridade de cinco consultas. A jornada padrão caiu de 1.763 ms para 65 ms no híbrido, com razão residual de 1,41× A na bancada pareada. O gate geral de 1,20× continua aberto. Índice do Perfil segue experimental. |
+| IA-02 / memória | Piloto diagnóstico local passou em três dos seis casos reexecutados. Duas correções, uma regressão e duas decisões ainda inadequadas. Memória protegeu a afirmação sobre execução, sem revisar a recomendação recuperada. A/B/C completo continua bloqueado. |
+| EXT-01 | Partida real de 09/12 com MatchStats, Hub e acumulados vinculados ao corte 139 e rearme registrado. Snapshot completo pareado continua pendente. Relatório automático falhou após três tentativas. |
+| OPS-02 / SEG-01 | 22 comprovantes no banco consultado. Preflight atualizado de 75,70 GB após cópia, acima do espaço remanescente nos volumes observados. Backup preservado. Rotação e segunda conta Windows pendentes. |
+
+Procedimentos, resultados por cenário e decisões constam nas [evidências do Ciclo 6](atlas-cycle6-benchmarks.md).
+
 Metodologia, reprodução, medidas e condições de adoção estão nas [evidências do Ciclo 4](atlas-cycle4-benchmarks.md).
 
 Cada corte de trabalho deve citar os IDs deste backlog e as origens pertinentes. Ao terminar, atualizar a linha correspondente com commit/PR se houver, cenário, comandos, resultado, artefato permanente e limites. Mover para o inventário de entregas somente o escopo comprovado; registrar o restante como delta, sem duplicar a entrega inteira.
