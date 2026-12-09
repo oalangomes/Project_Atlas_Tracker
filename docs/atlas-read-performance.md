@@ -3791,3 +3791,24 @@ Evidências privadas em `artifacts/perf03-operational-index-2026-12-07/`:
 `live-inspection.json`, `operational-comparison.json`, `live-measurement.json`
 e perfis/diagnósticos. As regressões anteriores permanecem suas evidências de
 código; esta rodada acrescenta validação operacional e documental.
+
+## PERF-03 — agregado na cópia sem o índice · 08/12/2026
+
+Servidor HTTP temporário com SQLite imutável na cópia PERF-01 de 126 cortes.
+Carreira 1, corte 120, temporada 1. A cópia usa o fallback legado porque
+`idx_player_states_assignment` inexiste nela. Dez respostas HTTP 200 de
+1.929.832 bytes tiveram JSON canônico idêntico, inclusive ao hash registrado
+na medição anterior. O arquivo da cópia preservou tamanho e mtime.
+
+| Medida | Primeiro GET do processo | p50 dos nove GETs seguintes | p95 dos nove GETs seguintes |
+| --- | ---: | ---: | ---: |
+| Backend até a serialização | 8,362 s | 4,154 s | 5,112 s |
+| HTTP até receber o corpo | 9,369 s | 4,626 s | 5,603 s |
+
+O cache de disco do sistema não foi limpo e o cliente não foi um navegador.
+O p95 usa a posição observada mais próxima acima do percentil. A medição
+histórica do índice instalado usa outra condição. O ensaio atual fornece uma
+linha de base do fallback. A abertura fria da instalação com índice, latência
+visual, criação de índice e concorrência com ingestão seguem em homologação.
+`artifacts/atlas-audit-2026-12-08/perf03-http.json` contém as amostras e
+`measure-read-api.py` reproduz o processo no mesmo diretório local.

@@ -931,6 +931,28 @@ test("a basic result renders its score and separates unknown appearances without
     assert.doesNotMatch(page.innerHTML, /data-coach-diary|data-commission-followup/);
 });
 
+test("partial career-file recovery describes the evidence for any rival in all supported languages", async () => {
+    for (const [language, recovery] of [["pt-BR", /Dados recuperados do arquivo da carreira/],
+        ["en-GB", /Data recovered from the career file/], ["es-ES", /Datos recuperados del archivo de la carrera/]]) {
+        const {page, requests, run} = app();
+        run(`state.status={settings:{language:${JSON.stringify(language)}}}; state.route="match";state.routeData={id:17}`);
+        page.querySelectorAll = () => [];
+        const render = run("renderMatch(() => true)");
+        requests[0].resolve({
+            snapshot: {id: 113, managed_team_ea_id: 2},
+            match: {fixture_id: 17, is_completed: 1, date: "2026-03-20", home_score: 0, away_score: 1,
+                home_team_ea_id: 1, away_team_ea_id: 2, home_team_name: "Different Rival", away_team_name: "Away"},
+            performances: [],
+            detailedStats: {available: true, partialRecovery: true, xgNote: "Source-specific xG note."},
+        });
+        await render;
+        assert.match(page.innerHTML, recovery);
+        assert.match(page.innerHTML, /Different Rival/);
+        assert.match(page.innerHTML, /Source-specific xG note\./);
+        assert.doesNotMatch(page.innerHTML, /Cultural|Direct FC26 match data/);
+    }
+});
+
 test("the automatic match status reuses its revision and stops after navigation", async () => {
     const {run, requests} = app();
     run(`let current=true;
