@@ -236,6 +236,11 @@ saída de um titular. O leitor aceita esse código quando há uma única entrada
 uma única saída na mesma posição conhecida e no mesmo minuto interno. Um par
 ausente ou ambíguo impede a admissão do bloco de participação.
 
+Na ficha da partida, a tabela usa a posição MFLP confirmada quando falta uma
+posição observada no histórico do FC26. Quando ambas as fontes faltam, a tabela
+identifica a posição exibida como cadastral. A posição MFLP e os minutos do
+MatchStats são exibidos nos campos correspondentes.
+
 Tática e feed da carreira não são retrodatados para um snapshot
 anterior à partida. Quando houver um snapshot genuíno posterior, esse contexto
 pode ser observado nele, preservando a origem anterior dos fatos da partida.

@@ -3328,17 +3328,26 @@ async function renderMatch(isCurrent) {
             return "";
         return goalkeeperPlayerContext(ownGoalkeeperSide, keeper, detailed.goalkeeperEvidence?.interpretationLimit || "");
     };
+    const positionCopy = {
+        "pt-BR": { saved: "Arquivo da carreira", registered: "Cadastrada · posição na partida N/D" },
+        "en-GB": { saved: "Career save", registered: "Registered · match N/D" },
+        "es-ES": { saved: "Archivo de la carrera", registered: "Registrada · posición en el partido N/D" },
+    };
+    const positionLabels = positionCopy[atlasLanguage()] ?? positionCopy["pt-BR"];
     const performanceRow = (p) => {
         const s = p.detailedStats || p.reconstructedStats || {};
         const detailedRow = !!p.detailedStats;
         const shots = detailedRow ? s : p.saveShootingDefending;
         const observedPosition = observedPositionOf(p);
+        const savedPosition = p.saveParticipation?.source?.kind === "fc26_save_mflp" ? p.saveParticipation.position : null;
+        const position = observedPosition || savedPosition || p.primary_position;
+        const positionLabel = observedPosition ? tr("careerHistoryValue") : savedPosition ? positionLabels.saved : positionLabels.registered;
         const savedSourceBadges = [s.source ? statusBadge("Snapshot-Delta", "blue") : "",
             p.saveShootingDefending ? statusBadge(savedStatsLabels.file, "blue") : ""].filter(Boolean).join(" ");
         const sourceBadge = detailedRow ? statusBadge(partialRecovery ? recoveryLabel : "FC26 Detail", partialRecovery ? "warn" : "good") : savedSourceBadges || statusBadge(p.join_status || "Direct");
         return `<tr data-match-performance-player="${rawId(p.player_ea_id)}">
         <td><div class="player-line">${playerPortrait(p.media, p.display_name, "table-portrait")}<div class="player-line-copy">${playerLink(p.player_ea_id, p.display_name)}${detailedPlayerDrawer(p, m.is_completed && participants.has(Number(p.player_ea_id)) ? sportReportControl("match_player", Number(snapshotId), Number(m.fixture_id), Number(p.player_ea_id)) : "", goalkeeperContextFor(p), eventNames)}</div></div></td>
-        <td class="center" data-sort="${positionOrder(observedPosition ?? p.primary_position, p.primary_position_id)}">${observedPosition ? `${positionBadge(observedPosition)}<small class="match-position-source">FC26 record</small>` : `${positionBadge(p.primary_position)}<small class="match-position-source">Registered · match N/D</small>`}</td>
+        <td class="center" data-sort="${positionOrder(position, p.primary_position_id)}">${positionBadge(position)}<small class="match-position-source">${esc(positionLabel)}</small></td>
         <td class="num" data-sort="${rawNumber(p.minutes_played ?? s.minutes_played)}">${appearanceValue(p.minutes_played, s.minutes_played, 0)}</td>
         <td class="num" data-sort="${rawNumber(p.rating ?? s.game_rating)}">${appearanceValue(p.rating, s.game_rating, 1)}</td>
         <td class="num">${detailedRow ? `${num(s.goals_derived)}/${num(s.assists)}` : s.source ? `${num(s.goals)}/${num(s.assists)}` : "–"}</td><td class="num">${detailedRow ? num(partialRecovery ? s.xg : s.npk_expected_goals, 2) : "–"}</td><td class="num">${detailedRow && !partialRecovery ? num(s.expected_assists, 2) : "–"}</td><td class="num">${detailedRow || shots?.shots != null || shots?.shots_on_target != null ? `${num(shots.shots_on_target)}/${num(shots.shots)}` : "–"}</td><td class="num">${detailedRow && s.pass_accuracy_pct_derived != null ? `${num(s.pass_accuracy_pct_derived, 1)} %` : "–"}</td><td class="num">${detailedRow ? num(s.key_passes) : "–"}</td><td class="num">${detailedRow ? num(s.possession_won) : "–"}</td><td class="num">${detailedRow ? num(s.possession_lost) : "–"}</td><td>${sourceBadge}</td></tr>`;

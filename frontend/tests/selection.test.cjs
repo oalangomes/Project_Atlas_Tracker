@@ -1061,6 +1061,26 @@ test('UX-02 match detail keeps a partial score unavailable and does not round it
     assert.equal(requests.length,1);
 });
 
+test('match performances use verified save positions without replacing Live Editor minutes', async () => {
+    const {run,page,requests}=app(); page.querySelectorAll=()=>[];
+    run('state.route="match";state.routeData={id:17}');
+    const task=run('renderMatch(()=>true)');
+    const saveParticipation={position:'LCB',role:'starter_finished',minutesPlayedInternal:90,
+        source:{kind:'fc26_save_mflp'}};
+    const player=(id,team,extra)=>({player_ea_id:id,display_name:`Player ${id}`,match_team_ea_id:team,
+        primary_position:'CB',actual_position:'CB',minutes_played:92,detailedStats:{minutes_played:92},...extra});
+    requests[0].resolve({snapshot:{id:113,managed_team_ea_id:2}, match:{fixture_id:17,is_completed:1,
+        home_team_ea_id:1,away_team_ea_id:2,home_score:0,away_score:3,home_team_name:'Home',away_team_name:'Away'},
+        performances:[player(7,2,{saveParticipation}), player(8,2,{saveParticipation,actual_position:'RCB',
+            actual_position_source:'career_playerlastmatchhistory_latest_match'}), player(9,1,{})]});
+    await task;
+    const row=id=>page.innerHTML.match(new RegExp(`<tr data-match-performance-player="${id}">[\\s\\S]*?</tr>`))?.[0]||'';
+    assert.match(row(7), /data-sort="22"><span[^>]+>LCB<\/span><small[^>]+>Arquivo da carreira<\/small>/);
+    assert.match(row(7), /<td class="num" data-sort="92">92<\/td>/);
+    assert.match(row(8), /data-sort="20"><span[^>]+>RCB<\/span><small[^>]+>Histórico da carreira<\/small>/);
+    assert.match(row(9), /data-sort="21"><span[^>]+>CB<\/span><small[^>]+>Cadastrada · posição na partida N\/D<\/small>/);
+});
+
 test('UX-02 missing completion state does not become a result or match preview', async () => {
     const {run,page,requests}=app();
     run('state.route="match";state.routeData={id:17}');
