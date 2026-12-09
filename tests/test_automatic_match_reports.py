@@ -14,6 +14,7 @@ from atlas.automatic_match_reports import (
 from atlas.career_reset import CareerResetService
 from atlas.match_stats_importer import MatchStatsImporter
 from atlas.server_http import ApiHandler
+from atlas.watcher import HotFolderWatcher
 from tests import test_operational_recovery as samples
 
 
@@ -168,6 +169,7 @@ class AutomaticMatchReportTests(unittest.TestCase):
         MatchStatsImporter(self.db)._promote_hub_links()
         self.assertFalse(self.worker.run_once())
         self.assertEqual(self.state(cut)["revision"], live["revision"])
+        self.assertEqual(self.state(hub_cut, live["revision"]), {"state": "missing"})
         self.assertEqual(self.provider.call_count, 1)
 
     def test_activation_can_enqueue_one_existing_hub_fixture_with_local_model(self):
@@ -206,6 +208,63 @@ class AutomaticMatchReportTests(unittest.TestCase):
         MatchStatsImporter(self.db)._promote_hub_links()
         self.assertTrue(self.worker.run_once())
         self.assertTrue(self.state(cut)["complete"])
+
+    def test_committed_hub_promotion_wakes_idle_worker_even_if_the_scan_fails_later(self):
+        hub_cut, _ = self.import_match(completed=False)
+        cut, _ = self.import_match(4)
+        self.complete_export("hub_fixture_verified", hub_snapshot=hub_cut)
+        self.due()
+        self.assertTrue(self.worker.run_once())
+        self.assertFalse(self.state(cut)["complete"])
+
+        idle, generating = threading.Event(), threading.Event()
+        real_wait = self.worker._wake.wait
+
+        def observe_wait(timeout=None):
+            if timeout is None:
+                idle.set()
+            return real_wait(timeout)
+
+        def respond(*args, **kwargs):
+            generating.set()
+            return self.response(*args, **kwargs)
+
+        self.provider.side_effect = respond
+        self.enterContext(patch.object(self.worker._wake, "wait", side_effect=observe_wait))
+        self.worker.start()
+        self.addCleanup(self.worker.stop)
+        self.assertTrue(idle.wait(3))
+        importer = MatchStatsImporter(self.db)
+        watcher = HotFolderWatcher(self.fixture.importer, match_stats_importer=importer)
+        with patch("atlas.watcher.read_snapshot_root", return_value=None), \
+                patch.object(importer, "roots", return_value=[]), \
+                patch("atlas.match_stats_importer.import_hub_season_stats", side_effect=OSError("later scan stage")):
+            watcher.scan_once(read_save=False)
+
+        self.assertTrue(generating.wait(3), "the promoted job was committed without a wake-up")
+        self.worker.stop()
+        self.assertTrue(self.state(cut)["complete"])
+
+    def test_snapshot_queue_wakes_only_after_commit_and_ignores_duplicate(self):
+        from atlas.automatic_match_reports import record_completed_matches
+
+        wake = self.db.automatic_reports_wake
+        self.assertFalse(wake.is_set())
+        cut, _ = self.import_match()
+        self.assertTrue(wake.is_set())
+        wake.clear()
+        with self.db.transaction() as conn:
+            record_completed_matches(conn, self.career, cut)
+        self.assertFalse(wake.is_set())
+
+        with self.assertRaisesRegex(ValueError, "rollback"):
+            with self.db.transaction() as conn:
+                conn.execute("DELETE FROM automatic_match_reports")
+                record_completed_matches(conn, self.career, cut)
+                self.assertFalse(wake.is_set())
+                raise ValueError("rollback")
+        self.assertFalse(wake.is_set())
+        self.assertEqual(len(self.queue()), 1)
 
     def test_link_during_inference_reschedules_without_publishing_limited_report(self):
         cut, _ = self.import_match()
@@ -300,3 +359,15 @@ class AutomaticMatchReportTests(unittest.TestCase):
         self.assertEqual(self.queue(), [])
         with self.db.connect() as conn:
             self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+    def test_reset_notifies_when_a_retained_match_needs_another_report(self):
+        retained, _ = self.import_match()
+        later, _ = self.import_match(4)
+        self.complete_export()
+        self.assertTrue(self.worker.run_once())
+        self.assertTrue(self.state(later)["complete"])
+        wake = self.db.automatic_reports_wake
+        wake.clear()
+        CareerResetService(self.db).reset_to_snapshot(self.career, retained)
+        self.assertEqual(self.state(retained)["state"], "queued")
+        self.assertTrue(wake.is_set())

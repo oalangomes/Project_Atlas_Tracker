@@ -9,7 +9,7 @@ import time
 import uuid
 from typing import Any
 
-from .db import Database
+from .db import ClosingConnection, Database
 from .metric_evidence import COMPLETE_EXPORT_STATUSES
 
 LOGGER = logging.getLogger(__name__)
@@ -48,13 +48,13 @@ def activate_automatic_match_reports(database: Database, *, local_model: str | N
                 raise ValueError("The selected fixture has no eligible complete MatchStats export.")
 
 
-def record_completed_matches(conn: sqlite3.Connection, career_id: int, snapshot_id: int) -> None:
+def record_completed_matches(conn: ClosingConnection, career_id: int, snapshot_id: int) -> None:
     """Record newly confirmed managed fixtures in the snapshot transaction."""
     if not automatic_match_reports_enabled():
         return
     # A career's first snapshot is its baseline. Use sporting order for the
     # previous cut and export time for activation; import_sequence can be resequenced.
-    conn.execute(
+    insert = conn.execute(
         """INSERT OR IGNORE INTO automatic_match_reports(career_id,fixture_id,snapshot_id,ready_at)
            SELECT s.career_id, fo.fixture_id, s.id, ?
            FROM snapshots s JOIN fixture_observations fo ON fo.snapshot_id=s.id
@@ -79,9 +79,11 @@ def record_completed_matches(conn: sqlite3.Connection, career_id: int, snapshot_
              )""",
         (time.time() + WAIT_FOR_MATCHSTATS_SECONDS, ACTIVATION_KEY, snapshot_id, career_id),
     )
+    if insert.rowcount:
+        conn.automatic_reports_changed = True
 
 
-def record_complete_matchstats(conn: sqlite3.Connection, export_id: int, *, enqueue_existing: bool = False) -> bool:
+def record_complete_matchstats(conn: ClosingConnection, export_id: int, *, enqueue_existing: bool = False) -> bool:
     """Release complete evidence and queue verified live Hub matches."""
     if not automatic_match_reports_enabled():
         return False
@@ -104,7 +106,7 @@ def record_complete_matchstats(conn: sqlite3.Connection, export_id: int, *, enqu
         return False
     now = time.time()
     if enqueue_existing or source["result_source"] == "fc26_hub":
-        conn.execute(
+        insert = conn.execute(
             """INSERT OR IGNORE INTO automatic_match_reports
                (career_id,fixture_id,snapshot_id,detail_snapshot_id,ready_at)
                SELECT ?,?,?,?,? WHERE ? OR EXISTS (
@@ -112,6 +114,8 @@ def record_complete_matchstats(conn: sqlite3.Connection, export_id: int, *, enqu
                )""", (source["career_id"], source["fixture_id"], source["snapshot_id"], source["snapshot_id"], now,
                        enqueue_existing, ACTIVATION_KEY, source["imported_at"]),
         )
+        if insert.rowcount:
+            conn.automatic_reports_changed = True
     job = conn.execute(
         """SELECT a.*,s.import_sequence AS origin_sequence,s.season_index AS origin_season,
                   target.import_sequence AS detail_sequence
@@ -124,12 +128,14 @@ def record_complete_matchstats(conn: sqlite3.Connection, export_id: int, *, enqu
             enqueue_existing and job["state"] == "failed"
         ):
             cut = source["snapshot_id"] if source["import_sequence"] > job["origin_sequence"] else job["snapshot_id"]
-            conn.execute(
+            update = conn.execute(
                 """UPDATE automatic_match_reports SET detail_snapshot_id=?,
                       state=CASE WHEN state='running' THEN 'running' ELSE 'queued' END,
                       attempts=CASE WHEN state='running' THEN attempts ELSE 0 END, ready_at=?
                    WHERE job_id=?""", (cut, now, job["job_id"]),
             )
+            if update.rowcount:
+                conn.automatic_reports_changed = True
     return job is not None
 
 
@@ -185,6 +191,18 @@ def automatic_match_status(conn: sqlite3.Connection, career_id: int, fixture_id:
         state = "waiting_matchstats"
     status: dict[str, Any] = {"state": state, "complete": complete}
     if model and source_hash:
+        # The live Hub view expires when a newer full cut arrives. Reuse its
+        # report only at a cut that still proves the same completed result.
+        if conn.execute(
+            """SELECT 1 FROM hub_match_results hub WHERE hub.snapshot_id=? AND hub.fixture_id=?
+               AND NOT EXISTS (
+                   SELECT 1 FROM current_fixture_observations observed
+                   WHERE observed.snapshot_id=? AND observed.fixture_id=hub.fixture_id AND observed.is_completed=1
+                   AND observed.home_score=hub.home_score AND observed.away_score=hub.away_score
+                   AND observed.home_penalties IS hub.home_penalties AND observed.away_penalties IS hub.away_penalties
+               )""", (published_cut, fixture_id, snapshot_id),
+        ).fetchone():
+            return {"state": "missing"}
         revision = f"{published_cut}:{source_hash}:{model}"
         if revision == known:
             status["revision"] = revision
@@ -221,7 +239,7 @@ class AutomaticMatchReportWorker:
     def __init__(self, database: Database):
         self.database = database
         self._stop = threading.Event()
-        self._wake = threading.Event()
+        self._wake = database.automatic_reports_wake
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:

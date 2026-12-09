@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from .derived_receipts import SCHEMA_SQL as RECEIPT_SCHEMA_SQL
 
 SCHEMA_VERSION = 5
@@ -14,6 +15,8 @@ SCHEMA_VERSION = 5
 
 class ClosingConnection(sqlite3.Connection):
     """sqlite connection whose context manager also closes the handle."""
+
+    automatic_reports_changed = False
 
     def __exit__(self, exc_type, exc_value, traceback):
         try:
@@ -1457,9 +1460,11 @@ class Database:
         # failure. RLock also lets compound operations (career reset/backup) call
         # normal transactional helpers while holding the same guard.
         self._write_lock = threading.RLock()
+        self.automatic_reports_wake = threading.Event()
+        self._automatic_reports_scan = threading.local()
         self.initialize()
 
-    def connect(self) -> sqlite3.Connection:
+    def connect(self) -> ClosingConnection:
         conn = sqlite3.connect(self.path, timeout=30.0, factory=ClosingConnection)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
@@ -1707,20 +1712,17 @@ class Database:
         with self.write_guard():
             safe_label = re.sub(r"[^a-zA-Z0-9_-]+", "_", label.strip()) or "manual"
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-            target = self.backup_dir() / f"atlas_core_{stamp}_{safe_label}.sqlite3"
-            suffix = 1
-            while target.exists():
-                target = self.backup_dir() / f"atlas_core_{stamp}_{safe_label}_{suffix}.sqlite3"
-                suffix += 1
-            source = sqlite3.connect(self.path, timeout=30.0)
-            destination = sqlite3.connect(target)
+            with tempfile.NamedTemporaryFile(dir=self.backup_dir(), prefix=f"atlas_core_{stamp}_{safe_label}_",
+                                             suffix=".partial", delete=False) as pending:
+                partial = Path(pending.name)
+            target = partial.with_suffix(".sqlite3")
             try:
-                source.execute("PRAGMA busy_timeout = 30000")
-                destination.execute("PRAGMA busy_timeout = 30000")
-                source.backup(destination)
+                with closing(sqlite3.connect(self.path, timeout=30.0)) as source, \
+                     closing(sqlite3.connect(partial, timeout=30.0)) as destination:
+                    source.backup(destination)
+                partial.replace(target)
             finally:
-                destination.close()
-                source.close()
+                partial.unlink(missing_ok=True)
             return target
 
     def list_backups(self) -> list[dict[str, object]]:
@@ -1745,7 +1747,23 @@ class Database:
             yield
 
     @contextmanager
-    def transaction(self) -> Iterator[sqlite3.Connection]:
+    def defer_automatic_reports_wake(self) -> Iterator[None]:
+        """Group commits from one scan until its save enrichment has finished."""
+        scan = self._automatic_reports_scan
+        if hasattr(scan, "changed"):
+            yield
+            return
+        scan.changed = False
+        try:
+            yield
+        finally:
+            changed = scan.changed
+            del scan.changed
+            if changed:
+                self.automatic_reports_wake.set()
+
+    @contextmanager
+    def transaction(self) -> Iterator[ClosingConnection]:
         # BEGIN IMMEDIATE intentionally claims the SQLite writer slot up front.
         # The Python guard avoids needless contention between Atlas background
         # services before SQLite itself has to arbitrate the write.
@@ -1760,3 +1778,8 @@ class Database:
                 raise
             finally:
                 conn.close()
+        if conn.automatic_reports_changed:
+            if hasattr(self._automatic_reports_scan, "changed"):
+                self._automatic_reports_scan.changed = True
+            else:
+                self.automatic_reports_wake.set()

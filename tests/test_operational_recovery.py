@@ -129,6 +129,28 @@ class OperationalRecoveryTests(unittest.TestCase):
                 self.assertEqual(conn.execute('PRAGMA foreign_key_check').fetchall(), [])
         self.assertTrue(all(self.packages()[k] == v for k, v in packages.items()))
 
+    def test_failed_full_backup_never_appears_in_the_backup_list(self):
+        previous = self.db.create_backup('completed')
+        expected = self.facts(previous)
+        real_connect = sqlite3.connect
+
+        class InterruptedBackup(sqlite3.Connection):
+            def backup(connection, target, *args, **kwargs):
+                target.execute('CREATE TABLE partial_copy(id INTEGER)')
+                self.assertEqual([row['name'] for row in self.db.list_backups()], [previous.name])
+                raise sqlite3.OperationalError('interrupted backup')
+
+        def connect(path, *args, **kwargs):
+            if path == self.db.path:
+                kwargs['factory'] = InterruptedBackup
+            return real_connect(path, *args, **kwargs)
+
+        with patch('atlas.db.sqlite3.connect', side_effect=connect):
+            with self.assertRaisesRegex(sqlite3.OperationalError, 'interrupted backup'):
+                self.db.create_backup('interrupted')
+        self.assertEqual(list(self.db.backup_dir().iterdir()), [previous])
+        self.assertEqual(self.facts(previous), expected)
+
     def test_import_failure_rolls_back_partial_snapshot_entities_and_states(self):
         package = self.package('new-career', 3, invalid=True)
         original, packages = self.facts(), self.packages()

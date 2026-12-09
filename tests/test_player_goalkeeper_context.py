@@ -172,14 +172,17 @@ class PlayerGoalkeeperContextTests(unittest.TestCase):
         row = dict.fromkeys(FIELDS, 0)
         row.update(capture_id=capture_id, represented_team_id=10, player_ea_id=7, competition_object_id=1,
                    competition_name='Carabao Cup', average_rating=7.4, appearances=3, goals=1)
-        for appearances in (3, 4, 4):
-            row['appearances'] = appearances
+        for appearances, clean_sheets, awards, accepted in (
+            (3, 0, 0, False), (4, 5, 0, False), (4, 0, 6, False),
+            (4, 0, 0, True), (4, 0, 0, True),
+        ):
+            row.update(appearances=appearances, clean_sheets=clean_sheets, man_of_the_match=awards)
             with receipt.open('w', encoding='utf-8', newline='') as stream:
                 writer = csv.DictWriter(stream, FIELDS)
                 writer.writeheader()
                 writer.writerow(row)
             import_hub_season_stats(self.db, roots)
-            if appearances == 3:
+            if not accepted:
                 self.assertEqual(stats_importer.status()['revision'], original_revision)
         self.assertNotEqual(stats_importer.status()['revision'], original_revision)
         official = self.api._player(5, 7)

@@ -632,6 +632,19 @@ processos, demais famílias e escala de 22 GB permanecem abertas. EXT-01 mantém
 seus ciclos pós-jogo nativos e os gates P0; esta dependência não homologa a
 captura ponta a ponta nem libera replay de IA-03.
 
+### Publicação de backup integral — OPS-02 · 08/12/2026
+
+O backup online do SQLite agora escreve no diretório de destino com sufixo
+`.partial`. O nome `atlas_core_*.sqlite3` só é publicado por renomeação após
+a cópia e o fechamento das conexões. A listagem ignora cópias interrompidas.
+Uma falha injetada após escrever parte do destino mostrou o defeito anterior
+e agora confirma que o backup já existente continua legível e o novo só aparece
+se concluído. O ensaio positivo existente verifica cobertura de commits no WAL,
+igualdade da cópia e integridade na restauração; foi reexecutado em temporário.
+Um encerramento forçado ainda pode deixar um `.partial` para diagnóstico local.
+A restauração em escala segue condicionada à capacidade registrada no
+[inventário](../atlas-long-term-storage-strategy.md#medição-da-série-isolada--08122026).
+
 ## Liberação e limites externos
 
 Testes reais cloud precisam de provedor configurado, escopo controlado e consentimento aplicável ao envio. Sem chave ou conexão, executar a cobertura simulada e registrar o teste real pendente; manter modo offline funcional.

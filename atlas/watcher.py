@@ -23,7 +23,6 @@ class HotFolderWatcher:
         self.on_results = on_results
         self.match_stats_importer = match_stats_importer
         self.on_match_stats = on_match_stats
-        self.on_update: Callable[[], None] | None = None
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._scan_lock = threading.Lock()
@@ -38,13 +37,18 @@ class HotFolderWatcher:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
-        if os.name == "nt" and self.save_possession.root and self.save_possession.root.is_dir():
+        save_directory_exists = self.save_possession.root and self.save_possession.root.is_dir()
+        if os.name == "nt" and save_directory_exists:
             from .save_directory_notifications import SaveDirectoryNotifications
             try:
                 self._save_notifications = SaveDirectoryNotifications(self.save_possession.root, self._save_changed)
                 self._save_notifications.start()
             except OSError:
+                self._save_notifications = None
                 LOGGER.warning("FC26 save notifications unavailable", exc_info=True)
+        if save_directory_exists:
+            # Changes made before we subscribed have no directory event to replay.
+            self._save_changed()
         self._thread = threading.Thread(target=self._run, name="snapshot-hot-folder", daemon=True)
         self._thread.start()
 
@@ -75,12 +79,14 @@ class HotFolderWatcher:
     def match_changed(self) -> None:
         """A manual fixture link committed outside the watcher."""
         self._save_changed()
-        if self.on_update:
-            self.on_update()
 
     def scan_once(self, *, read_save: bool = True) -> list[ImportResult]:
         with self._scan_lock:
-            return self._scan_once(read_save=read_save)
+            with self.importer.database.defer_automatic_reports_wake():
+                results = self._scan_once(read_save=read_save)
+            if results and self.on_results:
+                self.on_results(results)
+            return results
 
     def _scan_once(self, *, read_save: bool) -> list[ImportResult]:
         root = read_snapshot_root()
@@ -106,11 +112,7 @@ class HotFolderWatcher:
                 LOGGER.exception("FC26 save possession scan failed")
         if linked and self.on_match_stats:
             self.on_match_stats(linked)
-        if self.on_update and (imported_snapshot or linked):
-            self.on_update()
         self.last_scan_at = time.time()
-        if self.last_results and self.on_results:
-            self.on_results(self.last_results)
         return self.last_results
 
     def _run(self) -> None:

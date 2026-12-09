@@ -124,7 +124,13 @@ class CareerResetService:
                 ).fetchone()
                 if not current or int(current[0]) != snapshot_id:
                     raise RuntimeError("Reset validation failed: the selected snapshot is not the latest retained state.")
+                queued_reports = conn.execute(
+                    "SELECT 1 FROM automatic_match_reports WHERE career_id=? AND state='queued' LIMIT 1",
+                    (career_id,),
+                ).fetchone()
             self._copy_database(temp_path, self.database.path)
+            if queued_reports:
+                self.database.automatic_reports_wake.set()
         finally:
             # Temp cleanup must never mask a reset that already completed.
             # Windows Defender/indexers can briefly retain handles even after

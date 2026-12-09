@@ -466,3 +466,64 @@ a estabilização do arquivo e o importador abre o save em modo somente leitura,
 conferindo tamanho e data de modificação antes e depois. A fila de análise
 coletiva dorme quando está vazia e aguarda o prazo apenas para trabalhos já
 registrados. A ficha acompanha o andamento até um estado terminal.
+
+### Sinal da fila depois da confirmação SQLite — EXT-01 · 08/12/2026
+
+Uma promoção de vínculo do Hub para um snapshot já importado podia reabrir o
+relatório coletivo sem acordar o worker. O export conservava o mesmo ID e a
+varredura detectava apenas IDs recém-vinculados. Uma falha na leitura de
+acumulados após a promoção também podia ocultar o commit da fila.
+
+Os produtores marcam inserções e mudanças da fila na própria transação. O
+banco acorda o worker após o commit. Na varredura, os sinais do mesmo lote são
+agrupados até o término do enriquecimento do save e liberados mesmo se uma
+etapa posterior falhar. Rollbacks e importações duplicadas ficam sem sinal.
+O reset também sinaliza quando publica uma cópia validada com trabalho a
+retomar na carreira. O worker continua aguardando sem prazo quando a fila
+está vazia e recupera claims pendentes ao iniciar. A sinalização vale para os
+produtores que compartilham a instância `Database` do Atlas.
+
+O teste usa dois cortes reais do schema em SQLite descartável e uma resposta
+de inferência de teste. Reproduz relatório limitado, espera sem prazo, promoção,
+falha posterior e publicação completa sem intervenção. A regressão falhou em
+`bfb9127` e passou com a mudança. [Testes da fila](../tests/test_automatic_match_reports.py).
+
+Na conferência posterior de 08/12 às 17h04, o log registrou a troca em sessão
+da 1.1.12 para a 1.1.13, o pedido de abertura do Atlas e o snapshot completo
+de nove jogos. O manifesto `20261208T200431Z-3d1e143b89b67e74` foi importado
+como snapshot 137, com o 3–0 de Stoke e o export 78 vinculado. O log atribui
+a criação a `auto_monitor_startup`, com capture ID vazio. O banco não tinha
+lote oficial do Hub e o disco não tinha o CSV de acumulados desse capture ID.
+O arquivo na pasta de scripts do Live Editor ainda identifica 1.1.11. A
+versão carregada em uma sessão pode diferir da versão instalada no disco.
+Às 18h29 a 1.1.13 registrou `fixture_check_failed` em `memory.lua:40`, sem
+evidência suficiente para atribuir a falha ao mesmo ciclo de jogo.
+
+O aceite nativo da 1.1.14 requer seguir um novo `capture_id` do resultado ao
+snapshot completo, verificar os acumulados oficiais, o refresh da janela e o
+reuso da instância. Ao iniciar, o watcher agenda uma conferência do save
+depois da janela de estabilidade, inclusive se a alteração aconteceu com o
+Atlas fechado. Uma regressão comprova a recuperação de um vínculo já salvo e
+o retorno à espera por eventos. A recuperação de falhas da thread de
+notificações Win32 permanece em investigação.
+
+### Validade do lote Hub e do relatório no corte — 08/12/2026
+
+O lote oficial rejeita atletas com mais clean sheets ou prêmios de melhor em
+campo que aparições na mesma competição. O ensaio cobre rejeição pré-jogo,
+aceitação de lote válido, idempotência e promoção ao snapshot sem duplicar
+participações. A revisão de `/api/status` inclui snapshot, capture ID e hash
+do lote efetivo. Correções para capture IDs já aceitos, regressões legítimas de
+contadores e sobreposição de recibos reais continuam em investigação.
+
+Um relatório gerado com a visão provisória do Hub é servido enquanto o corte
+confirma placar e pênaltis. Após a chegada de um corte novo, o antigo pode voltar
+a exibir o jogo agendado. A consulta de relatório nesse corte retorna ausente,
+inclusive para cliente que já conhece a revisão. O corte novo pode reutilizar
+o relatório quando confirma o mesmo resultado, conforme a regressão de promoção.
+
+A ficha de recuperação parcial usa a origem do arquivo da carreira em três
+idiomas. O xG preserva a descrição MXIF fornecida pela API. Os agregados
+completos usam partidas com MatchStats completo. Uma regressão renderiza uma
+partida controlada com rival diferente do Cultural e cobre o aviso anterior
+com quantidade fixa de registros. A confirmação na janela permanece em UX-02.

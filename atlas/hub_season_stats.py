@@ -42,7 +42,8 @@ def parse_hub_season_stats(data: bytes, capture_id: str, team_id: int) -> list[d
         rating = float(record["average_rating"])
         counters = {field: int(record[field]) for field in COUNTERS}
         if (not math.isfinite(rating) or not 0 <= rating <= 10 or counters["appearances"] <= 0
-                or not all(0 <= value <= 100_000 for value in counters.values())):
+                or not all(0 <= value <= 100_000 for value in counters.values())
+                or max(counters["man_of_the_match"], counters["clean_sheets"]) > counters["appearances"]):
             raise ValueError("Invalid Hub season stats counters")
         competition_name = record["competition_name"].strip()
         if len(competition_name) > 200 or any(ord(char) < 32 for char in competition_name):

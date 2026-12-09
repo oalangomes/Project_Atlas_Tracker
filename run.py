@@ -246,7 +246,6 @@ def main() -> int:
         port = available_port(args.port)
         server = AtlasHttpServer(("127.0.0.1", port), state)
         automatic_reports = AutomaticMatchReportWorker(db)
-        watcher.on_update = automatic_reports.notify
         automatic_reports.start()
         watcher.start()
         media_watcher.start()
