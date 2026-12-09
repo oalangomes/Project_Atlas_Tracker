@@ -12,6 +12,8 @@ import sqlite3
 import time
 
 FORMAT = "atlas-storage-inventory-v1"
+OBSERVATION_TABLES = ("player_dynamic_states", "player_states", "atlas_simulated_player_stats",
+                      "roster_states", "season_stat_states")
 
 
 def _file_sizes(database: Path) -> dict:
@@ -79,8 +81,65 @@ def _growth(previous: dict, current: dict) -> dict:
             "addedCareerIds": sorted(new.keys() - old.keys()), "removedCareerIds": sorted(old.keys() - new.keys())}
 
 
+def _observations(conn: sqlite3.Connection) -> dict:
+    started = time.perf_counter()
+    tables = {}
+    scopes = list(conn.execute("SELECT career_id,season_index,COUNT(*) FROM snapshots GROUP BY 1,2 ORDER BY 1,2"))
+    present = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    for table in OBSERVATION_TABLES:
+        if table not in present:
+            tables[table] = {"state": "unavailable", "seasons": []}
+            continue
+        counts = {(career, season): (cuts, rows, minimum, maximum)
+                  for career, season, cuts, rows, minimum, maximum in conn.execute(f"""
+            SELECT s.career_id,s.season_index,COUNT(*),SUM(o.n),MIN(o.n),MAX(o.n)
+            FROM (SELECT snapshot_id,COUNT(*) n FROM {table} GROUP BY snapshot_id) o
+            JOIN snapshots s ON s.id=o.snapshot_id GROUP BY s.career_id,s.season_index""")}
+        seasons = []
+        for career, season, total in scopes:
+            cuts, rows, minimum, maximum = counts.get((career, season), (0, 0, 0, 0))
+            seasons.append({"careerId": career, "seasonIndex": season, "snapshots": total,
+                            "snapshotsWithRows": cuts, "rows": rows,
+                            "minRowsPerSnapshot": minimum if total == cuts else 0, "maxRowsPerSnapshot": maximum})
+        tables[table] = {"state": "available", "seasons": seasons}
+    return {"seconds": time.perf_counter() - started, "tables": tables}
+
+
+def _player_state_repetition(conn: sqlite3.Connection) -> dict:
+    started = time.perf_counter()
+    cuts = list(conn.execute("SELECT career_id,id FROM snapshots ORDER BY career_id,import_sequence,id"))
+    totals = {career: [0, 0, 0, 0] for career, _ in cuts}
+    players = conn.execute("SELECT DISTINCT ea_player_id FROM player_states ORDER BY ea_player_id")
+    while batch := players.fetchmany(256):
+        # Process the full history of each ID range together. Tuple membership
+        # verifies complete equality even if two states share a hash.
+        versions = set()
+        for career, snapshot in cuts:
+            stats = totals[career]
+            for row in conn.execute("""SELECT entity_id,ea_player_id,display_name,team_ea_id,team_name,overall,
+                    potential,primary_position,nationality_id,contract_valid_until,height,weight,preferred_foot_id,
+                    CAST(raw_json AS BLOB)
+                FROM player_states WHERE snapshot_id=? AND ea_player_id BETWEEN ? AND ?""",
+                (snapshot, batch[0][0], batch[-1][0]),
+            ):
+                state = (career, *row)
+                size = len(row[-1])
+                stats[0] += 1
+                stats[2] += size
+                if state not in versions:
+                    versions.add(state)
+                    stats[1] += 1
+                    stats[3] += size
+    return {"seconds": time.perf_counter() - started,
+            "scope": "exact_scalar_and_payload_equality_per_career_and_temporal_entity",
+            "careers": [{"careerId": career, "observations": total, "uniqueStates": unique,
+                         "rawPayloadBytes": raw, "uniqueRawPayloadBytes": unique_raw}
+                        for career, (total, unique, raw, unique_raw) in totals.items()]}
+
+
 def inventory(database: Path, *, dbstat: bool = False, top: int = 10,
-              backup_manifest: Path | None = None, previous_report: Path | None = None) -> dict:
+              backup_manifest: Path | None = None, previous_report: Path | None = None,
+              observations: bool = False, player_state_repetition: bool = False) -> dict:
     if not 1 <= top <= 100:
         raise ValueError("Top object limit must be between 1 and 100")
     database = database.resolve(strict=True)
@@ -109,6 +168,10 @@ def inventory(database: Path, *, dbstat: bool = False, top: int = 10,
             "MAX(s.import_sequence),COUNT(DISTINCT s.season_index) FROM careers c "
             "LEFT JOIN snapshots s ON s.career_id=c.id GROUP BY c.id,c.display_name ORDER BY c.id")]
         result["dbstat"] = _objects(conn, top) if dbstat else {"state": "not_requested", "objects": []}
+        if observations:
+            result["observations"] = _observations(conn)
+        if player_state_repetition:
+            result["playerStateRepetition"] = _player_state_repetition(conn)
     result["filesAfter"] = _file_sizes(database)
     disk = shutil.disk_usage(database.parent)
     result["volume"] = {"totalBytes": disk.total, "usedBytes": disk.used, "freeBytes": disk.free,
@@ -131,10 +194,14 @@ def main() -> None:
     parser.add_argument("--top", type=int, default=10)
     parser.add_argument("--backup-manifest", type=Path)
     parser.add_argument("--previous-report", type=Path)
+    parser.add_argument("--observations", action="store_true", help="Count candidate rows by career and season")
+    parser.add_argument("--player-state-repetition", action="store_true",
+                        help="Compare every stored player state; use an isolated database copy")
     args = parser.parse_args()
     try:
         result = inventory(args.database, dbstat=args.dbstat, top=args.top,
-                           backup_manifest=args.backup_manifest, previous_report=args.previous_report)
+                           backup_manifest=args.backup_manifest, previous_report=args.previous_report,
+                           observations=args.observations, player_state_repetition=args.player_state_repetition)
     except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2, ensure_ascii=False))

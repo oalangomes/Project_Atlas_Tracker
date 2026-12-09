@@ -108,6 +108,33 @@ class StorageInventoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 inventory(path, top=101)
 
+    def test_temporal_counts_and_exact_states_preserve_identity_and_null(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path, conn = self.source(Path(temp))
+            conn.executescript("""
+                INSERT INTO snapshots VALUES(12,1,'2026-07-01',3,2);
+                INSERT INTO snapshots VALUES(13,1,'2026-08-01',4,2);
+                INSERT INTO snapshots VALUES(14,2,'2026-08-01',1,2);
+                CREATE TABLE player_states(snapshot_id,entity_id,ea_player_id,display_name,team_ea_id,
+                    team_name,overall,potential,primary_position,nationality_id,contract_valid_until,
+                    height,weight,preferred_foot_id,raw_json,PRIMARY KEY(snapshot_id,ea_player_id));
+                INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,overall,raw_json) VALUES
+                    (10,1,7,NULL,'{}'), (11,1,7,0,'{}'), (12,1,7,NULL,'{}'),
+                    (13,2,7,NULL,'{}'), (14,1,7,NULL,'{}');
+                CREATE TABLE roster_states(snapshot_id);
+                INSERT INTO roster_states VALUES(10), (12);
+            """)
+            result = inventory(path, observations=True, player_state_repetition=True)
+            tables = result['observations']['tables']
+            self.assertEqual([row['rows'] for row in tables['player_states']['seasons']], [2, 2, 1])
+            self.assertEqual([row['minRowsPerSnapshot'] for row in tables['roster_states']['seasons']], [0, 0, 0])
+            self.assertEqual(tables['season_stat_states']['state'], 'unavailable')
+            self.assertEqual(result['playerStateRepetition']['careers'], [
+                {'careerId': 1, 'observations': 4, 'uniqueStates': 3, 'rawPayloadBytes': 8, 'uniqueRawPayloadBytes': 6},
+                {'careerId': 2, 'observations': 1, 'uniqueStates': 1, 'rawPayloadBytes': 2, 'uniqueRawPayloadBytes': 2},
+            ])
+            conn.close()
+
 
 if __name__ == '__main__':
     unittest.main()
