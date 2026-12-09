@@ -11,16 +11,22 @@ from pathlib import Path
 import sqlite3
 import sys
 import tempfile
-from threading import Event
+from threading import Event, Thread
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from atlas.db import Database
 from atlas.career_reset import CareerResetService
+from atlas.club_names import ClubNameService
+from atlas.db import Database
 from atlas.importer import SnapshotImporter
 from atlas.manifest import SnapshotContract, SnapshotValidator
+from atlas.media_identity import MediaIdentityMixin
+from atlas.server_http import ApiHandler, AtlasHttpServer
+from atlas.settings import SettingsService
 from scripts.storage_player_states_prototype import run as materialize
 
 
@@ -35,29 +41,52 @@ def read_during_import(importer, package):
     original = importer._import_optional_files
 
     def hold_write(*args, **kwargs):
-        original(*args, **kwargs)
         stepped.set()
+        original(*args, **kwargs)
         if not resume.wait(30):
             raise TimeoutError("Reader did not release the lab writer")
 
+    media = MediaIdentityMixin()
+    media.database = importer.database
+    state = SimpleNamespace(database=importer.database, media=media, settings=SettingsService(importer.database),
+                            club_names=ClubNameService(importer.database))
     count = "SELECT count(*) FROM snapshots"
-    with patch.object(importer, "_import_optional_files", side_effect=hold_write):
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            future = pool.submit(record_import, importer, package)
-            try:
-                assert stepped.wait(30), "Writer did not reach the publication boundary"
-                with importer.database.connect() as reader:
-                    reader.execute("BEGIN")
-                    assert reader.execute(count).fetchone()[0] == 1
-                    resume.set()
-                    outcome = future.result(timeout=40)
-                    assert outcome["status"] == "imported"
-                    assert reader.execute(count).fetchone()[0] == 1
-            finally:
-                resume.set()
+    with AtlasHttpServer(("127.0.0.1", 0), state) as server:
+        server.RequestHandlerClass = ApiHandler
+        url = f"http://127.0.0.1:{server.server_port}/api/snapshots/1/squad?view=roster"
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+        thread.start()
+
+        def sample():
+            start = time.monotonic()
+            with urlopen(url, timeout=30) as response:
+                body = response.read()
+            return {"wall_ms": (time.monotonic() - start) * 1000, "sha256": hashlib.sha256(body).hexdigest()}
+
+        try:
+            baseline = sample()
+            with patch.object(importer, "_import_optional_files", side_effect=hold_write):
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    future = pool.submit(record_import, importer, package)
+                    try:
+                        assert stepped.wait(30), "Writer did not reach the publication boundary"
+                        with importer.database.connect() as reader:
+                            reader.execute("BEGIN")
+                            assert reader.execute(count).fetchone()[0] == 1
+                            overlap = sample()
+                            assert overlap["sha256"] == baseline["sha256"]
+                            resume.set()
+                            outcome = future.result(timeout=40)
+                            assert outcome["status"] == "imported"
+                            assert reader.execute(count).fetchone()[0] == 1
+                    finally:
+                        resume.set()
+        finally:
+            server.shutdown()
+            thread.join()
     with importer.database.connect() as reader:
         assert reader.execute(count).fetchone()[0] == 2
-    return outcome
+    return {**outcome, "roster_before_import": baseline, "roster_during_import": overlap}
 
 
 def copy_metrics(path, destination):

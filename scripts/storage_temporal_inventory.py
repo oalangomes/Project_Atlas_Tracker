@@ -82,13 +82,38 @@ def run(path, cuts, physical_cuts, work_dir):
     return result
 
 
+def full_logical_volumes(path):
+    results = {}
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro&immutable=1", uri=True)) as conn:
+        conn.execute("PRAGMA query_only=ON")
+        for table, columns in TABLES.items():
+            start = time.monotonic()
+            payload_length = " + ".join(f"COALESCE(length(CAST({name} AS BLOB)),0)" for name in columns)
+            total, bytes_, min_, max_ = conn.execute(
+                f"SELECT count(*), COALESCE(sum(n),0), min(n), max(n) FROM (SELECT {payload_length} AS n FROM {table})"
+            ).fetchone()
+            results[table] = {"observations": total, "payload_bytes": int(bytes_), "min_payload_bytes": min_,
+                              "max_payload_bytes": max_, "elapsed_s": round(time.monotonic() - start, 3)}
+            print(table, flush=True)
+    return {"source_bytes": path.stat().st_size, "full_logical_volumes": results}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path)
+    parser.add_argument("--logical-only", action="store_true")
     args = parser.parse_args()
-    result = run(args.source.resolve(), (2, 40, 64, 81, 112, 125, 126), (2, 64, 126), args.work_dir)
+    source = args.source.resolve(strict=True)
+    for suffix in ("-wal", "-journal"):
+        sidecar = Path(str(source) + suffix)
+        if sidecar.exists() and sidecar.stat().st_size:
+            parser.error("checkpoint the isolated source before running the inventory")
+    if args.logical_only:
+        result = full_logical_volumes(source)
+    else:
+        result = run(source, (2, 40, 64, 81, 112, 125, 126), (2, 64, 126), args.work_dir)
     args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")
 
 
