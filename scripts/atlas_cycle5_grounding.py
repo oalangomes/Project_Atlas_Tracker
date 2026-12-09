@@ -13,7 +13,7 @@ from scripts.atlas_sports_grounding_pilot import ollama
 from scripts.atlas_sports_mcp import SportsTools, ToolError
 
 
-def run(source, output, binary, models):
+def run(source, output, binary, models, *, explicit_method=False):
     workspace = "sports-pilot"
     mcp = SportsTools(source, workspace, 1, 126, immutable=True)
 
@@ -59,7 +59,8 @@ def run(source, output, binary, models):
     else:
         raise AssertionError("Future evidence unexpectedly admitted")
 
-    report = {"method": "local Ollama with rematerialized MCP claims", "future_gate": future_gate, "runs": []}
+    report = {"method": "local Ollama with rematerialized MCP claims", "future_gate": future_gate,
+              "explicit_method": explicit_method, "runs": []}
     with ollama(binary, models) as (digest, chat):
         report["model_digest"] = digest
         for name, cut, question, facts, required, decision in cases:
@@ -77,8 +78,21 @@ def run(source, output, binary, models):
                       "refuta a hipótese anterior. Inclua as provas pertinentes. value e denominator são strings "
                       "contendo o JSON exato dos respectivos campos, incluindo null. Copie origin e nature. "
                       "Use ref como a chave da evidência. Evidências MCP: " + json.dumps(exposed, ensure_ascii=False))
+            if explicit_method:
+                prompt += (
+                    "\nAntes de responder, identifique a pergunta, a cobertura e o corte. "
+                    "Confronte a hipótese com as evidências favoráveis e contrárias. "
+                    "A conclusão deve indicar o que a comissão pode usar agora e o que depende de nova prova. "
+                    "Para cada afirmação, ref é exatamente uma destas chaves: " + ", ".join(exposed) + ". "
+                    "Leia o campo field para entender a evidência. Copie somente value para value, "
+                    "sem o nome do campo ou o restante do objeto. Copie somente denominator para denominator. "
+                    "Exemplo de codificação: se value é false, escreva \"value\":\"false\". "
+                    "Se value é [1,2], escreva \"value\":\"[1,2]\". "
+                    "Uma lacuna de xG/90 não impede citar o placar e a cobertura disponíveis."
+                )
             messages = [{"role": "user", "content": prompt}]
-            entry = {"case": name, "cut": cut, "expected": decision, "required": required, "attempts": []}
+            entry = {"case": name, "cut": cut, "question": question, "evidence": exposed,
+                     "expected": decision, "required": required, "attempts": []}
             for _ in range(2):
                 generated = chat(messages, schema)
                 content = generated["message"]["content"]
@@ -99,7 +113,7 @@ def run(source, output, binary, models):
                     rejected.append({"reason": type(exc).__name__})
                 missing = sorted(set(required) - validated.keys())
                 decision_ok = answer.get("decision") == decision
-                entry["attempts"].append({"generation": generated, "accepted": validated, "rejected": rejected,
+                entry["attempts"].append({"generation": generated, "answer": answer, "accepted": validated, "rejected": rejected,
                                           "missing": missing, "decision_ok": decision_ok})
                 if not rejected and not missing and decision_ok:
                     break
@@ -116,6 +130,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for option in ("source", "output", "ollama", "model-store"):
         parser.add_argument(f"--{option}", type=Path, required=True)
+    parser.add_argument("--explicit-method", action="store_true")
     args = parser.parse_args()
     run(args.source.resolve(strict=True), args.output, args.ollama.resolve(strict=True),
-        args.model_store.resolve(strict=True))
+        args.model_store.resolve(strict=True), explicit_method=args.explicit_method)
