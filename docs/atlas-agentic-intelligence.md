@@ -146,3 +146,62 @@ adicionais sem aumento de erro ou acesso privilegiado. Alertas de p95 acima
 de 1,5× B ou de tokens acima de 1,25× B exigem decisão explícita sobre custo.
 Fixar teto de disco e custo em moeda antes do ensaio. A implantação depende de
 compatibilidade comprovada, reprodutibilidade e revisão da publicação.
+
+## Ciclo 2 — bancada Sports MCP por stdio
+
+O servidor experimental em `scripts.atlas_sports_mcp` oferece
+`career_context`, `data_coverage`, `match_stats`, `player_progress` e
+`verify_evidence`. A seleção exige workspace, carreira, temporada e corte.
+O processo autoriza uma carreira e limita a leitura pelo corte configurado.
+A paginação segue ordem estável, com cursor autenticado e vinculado à revisão
+efetiva. Uma página entrega até 50 itens, limitada a 60 KiB de resultado MCP.
+A revisão abrange o snapshot, os itens publicados e as fontes Hub vigentes.
+Uma cópia anterior à view de acumulados declara essa lacuna. A cobertura de
+MatchStats usa os jogos gerenciados completos do snapshot integral. Métricas
+de recuperação MXIF apresentam cobertura parcial e xG de origem.
+
+```text
+python -B -m scripts.atlas_sports_mcp --database <copia.sqlite3> --workspace lab --career-id 1 --through-snapshot 127 --immutable
+```
+
+O caminho imutável é para cópia parada e com WAL vazio. O transporte comum
+aberto em `mode=ro` lê na mesma transação com `query_only` e authorizer
+SQLite. O protocolo suporta `initialize`, listagem, chamada e cancelamento de
+um trabalho ativo. As consultas reutilizam evidência de partidas, export
+e resolução de identidade do Atlas. `player_progress` lê overall e potencial
+observados, preservando NULL e zero. Os status por item trazem unidade,
+denominador quando aplicável, fonte, versão de métrica e referência verificável
+no mesmo corte.
+
+A rota HTTP de perfil chama `ensure_snapshot`. Leituras da Comissão podem
+gravar cache de métricas, resolver credenciais ou preparar geração. A ficha
+HTTP pode publicar formações. A POC usa os leitores esportivos puros em vez
+dessas três superfícies, e o teste verifica que a conexão rejeita escrita,
+`ATTACH` e desativação de `query_only`. O subprocesso em bancada preservou
+o SHA-256 e a lista de arquivos da fixture, abrangendo cache e derivados.
+Na cópia de 126 cortes, a coleta conferiu o resultado de Bradford, rejeitou
+sua referência no corte anterior e paginou as 69 partidas completas do
+calendário do corte 127, incluindo lacunas de MatchStats. [Testes](../tests/test_atlas_sports_mcp.py).
+
+### Runtimes exercitados
+
+Em WSL2, o OpenCode **2.0.31** instalado iniciou via ACP com ambiente de
+usuário vazio, projeto e sessão dedicados e namespace de rede apenas com
+loopback. Descobriu as cinco ferramentas e chamou `career_context`. O
+provedor sintético local recebeu o modelo configurado `atlas-transport-fixture`
+e somente as ferramentas Atlas nas requisições que incluíram ferramentas.
+Uma inferência simulada em andamento terminou com `cancelled`, e fechar
+stdin encerrou o processo com código 0. A primeira requisição após abrir a
+sessão pode preceder a disponibilização das ferramentas. O ensaio conferiu
+o catálogo efetivamente enviado ao provedor antes de considerar o transporte
+aprovado. [Protocolo ACP](https://opencode.ai/docs/cli/acp/).
+
+O ai-memory **3.4.7** instalado foi iniciado separadamente por stdio em dois
+diretórios descartáveis. Um cartão fictício de 311 bytes persistiu após
+reinício; duas leituras entre escopos foram recusadas. A referência foi
+revalidada no Sports MCP e o filtro do cliente escondeu a hipótese no corte
+1 até ficar disponível no corte 2. Hooks e Dreaming ficaram desativados.
+O filtro temporal pertence ao mediador do Atlas. A integração dessa mediação
+com a sessão OpenCode e a comparação de qualidade A/B/C ainda são pendentes.
+As evidências são `opencode-acp.json`, `ai-memory-isolation.json` e
+`sports-evidence.json`, em `artifacts/atlas-cycle2-2026-12-08/`.

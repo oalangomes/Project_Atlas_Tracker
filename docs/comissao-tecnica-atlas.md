@@ -583,3 +583,21 @@ O artefato local está em `artifacts/atlas-audit-2026-12-08/commission-quality.j
 `next_match`, `player_form` e `player_season` seguem sem amostra atual no
 recorte. A revisão humana e a avaliação de um reserva com participação
 comprovada ainda condicionam IA-02 e IA-03.
+
+## IA-02 — casos longitudinais com referência verificável
+
+O Ciclo 2 fixou as referências de três modos antes de uma nova avaliação.
+O Sports MCP e os leitores nativos consultaram a mesma cópia PERF-01 em
+modo imutável. A amostra não exige replay do acervo.
+
+| Modo | Evidência de aceitação |
+| --- | --- |
+| `next_match` | Bradford–Plymouth, fixture 1723. No corte 118 havia calendário e placar ausente. No 119 havia 0–1. A referência do corte 119 foi rejeitada pelo verificador no 118. |
+| `player_form` | Para Oseni, comparar as cinco atuações de MatchStats completas conhecidas em 119 e 127. Preservar fixture, export, data e minutos, e explicar que o recorte mede atuações com export. |
+| `player_season` | A identidade de Oseni é a mesma nos dois cortes. A cobertura passa de 30/33 para 33/36 atuações, e os minutos nos exports completos de 1.013 para 1.160. O overall observado vai de 64 a 65 e o potencial permanece em 70. Evitar inferir causa para a evolução. |
+
+O JSON `artifacts/atlas-cycle2-2026-12-08/sports-evidence.json` contém as
+referências e os denominadores. Os casos validam fatos temporais para a
+futura comparação A/B/C. A geração de saídas nesses três modos, o caso de
+reserva, a avaliação humana e um orçamento comum de inferência permanecem
+pendentes.
