@@ -173,7 +173,9 @@ observados, preservando NULL e zero. Os status por item trazem unidade,
 denominador quando aplicável, fonte, versão de métrica e referência verificável
 no mesmo corte.
 
-A rota HTTP de perfil chama `ensure_snapshot`. Leituras da Comissão podem
+A rota HTTP de perfil convencional chama `ensure_snapshot`. O modo
+`derived=stored` usa SQLite somente leitura e informa a disponibilidade dos
+derivados. Leituras da Comissão podem
 gravar cache de métricas, resolver credenciais ou preparar geração. A ficha
 HTTP pode publicar formações. A POC usa os leitores esportivos puros em vez
 dessas três superfícies, e o teste verifica que a conexão rejeita escrita,
@@ -209,3 +211,8 @@ As evidências são `opencode-acp.json`, `ai-memory-isolation.json` e
 O [Ciclo 4](atlas-cycle4-benchmarks.md#ia-02--fundamentação-e-memória) reproduziu
 a atribuição incorreta observada no piloto real e ensaiou a vinculação
 semântica das afirmações, com revisão limitada e memória versionada.
+
+O [Ciclo 5](atlas-cycle5-benchmarks.md#ia-02--fundamentação-e-hipótese-anterior)
+aplicou o contrato a seis situações e mediu a contribuição de uma hipótese
+gerada em sessão anterior. A cobertura e a revisão longitudinal ainda bloqueiam
+a avaliação A/B/C completa.

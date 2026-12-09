@@ -390,6 +390,18 @@ A matriz de novembro continua sendo a origem das fórmulas e alternativas, **nã
 | PERF-03 | Histórico de elenco identificado como gargalo do Perfil. Índice de bancada e ordenação explícita reduziram a mediana de B de 5,05 para 3,31 s com JSON idêntico. |
 | EXT-01 / SEG-01 | Último runtime observado 1.1.13. Falta encadear uma nova captura autorizada na versão 1.1.14. Evidência sanitizada do `.env` e do backup D: registrada; segunda conta Windows pendente. |
 
+### Ciclo 5 · Evidências para decisão de adoção
+
+| Frente | Estado após a [bancada do Ciclo 5](atlas-cycle5-benchmarks.md) |
+| --- | --- |
+| ARM-02 | Preservar B. Busca em lote passou nos cortes de baixa alteração e no controle histórico. Primeiro corte, muitas mudanças e virada excederam 1,25× A. Limite preservado. |
+| ARM-01 / ARM-05 | Publicação de geração de leitura isolada com B e zlib verificou três cortes, seis recibos e nove jornadas. A voltou a atender novas leituras antes da próxima escrita e reteve o quarto corte confirmado. Apta a novos experimentos. Escrita na representação híbrida, coordenação entre processos, latência de Scouting e ganho integral continuam abertos. |
+| PERF-03 | Perfil aceita `derived=stored`, com compatibilidade de modelo explícita e modo SQLite de leitura. O caminho convencional mantém geração sob demanda. Índice de histórico ainda experimental. |
+| OPS-02 | Fonte atual com 18 comprovantes e 24,13 GB. Preflight de 74,81 GB depois de alocar a cópia. Ensaios de restauração integral aguardam volume adequado e preservam o backup D:. |
+| IA-02 / memória | Dois de seis casos no diagnóstico local passaram, incluindo a revisão no mesmo corte. A memória ajudou a evitar inferência sobre ação executada, sem revisar a recomendação nem elevar a utilidade no par testado. A/B/C completo segue condicionado. |
+| EXT-01 | AutoCapture 1.1.14 carregada às 09:36:41 de 09/12. Snapshot observado é de inicialização. Pendente encadear uma partida nova autorizada até rearmamento e reutilização. |
+| SEG-01 | Procedimento de armazenamento protegido e rotação documentado. Decisão de rotação pertence ao operador. Segunda conta Windows pendente. |
+
 Metodologia, reprodução, medidas e condições de adoção estão nas [evidências do Ciclo 4](atlas-cycle4-benchmarks.md).
 
 Cada corte de trabalho deve citar os IDs deste backlog e as origens pertinentes. Ao terminar, atualizar a linha correspondente com commit/PR se houver, cenário, comandos, resultado, artefato permanente e limites. Mover para o inventário de entregas somente o escopo comprovado; registrar o restante como delta, sem duplicar a entrega inteira.

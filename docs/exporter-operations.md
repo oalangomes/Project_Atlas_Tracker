@@ -455,6 +455,18 @@ requer homologação.
 
 O último `monitor_started` observado na instalação foi da 1.1.13 em 08/12. O recibo de Stoke tem ID `pmc_20261208_155531_5ad40054`. O snapshot 137 foi criado na inicialização com o campo `capture_id` vazio. A restauração da assinatura Win32 tem cobertura de regressão em Windows. O aceite em uma nova partida com a versão 1.1.14 ou posterior carregada continua em homologação.
 
+### Homologação do próximo ciclo nativo · 09/12/2026
+
+O monitor registrou a versão 1.1.14 às 09:36:41, com Snapshot 1.1.1 e MatchStats 1.1.3. Dois segundos antes foi criado um snapshot de inicialização com `capture_id` vazio. A armação observada permite preparar a coleta do próximo jogo autorizado.
+
+1. Registrar versão, horário, save/carreira, fixture e sessão do monitor antes da partida. Anotar o último snapshot e os relatórios existentes para estabelecer o ponto de partida.
+2. Após o jogo, coletar o novo `capture_id` nos eventos do monitor e no pacote MatchStats final. Conferir esportistas, equipes e resultado nos arquivos finais e registrar a revisão e a vinculação aceitas pelo importador.
+3. Localizar o recibo Hub e o lote de acumulados oficiais. Confirmar `capture_id`, fixture, temporada, contagens e promoção no snapshot pareado. Se faltar o lote, registrar a ausência e a leitura que efetivamente ficou disponível.
+4. No arquivo de manifesto, no registro de importação e no banco, conferir identidade externa, hash, carreira, sequência e o mesmo `capture_id`. Conferir o corte visível e os dados da partida na instância já aberta do Atlas.
+5. Conferir o relatório automático pelo estado da fila, proveniência e conteúdo publicado no mesmo corte. Depois, comprovar o rearmamento e a reutilização da instância pelo log ou pela identidade do processo observado.
+
+O aceite depende de novos eventos da mesma partida e de um vínculo rastreável entre eles. O histórico de Stoke permanece referência de diagnóstico. [Evidências do Ciclo 5](atlas-cycle5-benchmarks.md#ext-01-e-seg-01).
+
 | Entrada após o aceite | Tratamento |
 |---|---|
 | Duplicata de bytes ou do conteúdo esportivo com metadados voláteis | Reutiliza a evidência já registrada. Uma corrida de importação recebe estado `duplicate_semantic` quando a identidade e o conteúdo coincidem. |

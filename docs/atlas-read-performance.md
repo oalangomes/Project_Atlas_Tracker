@@ -3837,3 +3837,8 @@ Evidência em `artifacts/atlas-cycle2-2026-12-08/perf03-indexed-http.json`.
 O [Ciclo 4](atlas-cycle4-benchmarks.md#perf-03--perfil-individual) mediu o Perfil
 com o histórico de elenco indexado, documentou o efeito sobre duas inscrições
 no mesmo corte e comparou o JSON completo e o tempo de renderização.
+
+O [Ciclo 5](atlas-cycle5-benchmarks.md#perf-03--perfil-persistido) introduziu
+o GET de Perfil com `derived=stored` e mediu no navegador o primeiro acesso
+ao Perfil em cada processo e os acessos seguintes. A construção e atualização
+do índice foram medidas em uma cópia descartável.

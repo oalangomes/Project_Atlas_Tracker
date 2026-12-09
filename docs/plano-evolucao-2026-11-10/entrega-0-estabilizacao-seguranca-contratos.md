@@ -61,6 +61,13 @@ Segundo a análise estática, `GET /api/llm/config` expõe `**config`, incluindo
 
 ## SEG-01 — integração HTTP/DPAPI nativa isolada · 07/12/2026
 
+### Armazenamento protegido e rotação sob controle do operador · 09/12/2026
+
+1. Rever o inventário sanitizado do [Ciclo 4](../atlas-cycle4-benchmarks.md#ext-01-e-seg-01) e identificar o responsável pela conta do provedor. A ocorrência com formato de chave em `.env` deixa validade e titularidade indeterminadas.
+2. Manter as credenciais operacionais na tela de configuração do Atlas, que grava o slot com DPAPI vinculada à conta Windows em uso. Revisar ACL e backups de arquivos legados pelo caminho e pelos metadados. Evitar copiar valores para tickets, logs, linha de comando e contas Windows diferentes.
+3. Se o operador decidir rotacionar, emitir a substituta na conta do provedor e salvá-la pelo mecanismo protegido do Atlas. Conferir, na mesma conta Windows, apenas o status sanitizado da configuração, a persistência após reabertura e a identificação do provedor. Qualquer verificação funcional externa precisa de autorização própria.
+4. O operador revoga a chave anterior pelo provedor quando tiver confirmado a troca e as dependências. Tratar cópias legadas conforme a retenção autorizada e registrar apenas status, paths e resultado. A auditoria em segunda conta Windows continua pendente.
+
 A etapa de armazenamento de credenciais do arranque está em
 `llm_credentials.initialize_storage`, reutilizada pelo AppState e pelo ensaio
 nativo. Preserva a sequência existente: criar `app_settings` quando necessário
