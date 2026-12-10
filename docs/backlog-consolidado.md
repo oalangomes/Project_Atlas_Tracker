@@ -438,6 +438,21 @@ Aceite técnico exige o contrato e seus casos negativos; aceite de UI exige o pe
 - Conferência documental: 21 arquivos, 217 destinos locais existentes, 34 IDs únicos e cobertura integral do remapeamento AT-001–025, P01–P12, BL-01–13 e H01–H35. A conferência de destinos não validou URLs externas nem âncoras antigas.
 - `git diff --check`: aprovado. As mudanças desta revisão são documentais; os testes não representam inspeção visual ou execução no jogo.
 
+## Ciclo 8 · Consolidação de 10/12/2026
+
+| Item | Estado verificado e condição para avançar |
+| --- | --- |
+| EXT-01 · P0 | Primeiro ciclo nativo pareado do 1.1.17 reconfirmado por SQLite, API e monitor. Comissão pronta no corte 148. Aguardando partida natural para validar atualização visual e outros resultados. Hub sem callbacks elegíveis depende de suporte do Live Editor. Relatórios de três cortes Hub-only permanecem armazenados e a API aplica a guarda de placar histórico. |
+| SEG-01 · P0 | Credential store operacional com entradas DPAPI e teste nativo HTTP/DPAPI isolado aprovado. Ocorrência legada em `.env` ignorado permanece sob decisão de rotação/restrição do operador. Isolamento cruzado aguarda conta de teste autorizada. |
+| OPS-02 | Backup histórico em D: conferido por SHA-256. Checkpoint de 26,00 GB exige 106,61 GB livres no volume alvo antes da cópia. Déficit mínimo observado de 23,62 GB em D:, que já hospeda o backup. Aguardando capacidade em volume isolado. |
+| ARM-05 | Reconciliação lógica de híbrido para A aprovada em bancada. Paridade de seis cortes, 12 comprovantes, MatchStats, Hub, acumulados e relatório de controle. Reabertura e nova importação aprovadas. Troca de autoridade entre processos e adoção aguardam protocolo durável e validação integral. |
+| ARM-01/02 | Proposta de SLOs pronta para decisão do operador. Margens vigentes e casos históricos acima do limite permanecem registrados. |
+| PERF-03 | Cinco consultas em duas temporadas com paridade do JSON. A primeira medição sob escrita mostrou busca textual de 892 ms em A e 1.700 ms no híbrido, com o mesmo conteúdo. Repetir a concorrência em série e medir jornada visual antes de rever a margem. Perfil `derived=stored` disponível para consumidores passivos. |
+| IA-02 | Pesquisa contida em 3/6. Diagnóstico dos três casos pendentes preservado. A/B/C depende de qualidade dos casos e versões equivalentes fixadas. |
+| Artefatos | Limpeza urgente autorizada e concluída. Foram excluídos 181 arquivos com recuperação medida de 40,87 GB em C:. O backup equivalente da PERF-01 permanece em D:, com cópia restaurada em A:. Os ensaios de alto consumo do Ciclo 9 aguardam capacidade para o destino isolado. [Registro de retenção](atlas-cycle8-operations.md#limpeza-urgente-posterior). |
+
+As atualizações acima complementam os resultados dos ciclos anteriores. A [consolidação do Ciclo 8](atlas-cycle8-operations.md) inclui reprodução, critérios de aceite, inventário e evidências.
+
 ## Fontes de consulta
 
 - [Auditoria UX de 26/11, histórica](auditoria-ux-funcional-2026-11-26.md) e [auditoria de 27/11 com entregas até 30/11](auditoria-ux-funcional-2026-11-27.md).
