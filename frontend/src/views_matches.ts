@@ -478,11 +478,30 @@ function renderMatchPreview(d: any, snapshotId: number): string {
     </div>`;
 }
 
-function participationCoverageMarkup(teamId: number | null | undefined, match: any): string {
+function participationCoverageMarkup(teamId: number | null | undefined, match: any, matchStatsPlayers: any[] = []): string {
     const labels = matchHistoryLabels();
-    const sides = [[match.home_team_ea_id, match.home_team_name], [match.away_team_ea_id, match.away_team_name]];
-    return `<div class="data-note"><strong>${esc(labels.participation)}</strong> · ${sides.map(([id, name]) =>
-        `${esc(name || "–")} (${teamId != null && id === teamId ? labels.recorded : labels.unavailable})`).join(" · ")}</div>`;
+    const coverageLabels = {
+        "pt-BR": {matchStats: "Participação no MatchStats", unverified: "Sem participação validada para esta partida"},
+        "en-GB": {matchStats: "MatchStats participation", unverified: "No verified participation for this match"},
+        "es-ES": {matchStats: "Participación en MatchStats", unverified: "Sin participación verificada para este partido"},
+    };
+    const coverage = coverageLabels[atlasLanguage() as keyof typeof coverageLabels] || coverageLabels["pt-BR"];
+    const sides = [
+        {id: match.home_team_ea_id, name: match.home_team_name},
+        {id: match.away_team_ea_id, name: match.away_team_name},
+    ];
+    const savedSide = sides.find(side => teamId != null && side.id === teamId);
+    const savedCoverage = savedSide ? `${savedSide.name || "–"} (${labels.recorded})` : coverage.unverified;
+    const matchStatsCoverage = sides.flatMap(side => {
+        const appeared = new Set(matchStatsPlayers.filter(player =>
+            side.id != null && player.teamEaId === side.id && player.playerEaId > 0 && player.stats?.minutes_played > 0
+        ).map(player => player.playerEaId));
+        return appeared.size ? [`${esc(side.name || "–")} (${num(appeared.size)})`] : [];
+    });
+    return `<div class="data-note" data-match-participation-sources>
+        ${matchStatsCoverage.length ? `<div><strong>${esc(coverage.matchStats)}</strong> · ${matchStatsCoverage.join(" · ")}</div>` : ""}
+        <div><strong>${esc(labels.participation)}</strong> · ${esc(savedCoverage)}</div>
+    </div>`;
 }
 
 function followAutomaticMatchReport(section: HTMLElement, careerId: number, fixtureId: number,
@@ -719,7 +738,7 @@ async function renderMatch(isCurrent: () => boolean) {
     content.innerHTML = `<div class="content-inner wide">${pageHead("Match report", `${dateText(m.date)} · ${esc(timeText(m.time))}${observationLabel}`, `<button class="button" data-route="match-center">Match Center</button>`)}
       ${hero}
       ${p0Navigation}${p0QuickStats}
-      <section id="p0-match-players" class="card match-performance-section"><header class="card-header"><div><h2>Player performances</h2><p>${esc(partialRecovery?recoveryNote:hasDetailed?"Direct FC26 match data for exported participants":"Detailed MatchStats unavailable; ratings and conservative snapshot reconstruction are shown when recorded")}</p></div></header>${participationCoverageMarkup(d.saveParticipationTeamId, m)}${d.performances.length?performanceBody:`<div class="card-body muted">No player performances were exported for this match.</div>`}</section>
+      <section id="p0-match-players" class="card match-performance-section"><header class="card-header"><div><h2>Player performances</h2><p>${esc(partialRecovery?recoveryNote:hasDetailed?"Direct FC26 match data for exported participants":"Detailed MatchStats unavailable; ratings and conservative snapshot reconstruction are shown when recorded")}</p></div></header>${participationCoverageMarkup(d.saveParticipationTeamId, m, hasDetailed && !partialRecovery ? detailed.players : [])}${d.performances.length?performanceBody:`<div class="card-body muted">No player performances were exported for this match.</div>`}</section>
       <div class="match-p0-main"><div class="match-p0-primary" id="p0-match-comparison">${comparison||`<section class="card pad">${esc(p0T.noStats)}</section>`}${p0ContextPanel}</div><aside class="match-p0-secondary">${p0HighlightsPanel}</aside></div>
       ${events}${matchReportSection}${stadiumSection}<details class="match-p0-fold match-p0-provenance" id="p0-match-coverage" data-history-detail="match-coverage"><summary>${esc(p0T.coverage)}</summary><section class="card pad match-coverage-section"><h3 class="card-title">Data coverage</h3><div class="grid metrics compact">${metric("Match ratings",d.capabilities?.matchRatings?"Available":"Partial","ratings and minutes")}${metric("Detailed FC26 data",hasDetailed?"Available":"Not available",hasDetailed?`${num(detailed.players?.length||0)} participants`:"snapshot data fallback",hasDetailed?"green":"amber")}${metric("Events",hasDetailed?num(detailed.events?.length||0):"–",hasDetailed?"not chronological · no confirmed minutes":"no detailed source")}${metric("Link confidence",hasDetailed?`${num(detailed.linkageConfidence*100,0)} %`:"–","import linkage metadata")}${metric("xG model",hasDetailed?(homeStats.expected_goals_derived!=null||awayStats.expected_goals_derived!=null?"Team-xG + NPK-xG":"NPK-xG"):"–",hasDetailed?(homeStats.expected_goals_derived!=null||awayStats.expected_goals_derived!=null?"Team-xG = NPK-xG + 0.7 × penalty attempts":"direct FC26 NPK value"):"")}</div><p class="data-note">${esc(detailed.xgNote||"")} ${esc(detailed.eventTimingNote||"")}</p>${matchSourceAudit(d.savePassingComparison,m,d.performances,"passing")}${matchSourceAudit(d.saveShootingDefendingComparison,m,d.performances,"shootingDefending")}${matchEvidenceMarkup(d.evidence)}</section></details>
     </div>`;

@@ -91,6 +91,14 @@ A partida confirma a retentativa após `settling`, a proteção de save e a impo
 
 O job automático da Comissão abriu pelo vínculo do Hub no corte 147. A importação atualizou o corte de detalhe para 148 e reenfileirou o mesmo job. Às 14:49:42, o cache registrou o relatório do Ollama no corte 148. A API retornou `ready` e `complete=true`, com revisão indicada.
 
+### Timer com o Hub ocioso
+
+A inspeção da instalação v26.3.5 e da API pública encontrou eventos de inicialização e de carreira. A interface HTTP retorna a resposta na mesma chamada Lua. O changelog da v26.3.6 registra um atalho de teclado para executar um script, acionado pelo usuário. A retomada automática com o Hub parado ainda depende de um agendador do Live Editor que entregue o callback em um contexto autorizado a ler a carreira. [Eventos Lua](https://github.com/xAranaktu/FC-26-Live-Editor/wiki/LUA-API-v2-Events) · [API HTTP](https://github.com/xAranaktu/FC-26-Live-Editor/wiki/LUA-API-v2-HTTP-Requests) · [Changelog da v26.3.6](https://github.com/xAranaktu/FC-26-Live-Editor/commit/c3bf990)
+
+O primeiro ensaio de um agendador suportado deve registrar apenas o horário do callback com o Hub ocioso e sem intervenção. Se o host confirmar que o callback executa no contexto correto, o controlador pode reavaliar a pendência, o prazo de cinco segundos desde o último preparo de save, a identidade da carreira e a assinatura do fixture. O aceite deve cobrir um novo preparo de save adiando a tentativa, o cancelamento ao carregar outra carreira ou iniciar a próxima partida e a importação com o mesmo capture ID. O disparo não bloqueante e a duração da extração são medições distintas.
+
+Na árvore do commit `f94857f`, a sintaxe do exportador e os 29 testes do AutoCapture passaram com Lua 5.4.6, incluindo a espera em repouso e a extensão do prazo por novo preparo de save. A inspeção não produziu um callback autônomo no jogo.
+
 As [regressões da Comissão](../tests/test_automatic_match_reports.py) exercitam retomada após indisponibilidade além da janela antiga, término imediato para modelo ausente, timeout, JSON inválido, validação, retomada de claim, publicação antes do snapshot e revisão alterada durante geração. O [controlador Lua](../tests/test_autocapture_queue.py) cobre rearme, tela ausente, ordens de eventos, pré-jogo, identidade divergente, duplicatas, capturas consecutivas e limite de tentativas. As [regressões de vínculo](../tests/test_match_stats_pipeline_linkage.py) exercitam promoção e conflito de captura. A [operação do exportador](exporter-operations.md) e o [backlog](backlog-consolidado.md) mantêm os estados de adoção.
 
 - Suíte Windows com `py -3 -B -m unittest discover -s tests -q` registrou 888 casos, 873 executados e 15 pulados por falta de Lua no Windows, sem falhas. Após acrescentar a regressão da promoção durante a inferência, a rodada dirigida final aprovou 50 testes, incluindo essa regressão e reutilização da instância.

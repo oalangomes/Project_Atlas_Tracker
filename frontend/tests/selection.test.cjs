@@ -927,8 +927,27 @@ test("preview opens earlier meetings at the observation and shows the saved squa
     assert.match(page.innerHTML, /Rivalidade sem registro/);
     assert.match(page.innerHTML, /data-mode="next_match"[\s\S]*?data-snapshot-id="113" data-fixture-id="18"/);
     assert.doesNotMatch(page.innerHTML, /p0-match-players|data-mode="match"/);
-    assert.match(run('participationCoverageMarkup(2, {home_team_ea_id:1, home_team_name:"Home", away_team_ea_id:2, away_team_name:"Away"})'),
-        /Home \(Sem registro\).*Away \(Registrada\)/);
+});
+
+test("match detail shows observed appearances even without verified career file participation", async () => {
+    const {page, requests, run} = app();
+    run('state.route = "match"; state.routeData = {id: 468217};');
+    page.querySelectorAll = () => [];
+    const rendered = run('renderMatch(() => true)');
+    const match = {fixture_id: 468217, is_completed: 1, date: "2026-09-19", home_score: 1, away_score: 2,
+        home_team_ea_id: 15, away_team_ea_id: 1929,
+        home_team_name: "Queens Park Rangers", away_team_name: "Plymouth Argyle"};
+    const player = (id, teamEaId, minutes) => ({playerEaId: id, teamEaId, stats: {minutes_played: minutes}});
+    const players = [player(7, 15, 90), player(8, 1929, 65), player(9, 1929, 25),
+        player(9, 1929, 25), player(10, 1929, 0)];
+    requests[0].resolve({snapshot: {id: 144, managed_team_ea_id: 1929}, match,
+        performances: [], saveParticipationTeamId: null, detailedStats: {available: true, players}});
+    await rendered;
+    assert.match(page.innerHTML, /Participação no MatchStats<\/strong> · Queens Park Rangers \(1\) · Plymouth Argyle \(2\)/);
+    assert.match(page.innerHTML, /Participação no arquivo da carreira<\/strong> · Sem participação validada para esta partida/);
+    const verifiedSave = run(`participationCoverageMarkup(1929, ${JSON.stringify(match)}, ${JSON.stringify(players)})`);
+    assert.match(verifiedSave, /Participação no arquivo da carreira<\/strong> · Plymouth Argyle \(Registrada\)/);
+    assert.doesNotMatch(verifiedSave, /Sem participação validada/);
 });
 
 test("a basic result renders its score and separates unknown appearances without contacting the commission", async () => {

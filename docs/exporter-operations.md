@@ -241,6 +241,14 @@ posição observada no histórico do FC26. Quando ambas as fontes faltam, a tabe
 identifica a posição exibida como cadastral. A posição MFLP e os minutos do
 MatchStats são exibidos nos campos correspondentes.
 
+O resumo da ficha mostra os participantes com minutos no MatchStats e indica
+separadamente o clube cuja participação foi validada no arquivo da carreira.
+Em QPR 1–2 Plymouth, fixture 468217 no corte 144, o MatchStats registrou 14
+participantes de cada clube. O Atlas guardou posse e passes do save para essa
+partida. A participação MFLP ficou sem validação. A versão disponível do save
+já contém o bloco da partida posterior contra o Wycombe. O snapshot integral
+e a participação MFLP têm comprovações próprias.
+
 Tática e feed da carreira não são retrodatados para um snapshot
 anterior à partida. Quando houver um snapshot genuíno posterior, esse contexto
 pode ser observado nele, preservando a origem anterior dos fatos da partida.
