@@ -15,9 +15,9 @@ class AutoCapturePostMatchSafetyTests(unittest.TestCase):
         cls.matchstats = MATCHSTATS.read_text(encoding="utf-8")
         cls.snapshot = SNAPSHOT.read_text(encoding="utf-8")
 
-    def test_postmatch_rearms_at_hub_without_sync_snapshot(self):
+    def test_matchstats_handoff_rearms_after_finalization(self):
         source = self.autocapture
-        self.assertIn("local VERSION = \"1.1.14\"", source)
+        self.assertIn("local VERSION = \"1.1.17\"", source)
         self.assertNotIn("post_match_export_suppressed", source)
         self.assertIn("auto_capture_state.post_match_candidate_finalized = true", source)
         self.assertIn("reason == 'entered_career_hub_after_match'", source)
@@ -27,8 +27,9 @@ class AutoCapturePostMatchSafetyTests(unittest.TestCase):
         self.assertIn('ensure_match_stats_armed("post_match_hub_rearm")', source)
         self.assertIn("existing._rerun_count > (tonumber(existing.last_snapshot_count) or -1)", source)
         self.assertIn('existing.export_now("hub_rerun_after_completed_match")', source)
-        self.assertIn("state.last_count - (tonumber(state.last_snapshot_count) or 0) == 1", source)
-        self.assertIn("paired_capture_id = state.last_completed_capture_id", source)
+        self.assertIn("paired_capture_id = pending and pending.capture_id", source)
+        self.assertIn("finalized_before_hub_at = publish_ok", source)
+        self.assertIn("and reason:find('^final_candidate_event_') and os.time()", source)
         self.assertLess(
             source.rindex('arm_match_stats("auto_monitor_startup")'),
             source.rindex('AddEventHandler("post__CareerModeEvent", FC26ExportAutoCapture_PostCareerModeEvent)'),

@@ -4203,6 +4203,7 @@ def get_commission_report_for_database(database: Any, career_id: int, snapshot_i
             "es-ES": "Los datos del informe cambiaron durante la generación. Solicite un nuevo análisis.",
         }
         return {"available": False, "cached": False, "fallback": False, "state": "stale", "reason": "source_changed",
+                "source_hash": prepared.source_hash,
                 "message": messages.get(prepared.context.get("language"), messages["pt-BR"])}
 
     with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
@@ -4241,11 +4242,13 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
     source_hash = prepared.source_hash
     clarifications = _normalize_report_clarifications(clarifications)
 
-    def unavailable(message: str) -> dict[str, Any]:
+    def unavailable(message: str, reason: str = "") -> dict[str, Any]:
         summary = (_deterministic_match_player_summary(context) if mode == "match_player"
                    else _deterministic_report_summary(context))
         result = {"available": False, "fallback": True, "cached": False, "message": message,
                   "context": {key: value for key, value in context.items() if key != "_report_player_rows"}}
+        if reason:
+            result.update(reason=reason, model=selected, provider=provider, source_hash=source_hash)
         if summary:
             result["deterministic"] = _with_report_player_statistics(conn, context, {
                 "available": True, "fallback": True, "provider": "atlas", "mode": mode, "scope_key": scope,
@@ -4271,8 +4274,10 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
     if provider == "ollama":
         tags = (ollama_models(timeout=2.0, base_url=prepared.ollama_url, local_only=True)
                 if prepared.ollama_url else ollama_models(timeout=2.0))
-        if not tags.get("available") or selected not in tags.get("models", []):
-            return unavailable("Ollama indisponível ou modelo não instalado.")
+        if not tags.get("available"):
+            return unavailable("Ollama indisponível.", "provider_unavailable")
+        if selected not in tags.get("models", []):
+            return unavailable("Modelo não instalado no Ollama.", "model_not_installed")
     elif not api_key:
         if not read_llm_config(conn)["cloud_consent"]:
             return unavailable("Envio para provedores cloud desativado em Configurações.")
@@ -4384,7 +4389,7 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                        "required": ["summary", "observations", "recommendations", "strengths", "development_areas", "training_suggestions", "formation", "information_requests"]}
     if mode == "match_player":
         _apply_match_player_fact_contract(response_schema, claim_schema)
-    projected = prompt_evidence(context)
+    projected = prompt_evidence(context, automatic_collective=bool(prepared.ollama_url and mode == "match"))
     if mode == "next_match":
         projected["lineup_slots"] = {shape: FORMATION_SLOTS[shape] for shape in allowed_shapes}
     prompt_text = json.dumps(projected, ensure_ascii=False, sort_keys=True)
@@ -4402,7 +4407,9 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
             with _OLLAMA_REPORT_LOCK:
                 with urllib.request.urlopen(req, timeout=timeout) as response:
                     raw = json.loads(response.read().decode("utf-8"))
-            report = json.loads(raw.get("message", {}).get("content", "{}"))
+            message = raw.get("message") if isinstance(raw, dict) else None
+            content = message.get("content") if isinstance(message, dict) else None
+            report = json.loads(content) if isinstance(content, str) and content else None
         else:
             primary_provider = provider
             report, used_provider, used_model = _cloud_report_with_failover(
@@ -4413,7 +4420,13 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
             if used_provider != primary_provider:
                 failover_note = _provider_failover_note(primary_provider, used_provider, used_model, language)
         if not isinstance(report, dict):
-            raise ValueError("schema inválido")
+            return unavailable("A resposta do provedor não contém um objeto de relatório.", "invalid_response")
+        if prepared.ollama_url and (
+            not isinstance(report.get("summary"), dict)
+            or not isinstance(report.get("observations"), list)
+            or not isinstance(report.get("recommendations"), list)
+        ):
+            return unavailable("A resposta do Ollama não contém as seções do relatório.", "invalid_response")
         requests = []
         raw_requests = report.get("information_requests") if isinstance(report.get("information_requests"), list) else []
         for request in raw_requests[:2]:
@@ -4493,6 +4506,8 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                                 "limitations": str(item.get("limitations") or "")[:500],
                                 "fact_refs": item["fact_refs"]})
             report[key] = cleaned
+        if prepared.ollama_url and not (summary_valid or report["observations"] or report["recommendations"]):
+            return unavailable("Nenhuma afirmação da resposta passou pela validação.", "validation_failed")
         if mode not in (PLAYER_REPORT_MODES | {"match_player"}):
             for key in ("strengths", "development_areas", "training_suggestions"):
                 report[key] = []
@@ -4573,10 +4588,28 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
             result["provider_note"] = failover_note
         return _store_commission_report(conn, career_id, snapshot_id, mode, prepared, result) if _persist else result
     except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError, TimeoutError) as exc:
+        reason = "generation_failed"
+        if provider == "ollama":
+            if isinstance(exc, urllib.error.HTTPError):
+                if exc.code == 404:
+                    reason = "model_not_installed"
+                elif exc.code in (400, 401, 403, 422):
+                    reason = "provider_configuration"
+                elif exc.code in (429, 502, 503, 504):
+                    reason = "provider_unavailable"
+            elif isinstance(exc, TimeoutError) or (
+                isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError)
+            ):
+                reason = "inference_timeout"
+            elif isinstance(exc, OSError):
+                reason = "provider_unavailable"
+            elif isinstance(exc, (json.JSONDecodeError, UnicodeError)):
+                reason = "invalid_response"
         detail = ("falha do provedor ou prazo esgotado" if provider in CLOUD_DEFAULT_MODELS
                   else str(exc).replace("\n", " ")[:160])
         provider_label = {"gemini": "Gemini", "groq": "Groq"}.get(provider, "Ollama")
-        return {**unavailable(f"Análise {provider_label} não concluída ({exc.__class__.__name__}: {detail})."),
+        return {**unavailable(f"Análise {provider_label} não concluída ({exc.__class__.__name__}: {detail}).",
+                              reason),
                 "model": selected, "source_hash": source_hash, "report_version": REPORT_VERSION}
 
 

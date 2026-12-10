@@ -4,12 +4,16 @@ import hashlib
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from atlas.importer import SnapshotImporter
 from atlas.manifest import SnapshotContract, SnapshotValidationError, SnapshotValidator
+from atlas.match_stats_importer import MatchStatsImporter
 from atlas.player_dynamics import PlayerDynamicsService
 from atlas.fixture_identity import audit_fixture_identity
+from atlas.watcher import HotFolderWatcher
 from tests import test_operational_recovery as fixtures
+from tests.test_match_stats_pipeline_linkage import _write_ready
 
 ROOT = Path(__file__).resolve().parents[1]
 KEY = '132:20260103:10:20:1:0'
@@ -26,7 +30,7 @@ class FixtureIdentityIngestionTests(unittest.TestCase):
         self.importer = SnapshotImporter(self.db, self.validator)
         self.serial = 0
 
-    def packet(self, **changes):
+    def packet(self, *, metadata=None, **changes):
         self.serial += 1
         folder = self.fixture.root / 'packets' / str(self.serial)
         folder.mkdir(parents=True)
@@ -39,6 +43,7 @@ class FixtureIdentityIngestionTests(unittest.TestCase):
                                   home_team_id=10, away_team_id=20, match_group_id=1, fixture_id=0,
                                   date='2026-01-03', is_completed=1, managed_team_involved=1) | changes],
         }
+        rows['career_metadata.csv'].extend(dict(key=key, value=value) for key, value in (metadata or {}).items())
         entries = []
         for name, values in rows.items():
             columns = list(self.contract.data['files'][name]['requiredColumns'])
@@ -63,6 +68,57 @@ class FixtureIdentityIngestionTests(unittest.TestCase):
         (folder / 'manifest.json').write_text(json.dumps(manifest), encoding='utf-8')
         (folder / 'READY').write_text('', encoding='utf-8')
         return folder
+
+    def test_watcher_imports_post_hub_snapshot_and_promotes_same_match_export(self):
+        baseline = self.importer.import_folder(self.packet(is_completed=0))
+        cap = 'pmc_20261210_082811_8cbe4543'
+        root = self.fixture.root / 'export'
+        match_ready = root / 'MatchStats' / 'ready'
+        match_ready.mkdir(parents=True)
+        receipts = match_ready.parent / 'hub-results'
+        receipts.mkdir()
+        (receipts / f'{cap}.csv').write_text(
+            'capture_id,career_fingerprint,managed_team_id,fixture_key,home_score,away_score,home_penalties,away_penalties\n'
+            f'{cap},a,10,{KEY},0,2,255,255\n', encoding='utf-8',
+        )
+        match_package = _write_ready(match_ready, 'post-hub', cap)
+        (match_package / '20_match_export_summary.csv').write_text(
+            'status,pipeline_capture_id,career_fingerprint_candidate\n'
+            f'complete_participant_export,{cap},a\n', encoding='utf-8',
+        )
+        snapshot_root = root / 'Snapshots'
+        ready = snapshot_root / 'ready'
+        ready.mkdir(parents=True)
+        matchstats = MatchStatsImporter(self.db)
+        watcher = HotFolderWatcher(self.importer, match_stats_importer=matchstats)
+        with patch('atlas.watcher.read_snapshot_root', return_value=snapshot_root), \
+                patch.object(matchstats, 'roots', return_value=[match_ready]), \
+                patch.object(watcher.save_possession, 'scan_once'):
+            self.assertEqual(watcher.scan_once(read_save=False), [])
+            with self.db.connect() as conn:
+                original = conn.execute(
+                    'SELECT id,snapshot_id,linkage_method FROM match_stat_exports WHERE pipeline_capture_id=?',
+                    (cap,),
+                ).fetchone()
+            self.assertEqual(tuple(original)[1:], (baseline.database_snapshot_id, 'hub_fixture_verified'))
+            packet = self.packet(home_score=0, away_score=2, metadata={
+                'post_match_capture_id': cap, 'export_trigger': 'auto_verified_post_match_hub',
+            })
+            packet.rename(ready / packet.name)
+            result, = watcher.scan_once(read_save=False)
+            self.assertEqual(result.status, 'imported')
+            self.assertEqual(watcher.scan_once(read_save=False), [])
+        with self.db.connect() as conn:
+            metadata = dict(conn.execute('SELECT key,value FROM snapshot_metadata WHERE snapshot_id=?',
+                                         (result.database_snapshot_id,)))
+            export = conn.execute(
+                'SELECT id,snapshot_id,linkage_method FROM match_stat_exports WHERE pipeline_capture_id=?', (cap,),
+            ).fetchall()
+        self.assertEqual(metadata['post_match_capture_id'], cap)
+        self.assertEqual(metadata['export_trigger'], 'auto_verified_post_match_hub')
+        self.assertEqual([tuple(row) for row in export], [
+            (original['id'], result.database_snapshot_id, 'pipeline_capture_verified'),
+        ])
 
     def rewrite_fixtures(self, folder, rows, *, refresh_manifest=True):
         path = folder / 'fixtures.csv'

@@ -4,6 +4,7 @@ import argparse
 import atexit
 import base64
 import json
+import logging
 import os
 import re
 import shutil
@@ -193,6 +194,16 @@ def main() -> int:
     workspace_id = initialize_workspace_context(args.workspace)
     session = datetime.now().strftime("%Y%m%d%H%M%S")
     log_path = log_dir() / f"atlas_start_{session}.log"
+    report_logger = logging.getLogger("atlas.automatic_match_reports")
+    previous_level = report_logger.level
+    try:
+        report_handler = logging.FileHandler(log_path, encoding="utf-8")
+    except OSError:
+        report_handler = None
+    if report_handler is not None:
+        report_handler.setFormatter(logging.Formatter("[%(asctime)s] %(levelname)s %(message)s"))
+        report_logger.addHandler(report_handler)
+        report_logger.setLevel(logging.INFO)
 
     def log(message: str) -> None:
         line = f"[{datetime.now().strftime('%H:%M:%S.%f')[:-3]}] {message}"
@@ -301,6 +312,11 @@ def main() -> int:
         except OSError:
             pass
         return 1
+    finally:
+        if report_handler is not None:
+            report_logger.removeHandler(report_handler)
+            report_handler.close()
+            report_logger.setLevel(previous_level)
 
 
 if __name__ == "__main__":

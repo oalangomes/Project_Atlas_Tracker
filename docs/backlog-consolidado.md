@@ -415,6 +415,15 @@ A matriz de novembro continua sendo a origem das fórmulas e alternativas, **nã
 
 Procedimentos, resultados por cenário e decisões constam nas [evidências do Ciclo 6](atlas-cycle6-benchmarks.md).
 
+### Ciclo 7 · P0s do pós-jogo
+
+| Frente | Estado e condição pendente |
+| --- | --- |
+| P0.1 · EXT-01 / Comissão automática | Homologado em um ciclo nativo no fluxo Hub + MatchStats. Em 10/12, o fixture 489844 teve publicação automática com Ollama local em 42,016 s no corte 144, com uma entrada de cache. A recuperação seletiva do fixture 468194 segue comprovada após reinício autorizado. |
+| P0.2 · EXT-01 / Snapshot integral | Retentativa e importação pareada verificadas em 10/12 com a 1.1.17 no fixture 468240. Depois de um novo preparo de save, o callback do Hub retentou sem nova tela e o watcher promoveu o vínculo para `pipeline_capture_verified` no corte 148. Segue aberta a publicação quando o Hub deixa de emitir callbacks elegíveis. [Evidência do Ciclo 7](atlas-cycle7-postmatch.md#p02--snapshot-completo) |
+
+A [evidência do Ciclo 7](atlas-cycle7-postmatch.md) registra a cronologia, os limites e o procedimento de recuperação seletiva.
+
 Metodologia, reprodução, medidas e condições de adoção estão nas [evidências do Ciclo 4](atlas-cycle4-benchmarks.md).
 
 Cada corte de trabalho deve citar os IDs deste backlog e as origens pertinentes. Ao terminar, atualizar a linha correspondente com commit/PR se houver, cenário, comandos, resultado, artefato permanente e limites. Mover para o inventário de entregas somente o escopo comprovado; registrar o restante como delta, sem duplicar a entrega inteira.

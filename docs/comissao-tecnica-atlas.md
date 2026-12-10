@@ -8,7 +8,11 @@ A geração automática abrange a análise coletiva de novas partidas com placar
 
 A importação registra a pendência no SQLite junto com o snapshot ou o vínculo do Hub. Uma única thread da Comissão processa a fila e reutiliza o cache. O MatchStats completo libera a análise de imediato. Após um minuto, a via de snapshot pode começar com os dados disponíveis. Quando o detalhe chega após uma leitura limitada, o Atlas atualiza o relatório uma vez e mantém a leitura anterior enquanto aguarda. Um relatório completo produzido pelo Hub permanece disponível após a promoção do vínculo.
 
-A ficha acompanha a fila sem montar o contexto do relatório. Um pedido manual para o mesmo corte acompanha o trabalho automático em andamento. O Atlas retoma trabalhos interrompidos ao reiniciar. Falhas de geração recebem até duas retentativas, após 15 e 60 segundos. Depois disso, a ficha oferece o pedido manual de análise.
+A ficha acompanha a fila sem montar o contexto do relatório. Um pedido manual para o mesmo corte acompanha o trabalho automático em andamento. O Atlas retoma trabalhos interrompidos ao reiniciar. A indisponibilidade do provedor recebe até quatro retentativas, com intervalos de 15, 60, 120 e 300 segundos. Timeout de inferência, resposta inválida e demais falhas recuperáveis mantêm os intervalos de 15 e 60 segundos. Modelo ausente, configuração recusada pelo provedor e evidência indisponível encerram a tentativa para o corte atual. Uma promoção que muda o corte libera a análise da revisão nova.
+
+A fila com Ollama local envia placar, contexto pré-jogo, totais e comparações coletivas. A validação e a ficha continuam usando o catálogo completo. A resposta deve conter as seções de análise e pelo menos uma afirmação do modelo aprovada. Afirmações rejeitadas ficam fora da ficha. Quando há conteúdo aprovado junto com rejeições, o relatório conserva o indicador de revisão.
+
+O log de inicialização `atlas_start_*.log` registra job, carreira, fixture, corte, captura, tentativa, duração, motivo e a próxima espera. A publicação inclui revisão, provedor e modelo efetivo. O reenfileiramento de um job falho registra o contador anterior antes do novo processamento. Consulte o [incidente do Ciclo 7](atlas-cycle7-postmatch.md) para a recuperação seletiva e sua evidência.
 
 A configuração vem desativada por padrão até a homologação em uma partida real. Para testar no Windows, inicie o Atlas com a variável de ambiente no mesmo terminal:
 

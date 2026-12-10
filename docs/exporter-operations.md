@@ -564,6 +564,83 @@ completos usam partidas com MatchStats completo. Uma regressão renderiza uma
 partida controlada com rival diferente do Cultural e cobre o aviso anterior
 com quantidade fixa de registros. A confirmação na janela permanece em UX-02.
 
+### Ciclo 7 · AutoCapture 1.1.15
+
+O recibo Hub fixa o capture ID no trabalho do snapshot completo, antes de o
+MatchStats armar a próxima partida. Abrir o menu pré-jogo suspende a extração e
+conserva a pendência. Voltar ao Hub reinicia a espera pela tela carregada e pela
+estabilização. Preparação de save também reinicia a espera. O início efetivo da
+próxima partida e mudanças de carreira cancelam a associação anterior.
+
+O monitor registra `snapshot_queue_waiting`, `snapshot_export_started`,
+`snapshot_created` ou a falha com o capture ID correspondente. Uma falha de
+extração aguarda um novo evento seguro e o intervalo de 60 s. Cada captura tem
+até três tentativas automáticas. Se a tela permanecer ociosa sem novo evento
+elegível, a pendência continua visível pelo último motivo no monitor. Para
+recuperação excepcional, executar novamente o script no Hub estável enquanto a
+mesma sessão mantém a pendência. O script revalida carreira, jogo e intervalo
+antes de exportar. Um snapshot de inicialização posterior não recebe o ID de uma
+partida anterior por aproximação.
+
+Conferir no log a versão efetivamente carregada antes do teste. A candidata foi
+exercitada com Lua e eventos simulados. O [Ciclo 7](atlas-cycle7-postmatch.md)
+descreve o fluxo interrompido de 09/12 e o aceite nativo pendente.
+
+### Ciclo 7 · Candidata AutoCapture 1.1.16
+
+Na sequência observada em 10/12, o MatchStats terminou 56 s antes do retorno ao
+Hub. A candidata usa o retorno natural ao Hub para dar vazão à fila da partida
+sem esperar uma notificação de tela posterior. O MatchStats incorporado 1.1.4
+registra internamente o instante em que o pacote completo ficou pronto no
+evento final da partida.
+
+O caminho direto é tentado uma vez, após o tratamento nativo de
+`HUB_ENTERED`. Exige o recibo com o mesmo capture ID, sucesso no rearme e na
+publicação dos acumulados, pelo menos cinco segundos desde a finalização do
+MatchStats e a última preparação de save observada, e uma segunda leitura da
+identidade e da assinatura do fixture após o rearme. Finalização ocorrida no
+próprio Hub, preparação de save recente, evidência divergente ou falha no
+disparo conservam a fila no caminho de tela estável. O disparo usa apenas os
+eventos já disponíveis no Live Editor.
+
+O exportador integral publica `READY`, o manifesto e
+`career_metadata.csv` com `post_match_capture_id` da partida encerrada
+e `export_trigger=auto_verified_post_match_hub`. O watcher existente valida
+e importa o pacote. Se o MatchStats já estiver ligado pelo Hub, a reconciliação
+promove o mesmo export ao corte pareado.
+
+A bancada exercitou o caminho direto sem evento de tela, as proteções de
+transição e a promoção de um pacote sintético pelo watcher e pelo importador
+reais. A extração integral ainda roda no callback pós-Hub e pode atrasar o
+retorno do controle da interface. O histórico de queda em callbacks de
+transição exige conferir esse recorte no próximo ciclo nativo. Carregar a
+candidata antes da partida e seguir o retorno normal ao Hub. Confirmar
+`snapshot_created` com o gatilho novo, capture ID do MatchStats e importação
+automática no Atlas. [Eventos do Live Editor](https://github.com/xAranaktu/FC-26-Live-Editor/wiki/LUA-API-v2-Events)
+
+### Ciclo 7 · Candidata AutoCapture 1.1.17
+
+A fila conserva a autorização de exportar no Hub quando o primeiro evento
+chega durante a estabilização. Um novo evento `HUB_ENTERED` depois do prazo
+pode iniciar a tentativa com o mesmo capture ID, mesmo sem evento
+`SCREEN_HAS_DONE_LOADING` entre eles. Uma preparação de save reinicia os cinco
+segundos. O primeiro início de exportação consome a autorização do Hub.
+A entrada no pré-jogo invalida esse caminho e o início da partida ou a troca
+de carreira cancela a pendência nos casos já previstos.
+
+O log inclui `retry_not_before` e `last_save_prepare_at` em segundos Unix.
+O primeiro callback inelegível registrado após o prazo aparece como
+`snapshot_queue_callback_ignored`, com seu ID. Em repouso, a fila só pode
+reavaliar o prazo se o host voltar a chamar Lua. A API consultada do Live
+Editor v26.3.5 oferece callbacks de inicialização e de carreira. A
+retentativa garantida com o Hub ocioso permanece condicionada a um mecanismo
+de despertar seguro nessa sessão. [Eventos do Live Editor](https://github.com/xAranaktu/FC-26-Live-Editor/wiki/LUA-API-v2-Events)
+
+Na próxima partida, usar o retorno normal ao Hub. Se `settling` ocorrer,
+conferir se, após `retry_not_before`, chega um novo callback elegível e o log
+registra `snapshot_created` com o mesmo capture ID. A importação no Atlas é
+confirmada pelo pacote e pela promoção do vínculo ao novo corte.
+
 ### Ciclo 2 — recuperação de notificações e ensaio de recibos
 
 Em uma pasta temporária do Windows, a falha injetada em

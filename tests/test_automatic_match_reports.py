@@ -1,5 +1,6 @@
 """Exercise real imports, queue claims and report publication on a disposable database."""
 
+import io
 import json
 import threading
 import time
@@ -7,9 +8,10 @@ import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.error import URLError
 
 from atlas.automatic_match_reports import (
-    AutomaticMatchReportWorker, activate_automatic_match_reports, automatic_match_status,
+    AutomaticMatchReportWorker, PROVIDER_RETRY_DELAYS, activate_automatic_match_reports, automatic_match_status,
 )
 from atlas.career_reset import CareerResetService
 from atlas.match_stats_importer import MatchStatsImporter
@@ -182,6 +184,83 @@ class AutomaticMatchReportTests(unittest.TestCase):
         self.assertEqual(generate.call_args.kwargs["_local_model"], "qwen3.5:9b")
         self.assertEqual(generate.call_args.kwargs["fixture_id"], fixture_id)
 
+    def configure_local_hub_job(self):
+        cut, _ = self.import_match(completed=False)
+        fixture_id = self.link_live_hub(cut, "2026-01-03T12:00:00Z")
+        activate_automatic_match_reports(self.db, local_model="qwen3.5:9b", fixture_id=fixture_id)
+        return cut
+
+    def ollama_response(self, request, *, timeout):
+        self.assertTrue(request.full_url.startswith("http://127.0.0.1:11434/"))
+        if request.full_url.endswith("/api/tags"):
+            return io.BytesIO(b'{"models":[{"name":"qwen3.5:9b","size":1}]}')
+        self.assertTrue(request.full_url.endswith("/api/chat"))
+        payload = json.loads(request.data)
+        self.assertEqual(payload["model"], "qwen3.5:9b")
+        prompt = json.loads(payload["messages"][1]["content"])
+        self.assertNotIn("_report_player_rows", prompt)
+        self.assertIn("matchstats", {item["id"] for item in prompt["facts"]})
+        return io.BytesIO(json.dumps({"message": {"content": json.dumps(self.response()[0])}}).encode())
+
+    def test_local_provider_can_recover_after_the_original_retry_budget(self):
+        cut = self.configure_local_hub_job()
+        job_id = self.queue()[0]["job_id"]
+        now = time.time()
+        with patch("atlas.commission.urllib.request.urlopen", side_effect=URLError(ConnectionRefusedError())):
+            for attempt, delay in enumerate(PROVIDER_RETRY_DELAYS, 1):
+                with patch("atlas.automatic_match_reports.time.time", return_value=now):
+                    self.assertTrue(self.worker.run_once())
+                job = self.queue()[0]
+                self.assertEqual((job["state"], job["attempts"], job["ready_at"]), ("queued", attempt, now + delay))
+                now += delay
+        with patch("atlas.automatic_match_reports.time.time", return_value=now), patch(
+            "atlas.commission.urllib.request.urlopen", side_effect=self.ollama_response,
+        ):
+            self.assertTrue(self.worker.run_once())
+            self.assertFalse(self.worker.run_once())
+        status = self.state(cut)
+        self.assertEqual((status["state"], status["complete"]), ("ready", True))
+        self.assertEqual(status["result"]["provider"], "ollama")
+        self.assertEqual(self.queue()[0]["job_id"], job_id)
+
+    def test_local_permanent_model_failure_is_not_retried(self):
+        cut = self.configure_local_hub_job()
+        with patch("atlas.commission.urllib.request.urlopen", return_value=io.BytesIO(b'{"models": []}')) as http:
+            with self.assertLogs("atlas.automatic_match_reports", level="WARNING") as logs:
+                self.assertTrue(self.worker.run_once())
+            self.assertFalse(self.worker.run_once())
+        self.assertEqual(http.call_count, 1)
+        self.assertIn("reason=model_not_installed", logs.output[0])
+        self.assertEqual(self.state(cut)["state"], "failed")
+        self.assertEqual(self.queue()[0]["attempts"], 1)
+
+    def test_local_timeout_invalid_json_and_rejected_claims_do_not_publish(self):
+        cut = self.configure_local_hub_job()
+        rejected, _ = self.response()
+        rejected["summary"]["fact_refs"] = ["invented"]
+        cases = (
+            ("inference_timeout", TimeoutError()),
+            ("invalid_response", '{"summary":'),
+            ("validation_failed", json.dumps(rejected)),
+        )
+        for reason, response in cases:
+            with self.subTest(reason=reason):
+                def respond(request, *, timeout):
+                    if request.full_url.endswith("/api/tags"):
+                        return self.ollama_response(request, timeout=timeout)
+                    if isinstance(response, Exception):
+                        raise response
+                    return io.BytesIO(json.dumps({"message": {"content": response}}).encode())
+
+                self.due()
+                with patch("atlas.commission.urllib.request.urlopen", side_effect=respond), self.assertLogs(
+                    "atlas.automatic_match_reports", level="WARNING",
+                ) as logs:
+                    self.assertTrue(self.worker.run_once())
+                self.assertIn(f"reason={reason}", logs.output[0])
+                self.assertNotIn("result", self.state(cut))
+        self.assertEqual(self.state(cut)["state"], "failed")
+
     def test_late_complete_report_cannot_escape_its_snapshot_cut(self):
         initial_cut, _ = self.import_match()
         self.due()
@@ -282,6 +361,32 @@ class AutomaticMatchReportTests(unittest.TestCase):
         self.provider.side_effect = self.response
         self.assertTrue(self.worker.run_once())
         self.assertTrue(self.state(cut)["complete"])
+
+    def test_hub_promoted_during_inference_publishes_only_the_new_cut(self):
+        hub_cut, _ = self.import_match(completed=False)
+        fixture_id = self.link_live_hub(hub_cut, "2026-01-03T12:00:00Z")
+        promoted_cut = None
+
+        def respond(*args, **kwargs):
+            nonlocal promoted_cut
+            promoted_cut, _ = self.import_match(4)
+            MatchStatsImporter(self.db)._promote_hub_links()
+            return self.response(*args, **kwargs)
+
+        self.provider.side_effect = respond
+        self.assertTrue(self.worker.run_once())
+        self.assertEqual(self.state(hub_cut), {"state": "missing", "complete": False})
+        self.assertEqual(self.state(promoted_cut)["state"], "queued")
+        self.provider.side_effect = self.response
+        self.assertTrue(self.worker.run_once())
+        self.assertEqual(self.state(promoted_cut)["state"], "ready")
+        self.assertFalse(self.worker.run_once())
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT snapshot_id FROM technical_commission_report_cache WHERE mode='match' AND scope_key=?",
+                (f"fixture:{fixture_id}",),
+            ).fetchall()
+        self.assertEqual([row["snapshot_id"] for row in rows], [promoted_cut])
 
     def test_restart_recovers_a_claim_and_retries_without_losing_the_job(self):
         cut, _ = self.import_match()

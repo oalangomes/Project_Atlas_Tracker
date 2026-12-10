@@ -15,6 +15,9 @@ from .metric_evidence import COMPLETE_EXPORT_STATUSES
 LOGGER = logging.getLogger(__name__)
 WAIT_FOR_MATCHSTATS_SECONDS = 60
 RETRY_DELAYS = (15, 60)
+# A short provider outage can outlast the inference retry budget.
+PROVIDER_RETRY_DELAYS = (15, 60, 120, 300)
+NON_RETRYABLE_FAILURES = {"model_not_installed", "provider_configuration", "evidence_unavailable"}
 ACTIVATION_KEY = "automatic_match_reports_activated_at"
 LOCAL_MODEL_KEY = "automatic_match_reports_local_model"
 
@@ -31,6 +34,7 @@ def activate_automatic_match_reports(database: Database, *, local_model: str | N
         os.environ["ATLAS_AUTO_MATCH_ANALYSIS"] = "1"
     if not automatic_match_reports_enabled():
         return
+    previous_failure = None
     with database.transaction() as conn:
         if local_model:
             if local_model.lower().endswith((":cloud", "-cloud")):
@@ -40,12 +44,19 @@ def activate_automatic_match_reports(database: Database, *, local_model: str | N
         conn.execute("INSERT OR IGNORE INTO app_meta(key,value) VALUES(?,?)", (ACTIVATION_KEY, str(int(time.time()))))
         if fixture_id is not None:
             linked = conn.execute(
-                """SELECT e.id FROM match_stat_exports e JOIN snapshots s ON s.id=e.snapshot_id
+                """SELECT e.id, a.job_id, a.attempts, a.state
+                   FROM match_stat_exports e JOIN snapshots s ON s.id=e.snapshot_id
+                   LEFT JOIN automatic_match_reports a ON a.career_id=e.career_id AND a.fixture_id=e.fixture_id
                    WHERE e.fixture_id=? AND e.linkage_status='linked' AND e.superseded_by_export_id IS NULL
                    ORDER BY s.import_sequence DESC,e.id DESC LIMIT 1""", (fixture_id,),
             ).fetchone()
             if linked is None or not record_complete_matchstats(conn, linked["id"], enqueue_existing=True):
                 raise ValueError("The selected fixture has no eligible complete MatchStats export.")
+            if linked["state"] == "failed":
+                previous_failure = linked["job_id"], linked["attempts"]
+    if previous_failure:
+        LOGGER.info("automatic_report_requeued job=%s fixture=%s previous_attempts=%s",
+                    previous_failure[0], fixture_id, previous_failure[1])
 
 
 def record_completed_matches(conn: ClosingConnection, career_id: int, snapshot_id: int) -> None:
@@ -293,7 +304,11 @@ class AutomaticMatchReportWorker:
 
         with self.database.connect() as conn:
             job = conn.execute(
-                "SELECT * FROM automatic_match_reports WHERE state='queued' AND ready_at<=? ORDER BY ready_at LIMIT 1",
+                """SELECT a.*, (SELECT pipeline_capture_id FROM match_stat_exports
+                         WHERE career_id=a.career_id AND fixture_id=a.fixture_id
+                           AND snapshot_id=COALESCE(a.detail_snapshot_id,a.snapshot_id) AND linkage_status='linked'
+                           AND superseded_by_export_id IS NULL ORDER BY id DESC LIMIT 1) AS capture_id
+                   FROM automatic_match_reports a WHERE state='queued' AND ready_at<=? ORDER BY ready_at LIMIT 1""",
                 (time.time(),),
             ).fetchone()
             local_model = conn.execute("SELECT value FROM app_meta WHERE key=?", (LOCAL_MODEL_KEY,)).fetchone()
@@ -309,6 +324,13 @@ class AutomaticMatchReportWorker:
             if not claim.rowcount:
                 return True
         snapshot_id = job["detail_snapshot_id"] or job["snapshot_id"]
+        requested_model = local_model["value"] if local_model else None
+        correlation = (job["job_id"], job["career_id"], job["fixture_id"], snapshot_id,
+                       job["capture_id"], job["attempts"] + 1)
+        started = time.monotonic()
+        LOGGER.info("automatic_report_started job=%s career=%s fixture=%s snapshot=%s capture=%s attempt=%s "
+                    "requested_model=%s ready_wait_s=%.3f", *correlation, requested_model,
+                    max(0, time.time() - job["ready_at"]))
 
         def publish(conn: sqlite3.Connection, result: dict[str, Any]) -> bool:
             complete = any(fact["id"] == "matchstats" for fact in result.get("fact_catalog", []))
@@ -339,26 +361,43 @@ class AutomaticMatchReportWorker:
         try:
             result = get_commission_report_for_database(self.database, job["career_id"], snapshot_id, "match",
                                                         fixture_id=job["fixture_id"], _publish=publish,
-                                                        _local_model=local_model["value"] if local_model else None)
+                                                        _local_model=requested_model)
+        except ValueError:
+            LOGGER.exception("Automatic match evidence unavailable for job %s", job["job_id"])
+            result = {"reason": "evidence_unavailable"}
         except Exception:
-            LOGGER.exception("Automatic match report failed for fixture %s", job["fixture_id"])
-            result = {}
+            LOGGER.exception("Automatic match report failed for job %s", job["job_id"])
+            result = {"reason": "processing_failed"}
+        duration = time.monotonic() - started
         if not result.get("available"):
-            self._retry(job, token)
+            reason = result.get("reason") or "generation_failed"
+            state, delay = self._retry(job, token, reason)
+            LOGGER.warning("automatic_report_unsuccessful job=%s career=%s fixture=%s snapshot=%s capture=%s attempt=%s "
+                           "reason=%s state=%s retry_s=%s duration_s=%.3f revision=%s provider=%s model=%s",
+                           *correlation, reason, state, delay, duration, result.get("source_hash"),
+                           result.get("provider"), result.get("model"))
+        else:
+            LOGGER.info("automatic_report_published job=%s career=%s fixture=%s snapshot=%s capture=%s attempt=%s "
+                        "duration_s=%.3f revision=%s provider=%s model=%s cached=%s",
+                        *correlation, duration, result.get("source_hash"), result.get("provider"), result.get("model"),
+                        result.get("cached"))
         return True
 
-    def _retry(self, job: sqlite3.Row, token: str) -> None:
+    def _retry(self, job: sqlite3.Row, token: str, reason: str) -> tuple[str, int]:
         with self.database.transaction() as conn:
             current = conn.execute("SELECT detail_snapshot_id FROM automatic_match_reports WHERE job_id=? AND claim_token=?",
                                    (job["job_id"], token)).fetchone()
             if current is None:
-                return
+                return "claim_released", 0
             new_detail = current["detail_snapshot_id"] != job["detail_snapshot_id"]
             attempts = job["attempts"]
-            state = "queued" if new_detail or attempts < len(RETRY_DELAYS) else "failed"
-            delay = RETRY_DELAYS[attempts] if state == "queued" and not new_detail else 0
+            delays = PROVIDER_RETRY_DELAYS if reason == "provider_unavailable" else RETRY_DELAYS
+            retry = reason not in NON_RETRYABLE_FAILURES and attempts < len(delays)
+            state = "queued" if new_detail or retry else "failed"
+            delay = delays[attempts] if retry and not new_detail else 0
             conn.execute(
                 """UPDATE automatic_match_reports SET state=?, ready_at=?, attempts=?, claim_token=NULL
                    WHERE job_id=? AND claim_token=?""",
                 (state, time.time() + delay, 0 if new_detail else attempts + 1, job["job_id"], token),
             )
+        return state, delay
