@@ -42,8 +42,10 @@ class ComparisonCoverageTests(unittest.TestCase):
             INSERT INTO fixture_observations VALUES (13,21,'2026-04-08','Club','Rival','Liga',1),
                 (13,22,'2026-03-28','Club','Rival','Copa',1),(13,23,'2026-04-14','Club','Rival','Liga',1);
             INSERT INTO player_match_performances VALUES
-                (13,31,'league',90,99,'ST','career_playerlastmatchhistory_latest_match','{"managed_team_id":"1"}','a'),
+                (13,31,'league',90,7.42,'ST','career_playerlastmatchhistory_latest_match','{"managed_team_id":"1"}','a'),
                 (13,32,'league',60,7,'ST','career_playerlastmatchhistory_latest_match','{"managed_team_id":"1"}','b'),
+                (13,31,'cup',84,6.45,NULL,NULL,'{"managed_team_id":"1"}','cup-a'),
+                (13,32,'cup',26,6.35,NULL,NULL,'{"managed_team_id":"1"}','cup-b'),
                 (14,32,'league',90,10,'ST','career_playerlastmatchhistory_latest_match','{"managed_team_id":"1"}','later');
             INSERT INTO match_team_detailed_stats VALUES (41,0,1),(42,0,1),(43,0,2);
         """)
@@ -52,16 +54,24 @@ class ComparisonCoverageTests(unittest.TestCase):
         def detail(_conn, _career, player, **_filters):
             if player == 32:
                 return [{"fixtureKey": "league", "fixtureId": 21, "exportId": 43, "teamIndex": 0,
-                         "stats": {"game_rating": 9, "minutes_played": 90, "goals_derived": 9}}]
-            return [{"fixtureKey": key, "fixtureId": fid, "exportId": eid, "teamIndex": 0,
-                     "stats": {"game_rating": 8, "minutes_played": 91, "goals_derived": goals}}
-                    for key, fid, eid, goals in [("league",21,41,0), ("cup",22,42,5)]]
+                         "stats": {"game_rating": 9, "minutes_played": 90, "goals_derived": 9}},
+                        {"fixtureKey": "cup", "fixtureId": 22, "exportId": 42, "teamIndex": 0,
+                         "stats": {"game_rating": 6.875, "goals_derived": 0}}]
+            return [{"fixtureKey": "league", "fixtureId": 21, "exportId": 41, "teamIndex": 0,
+                     "stats": {"game_rating": 7.465, "minutes_played": 91.25, "goals_derived": 0}},
+                    {"fixtureKey": "cup", "fixtureId": 22, "exportId": 42, "teamIndex": 0,
+                     "stats": {"game_rating": 0, "minutes_played": 91, "goals_derived": 5}}]
         self.assertEqual(comparison_options(conn, snapshot)["months"], ["2026-04", "2026-03"])
         with patch("atlas.player_comparison.detailed_player_matches", side_effect=detail):
             result = compare_players(conn, snapshot, 31, 32, competition=5)
+            cup = compare_players(conn, snapshot, 31, 32, competition=6)
         self.assertEqual(result["fixtureCount"], 1)
         self.assertEqual(result["sharedFixtures"], [21])
-        self.assertEqual((result["players"][0]["minutes"], result["players"][0]["meanRating"]), (90, 8))
+        self.assertEqual((result["players"][0]["minutes"], result["players"][0]["meanRating"]), (91.25, 7.465))
+        first = result["players"][0]["filteredAppearances"][0]
+        self.assertEqual((first["historyMinutes"], first["historyRating"], first["detailedMinutes"], first["detailedRating"]),
+                         (90, 7.42, 91.25, 7.465))
+        self.assertEqual((first["minutesSource"], first["ratingSource"]), ("matchstats", "matchstats"))
         self.assertEqual(result["players"][0]["production"]["goals_derived"], {"total": 0, "games": 1})
         self.assertEqual((result["players"][1]["minutes"], result["players"][1]["meanRating"]), (60, 7))
         self.assertEqual(result["players"][1]["production"], {})
@@ -69,6 +79,13 @@ class ComparisonCoverageTests(unittest.TestCase):
         self.assertTrue(result["metrics"][0]["values"][0]["smallSample"])
         self.assertIsNone(result["metrics"][0]["values"][1]["value"])
         self.assertEqual(result["position"], "")
+        cup_first, cup_second = [player["appearances"][0] for player in cup["players"]]
+        self.assertEqual((cup_first["minutes"], cup_first["minutesSource"], cup_first["rating"], cup_first["ratingSource"]),
+                         (91, "matchstats", 6.45, "career"))
+        self.assertEqual((cup_second["minutes"], cup_second["minutesSource"], cup_second["rating"], cup_second["ratingSource"]),
+                         (26, "career", 6.875, "matchstats"))
+        goals = next(row for row in cup["metrics"] if row["metric"] == "goals_derived")
+        self.assertIsNone(goals["values"][1]["per90"], "History minutes cannot enter MatchStats rates")
         conn.execute("UPDATE player_states SET primary_position='CAM' WHERE ea_player_id=31")
         with patch("atlas.player_comparison.detailed_player_matches", side_effect=detail):
             families = compare_players(conn, snapshot, 31, 32, competition=5)

@@ -266,15 +266,19 @@ def compare_players(conn: Any, snapshot: Any, first: int, second: int,
             stats = detail["stats"] if detail else {}
             roles = position_records.get((pid, fid), set())
             role = next(iter(roles)) if len(roles) == 1 else None
-            minutes = history.get("minutes_played") if history else number(stats.get("minutes_played"))
-            career_rating, detail_rating = _recorded_rating(history.get("rating")), _recorded_rating(stats.get("game_rating"))
-            rating = career_rating if career_rating is not None else detail_rating
+            history_minutes, detail_minutes = number(history.get("minutes_played")), number(stats.get("minutes_played"))
+            history_rating, detail_rating = _recorded_rating(history.get("rating")), _recorded_rating(stats.get("game_rating"))
+            minutes = detail_minutes if detail_minutes is not None else history_minutes
+            rating = detail_rating if detail_rating is not None else history_rating
             usage, usage_source = _usage(conn, snapshot, pid, fid, detail, tables, usage_cache)
             appearances.append({**fixture, "position": role,
                                 "positionFamily": detailed_position_group(role, default="unknown"),
                                 "positionSource": "career_observed" if role else "conflicting_positions" if roles else None,
-                                "minutes": minutes, "rating": rating, "minutesSource": "career" if history else "matchstats",
-                                "ratingSource": "career" if career_rating is not None else "matchstats" if detail_rating is not None else None,
+                                "minutes": minutes, "rating": rating,
+                                "historyMinutes": history_minutes, "detailedMinutes": detail_minutes,
+                                "historyRating": history_rating, "detailedRating": detail_rating,
+                                "minutesSource": "matchstats" if detail_minutes is not None else "career" if history_minutes is not None else None,
+                                "ratingSource": "matchstats" if detail_rating is not None else "career" if history_rating is not None else None,
                                 "observationSnapshotId": history.get("source_snapshot_id") or (detail or {}).get("snapshotId"),
                                 "utilization": usage, "usageSource": usage_source,
                                 "opponentDivision": division_context[fid]["division"], "divisionContext": division_context[fid],

@@ -109,12 +109,21 @@ function matchComparisonRow(label:string,left:any,right:any,format:(v:any)=>stri
     return `<div class="match-stat-row"><strong class="left">${left == null ? "–" : format(homeValue)}</strong><div class="match-stat-label"><span>${esc(label)}</span>${bars}</div><strong>${right == null ? "–" : format(awayValue)}</strong></div>`;
 }
 
-function appearanceValue(recorded: number | null, detailed: number | null, digits: number): string {
-    if (recorded == null || detailed == null || Number(recorded) === Number(detailed)) {
-        return num(recorded ?? detailed, digits);
+function appearanceNumber(value: number | null | undefined): string {
+    if (value == null || !Number.isFinite(value)) return "–";
+    return new Intl.NumberFormat(atlasLanguage(), {maximumFractionDigits: 20}).format(value);
+}
+
+function appearanceValue(recorded: number | null | undefined, detailed: number | null | undefined, showSource = false): string {
+    if (recorded == null || detailed == null || recorded === detailed) {
+        const value = detailed ?? recorded;
+        const formatted = appearanceNumber(value);
+        if (!showSource || value == null) return formatted;
+        const source = detailed != null ? "MatchStats" : tr("careerHistoryValue");
+        return `<strong>${formatted}</strong><small class="table-subline">${esc(source)}</small>`;
     }
-    return `<strong>${num(recorded, digits)}</strong><small class="table-subline">${esc(tr("careerHistoryValue"))}</small>
-        <small class="table-subline">MatchStats · ${num(detailed, digits)}</small>`;
+    return `<strong>${appearanceNumber(detailed)}</strong><small class="table-subline">MatchStats</small>
+        <small class="table-subline">${esc(tr("careerHistoryValue"))} · ${appearanceNumber(recorded)}</small>`;
 }
 
 function matchPassingLabels(): {group: string; metrics: Record<string, string>} {
@@ -629,8 +638,8 @@ async function renderMatch(isCurrent: () => boolean) {
         return `<tr data-match-performance-player="${rawId(p.player_ea_id)}">
         <td><div class="player-line">${playerPortrait(p.media,p.display_name,"table-portrait")}<div class="player-line-copy">${playerLink(p.player_ea_id,p.display_name)}${detailedPlayerDrawer(p,m.is_completed&&participants.has(Number(p.player_ea_id))?sportReportControl("match_player", Number(snapshotId), Number(m.fixture_id), Number(p.player_ea_id)):"",goalkeeperContextFor(p),eventNames)}</div></div></td>
         <td class="center" data-sort="${positionOrder(position,p.primary_position_id)}">${positionBadge(position)}<small class="match-position-source">${esc(positionLabel)}</small></td>
-        <td class="num" data-sort="${rawNumber(p.minutes_played ?? s.minutes_played)}">${appearanceValue(p.minutes_played, s.minutes_played, 0)}</td>
-        <td class="num" data-sort="${rawNumber(p.rating ?? s.game_rating)}">${appearanceValue(p.rating, s.game_rating, 1)}</td>
+        <td class="num" data-sort="${rawNumber(s.minutes_played ?? p.minutes_played)}">${appearanceValue(p.minutes_played, s.minutes_played)}</td>
+        <td class="num" data-sort="${rawNumber(s.game_rating ?? p.rating)}">${appearanceValue(p.rating, s.game_rating)}</td>
         <td class="num">${detailedRow?`${num(s.goals_derived)}/${num(s.assists)}`:s.source?`${num(s.goals)}/${num(s.assists)}`:"–"}</td><td class="num">${detailedRow?num(partialRecovery?s.xg:s.npk_expected_goals,2):"–"}</td><td class="num">${detailedRow&&!partialRecovery?num(s.expected_assists,2):"–"}</td><td class="num">${detailedRow||shots?.shots!=null||shots?.shots_on_target!=null?`${num(shots.shots_on_target)}/${num(shots.shots)}`:"–"}</td><td class="num">${detailedRow&&s.pass_accuracy_pct_derived!=null?`${num(s.pass_accuracy_pct_derived,1)} %`:"–"}</td><td class="num">${detailedRow?num(s.key_passes):"–"}</td><td class="num">${detailedRow?num(s.possession_won):"–"}</td><td class="num">${detailedRow?num(s.possession_lost):"–"}</td><td>${sourceBadge}</td></tr>`;};
     const performanceHeaders=[{label:"Player"},{label:"Pos.",cls:"center"},{label:"Min.",cls:"num"},{label:"Rating",cls:"num"},{label:"G/A",cls:"num"},{label:partialRecovery?"xG (MXIF)":"NPK-xG",cls:"num"},{label:"xA",cls:"num"},{label:"SoT/Sh",cls:"num"},{label:"Pass %",cls:"num"},{label:"Key P.",cls:"num"},{label:"Ball +",cls:"num"},{label:"Ball -",cls:"num"},{label:"Source"}];
     const homeTeamId=Number(m.home_team_ea_id),awayTeamId=Number(m.away_team_ea_id),managedTeamId=Number(d.snapshot?.managed_team_ea_id);
@@ -692,12 +701,13 @@ async function renderMatch(isCurrent: () => boolean) {
         ? `<div class="match-p0-table-scroll"><table class="match-p0-context-table"><thead><tr><th scope="col">${esc(p0T.indicator)}</th><th scope="col">${esc(p0T.match)}</th><th scope="col">${esc(p0T.last5)} (${num((p0History.recent_five||[]).length)})</th><th scope="col">${esc(p0T.season)} (${num(p0History.lookback_matches)})</th></tr></thead><tbody>${p0HistoricalIndicators.map(item=>`<tr><th scope="row">${esc(item.label)}</th><td>${num(p0ManagedStats[item.key],item.digits)}</td><td>${num(p0LastFiveAverages[item.key],item.digits)}</td><td>${num(p0SeasonAverages[item.key],item.digits)}</td></tr>`).join("")}</tbody></table></div>`
         : `<p class="match-p0-empty muted">${esc(p0T.noHistory)}</p>`;
     const p0ContextPanel = `<section class="card match-p0-context" id="p0-match-context"><header class="card-header"><div><h2>${esc(p0T.context)}</h2><p>${esc(p0T.contextNote)}</p></div></header>${p0HistoricalTable}</section>`;
-    const p0HighestRating = ownPlayers.filter((p: any)=>(p.rating??p.detailedStats?.game_rating)!=null).sort((a: any,b: any)=>Number(b.rating??b.detailedStats?.game_rating)-Number(a.rating??a.detailedStats?.game_rating))[0];
+    const displayRating = (p: any) => p?.detailedStats?.game_rating ?? p?.rating;
+    const p0HighestRating = ownPlayers.filter(p => displayRating(p) != null).sort((a, b) => displayRating(b) - displayRating(a))[0];
     const xgValue=(p:any)=>Number(p.detailedStats?.[partialRecovery?"xg":"npk_expected_goals"]||0);
     const p0HighestXg = ownPlayers.filter((p: any)=>xgValue(p)>0).sort((a: any,b: any)=>xgValue(b)-xgValue(a))[0];
     const p0HighestWon = ownPlayers.filter((p: any)=>p.detailedStats?.possession_won!=null).sort((a: any,b: any)=>Number(b.detailedStats.possession_won)-Number(a.detailedStats.possession_won))[0];
     const p0Leaders = [
-        {label:p0T.rating,player:p0HighestRating,value:p0HighestRating==null?"":num(p0HighestRating.rating??p0HighestRating.detailedStats?.game_rating,1)},
+        {label:p0T.rating,player:p0HighestRating,value:appearanceNumber(displayRating(p0HighestRating))},
         {label:partialRecovery?"Maior xG (MXIF)":p0T.xg,player:p0HighestXg,value:p0HighestXg==null?"":num(xgValue(p0HighestXg),2)},
         {label:p0T.recovery,player:p0HighestWon,value:p0HighestWon==null?"":num(p0HighestWon.detailedStats?.possession_won)}
     ].filter(item=>item.player);

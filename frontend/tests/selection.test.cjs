@@ -141,6 +141,27 @@ test("comparison keeps a recorded zero and a small sample visible when the other
     assert.match(markup, /Sinal positivo não indica superioridade/);
 });
 
+test("comparison highlights precise MatchStats values and shows the career value only when it differs", () => {
+    const {run} = app();
+    const result = comparisonFixture();
+    const first = result.players[0];
+    first.filteredSummary.minutes = 91.25;
+    first.filteredSummary.bestRating = 7.465;
+    first.filteredAppearances = [{...first.appearances[0], minutes:91.25, minutesSource:"matchstats",
+        historyMinutes:90, rating:7.465, ratingSource:"matchstats", historyRating:7.42}];
+    const second = result.players[1];
+    second.filteredAppearances = [{...second.appearances[0], minutes:90, minutesSource:"matchstats",
+        historyMinutes:90, rating:6.345, ratingSource:"career", historyRating:6.345}];
+    const markup = run(`comparisonResults(${JSON.stringify(result)}, "League")`);
+    const playerAppearances = id => markup.split(`data-history-detail="comparison-${id}"`)[1].split("</details>")[0];
+    assert.match(playerAppearances(12), /<strong>91,25<\/strong><small[^>]*>MatchStats<\/small>\s*<small[^>]*>Histórico da carreira · 90</);
+    assert.match(playerAppearances(12), /<strong>7,465<\/strong><small[^>]*>MatchStats<\/small>\s*<small[^>]*>Histórico da carreira · 7,42</);
+    assert.match(playerAppearances(14), /<strong>90<\/strong><small[^>]*>MatchStats<\/small>/);
+    assert.match(playerAppearances(14), /<strong>6,345<\/strong><small[^>]*>Histórico da carreira<\/small>/);
+    assert.doesNotMatch(playerAppearances(14), /Histórico da carreira · 90/);
+    assert.match(markup, /Melhor nota<\/th><td>7,465<\/td>/);
+});
+
 test("comparison total mode keeps percentage point differences and localized labels", () => {
     const {run} = app();
     const result = comparisonFixture();
@@ -1071,12 +1092,14 @@ test('match performances use verified save positions without replacing Live Edit
         primary_position:'CB',actual_position:'CB',minutes_played:92,detailedStats:{minutes_played:92},...extra});
     requests[0].resolve({snapshot:{id:113,managed_team_ea_id:2}, match:{fixture_id:17,is_completed:1,
         home_team_ea_id:1,away_team_ea_id:2,home_score:0,away_score:3,home_team_name:'Home',away_team_name:'Away'},
-        performances:[player(7,2,{saveParticipation}), player(8,2,{saveParticipation,actual_position:'RCB',
+        performances:[player(7,2,{saveParticipation,rating:7.42,detailedStats:{minutes_played:91,game_rating:7.4}}), player(8,2,{saveParticipation,actual_position:'RCB',
             actual_position_source:'career_playerlastmatchhistory_latest_match'}), player(9,1,{})]});
     await task;
     const row=id=>page.innerHTML.match(new RegExp(`<tr data-match-performance-player="${id}">[\\s\\S]*?</tr>`))?.[0]||'';
     assert.match(row(7), /data-sort="22"><span[^>]+>LCB<\/span><small[^>]+>Arquivo da carreira<\/small>/);
-    assert.match(row(7), /<td class="num" data-sort="92">92<\/td>/);
+    assert.match(row(7), /data-sort="91"><strong>91<\/strong><small[^>]*>MatchStats<\/small>\s*<small[^>]*>Histórico da carreira · 92</);
+    assert.match(row(7), /data-sort="7\.4"><strong>7,4<\/strong><small[^>]*>MatchStats<\/small>\s*<small[^>]*>Histórico da carreira · 7,42</);
+    assert.match(page.innerHTML, /Maior nota registrada<\/span>.*<b>7,4<\/b>/);
     assert.match(row(8), /data-sort="20"><span[^>]+>RCB<\/span><small[^>]+>Histórico da carreira<\/small>/);
     assert.match(row(9), /data-sort="21"><span[^>]+>CB<\/span><small[^>]+>Cadastrada · posição na partida N\/D<\/small>/);
 });
@@ -1519,11 +1542,12 @@ test("FUT-02 player profile renders fixture goalkeeper context regardless of cur
 
 test("the match table preserves distinct sources and missing values", () => {
     const {run} = app();
-    const value = run("appearanceValue(90, 91, 0)");
-    assert.match(value, /90.*Histórico da carreira/s);
-    assert.match(value, /MatchStats · 91/);
-    assert.equal(run("appearanceValue(null, 8.1, 1)"), "8,1");
-    assert.equal(run("appearanceValue(null, null, 1)"), "–");
+    const value = run("appearanceValue(7.42, 7.4)");
+    assert.match(value, /<strong>7,4<\/strong>.*MatchStats/s);
+    assert.match(value, /Histórico da carreira · 7,42</);
+    assert.equal(run("appearanceValue(null, 8.135)"), "8,135");
+    assert.equal(run("appearanceValue(0, 0)"), "0");
+    assert.equal(run("appearanceValue(null, null)"), "–");
     assert.match(run('matchComparisonRow("Shots", null, 0)'), /class="left">–<.*<strong>0<\/strong>/s);
 });
 
@@ -1533,13 +1557,15 @@ test("individual report stats separate sources, retain a real zero and link to t
         matchStats:{matches:2, values:{shots:0, passes:24, saves:5}, coverage:{shots:1, passes:2, saves:2}},
         careerFile:{matches:1, values:{ground_passes_completed:7}, coverage:{ground_passes_completed:1}},
         officialDeltas:{matches:1,values:{goals_derived:2},coverage:{goals_derived:1}},
-        fixtures:[{fixtureId:1723,date:"2026-03-29",opponent:"Bradford",historyMinutes:90,detailedMinutes:91,hasMatchStats:true}]};
+        fixtures:[{fixtureId:1723,date:"2026-03-29",opponent:"Bradford",historyMinutes:90,detailedMinutes:91.25,
+            historyRating:7.39,detailedRating:7.4,hasMatchStats:true}]};
     const card = run(`temporalPlayerStatisticsMarkup(${JSON.stringify(stats)}, 242289)`);
     assert.match(card, /data-player-metric="shots"[\s\S]*?<strong>0 <small>\(1\/3\)/);
     assert.match(card, /Arquivo da carreira[\s\S]*?data-player-metric="ground_passes_completed"/);
     assert.match(card, /Diferença entre snapshots[\s\S]*?data-player-metric="goals_derived"/);
     assert.match(card, /data-match="1723"[\s\S]*?data-evidence-player="242289"/);
-    assert.match(card, /MatchStats · 91/);
+    assert.match(card, /<strong>91,25<\/strong>.*MatchStats<\/small>\s*<small[^>]*>Histórico da carreira · 90</);
+    assert.match(card, /<strong>7,4<\/strong>.*MatchStats<\/small>\s*<small[^>]*>Histórico da carreira · 7,39</);
 });
 
 test("Commission links to the listed source at the selected observation and keeps unmatched facts as text", () => {

@@ -66,7 +66,7 @@ function comparisonCopy() {
             noRoster: "Este corte precisa de pelo menos dois jogadores do elenco profissional.",
             unavailableSelection: "Parte da seleção anterior não está disponível neste corte. Confira os jogadores e o período antes de comparar.",
             noSample: "Confira abaixo os jogos e minutos que cada métrica conseguiu usar.",
-            recent: "Posição cadastrada no corte", sources: "Minutos e notas vêm do histórico da carreira, com MatchStats vinculado quando o histórico está ausente.",
+            recent: "Posição cadastrada no corte", sources: "Minutos e notas priorizam o MatchStats vinculado. As atuações mostram também os valores do histórico da carreira quando diferem, ou usam o histórico quando falta o valor no MatchStats.",
             shots: "Finalizações", shots_on_target: "Finalizações no alvo", key_passes: "Passes decisivos", possession_won: "Posse recuperada",
         },
         "en-GB": {
@@ -78,7 +78,7 @@ function comparisonCopy() {
             noRoster: "This cutoff needs at least two first-team players.",
             unavailableSelection: "Part of the previous selection is unavailable at this cutoff. Check the players and period before comparing.",
             noSample: "See the matches and minutes available for each metric below.",
-            recent: "Registered position at cutoff", sources: "Minutes and ratings use the career record, with linked MatchStats where the career record is missing.",
+            recent: "Registered position at cutoff", sources: "Minutes and ratings prioritize linked MatchStats. Appearances also show career record values when they differ, or use the career record when a MatchStats value is missing.",
             shots: "Shots", shots_on_target: "Shots on target", key_passes: "Key passes", possession_won: "Possession won",
         },
         "es-ES": {
@@ -90,7 +90,7 @@ function comparisonCopy() {
             noRoster: "Este corte requiere dos jugadores del primer equipo.",
             unavailableSelection: "Parte de la selección anterior no está disponible en este corte. Revisa los jugadores y el periodo antes de comparar.",
             noSample: "Consulta los partidos y minutos disponibles para cada métrica.",
-            recent: "Posición registrada en el corte", sources: "Minutos y notas usan el historial de carrera o MatchStats vinculado cuando falta el historial.",
+            recent: "Posición registrada en el corte", sources: "Los minutos y las notas priorizan el MatchStats vinculado. Las actuaciones también muestran los valores del historial de carrera cuando difieren, o usan el historial cuando falta el valor en MatchStats.",
             shots: "Remates", shots_on_target: "Remates a puerta", key_passes: "Pases clave", possession_won: "Posesión recuperada",
         },
     };
@@ -162,12 +162,16 @@ function comparisonResults(result: JsonRecord, competitionName: string, mode = "
     const namedColumns = [labels.metric, ...players.map(p => p.display_name || String(p.player_ea_id))];
     const summaryRows = ["games", "minutes", "ratedGames", "meanRating", "meanMinutes"];
     const summary = (filtered: boolean) => `<section class="card pad comparison-summary"><h2>${word(filtered ? "filtered" : "general")}</h2>
-        ${plainTable(namedColumns, summaryRows.map(key => `<tr><th scope="row">${word(key)}</th>${players.map(p => `<td>${num((filtered ? p.filteredSummary : p.generalSummary)?.[key], key.startsWith("mean") ? 2 : 0)}${key === "meanMinutes" ? `<small class="table-subline">n = ${num((filtered ? p.filteredSummary : p.generalSummary)?.minutesGames)}</small>` : ""}</td>`).join("")}</tr>`))}</section>`;
+        ${plainTable(namedColumns, summaryRows.map(key => `<tr><th scope="row">${word(key)}</th>${players.map(p => {
+            const sample = filtered ? p.filteredSummary : p.generalSummary;
+            const value = key === "minutes" ? appearanceNumber(sample?.[key]) : num(sample?.[key], key.startsWith("mean") ? 2 : 0);
+            return `<td>${value}${key === "meanMinutes" ? `<small class="table-subline">n = ${num(sample?.minutesGames)}</small>` : ""}</td>`;
+        }).join("")}</tr>`))}</section>`;
     const header = `<section class="card pad comparison-heading"><h2>${esc(comparisonMonth(result.month))}</h2><p>${esc(competitionName)} · ${dateText(result.careerDate)}</p>
         <div class="comparison-facts"><span>${copy.fixtures} <b>${num(result.fixtureCount)}</b></span><span>${copy.gamesTogether} <b>${num(result.sharedFixtures.length)}</b></span>
         <span>${word("filtered")} · ${copy.gamesTogether} <b>${num(result.sharedFilteredFixtures?.length)}</b></span></div>
         <div class="grid two-col">${players.map(p => `<div class="comparison-player-heading"><h3>${playerLink(p.player_ea_id,p.display_name)}</h3><p>${esc(pos(p.registered_position))} · ${positionFamilyText(p.positionFamily)} · ${num(p.overall)} ${overallLabel} · ${num(p.potential)} POT</p>
-            <p>${num(p.filteredSummary?.games)} ${labels.games} · ${num(p.filteredSummary?.minutes)} min · ${num(p.filteredSummary?.detailGames)} MatchStats (${num(p.filteredSummary?.detailMinutes)} min)</p></div>`).join("")}</div>
+            <p>${num(p.filteredSummary?.games)} ${labels.games} · ${appearanceNumber(p.filteredSummary?.minutes)} min · ${num(p.filteredSummary?.detailGames)} MatchStats (${appearanceNumber(p.filteredSummary?.detailMinutes)} min)</p></div>`).join("")}</div>
         <p class="data-note">${word("filtersNote")}</p><p class="data-note">${esc(copy.sources)}</p></section>`;
     const profileRows: [string, (p: JsonRecord) => string][] = [
         ...["age","height","weight","weakFoot","skillMoves"].map(key => [word(key),(p: JsonRecord)=>num(p.profile?.[key])] as [string,(p: JsonRecord)=>string]),
@@ -184,7 +188,8 @@ function comparisonResults(result: JsonRecord, competitionName: string, mode = "
     const regularity = `<section class="card pad comparison-rates"><h2>${word("regularity")}</h2>${plainTable([...namedColumns,copy.delta,word("relative")],regularityRows.map(key=>{
         const values=players.map(p=>p.filteredSummary?.[key] ?? null), percent=key.startsWith("ratingAt") || key === "ratingBelow65";
         const delta=values.every(x=>x!=null)?values[0]-values[1]:null;
-        return `<tr><th scope="row">${word(key)}</th>${values.map(x=>`<td>${x==null?word("missing"):num(x,2)+(percent?" %":"")}</td>`).join("")}<td>${comparisonSigned(delta,percent?" p.p.":"")}</td><td>${comparisonSigned(delta!=null&&values[1]>0?100*delta/values[1]:null," %")}</td></tr>`;
+        const observed = key === "bestRating" || key === "worstRating";
+        return `<tr><th scope="row">${word(key)}</th>${values.map(x=>`<td>${x==null?word("missing"):observed?appearanceNumber(x):num(x,2)+(percent?" %":"")}</td>`).join("")}<td>${comparisonSigned(delta,percent?" p.p.":"")}</td><td>${comparisonSigned(delta!=null&&values[1]>0?100*delta/values[1]:null," %")}</td></tr>`;
     }))}</section>`;
     const metricRows=result.metrics as JsonRecord[];
     const groups=[...new Set(metricRows.map(row=>row.group))];
@@ -197,21 +202,28 @@ function comparisonResults(result: JsonRecord, competitionName: string, mode = "
                 const coverage=field === "per90"?value.rateCoverage:value, baseline=players[index].filteredSummary;
                 const exceptional=coverage.games!==baseline?.detailGames || coverage.minutes!==baseline?.detailMinutes;
                 const reason=field === "per90"?value.rateReason:value.reason;
-                return `<td>${value[field]==null?`<span title="${esc(word(reason || "missing_components"))}">${word("missing")}</span>`:num(value[field],2)+unit}
-                    ${exceptional?`<small class="table-subline">${num(coverage.games)} ${labels.games} · ${num(coverage.minutes)} min</small>`:""}
+                const formatted = row.metric === "minutes_played" ? appearanceNumber(value[field]) : num(value[field],2);
+                return `<td>${value[field]==null?`<span title="${esc(word(reason || "missing_components"))}">${word("missing")}</span>`:formatted+unit}
+                    ${exceptional?`<small class="table-subline">${num(coverage.games)} ${labels.games} · ${appearanceNumber(coverage.minutes)} min</small>`:""}
                     ${coverage.smallSample?`<small class="comparison-small">${word("small")}</small>`:""}
                     ${value.denominator!=null?`<small class="table-subline">n = ${num(value.denominator,2)}</small>`:""}</td>`;
             }).join("")}<td>${comparisonSigned(diff.absolute,row.kind==="percent"||row.kind==="pp"?" p.p.":unit)}</td><td>${comparisonSigned(diff.relative," %")}</td></tr>`;
         }))}</details>`).join("");
-    const coverage=`<details class="card pad comparison-coverage" data-history-detail="comparison-coverage"><summary>${word("coverage")}</summary>${plainTable(namedColumns,metricRows.map(row=>`<tr><th scope="row">${word(row.metric)}</th>${row.values.map((value:JsonRecord)=>`<td><p>MatchStats · ${num(value.games)} ${labels.games} · ${num(value.minutes)} min</p><p>/90 · ${num(value.rateCoverage.games)} ${labels.games} · ${num(value.rateCoverage.minutes)} min</p>
+    const coverage=`<details class="card pad comparison-coverage" data-history-detail="comparison-coverage"><summary>${word("coverage")}</summary>${plainTable(namedColumns,metricRows.map(row=>`<tr><th scope="row">${word(row.metric)}</th>${row.values.map((value:JsonRecord)=>`<td><p>MatchStats · ${num(value.games)} ${labels.games} · ${appearanceNumber(value.minutes)} min</p><p>/90 · ${num(value.rateCoverage.games)} ${labels.games} · ${appearanceNumber(value.rateCoverage.minutes)} min</p>
         <small>${value.components.map((key:string)=>esc(word(key))).join(" + ")}</small>${value.reason?`<p>${word(value.reason)}</p>`:""}${value.rateReason&&value.rateReason!==value.reason?`<p>/90: ${word(value.rateReason)}</p>`:""}
         <p>${value.fixtures.map((id:number)=>matchLink(id, result.players.flatMap((p:JsonRecord)=>p.appearances).find((a:JsonRecord)=>a.fixture_id===id)?.date || String(id))).join(" · ") || "–"}</p>
         <small>/90: ${value.rateCoverage.fixtures.map((id:number)=>matchLink(id,String(id))).join(" · ") || "–"}</small></td>`).join("")}</tr>`))}
         <p class="data-note">${word("positionNote")}</p></details>`;
     const appearances=players.map(p=>`<details class="card pad" data-history-detail="comparison-${p.player_ea_id}"><summary>${esc(p.display_name)} · ${word("filtered")}</summary>
         <p>${word("unknown")}: ${tr("observedPosition")} ${num(p.unknownCounts.position)} · ${word("utilization")} ${num(p.unknownCounts.utilization)} · ${word("opponentDivision")} ${num(p.unknownCounts.opponentDivision)}</p>
-        ${plainTable([labels.date,labels.match,tr("observedPosition"),word("utilization"),word("opponentDivision"),word("minutes"),labels.rating],p.filteredAppearances.map((row:JsonRecord)=>`<tr><td>${dateText(row.date)}</td><td>${matchLink(row.fixture_id,`${row.home_team_name} × ${row.away_team_name}`,row.observationSnapshotId)}<small class="table-subline">${esc(row.competition_name)}</small></td>
-        <td>${row.position?esc(pos(row.position)):word("missing")}</td><td>${word(row.utilization||"unknown")}</td><td>${word(row.opponentDivision||"unknown")}</td><td>${num(row.minutes)}<small>${esc(row.minutesSource)}</small></td><td>${num(row.rating,1)}<small>${esc(row.ratingSource||"")}</small></td></tr>`)) || labels.empty}</details>`).join("");
+        ${plainTable([labels.date,labels.match,tr("observedPosition"),word("utilization"),word("opponentDivision"),word("minutes"),tr("matchRating")],p.filteredAppearances.map((row:JsonRecord)=>{
+            const detailedMinutes = row.minutesSource === "matchstats";
+            const detailedRating = row.ratingSource === "matchstats";
+            const minutes = appearanceValue(detailedMinutes ? row.historyMinutes : row.minutes, detailedMinutes ? row.minutes : null, true);
+            const rating = appearanceValue(detailedRating ? row.historyRating : row.rating, detailedRating ? row.rating : null, true);
+            return `<tr><td>${dateText(row.date)}</td><td>${matchLink(row.fixture_id,`${row.home_team_name} × ${row.away_team_name}`,row.observationSnapshotId)}<small class="table-subline">${esc(row.competition_name)}</small></td>
+                <td>${row.position?esc(pos(row.position)):word("missing")}</td><td>${word(row.utilization||"unknown")}</td><td>${word(row.opponentDivision||"unknown")}</td><td>${minutes}</td><td>${rating}</td></tr>`;
+        })) || labels.empty}</details>`).join("");
     return `${header}<div class="grid two-col">${summary(false)}${summary(true)}</div>${profile}${regularity}
         <div class="comparison-controls"><label class="page-filter"><span>${word("mode")}</span><select data-comparison-mode>${temporalOption("per90",word("per90"),mode)}${temporalOption("total",word("total"),mode)}</select></label><p>${word("neutral")}</p></div>
         <p class="data-note">${word("sample")}</p>${metrics}${coverage}<div class="grid two-col comparison-appearances">${appearances}</div><p class="data-note">${word("limitations")}</p>`;

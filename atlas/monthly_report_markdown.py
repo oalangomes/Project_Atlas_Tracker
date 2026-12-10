@@ -20,8 +20,7 @@ def _family(player: dict[str, Any]) -> str:
     return detailed_position_group(player.get("position"), default="unknown")
 
 _APPEARANCE_SOURCE_NOTE = (
-    "**Minutos e notas:** priorizam MatchStats; quando ausentes, usam o histórico da carreira. "
-    "A comparação de jogadores prioriza o histórico, por isso os resumos podem diferir."
+    "**Minutos e notas** priorizam MatchStats e usam o histórico da carreira quando falta o valor."
 )
 
 def _fmt(value: Any, digits: int = 1) -> str:

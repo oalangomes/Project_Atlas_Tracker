@@ -41,9 +41,10 @@ outra consulta à API.
 
 Cada métrica usa sua própria amostra. Compostos exigem todos os componentes na
 mesma partida. `/90` exige ainda minutos positivos daquele mesmo MatchStats.
-Minutos do histórico da carreira continuam no resumo, mas não substituem minutos
-ausentes do export no denominador estatístico. Um total pode ter cobertura maior
-que sua taxa. Eventos sem evidência de atuação não entram.
+No resumo de atuações, o histórico da carreira fornece os minutos quando falta
+esse campo no MatchStats. O denominador das taxas `/90` usa exclusivamente o
+MatchStats. Um total pode ter cobertura maior que sua taxa. Eventos sem evidência
+de atuação não entram.
 
 Os acumuladores de `match_stats.aggregate_detailed_stats` são reutilizados com a
 opção interna `precise=True`. Os consumidores existentes mantêm o comportamento
@@ -73,11 +74,17 @@ mantém componentes, partidas, cobertura total, cobertura `/90` e motivos de
 ausência. Jogos em que ambos atuaram são contexto separado: não restringem as
 amostras individuais.
 
-Notas válidas seguem a regra existente: maiores que zero e até 10, preferindo o
-histórico da carreira, com fallback para MatchStats. Há uma nota por atuação.
+Cada atuação prioriza a nota válida e os minutos do MatchStats vinculado. O
+histórico da carreira preenche cada campo ausente de forma independente. A tela
+exibe os valores com a precisão da fonte e mostra os dois quando divergem, com
+MatchStats em destaque. A API expõe os valores de origem em `historyMinutes`,
+`historyRating`, `detailedMinutes` e `detailedRating`, além dos valores selecionados
+em `minutes` e `rating` e suas origens em `minutesSource` e `ratingSource`.
+
 Média, mediana, desvio-padrão populacional, extremos e percentuais de notas ≥7,
-≥8 e <6,5 usam somente notas válidas. Uma nota produz desvio zero; nenhuma produz
-ausência. A média de minutos considera somente minutagens registradas.
+≥8 e <6,5 usam uma nota válida por atuação, maior que zero e até 10. Uma nota
+produz desvio zero e a ausência de notas mantém o indicador indisponível. A média
+de minutos considera as atuações com minutagem registrada.
 
 Diferença absoluta é jogador 1 menos jogador 2; entre percentuais, sua unidade é
 pontos percentuais. A relativa é `100 × (jogador 1 − jogador 2) / jogador 2`,
