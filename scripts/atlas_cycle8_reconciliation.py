@@ -100,7 +100,7 @@ def verify(hybrid, candidate):
     return counts
 
 
-def publish_control_report(database):
+def publish_control_report(database, *, before_result=lambda: None):
     with closing(database.connect()) as conn:
         career, cut, fixture = conn.execute('''SELECT s.career_id,s.id,f.fixture_id
             FROM snapshots s JOIN fixture_observations f ON f.snapshot_id=s.id
@@ -108,7 +108,11 @@ def publish_control_report(database):
             ORDER BY s.import_sequence DESC,f.date DESC,f.fixture_id DESC LIMIT 1''').fetchone()
     generated = {"available": True, "cached": False, "model": "cycle8-control",
                  "report": {"summary": {"text": "Controle de reconciliação"}}}
-    with patch('atlas.commission.get_commission_report', return_value=generated):
+    def controlled_inference(*args, **kwargs):
+        before_result()
+        return generated
+
+    with patch('atlas.commission.get_commission_report', side_effect=controlled_inference):
         result = get_commission_report_for_database(database, career, cut, 'match', fixture_id=fixture,
                                                     _local_model='cycle8-control')
     if not result.get('available'):

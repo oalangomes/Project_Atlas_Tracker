@@ -1,0 +1,161 @@
+"""Coordinate cooperating Atlas writers in a disposable, local SQLite laboratory."""
+
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+import sqlite3
+from threading import local
+
+from atlas.db import Database, SCHEMA_VERSION
+from scripts.atlas_cycle6_hybrid import HybridDatabase
+
+
+class StaleGeneration(RuntimeError):
+    """The process must reopen the current generation before writing again."""
+
+
+@dataclass(frozen=True)
+class Generation:
+    epoch: int
+    format: str
+    path: Path
+
+
+class Authority:
+    """Use the registry's writer slot for admission and publication across processes."""
+
+    def __init__(self, directory):
+        self.directory = Path(directory).resolve(strict=True)
+        self.registry = self.directory / "authority.sqlite3"
+
+    def _connect(self, *, read_only=False):
+        mode = "ro" if read_only else "rw"
+        conn = sqlite3.connect(self.registry.as_uri() + "?mode=" + mode, uri=True, timeout=180)
+        if not read_only:
+            conn.execute("PRAGMA synchronous=FULL")
+        return conn
+
+    def _database_path(self, path):
+        candidate = (self.directory / path).resolve(strict=True)
+        if not candidate.is_relative_to(self.directory) or not candidate.is_file() or candidate == self.registry:
+            raise ValueError("Every generation needs a distinct SQLite file within the laboratory.")
+        if candidate.stat().st_dev != self.directory.stat().st_dev:
+            raise ValueError("The registry and all generations must use the same local volume.")
+        return candidate
+
+    def initialize(self, path):
+        candidate = self._database_path(path)
+        self.registry.touch(exist_ok=False)
+        with closing(self._connect()) as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute("""CREATE TABLE generations(
+                    epoch INTEGER PRIMARY KEY,
+                    format TEXT NOT NULL CHECK(format IN ('A','H')),
+                    path TEXT NOT NULL UNIQUE) STRICT""")
+                conn.execute("INSERT INTO generations VALUES(1,'A',?)",
+                             (candidate.relative_to(self.directory).as_posix(),))
+        return self.current()
+
+    def _current(self, conn):
+        row = conn.execute("SELECT epoch,format,path FROM generations ORDER BY epoch DESC LIMIT 1").fetchone()
+        if row is None:
+            raise RuntimeError("No authoritative generation has been published.")
+        epoch, representation, path = row
+        return Generation(epoch, representation, self._database_path(path))
+
+    def current(self):
+        with closing(self._connect(read_only=True)) as conn:
+            return self._current(conn)
+
+    @contextmanager
+    def writer(self, expected):
+        with closing(self._connect()) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            current = self._current(conn)
+            if current != expected:
+                raise StaleGeneration(f"Epoch {expected.epoch} is retired. Reopen epoch {current.epoch}.")
+            yield
+            # No registry update is needed for a data commit. Closing releases
+            # admission after the data connection has committed and closed.
+
+    def switch(self, expected, prepare, *, checkpoint=lambda _: None):
+        """Publish a previously closed and validated candidate supplied by prepare."""
+        with closing(self._connect()) as conn, conn:
+            conn.execute("BEGIN IMMEDIATE")
+            current = self._current(conn)
+            if current != expected:
+                raise StaleGeneration("Authority changed before publication.")
+            with closing(sqlite3.connect(current.path.as_uri() + "?mode=rw", uri=True, timeout=30)) as source:
+                version = source.execute("PRAGMA data_version").fetchone()[0]
+                checkpoint("admitted")
+                candidate = self._database_path(prepare(current))
+                checkpoint("candidate_validated")
+                source.execute("BEGIN IMMEDIATE")
+                if source.execute("PRAGMA data_version").fetchone()[0] != version:
+                    raise StaleGeneration("The source changed while the candidate was being prepared.")
+                if any(candidate.samefile(self._database_path(path))
+                       for (path,) in conn.execute("SELECT path FROM generations")):
+                    raise ValueError("A published generation file cannot be reused.")
+                next_format = "H" if current.format == "A" else "A"
+                with closing(sqlite3.connect(candidate.as_uri() + "?mode=ro", uri=True)) as probe:
+                    marker = probe.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone()
+                    if bool(marker) != (next_format == "H"):
+                        raise ValueError("The candidate has the wrong storage format.")
+                conn.execute("INSERT INTO generations VALUES(?,?,?)",
+                             (current.epoch + 1, next_format, candidate.relative_to(self.directory).as_posix()))
+                checkpoint("before_commit")
+                conn.commit()
+                checkpoint("after_commit")
+        return self.current()
+
+    def database(self, generation=None):
+        generation = self.current() if generation is None else generation
+        kind = FencedHybrid if generation.format == "H" else FencedA
+        return kind(self, generation)
+
+
+class FencedDatabase:
+    def __init__(self, authority, generation):
+        self.registry = authority
+        self.generation = generation
+        self.lease = local()
+        super().__init__(generation.path)
+
+    def connect(self):
+        if not hasattr(self.lease, "connections"):
+            with self.read_only():
+                return super().connect()
+        conn = super().connect()
+        self.lease.connections.append(conn)
+        return conn
+
+    @contextmanager
+    def write_guard(self):
+        with super().write_guard():
+            if hasattr(self.lease, "connections"):
+                yield
+                return
+            with self.registry.writer(self.generation):
+                self.lease.connections = []
+                try:
+                    yield
+                finally:
+                    connections = self.lease.connections
+                    del self.lease.connections
+                    for conn in connections:
+                        conn.close()
+
+
+class FencedA(FencedDatabase, Database):
+    def initialize(self):
+        # A generation arrives with its schema already initialized by the builder.
+        with self.connect() as conn:
+            version = conn.execute("SELECT value FROM app_meta WHERE key='schema_version'").fetchone()
+            if version is None or int(version[0]) != SCHEMA_VERSION:
+                raise ValueError("The candidate must use the current Atlas schema.")
+
+
+class FencedHybrid(FencedDatabase, HybridDatabase):
+    pass

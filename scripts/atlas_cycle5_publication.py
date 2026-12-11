@@ -40,19 +40,20 @@ class LaboratoryDatabase(Database):
 class Publication:
     """Readers pin one sealed generation. Withdrawal precedes the next guarded write."""
 
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, *, database=None):
         self.directory = directory.resolve(strict=True)
         self.journal = self.directory / "publication.json"
         self.revision = 0
         self.active = None
         self._publishing = False
-        self.database = LaboratoryDatabase(self.directory / "intake.sqlite3")
+        self.database = database if database is not None else LaboratoryDatabase(self.directory / "intake.sqlite3")
         self.record = json.loads(self.journal.read_text(encoding="utf-8")) if self.journal.exists() else None
         if self.record:
             if self.record.get("protocol") != 1:
                 raise ValueError("Unsupported laboratory publication journal")
             self._restore_publication()
-        self.database.publication = self
+        if database is None:
+            self.database.publication = self
 
     def _restore_publication(self):
         if self.record.get("writer") == "hybrid" and self.record["state"] == "published":
