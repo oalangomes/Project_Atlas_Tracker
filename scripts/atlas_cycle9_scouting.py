@@ -164,12 +164,42 @@ def static_trial(database, importer_type, package, case, *, announce=lambda: Non
     return concurrent(database, case, "static", operation)
 
 
+def process_static_trial(lab, package, database, label, case, *, explain=False):
+    marker = lab / "static-worker-phase.txt"
+    token = f"{label}-{time.perf_counter_ns()}"
+    with subprocess.Popen(
+        [sys.executable, "-B", "-m", __spec__.name, str(lab), str(package),
+         "--worker", label, token], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    ) as child:
+        until = time.monotonic() + 30
+        try:
+            while not marker.exists() or marker.read_text(encoding="ascii") != token:
+                if child.poll() is not None or time.monotonic() > until:
+                    raise RuntimeError("Independent writer did not announce its phase.")
+                time.sleep(0.005)
+            before = transfers()
+            reader = read_case(database, case, explain=explain)
+            after = transfers()
+            if before is not None and after is not None:
+                reader["process_io_transfer_bytes"] = [end - start for start, end in zip(before, after)]
+            stdout, stderr = child.communicate(timeout=60)
+            if child.returncode:
+                raise RuntimeError(stderr[-2500:])
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.communicate()
+    trial = json.loads(stdout)
+    trial["reader"] = reader
+    measure_overlap(reader, trial["writer"])
+    return trial
+
+
 def separate_trials(lab, package, pairs):
     """Control whether both participants share one Python interpreter."""
     paths = {"A": lab / "A.sqlite3", "H": lab / "H.sqlite3"}
     variants = {"A": Database, "H": HybridDatabase}
     database = {label: variants[label](path) for label, path in paths.items()}
-    marker = lab / "static-worker-phase.txt"
     validator = SnapshotValidator(SnapshotContract(CONTRACT))
     validated = validator.validate(package)
     case = CASES["text"]
@@ -181,28 +211,7 @@ def separate_trials(lab, package, pairs):
                     importer = SnapshotImporter if label == "A" else HybridImporter
                     trial = static_trial(database[label], importer, validated, case)
                 else:
-                    token = f"{turn}-{label}-{time.perf_counter_ns()}"
-                    with subprocess.Popen(
-                        [sys.executable, "-B", "-m", __spec__.name, str(lab), str(package),
-                         "--worker", label, token], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                    ) as child:
-                        until = time.monotonic() + 30
-                        try:
-                            while not marker.exists() or marker.read_text(encoding="ascii") != token:
-                                if child.poll() is not None or time.monotonic() > until:
-                                    raise RuntimeError("Independent writer did not announce its phase.")
-                                time.sleep(0.005)
-                            reader = read_case(database[label], case)
-                            stdout, stderr = child.communicate(timeout=60)
-                            if child.returncode:
-                                raise RuntimeError(stderr[-2500:])
-                        finally:
-                            if child.poll() is None:
-                                child.kill()
-                                child.communicate()
-                    trial = json.loads(stdout)
-                    trial["reader"] = reader
-                    measure_overlap(reader, trial["writer"])
+                    trial = process_static_trial(lab, package, database[label], label, case)
                 if trial["writer"]["phase_overlap_ms"] <= 0:
                     raise RuntimeError("Missing overlap in the interpreter control.")
                 results[label][kind].append(trial)
@@ -256,6 +265,32 @@ def summarize(samples):
             "max_ms": max(values), "cpu_p50_ms": statistics.median(s["cpu_ms"] for s in samples)}
 
 
+def residual_static_trials(lab, package, pairs, databases, evidence):
+    result_path = lab / "scouting-residual.json"
+    for index, name in enumerate(("season_1", "season_2", "ascending", "combined")):
+        case = CASES[name]
+        cases = {"cut": case[0], "filters": case[1], "plans": {}, "A": [], "H": []}
+        hashes = set()
+        for label, (database, _) in databases.items():
+            cases["plans"][label] = read_case(database, case, explain=True)
+            hashes.add(cases["plans"][label]["sha256"])
+        for turn in range(pairs):
+            for label in (("A", "H") if (index + turn) % 2 == 0 else ("H", "A")):
+                trial = process_static_trial(lab, package, databases[label][0], label, case)
+                if trial["writer"]["phase_overlap_ms"] <= 0:
+                    raise RuntimeError(f"Missing static overlap for {name} in {label}.")
+                cases[label].append(trial)
+                hashes.add(trial["reader"]["sha256"])
+        if len(hashes) != 1:
+            raise RuntimeError(f"Scouting content changed in {name}.")
+        cases["parity"] = hashes.pop()
+        cases["summary"] = {label: summarize([trial["reader"] for trial in cases[label]]) for label in databases}
+        cases["ratio"] = cases["summary"]["H"]["p50_ms"] / cases["summary"]["A"]["p50_ms"]
+        evidence["cases"][name] = cases
+        result_path.write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        print(name, cases["summary"], f"{cases['ratio']:.4f}x", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("lab", type=Path)
@@ -263,12 +298,15 @@ def main():
     parser.add_argument("--pairs", type=int, choices=range(3, 11), default=5)
     parser.add_argument("--dynamic", action="store_true", help="reuse the completed static experiment’s database pair")
     parser.add_argument("--separate", action="store_true", help="compare same-process and independent writers")
+    parser.add_argument("--residual-static", action="store_true", help="measure remaining cases with an independent writer")
     parser.add_argument("--worker", nargs=2, metavar=("VARIANT", "TOKEN"), help=argparse.SUPPRESS)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1] / "artifacts"
     area = root / "atlas-cycle9-2026-12-10"
     lab = args.lab.resolve()
-    if lab.parent != area or ((args.dynamic or args.separate or args.worker) and not (lab / "scouting.json").is_file()):
+    markers = (lab / "scouting.json", lab / "scouting-residual.json")
+    if lab.parent != area or ((args.dynamic or args.separate) and not markers[0].is_file()) or (
+            args.worker and not any(path.is_file() for path in markers)):
         parser.error("Use the designated Cycle 9 artifacts directory.")
     os.environ.update(LOCALAPPDATA=str(lab / "local"), USERPROFILE=str(lab / "user"),
                       SQLITE_TMPDIR=str(lab))
@@ -309,6 +347,10 @@ def main():
                    "snapshot": package.snapshot_id, "content_hash": package.content_hash},
         "plans": {}, "cases": {},
     }
+    if args.residual_static:
+        (lab / "scouting-residual.json").write_text(json.dumps(evidence, indent=2), encoding="utf-8")
+        residual_static_trials(lab, args.package.resolve(strict=True), args.pairs, databases, evidence)
+        return
     for name, case in CASES.items():
         evidence["plans"][name] = {label: read_case(db, case, explain=True)
                                    for label, (db, _) in databases.items()}
