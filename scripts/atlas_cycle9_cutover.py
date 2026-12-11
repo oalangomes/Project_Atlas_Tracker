@@ -10,8 +10,10 @@ import subprocess
 import sys
 import time
 from unittest.mock import patch
+from uuid import uuid4
 
 from atlas.importer import SnapshotImporter
+from atlas.derived_receipts import historical_pending_available
 from atlas.derived_recovery import plan_derived_recovery
 from atlas.derived_recovery_execution import recover_derived_states
 from atlas.manifest import SnapshotContract, SnapshotValidator
@@ -149,15 +151,17 @@ def worker(authority, action, arguments):
         publication = DirectPublication(staging, database=db)
 
         def prepare(current):
-            candidate = publication.publish().path
-            verify(candidate, current.path)
-            return candidate
+            return publication.publish().path
 
         authority.switch(generation, prepare,
                          checkpoint=lambda phase: os._exit(73) if phase == "after_commit" else None)
         raise AssertionError("Publisher should have exited after the authority commit.")
     elif action == "reconcile":
+        if generation.format != "H":
+            raise ValueError("Reconciliation to A requires a published hybrid generation.")
         candidate = lab / "reconciled.sqlite3"
+        if candidate.exists():
+            candidate = lab / f"reconciled-{uuid4().hex}.sqlite3"
         validation = {}
 
         def prepare(current):
@@ -166,7 +170,11 @@ def worker(authority, action, arguments):
             validation["tables"] = verify(current.path, candidate)
             settings = SettingsService(db)._read_global_payload(migrate=False)
             with closing(db.connect()) as conn:
-                validation["receipts"] = Publication._verify_receipts(conn, settings)
+                pending = ({row[0] for row in conn.execute("SELECT snapshot_id FROM derived_historical_pending")}
+                           if historical_pending_available(conn) else set())
+                validation["receipts"] = Publication._verify_receipts(conn, settings, pending_cuts=pending)
+                if pending:
+                    validation["historical_recovery_pending"] = sorted(pending)
             return candidate
 
         next_generation = authority.switch(generation, prepare)
@@ -215,7 +223,7 @@ def main(lab, *, resume_initial=False, resume_final=False):
         evidence = json.loads((lab / "cutover.json").read_text(encoding="utf-8"))
         if resume_initial and (authority.current().epoch != 1 or "watcher_a" not in evidence or (lab / "publication").exists()):
             raise ValueError("Only a completed initial watch before publication can be resumed.")
-        if resume_final and (authority.current().epoch != 3 or "end" not in evidence
+        if resume_final and (authority.current().epoch != 3 or "restarted_watcher_a" not in evidence
                              or not all(evidence.get("http_parity", {}).values()) or "followup" in evidence):
             raise ValueError("Only a successful prior cutover with a final import can resume verification.")
     else:
@@ -253,6 +261,8 @@ def main(lab, *, resume_initial=False, resume_final=False):
 
     try:
         if resume_final:
+            if "end" not in evidence:
+                record("end", start("probe"))
             check_followup()
             return
         if not resume_initial:

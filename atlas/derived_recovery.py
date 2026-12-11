@@ -6,7 +6,7 @@ import sqlite3
 
 from .derived_inputs import _value, VERSION as INPUT_VERSION
 from .derived_receipt_verification import verify_generation_receipt_scope
-from .derived_receipts import receipt_storage_available
+from .derived_receipts import exclude_historical_pending, historical_pending_available, receipt_storage_available
 from .derived_state import dependent_dynamic_cuts, previous_dynamic_snapshot
 from .team_strength import SQUAD_RANK_POLICY_ID
 from .world_simulation import LEAGUE_NAME_POLICY_ID, OBSERVED_LEAGUE_POLICY_ID
@@ -72,7 +72,11 @@ def _plan(conn, career_id, snapshot_id, settings):
 
     # Use the same suffix rule as actual invalidation, including season_index
     # dependencies outside the canonical predecessor chain. Never hide these.
-    affected = dependent_dynamic_cuts(conn, dynamics)
+    historical = (conn.execute(
+        'SELECT * FROM derived_historical_pending WHERE snapshot_id IN (SELECT value FROM json_each(?)) '
+        'ORDER BY snapshot_id', (json.dumps(world),)).fetchall() if historical_pending_available(conn) else [])
+    affected = exclude_historical_pending(conn, dependent_dynamic_cuts(conn, dynamics))
+    affected.extend(row['snapshot_id'] for row in historical)
     affected_rows = conn.execute('SELECT * FROM snapshots WHERE id IN (SELECT value FROM json_each(?)) '
                                  'ORDER BY import_sequence,id', (json.dumps(affected),)).fetchall()
     affected = [row['id'] for row in affected_rows]
@@ -105,6 +109,8 @@ def _plan(conn, career_id, snapshot_id, settings):
         'outsideStoredCuts': sum(bool(row['dynamicRows'] or row['dynamicReceipts']) for row in outside),
         'generationReceipts': verification,
     }
+    if historical:
+        report['historicalPending'] = [dict(row) for row in historical]
     report['planSha256'] = _value(report)['sha256']
     return report
 

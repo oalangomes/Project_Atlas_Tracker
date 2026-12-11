@@ -119,8 +119,8 @@ class HybridDatabase(Database):
 
 
 class HybridImporter(SnapshotImporter):
-    def __init__(self, database, validator):
-        super().__init__(database, validator)
+    def __init__(self, database, validator, *, profile_database=None):
+        super().__init__(database, validator, profile_database=profile_database)
         self.cached_prefix = {}
         self.last_write = []
 

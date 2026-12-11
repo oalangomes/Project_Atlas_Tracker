@@ -4,8 +4,12 @@ import unittest
 from unittest.mock import patch
 
 from atlas.importer import SnapshotImporter
+from atlas.derived_receipts import HistoricalRecoveryPending
+from atlas.derived_recovery import plan_derived_recovery
+from atlas.derived_recovery_execution import recover_derived_states
 from atlas.manifest import ValidatedSnapshot
 from atlas.player_dynamics import PlayerDynamicsService
+from atlas.repair_database import RepairDatabase
 from tests import test_operational_recovery as fixtures
 
 
@@ -51,6 +55,16 @@ class DynamicsImportOrderTests(unittest.TestCase):
                 (json.dumps(cuts),))] for table in ('player_states', 'roster_states', 'team_states',
                                                   'season_stat_states', 'contract_states', 'youth_player_states', 'player_growth_states')}
 
+    def recover(self, cut):
+        career = self.fixture.a1.career_id
+        repair = RepairDatabase(self.db.path)
+        with repair.connect() as conn:
+            plan = plan_derived_recovery(conn, career, cut, settings={})
+        result = recover_derived_states(repair, career, cut, settings={}, apply=True,
+                                        archive_path=self.fixture.root / f'undo-{cut}.sqlite3',
+                                        expected_plan_sha256=plan['planSha256'])
+        self.assertEqual(result['receiptStatus'], 'verified')
+
     def test_historical_injury_changes_predecessor_and_preserves_earlier_cut_other_career_and_packages(self):
         before, world = self.states(), self.world()
         cuts = sorted({row['snapshot_id'] for row in before})
@@ -59,10 +73,15 @@ class DynamicsImportOrderTests(unittest.TestCase):
         packages = self.fixture.packages()
         imported = self.fixture.load(package)
         preserved = {self.fixture.a1.database_snapshot_id, self.fixture.b1.database_snapshot_id}
-        self.assertEqual(self.states(), [row for row in before if row['snapshot_id'] in preserved])
+        self.assertEqual(self.states(), before)
         self.assertEqual(self.world(), world)
         self.assertEqual(self.imported_states(cuts), raw)
         self.assertEqual(self.fixture.packages(), packages)
+        with self.assertRaises(HistoricalRecoveryPending):
+            self.service.analyze(self.fixture.a2.database_snapshot_id, 7)
+        self.recover(self.fixture.a2.database_snapshot_id)
+        self.assertEqual([row for row in self.states() if row['snapshot_id'] in preserved],
+                         [row for row in before if row['snapshot_id'] in preserved])
         actual = self.service.analyze(self.fixture.a2.database_snapshot_id, 7)
         self.assertEqual(actual['breakdown']['availability']['state'], 'recovery')
         self.assertEqual(actual['breakdown']['availability']['recoveryDaysRemaining'], 21)
@@ -76,20 +95,24 @@ class DynamicsImportOrderTests(unittest.TestCase):
         self.assertEqual([row[1] for row in order], [1, 2, 3, 4])
         self.assertEqual([row[2] for row in order], [1, 2, 1, 1])
         self.assertEqual(tuple(player), (self.fixture.a1.database_snapshot_id, self.next_season.database_snapshot_id))
-        # Opening the latest cut first follows exactly the same full trajectory.
-        self.service.ensure_snapshot(self.next_season.database_snapshot_id)
-        expected = [{key: value for key, value in row.items() if key != 'id'} for row in self.states()]
+        self.recover(self.next_season.database_snapshot_id)
+        def model_values():
+            return [{key: value for key, value in row.items() if key not in {'id', 'created_at', 'updated_at'}}
+                    for row in self.states()]
+        expected = model_values()
         with self.db.transaction() as conn:
             conn.execute('DELETE FROM player_dynamic_states WHERE career_id=?', (self.fixture.a1.career_id,))
         self.service.ensure_snapshot(self.fixture.a2.database_snapshot_id)
         self.service.ensure_snapshot(self.next_season.database_snapshot_id)
-        self.assertEqual([{key: value for key, value in row.items() if key != 'id'} for row in self.states()], expected)
+        self.assertEqual(model_values(), expected)
 
     def test_new_historical_academy_observation_is_seen_in_later_season_identity(self):
         cut = self.next_season.database_snapshot_id
         self.assertNotIn('identity', self.service.analyze(cut, 7)['breakdown'])
         self.fixture.load(self.package(3, youth=True))
-        self.assertNotIn(cut, {row['snapshot_id'] for row in self.states()})
+        with self.assertRaises(HistoricalRecoveryPending):
+            self.service.analyze(cut, 7)
+        self.recover(cut)
         identity = self.service.analyze(cut, 7)['breakdown']['identity']
         self.assertEqual(identity['key'], f'{self.fixture.a1.career_id}:7:{self.fixture.a1.database_snapshot_id}')
         self.assertEqual(identity['firstSnapshotId'], self.fixture.a1.database_snapshot_id)

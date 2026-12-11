@@ -46,6 +46,8 @@ class CareerResetService:
 
     def _reset_to_snapshot_locked(self, career_id: int, snapshot_id: int, *, delete_raw_files: bool = False) -> dict[str, Any]:
         with self.database.connect() as conn:
+            if conn.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone():
+                raise ValueError("Reconcile the hybrid generation to A before reset.")
             target = conn.execute(
                 "SELECT * FROM snapshots WHERE id=? AND career_id=?",
                 (snapshot_id, career_id),

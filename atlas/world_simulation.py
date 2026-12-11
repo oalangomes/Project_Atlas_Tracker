@@ -17,6 +17,7 @@ from .media_utils import competition_name_key, season_start_from_date
 from .positions import broad_position_group, is_wide_position
 from .server_utils import age_on_date, as_int, parse_raw
 from .derived_state import invalidate_player_dynamics
+from .derived_receipts import historical_recovery_pending, require_current_history
 from .team_strength import squad_rank_key
 from .fixture_identity import parse_fixture_integer
 
@@ -195,6 +196,8 @@ class WorldSimulationService:
         return self.settings.world_simulation_context(MODEL_ID)
 
     def visibility_inputs_current(self, conn: sqlite3.Connection, snapshot_id: int) -> bool:
+        if historical_recovery_pending(conn, snapshot_id):
+            return False
         version, _ = self.cache_context()
         if version == MODEL_ID:
             return True  # Legacy compatibility; no recorded visibility transition.
@@ -626,11 +629,13 @@ class WorldSimulationService:
     def ensure_snapshot(self, snapshot_id: int) -> None:
         cache_version, hide_womens = self.cache_context()
         with self.database.connect() as probe:
+            require_current_history(probe, snapshot_id)
             run = probe.execute("SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?", (snapshot_id,)).fetchone()
             if run and run["model_version"] == cache_version:
                 return
 
         with self.database.transaction() as conn:
+            require_current_history(conn, snapshot_id)
             snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             if not snapshot:
                 raise ValueError("Snapshot not found.")
@@ -1026,6 +1031,8 @@ class WorldSimulationService:
     def simulated_leagues(self, snapshot_id: int) -> list[dict[str, Any]]:
         self.ensure_snapshot(snapshot_id)
         with self.database.connect() as conn:
+            conn.execute("BEGIN")
+            require_current_history(conn, snapshot_id)
             rows = conn.execute(
                 """SELECT league_ea_id,league_name,COUNT(*) team_count,MAX(matches_played) matches_played,
                           MIN(source) table_source,MIN(details_json) details_json
@@ -1058,6 +1065,8 @@ class WorldSimulationService:
     def league_table(self, snapshot_id: int, league_id: int) -> dict[str, Any]:
         self.ensure_snapshot(snapshot_id)
         with self.database.connect() as conn:
+            conn.execute("BEGIN")
+            require_current_history(conn, snapshot_id)
             rows = conn.execute(
                 "SELECT * FROM atlas_league_simulations WHERE snapshot_id=? AND league_ea_id=? ORDER BY position",
                 (snapshot_id, league_id),
@@ -1213,6 +1222,8 @@ class WorldSimulationService:
         if team_id is not None:
             where.append("team_ea_id=?"); params.append(team_id)
         with self.database.connect() as conn:
+            conn.execute("BEGIN")
+            require_current_history(conn, snapshot_id)
             rows = conn.execute(
                 "SELECT * FROM atlas_simulated_player_stats WHERE " + " AND ".join(where) + " ORDER BY competition_name,player_ea_id",
                 params,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -47,11 +48,12 @@ class AppState:
     workspaces: WorkspaceManager | None = None
     career_reset: CareerResetService | None = None
     save_playstyles_reader: SavePlayStylesReader | None = None
+    authority_lab: Path | None = None
 
     def __post_init__(self) -> None:
         if self.save_playstyles_reader is None:
             self.save_playstyles_reader = SavePlayStylesReader()
-        with self.database.connect() as conn:
+        with getattr(self.database, "write_guard", nullcontext)(), self.database.connect() as conn:
             initialize_storage(conn)
         if self.reference is None:
             self.reference = ReferenceImporter(self.database)
@@ -106,6 +108,13 @@ class AppState:
                 if p.is_dir() and (p / "READY").is_file()
             )
         workspace = workspace_record()
+        authority_details = {}
+        if self.authority_lab is not None:
+            attached = self.database.generation
+            published = self.database.registry.current()
+            authority_details = {"storageAuthority": {"attachedEpoch": attached.epoch,
+                                 "publishedEpoch": published.epoch, "format": attached.format,
+                                 "restartRequired": attached != published}}
         return {
             "version": __version__,
             "workspace": {**workspace, "isSandbox": str(workspace.get("kind")) in {"sandbox", "branch"}, "currentWorkspaceId": current_workspace_id()},
@@ -116,7 +125,7 @@ class AppState:
             "snapshotCount": snapshot_count,
             "failedImportCount": failed_count,
             "readyCount": ready_count,
-            "watcherActive": True,
+            "watcherActive": not authority_details.get("storageAuthority", {}).get("restartRequired", False),
             "lastScanAt": self.watcher.last_scan_at,
             "lastImportAt": newest,
             "media": self.media.status(),
@@ -127,4 +136,5 @@ class AppState:
             "commercial": self.commercial.status(),
             "matchStats": self.match_stats.status(),
             "settings": self.settings.get(),
+            **authority_details,
         }

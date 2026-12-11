@@ -16,6 +16,7 @@ import time
 import traceback
 import urllib.request
 import webbrowser
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 
@@ -24,7 +25,7 @@ from atlas.db import Database
 from atlas.instance_lock import SingleInstanceLock, AtlasAlreadyRunning
 from atlas.importer import SnapshotImporter
 from atlas.manifest import SnapshotContract, SnapshotValidator
-from atlas.paths import app_data_dir, database_path, log_dir, read_snapshot_root, initialize_workspace_context, current_workspace_id
+from atlas.paths import app_data_dir, database_path, log_dir, read_snapshot_root, initialize_workspace_context, current_workspace_id, write_snapshot_root
 from atlas.server import AppState, AtlasHttpServer
 from atlas.media import MediaLibrary, MediaWatcher
 from atlas.reference import ReferenceImporter
@@ -48,11 +49,17 @@ def available_port(preferred: int) -> int:
     raise RuntimeError("No available local port was found.")
 
 
-def build_core() -> tuple[Database, SnapshotImporter]:
-    db = Database(database_path())
+def build_core(authority=None) -> tuple[Database, SnapshotImporter]:
     contract = SnapshotContract(CONTRACT_PATH)
     validator = SnapshotValidator(contract)
-    return db, SnapshotImporter(db, validator)
+    if authority is None:
+        db = Database(database_path())
+        return db, SnapshotImporter(db, validator)
+    from scripts.atlas_cycle6_hybrid import HybridImporter
+
+    db = authority.database()
+    importer_type = HybridImporter if db.generation.format == "H" else SnapshotImporter
+    return db, importer_type(db, validator, profile_database=database_path())
 
 
 def find_edge() -> Path | None:
@@ -168,6 +175,7 @@ def main() -> int:
     parser.add_argument("--scan", action="store_true", help="Scan the hot folder once and exit")
     parser.add_argument("--import-snapshot", type=Path, help="Validate and import one snapshot without moving it")
     parser.add_argument("--workspace", help="Workspace ID for this run only")
+    parser.add_argument("--authority-lab", type=Path, help="Use an initialized authority register under artifacts/")
     parser.add_argument("--enable-auto-match-analysis", metavar="LOCAL_MODEL",
                         help="Enable automatic collective reports with an installed local Ollama model")
     parser.add_argument("--enqueue-auto-match", type=int, metavar="FIXTURE_ID",
@@ -175,6 +183,25 @@ def main() -> int:
     args = parser.parse_args()
     if args.enqueue_auto_match is not None and not args.enable_auto_match_analysis:
         parser.error("--enqueue-auto-match requires --enable-auto-match-analysis")
+    authority = None
+    if args.authority_lab is not None:
+        from scripts.atlas_cycle9_authority import Authority
+
+        if args.workspace:
+            parser.error("--authority-lab selects its own workspace")
+        try:
+            authority = Authority.in_artifacts(args.authority_lab)
+            authority.current()
+        except (OSError, RuntimeError, ValueError) as exc:
+            parser.error(str(exc))
+        lab = authority.directory
+        for name in ("local", "user", "watch"):
+            if (lab / name).resolve() != lab / name:
+                parser.error("Authority laboratory directories may not redirect outside the laboratory")
+        if args.import_snapshot and not args.import_snapshot.resolve(strict=True).is_relative_to(lab):
+            parser.error("The snapshot package must belong to the authority laboratory")
+        os.environ.update(LOCALAPPDATA=str(lab / "local"), USERPROFILE=str(lab / "user"), SQLITE_TMPDIR=str(lab),
+                          ATLAS_AUTO_MATCH_ANALYSIS="0")
 
     instance_lock = SingleInstanceLock()
     try:
@@ -192,6 +219,8 @@ def main() -> int:
     atexit.register(instance_lock.release)
 
     workspace_id = initialize_workspace_context(args.workspace)
+    if authority is not None:
+        write_snapshot_root(authority.directory / "watch")
     session = datetime.now().strftime("%Y%m%d%H%M%S")
     log_path = log_dir() / f"atlas_start_{session}.log"
     report_logger = logging.getLogger("atlas.automatic_match_reports")
@@ -221,19 +250,21 @@ def main() -> int:
         log(f"Python: {sys.version.split()[0]} · {sys.executable}")
         
         # Auto-compile frontend before starting the server
-        if build_frontend():
+        if authority is None and build_frontend():
             log("Frontend compiled successfully.")
         else:
             log("Frontend compilation skipped or failed (Check if Node.js/npm is installed).")
 
-        db, importer = build_core()
+        db, importer = build_core(authority) if authority is not None else build_core()
+        scan_guard = db.write_guard if authority is not None else nullcontext
         activate_automatic_match_reports(db, local_model=args.enable_auto_match_analysis,
                                          fixture_id=args.enqueue_auto_match)
         if args.import_snapshot:
-            result = importer.import_folder(args.import_snapshot, move_after=False)
+            with scan_guard():
+                result = importer.import_folder(args.import_snapshot, move_after=False)
             log(str(result))
             return 0 if result.status in {"imported", "duplicate"} else 1
-        watcher = HotFolderWatcher(importer)
+        watcher = HotFolderWatcher(importer, scan_guard=scan_guard)
         if args.scan:
             watcher.match_stats_importer = MatchStatsImporter(db)
             results = watcher.scan_once()
@@ -247,7 +278,8 @@ def main() -> int:
         log("Bundled EA FC reference data loaded." if seeded else "EA FC reference data already available.")
         media_library = MediaLibrary(db)
         media_watcher = MediaWatcher(media_library)
-        state = AppState(db, watcher, STATIC_DIR, shutdown_event, media_library, reference_importer)
+        state = AppState(db, watcher, STATIC_DIR, shutdown_event, media_library, reference_importer,
+                         authority_lab=authority.directory if authority is not None else None)
 
         def reconcile_media_after_snapshot(results) -> None:
             if any(result.status == "imported" for result in results):

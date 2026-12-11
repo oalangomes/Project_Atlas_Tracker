@@ -16,6 +16,7 @@ from .paths import current_workspace_id, database_path as active_workspace_datab
 from .manifest import SnapshotValidationError, SnapshotValidator, ValidatedSnapshot, validate_fixture_identity
 from .career_identity import CareerIdentityGuard
 from .derived_state import invalidate_player_dynamics
+from .derived_receipts import record_resequenced_generations
 from .automatic_match_reports import record_completed_matches
 
 
@@ -61,9 +62,10 @@ class ImportResult:
 
 
 class SnapshotImporter:
-    def __init__(self, database: Database, validator: SnapshotValidator):
+    def __init__(self, database: Database, validator: SnapshotValidator, *, profile_database: Path | None = None):
         self.database = database
         self.validator = validator
+        self.profile_database = profile_database or database.path
 
     def validate_many(self, folders: Iterable[Path]) -> list[ValidatedSnapshot]:
         validated: list[ValidatedSnapshot] = []
@@ -170,7 +172,7 @@ class SnapshotImporter:
             self._event("info", "duplicate_snapshot", f"Snapshot skipped: {external_id}", external_id)
             return ImportResult("duplicate", external_id, duplicate["career_id"], duplicate["id"], "Already imported.", destination)
 
-        active_profile = Path(self.database.path).resolve() == active_workspace_database_path().resolve()
+        active_profile = Path(self.profile_database).resolve() == active_workspace_database_path().resolve()
         if active_profile:
             decision = CareerIdentityGuard.inspect_snapshot(item.manifest["career"])
             if decision.state == "approval_required":
@@ -558,6 +560,7 @@ class SnapshotImporter:
     @staticmethod
     def _chronological_snapshots(conn: sqlite3.Connection, career_id: int):
         return conn.execute("""SELECT id,season_index,career_date_sort,managed_completed_fixture_count,import_sequence,
+          same_day_sequence,
           global_completed_fixture_count,exported_at_utc,external_snapshot_id,content_hash FROM snapshots
           WHERE career_id=? ORDER BY season_index,career_date_sort,managed_completed_fixture_count,
           global_completed_fixture_count,exported_at_utc,external_snapshot_id""",(career_id,)).fetchall()
@@ -565,18 +568,21 @@ class SnapshotImporter:
     @staticmethod
     def _resequence(conn: sqlite3.Connection, career_id: int) -> None:
         rows = SnapshotImporter._chronological_snapshots(conn, career_id)
-        changed_from = next((seq for seq, row in enumerate(rows, start=1)
-                             if row["import_sequence"] != seq), None)
-        same_day: dict[tuple[int,int],int]={}
-        for seq,row in enumerate(rows, start=1):
-            key=(row["season_index"],row["career_date_sort"])
-            same_day[key]=same_day.get(key,0)+1
-            conn.execute("UPDATE snapshots SET import_sequence=?,same_day_sequence=? WHERE id=?",(seq,same_day[key],row["id"]))
-        if changed_from is not None:
-            # An inserted historical cut changes smoothing and the identity
-            # history seen by every later cut, including subsequent seasons.
-            # A chronological append has no existing states in this suffix.
-            invalidate_player_dynamics(conn, [row["id"] for row in rows[changed_from - 1:]])
+        same_day: dict[tuple[int, int], int] = {}
+        changes, historical = [], []
+        for seq, row in enumerate(rows, start=1):
+            key = row["season_index"], row["career_date_sort"]
+            day_seq = same_day[key] = same_day.get(key, 0) + 1
+            if (seq, day_seq) != (row["import_sequence"], row["same_day_sequence"]):
+                changes.append((seq, day_seq, row["id"]))
+                if row["import_sequence"] is not None:
+                    historical.append(row["id"])
+        # The original cut row is part of the signed world input. Record its
+        # prior order before changing it, while still in the import transaction.
+        record_resequenced_generations(conn, historical)
+        conn.executemany("UPDATE snapshots SET import_sequence=?,same_day_sequence=? WHERE id=?", changes)
+        if changes:
+            invalidate_player_dynamics(conn, [row["id"] for row in rows[changes[0][0] - 1:]])
         SnapshotImporter._rebuild_entity_lifetimes(conn, career_id)
 
     @staticmethod

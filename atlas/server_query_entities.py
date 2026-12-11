@@ -14,6 +14,7 @@ from .positions import broad_position_group, trusted_actual_position
 from .player_identity import compatible_player_record, player_identities
 from .youth_trajectory import academy_journey
 from .team_strength import live_squad_strength
+from .derived_receipts import require_current_history
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
     competition_format_info, contract_role_label, fixture_group_value, parse_fc_date,
@@ -413,8 +414,9 @@ class EntityQueryMixin:
         if not stored_only:
             self.state.player_dynamics.ensure_snapshot(snapshot_id)
         with self.state.database.connect() as conn:
-            if stored_only:
-                conn.execute("BEGIN")
+            conn.execute("BEGIN")
+            if not stored_only:
+                require_current_history(conn, snapshot_id)
             snap = self._snapshot(conn, snapshot_id)
             state = conn.execute(
                 "SELECT * FROM player_states WHERE snapshot_id=? AND ea_player_id=?", (snapshot_id, player_id)
@@ -877,6 +879,8 @@ class EntityQueryMixin:
             )
             if not squad:
                 self.state.player_dynamics.world.ensure_snapshot(snapshot_id)
+            conn.execute("BEGIN")
+            require_current_history(conn, snapshot_id)
             matches = self._fixture_rows(conn, snapshot_id, team_id=team_id)
             leaders = conn.execute(
                 """WITH canonical_stats AS (

@@ -6,6 +6,7 @@ discovers live settings, initializes the full schema or schedules a batch.
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import sqlite3
@@ -17,7 +18,9 @@ from atlas.derived_recovery_execution import RepairDatabase, recover_derived_sta
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--database', required=True, type=Path)
+    input_group = parser.add_mutually_exclusive_group(required=True)
+    input_group.add_argument('--database', type=Path)
+    input_group.add_argument('--authority-lab', type=Path, help='Use the current A generation in the isolated registry')
     parser.add_argument('--career-id', required=True, type=int)
     parser.add_argument('--snapshot-id', required=True, type=int)
     parser.add_argument('--settings', required=True, type=Path, help='Explicit JSON settings copy')
@@ -36,14 +39,26 @@ def main():
         settings = json.loads(args.settings.read_text(encoding='utf-8-sig'))
         if not isinstance(settings, dict):
             raise ValueError('Settings must be a JSON object')
-        database = RepairDatabase(args.database)
-        if args.restore:
-            result = restore_derived_recovery(database, args.archive, args.career_id, args.snapshot_id,
-                                              settings=settings, apply=args.apply)
-        else:
-            result = recover_derived_states(database, args.career_id, args.snapshot_id, settings=settings,
-                                             archive_path=args.archive, expected_plan_sha256=args.expected_plan_sha256,
-                                             apply=args.apply)
+        admission = nullcontext()
+        path = args.database
+        if args.authority_lab is not None:
+            from scripts.atlas_cycle9_authority import Authority
+
+            guarded = Authority.in_artifacts(args.authority_lab).database()
+            if guarded.generation.format != 'A':
+                raise ValueError('Reconcile the hybrid generation to A before derived recovery.')
+            path = guarded.path
+            if args.apply:
+                admission = guarded.write_guard()
+        database = RepairDatabase(path)
+        with admission:
+            if args.restore:
+                result = restore_derived_recovery(database, args.archive, args.career_id, args.snapshot_id,
+                                                  settings=settings, apply=args.apply)
+            else:
+                result = recover_derived_states(database, args.career_id, args.snapshot_id, settings=settings,
+                                                 archive_path=args.archive, expected_plan_sha256=args.expected_plan_sha256,
+                                                 apply=args.apply)
     except (OSError, ValueError, RuntimeError, sqlite3.Error, KeyError, TypeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=False, indent=2))

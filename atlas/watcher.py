@@ -4,6 +4,7 @@ import logging
 import os
 import threading
 import time
+from contextlib import nullcontext
 from typing import Callable
 
 from .fc26_save_possession import SAVE_SETTLE_NS, SavePossessionImporter
@@ -17,13 +18,14 @@ SAVE_NOTIFICATION_RETRY_SECONDS = 15.0
 class HotFolderWatcher:
     """Polling watcher. Filesystem events are only triggers in the contract; validation remains authoritative."""
 
-    def __init__(self, importer: SnapshotImporter, interval: float = 3.0, on_results: Callable[[list[ImportResult]], None] | None = None, match_stats_importer=None, on_match_stats: Callable[[list[dict[str, int]]], None] | None = None):
+    def __init__(self, importer: SnapshotImporter, interval: float = 3.0, on_results: Callable[[list[ImportResult]], None] | None = None, match_stats_importer=None, on_match_stats: Callable[[list[dict[str, int]]], None] | None = None, *, scan_guard=nullcontext):
         self.importer = importer
         self.save_possession = SavePossessionImporter(importer.database)
         self.interval = max(1.0, interval)
         self.on_results = on_results
         self.match_stats_importer = match_stats_importer
         self.on_match_stats = on_match_stats
+        self._scan_guard = scan_guard
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._scan_lock = threading.Lock()
@@ -103,7 +105,7 @@ class HotFolderWatcher:
         self._save_changed()
 
     def scan_once(self, *, read_save: bool = True) -> list[ImportResult]:
-        with self._scan_lock:
+        with self._scan_lock, self._scan_guard():
             with self.importer.database.defer_automatic_reports_wake():
                 results = self._scan_once(read_save=read_save)
             if results and self.on_results:

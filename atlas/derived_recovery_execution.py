@@ -8,10 +8,10 @@ import sqlite3
 
 from .derived_inputs import _rows, _value, _recovery_input_fingerprints, LEGACY_VERSION as LEGACY_INPUT_VERSION
 from .derived_recovery import VERSION as PLAN_VERSION, plan_derived_recovery
-from .derived_recovery_archive import (TABLES, create_archive, open_archive, update_archive,
+from .derived_recovery_archive import (archive_tables, create_archive, open_archive, update_archive,
                                        table_schema, scoped_state, predicate, select_rows, quoted)
 from .derived_receipt_verification import verify_generation_receipt_scope
-from .derived_receipts import SCHEMA_SQL
+from .derived_receipts import HISTORICAL_PENDING_TABLE, SCHEMA_SQL
 from .derived_state import invalidate_player_dynamics
 from .player_dynamics import PlayerDynamicsService
 from .settings import SettingsService
@@ -27,6 +27,11 @@ class _ExplicitSettings(SettingsService):
         return dict(self.payload)
 
 
+def _require_plain_storage(conn):
+    if conn.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone():
+        raise ValueError('Reconcile the hybrid generation to A before derived recovery.')
+
+
 @contextmanager
 def _writer(database):
     if database.active is not None:
@@ -36,6 +41,7 @@ def _writer(database):
         conn.row_factory = sqlite3.Row
         conn.execute('PRAGMA foreign_keys=ON')
         conn.execute('BEGIN IMMEDIATE')
+        _require_plain_storage(conn)
         database.active = conn
         try:
             yield conn
@@ -68,7 +74,7 @@ def _capacity(conn, database_path, archive_path):
 
 def _monitored_cuts(conn, plan):
     ids = {cut['snapshotId'] for cut in plan['prerequisites']}
-    for table in TABLES:
+    for table in archive_tables(plan):
         where, params = predicate(plan, table)
         ids.update(row[0] for row in conn.execute(f'SELECT DISTINCT snapshot_id FROM {quoted(table)} WHERE {where}', params))
     return sorted(ids)
@@ -90,7 +96,8 @@ def _input_state(conn, plan, snapshot_ids, settings):
 
 def _install_guards(conn, plan):
     career_id = plan['careerId']
-    for table in TABLES:
+    tables = archive_tables(plan)
+    for table in tables:
         def allowed(alias):
             scope = plan['replacementScope']
             if table == 'derived_generation_receipts':
@@ -98,6 +105,9 @@ def _install_guards(conn, plan):
                 dynamic = ','.join(map(str, scope['dynamics'])) or 'NULL'
                 expression = (f"(({alias}.kind='world' AND {alias}.snapshot_id IN ({world})) OR "
                               f"({alias}.kind='dynamics' AND {alias}.snapshot_id IN ({dynamic})))")
+            elif table == HISTORICAL_PENDING_TABLE:
+                ids = ','.join(str(row['snapshot_id']) for row in plan['historicalPending'])
+                expression = f'{alias}.snapshot_id IN ({ids})'
             else:
                 family = 'dynamics' if table == 'player_dynamic_states' else 'world'
                 ids = ','.join(map(str, scope[family])) or 'NULL'
@@ -126,7 +136,7 @@ def _install_guards(conn, plan):
             without_argument = {'database_list', 'page_count', 'page_size', 'schema_version', 'compile_options'}
             if table.lower() not in with_argument and not (table.lower() in without_argument and column is None):
                 return sqlite3.SQLITE_DENY
-        if op in ddl or (op in writes and (database != 'main' or table not in {*TABLES, 'sqlite_sequence'})):
+        if op in ddl or (op in writes and (database != 'main' or table not in {*tables, 'sqlite_sequence'})):
             return sqlite3.SQLITE_DENY
         return sqlite3.SQLITE_OK
     conn.set_authorizer(authorize)
@@ -139,6 +149,7 @@ def recover_derived_states(database, career_id, snapshot_id, *, settings, archiv
     settings = dict(settings)
     if not apply:
         with database.connect() as conn:
+            _require_plain_storage(conn)
             return {'applied': False, 'plan': plan_derived_recovery(conn, career_id, snapshot_id, settings=settings)}
     if archive_path is None or not expected_plan_sha256:
         raise ValueError('Apply requires a new undo archive and the reviewed plan SHA256')
@@ -162,6 +173,9 @@ def recover_derived_states(database, career_id, snapshot_id, *, settings, archiv
             'sourceFile': str(database.path), 'settingsPayloadSha256': _value(settings)['sha256'],
             'monitoredCuts': monitored, 'models': plan['models']})
         _install_guards(conn, plan)
+        if plan.get('historicalPending'):
+            where, params = predicate(plan, HISTORICAL_PENDING_TABLE)
+            conn.execute(f'DELETE FROM {quoted(HISTORICAL_PENDING_TABLE)} WHERE {where}', params)
         invalidate_player_dynamics(conn, plan['generation']['dynamics'])
         for table in ('atlas_world_simulation_runs', 'derived_generation_receipts'):
             where, params = predicate(plan, table)
@@ -211,11 +225,14 @@ def _validate_restore(conn, database, manifest, career_id, snapshot_id, settings
         if any(type(sid) is not int or sid <= 0 for sid in values):
             raise ValueError('Invalid restore snapshot scope')
         ids.update(values)
+    if any(type(row['snapshot_id']) is not int or row['snapshot_id'] not in plan['replacementScope']['world']
+           for row in plan.get('historicalPending', ())):
+        raise ValueError('Invalid historical recovery scope')
     for sid in ids:
         row = conn.execute('SELECT career_id FROM snapshots WHERE id=?', (sid,)).fetchone()
         if row is None or row['career_id'] != career_id:
             raise ValueError('Restore cannot write another career')
-    if {table: table_schema(conn, table) for table in TABLES} != manifest['schemas']:
+    if {table: table_schema(conn, table) for table in archive_tables(plan)} != manifest['schemas']:
         raise ValueError('Derivative schema changed after recovery')
     if scoped_state(conn, plan, manifest['schemas']) != manifest['postState']:
         raise ValueError('Recovered derivatives changed; refusing to overwrite subsequent work')
@@ -231,13 +248,15 @@ def restore_derived_recovery(database, archive_path, career_id, snapshot_id, *, 
     with open_archive(archive_path) as (archive, manifest):
         connection = _writer(database) if apply else database.connect()
         with connection as conn:
+            if not apply:
+                _require_plain_storage(conn)
             conn.execute('SAVEPOINT atlas_derived_restore_check')
             try:
                 plan = _validate_restore(conn, database, manifest, career_id, snapshot_id, settings)
                 if apply:
                     _capacity(conn, database.path, Path(archive_path).resolve())
                     _install_guards(conn, plan)
-                    for table in TABLES:
+                    for table in archive_tables(plan):
                         where, params = predicate(plan, table)
                         conn.execute(f'DELETE FROM {quoted(table)} WHERE {where}', params)
                         schema = manifest['schemas'][table]
@@ -248,7 +267,7 @@ def restore_derived_recovery(database, archive_path, career_id, snapshot_id, *, 
                             conn.executemany(insert, [tuple(row) for row in rows])
                     if scoped_state(conn, plan, manifest['schemas']) != manifest['beforeState']:
                         raise RuntimeError('Restored derivative rows do not match the undo archive')
-                    for table in TABLES:
+                    for table in archive_tables(plan):
                         if conn.execute(f'PRAGMA foreign_key_check({quoted(table)})').fetchone():
                             raise RuntimeError('Restored derivative references failed verification')
             except BaseException:

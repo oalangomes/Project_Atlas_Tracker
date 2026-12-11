@@ -7,7 +7,7 @@ from collections.abc import Iterable
 
 from .media_utils import season_start_from_date
 from .match_stats import linked_match_export
-from .derived_receipts import invalidate_generation_receipts
+from .derived_receipts import exclude_historical_pending, invalidate_generation_receipts
 
 
 def previous_dynamic_snapshot(conn: sqlite3.Connection, snapshot: sqlite3.Row) -> sqlite3.Row | None:
@@ -81,7 +81,7 @@ def dependent_dynamic_cuts(conn: sqlite3.Connection, snapshot_ids: Iterable[int]
 
 def invalidate_player_dynamics(conn: sqlite3.Connection, snapshot_ids: Iterable[int]) -> int:
     """Invalidate cached values and their receipts in the source-change transaction."""
-    affected = dependent_dynamic_cuts(conn, snapshot_ids)
+    affected = exclude_historical_pending(conn, dependent_dynamic_cuts(conn, snapshot_ids))
     invalidate_generation_receipts(conn, affected, kind='dynamics')
     cursor = conn.execute(
         "DELETE FROM main.player_dynamic_states WHERE snapshot_id IN (SELECT value FROM json_each(?))",
@@ -102,7 +102,7 @@ def club_world_cuts(conn: sqlite3.Connection, career_id: int, team_id: int) -> l
 
 def invalidate_club_world(conn: sqlite3.Connection, career_id: int, team_id: int) -> None:
     """A club alias changed; invalidate only cuts that cached that world input."""
-    cuts = club_world_cuts(conn, career_id, team_id)
+    cuts = exclude_historical_pending(conn, club_world_cuts(conn, career_id, team_id))
     if not cuts:
         return
     conn.execute(

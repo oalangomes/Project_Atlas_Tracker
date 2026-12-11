@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from atlas import player_dynamics as dynamics
+from atlas.derived_receipts import HistoricalRecoveryPending
 from atlas.derived_state import invalidate_player_dynamics, previous_dynamic_snapshot
 from tests import test_dynamics_import_order as import_fixtures
 from tests import test_reused_estimate_repair as repair_fixtures
@@ -46,7 +47,9 @@ class DynamicsGenerationRaceTests(unittest.TestCase):
         packages = self.fixture.fixture.packages()
         imported = []
         with before_first_transaction(self.db, lambda: imported.append(self.fixture.fixture.load(package))):
-            self.service.ensure_snapshot(self.cut)
+            with self.assertRaises(HistoricalRecoveryPending):
+                self.service.ensure_snapshot(self.cut)
+        self.fixture.recover(self.cut)
         with self.db.connect() as conn:
             row = conn.execute('SELECT breakdown_json FROM player_dynamic_states WHERE snapshot_id=? AND player_ea_id=7', (self.cut,)).fetchone()
             current = conn.execute('SELECT * FROM snapshots WHERE id=?', (self.cut,)).fetchone()
@@ -62,7 +65,9 @@ class DynamicsGenerationRaceTests(unittest.TestCase):
         imported = []
         old_parent = self.fixture.fixture.a1.database_snapshot_id
         with before_first_transaction(self.db, lambda: imported.append(self.fixture.fixture.load(package))):
-            self.service.ensure_snapshot(self.cut)
+            with self.assertRaises(HistoricalRecoveryPending):
+                self.service.ensure_snapshot(self.cut)
+        self.fixture.recover(self.cut)
         with self.db.connect() as conn:
             current = conn.execute('SELECT * FROM snapshots WHERE id=?', (self.cut,)).fetchone()
             self.assertEqual(previous_dynamic_snapshot(conn, current)['id'], old_parent)

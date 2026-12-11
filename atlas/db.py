@@ -8,9 +8,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 from contextlib import closing, contextmanager
-from .derived_receipts import SCHEMA_SQL as RECEIPT_SCHEMA_SQL
+from .derived_receipts import HISTORICAL_PENDING_SCHEMA, SCHEMA_SQL as RECEIPT_SCHEMA_SQL
 
 SCHEMA_VERSION = 5
+
+
+class StaleGeneration(RuntimeError):
+    """The process must reopen the published generation before writing again."""
 
 
 class ClosingConnection(sqlite3.Connection):
@@ -1446,7 +1450,7 @@ CREATE TABLE IF NOT EXISTS transfer_calendar_settings (
 """
 
 
-SCHEMA_SQL += '\n' + RECEIPT_SCHEMA_SQL
+SCHEMA_SQL += '\n' + RECEIPT_SCHEMA_SQL + '\n' + HISTORICAL_PENDING_SCHEMA
 
 
 class Database:

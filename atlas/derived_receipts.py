@@ -22,6 +22,57 @@ SCHEMA_SQL = """CREATE TABLE IF NOT EXISTS derived_generation_receipts (
     updated_at TEXT NOT NULL,
     PRIMARY KEY(snapshot_id, kind)
 );"""
+HISTORICAL_PENDING_TABLE = 'derived_historical_pending'
+HISTORICAL_PENDING_SCHEMA = """CREATE TABLE IF NOT EXISTS derived_historical_pending (
+    snapshot_id INTEGER PRIMARY KEY REFERENCES snapshots(id) ON DELETE CASCADE,
+    prior_import_sequence INTEGER NOT NULL,
+    prior_same_day_sequence INTEGER
+);"""
+
+
+class HistoricalRecoveryPending(RuntimeError):
+    def __init__(self, snapshot_id):
+        self.snapshot_id = snapshot_id
+        super().__init__(f'Derived recovery is pending for snapshot {snapshot_id}.')
+
+
+def historical_pending_available(conn):
+    return conn.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?",
+                        (HISTORICAL_PENDING_TABLE,)).fetchone() is not None
+
+
+def historical_recovery_pending(conn, snapshot_id):
+    return historical_pending_available(conn) and conn.execute(
+        'SELECT 1 FROM derived_historical_pending WHERE snapshot_id=?', (snapshot_id,)
+    ).fetchone() is not None
+
+
+def require_current_history(conn, snapshot_id):
+    if historical_recovery_pending(conn, snapshot_id):
+        raise HistoricalRecoveryPending(snapshot_id)
+
+
+def exclude_historical_pending(conn, snapshot_ids):
+    if not snapshot_ids or not historical_pending_available(conn):
+        return snapshot_ids
+    return [row[0] for row in conn.execute(
+        'SELECT value FROM json_each(?) WHERE value NOT IN (SELECT snapshot_id FROM derived_historical_pending)',
+        (json.dumps(snapshot_ids),))]
+
+
+def record_resequenced_generations(conn, cuts):
+    if cuts:
+        if not historical_pending_available(conn):
+            conn.execute(HISTORICAL_PENDING_SCHEMA)
+        conn.executemany(
+            'INSERT OR IGNORE INTO derived_historical_pending '
+            'SELECT s.id,s.import_sequence,s.same_day_sequence FROM snapshots s WHERE s.id=? AND ('
+            'EXISTS (SELECT 1 FROM atlas_world_simulation_runs w WHERE w.snapshot_id=s.id) OR '
+            'EXISTS (SELECT 1 FROM atlas_league_simulations w WHERE w.snapshot_id=s.id) OR '
+            'EXISTS (SELECT 1 FROM atlas_simulated_player_stats w WHERE w.snapshot_id=s.id) OR '
+            'EXISTS (SELECT 1 FROM main.player_dynamic_states d WHERE d.snapshot_id=s.id) OR '
+            'EXISTS (SELECT 1 FROM derived_generation_receipts r WHERE r.snapshot_id=s.id))',
+            ((cut,) for cut in cuts))
 
 
 def receipt_storage_available(conn):
@@ -32,8 +83,9 @@ def invalidate_generation_receipts(conn, snapshot_ids, *, kind):
     if kind not in KINDS:
         raise ValueError('Unknown derived receipt kind')
     if receipt_storage_available(conn):
+        ids = exclude_historical_pending(conn, sorted(set(snapshot_ids)))
         conn.execute('DELETE FROM derived_generation_receipts WHERE kind=? AND snapshot_id IN '
-                     '(SELECT value FROM json_each(?))', (kind, json.dumps(sorted(set(snapshot_ids)))))
+                     '(SELECT value FROM json_each(?))', (kind, json.dumps(ids)))
 
 
 def _reference(conn, snapshot_id, kind):
@@ -95,6 +147,7 @@ def persist_generation_receipt(conn: sqlite3.Connection, snapshot_id: int, kind:
     from .world_simulation import MODEL_ID as WORLD_MODEL
     if not conn.in_transaction:
         raise RuntimeError('Generation receipts require the model write transaction')
+    require_current_history(conn, snapshot_id)
     if kind not in KINDS or inputs['version'] != INPUT_VERSION or inputs['snapshotId'] != snapshot_id:
         raise ValueError('Generation receipt scope/version mismatch')
     if not receipt_storage_available(conn):

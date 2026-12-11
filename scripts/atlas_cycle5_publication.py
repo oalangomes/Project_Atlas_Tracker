@@ -181,11 +181,13 @@ class Publication:
                 self._publishing = False
 
     @staticmethod
-    def _verify_receipts(conn, settings):
+    def _verify_receipts(conn, settings, *, pending_cuts=()):
         count = 0
         careers = {}
         for snapshot, career, kind, payload in conn.execute(
                 "SELECT snapshot_id,career_id,kind,payload_json FROM derived_generation_receipts ORDER BY snapshot_id,kind"):
+            if snapshot in pending_cuts:
+                continue
             expected = json.loads(payload)["outputs"]
             if output_fingerprint(conn, snapshot, kind) != expected:
                 raise ValueError(f"Invalid published {kind} output receipt for cut {snapshot}")

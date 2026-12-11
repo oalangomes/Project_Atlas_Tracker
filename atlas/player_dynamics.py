@@ -17,6 +17,7 @@ from .team_strength import live_squad_strength, squad_rank_key
 from .world_simulation import WorldSimulationService
 from .player_identity import compatible_player_record, player_identities
 from .derived_state import previous_dynamic_snapshot
+from .derived_receipts import historical_recovery_pending, require_current_history
 
 MODEL_ID = "atlas-dynamic-performance-v13"  # v12 could blend exports imported after the snapshot.
 NOISE_SEED_ID = "atlas-dynamic-performance-v3"  # preserve established career trajectories
@@ -657,6 +658,7 @@ class PlayerDynamicsService:
         # not depend on which profile the user opened first.
         previous_id = None
         with self.database.connect() as probe:
+            require_current_history(probe, snapshot_id)
             current = probe.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             if not current:
                 raise ValueError("Snapshot not found.")
@@ -689,6 +691,7 @@ class PlayerDynamicsService:
                     self.ensure_snapshot(previous_id, recalculate_ids=previous_pending)
 
         with self.database.transaction() as conn:
+            require_current_history(conn, snapshot_id)
             snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             if not snapshot:
                 raise ValueError("Snapshot not found.")
@@ -697,6 +700,8 @@ class PlayerDynamicsService:
             parent = previous_dynamic_snapshot(conn, snapshot)
             if (int(parent['id']) if parent else None) != previous_id:
                 raise _GenerationInputsChanged('The canonical predecessor changed')
+            if previous_id is not None:
+                require_current_history(conn, previous_id)
             generation_context = None
             if requested is None:
                 generation_context = self.world.cache_context()
@@ -1121,6 +1126,8 @@ class PlayerDynamicsService:
             return {}
         self.ensure_snapshot(snapshot_id)
         with self.database.connect() as conn:
+            conn.execute("BEGIN")
+            require_current_history(conn, snapshot_id)
             rows = self._analysis_rows(conn, snapshot_id, ids)
         if len(rows) != len(ids):
             raise ValueError("Dynamic performance value could not be calculated.")
@@ -1138,6 +1145,9 @@ class PlayerDynamicsService:
 
     def stored_player(self, conn, snapshot_id: int, player_id: int):
         """Read the committed model state for one player without starting generation."""
+        if historical_recovery_pending(conn, snapshot_id):
+            return {"state": "recovery_pending", "world": "recovery_pending",
+                    "requiredModel": MODEL_ID, "storedModel": None}, None
         world = conn.execute("SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?",
                              (snapshot_id,)).fetchone()
         expected_world, _ = self.world.cache_context(read_only=True)
@@ -1215,6 +1225,7 @@ class PlayerDynamicsService:
         filtered = source != "all" or bool(player_columns)
         with self.database.connect() as conn:
             conn.execute("BEGIN")
+            require_current_history(conn, snapshot_id)
             snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             rows = conn.execute(
                 "SELECT ds.player_ea_id,ds.performance_source,ds.dynamic_overall,ds.dynamic_delta,ds.form_score,"

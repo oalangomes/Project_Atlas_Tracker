@@ -6,12 +6,9 @@ from pathlib import Path
 import sqlite3
 from threading import local
 
-from atlas.db import Database, SCHEMA_VERSION
+from atlas.db import Database, SCHEMA_VERSION, StaleGeneration
 from scripts.atlas_cycle6_hybrid import HybridDatabase
-
-
-class StaleGeneration(RuntimeError):
-    """The process must reopen the current generation before writing again."""
+from scripts.atlas_cycle8_reconciliation import verify
 
 
 @dataclass(frozen=True)
@@ -28,6 +25,17 @@ class Authority:
         self.directory = Path(directory).resolve(strict=True)
         self.registry = self.directory / "authority.sqlite3"
 
+    @classmethod
+    def in_artifacts(cls, directory):
+        """Open the opt-in operational entry points only inside repository artifacts."""
+        area = (Path(__file__).resolve().parents[1] / "artifacts").resolve(strict=True)
+        lab = cls(directory)
+        if lab.directory == area or not lab.directory.is_relative_to(area):
+            raise ValueError("The authority registry must be inside an isolated artifacts directory.")
+        if lab.registry.resolve(strict=True) != lab.registry or lab.registry.stat().st_nlink != 1:
+            raise ValueError("The isolated registry must own its SQLite file.")
+        return lab
+
     def _connect(self, *, read_only=False):
         mode = "ro" if read_only else "rw"
         conn = sqlite3.connect(self.registry.as_uri() + "?mode=" + mode, uri=True, timeout=180)
@@ -39,8 +47,11 @@ class Authority:
         candidate = (self.directory / path).resolve(strict=True)
         if not candidate.is_relative_to(self.directory) or not candidate.is_file() or candidate == self.registry:
             raise ValueError("Every generation needs a distinct SQLite file within the laboratory.")
-        if candidate.stat().st_dev != self.directory.stat().st_dev:
+        info = candidate.stat()
+        if info.st_dev != self.directory.stat().st_dev:
             raise ValueError("The registry and all generations must use the same local volume.")
+        if info.st_nlink != 1:
+            raise ValueError("A generation may not be shared through a hard link.")
         return candidate
 
     def initialize(self, path):
@@ -91,7 +102,6 @@ class Authority:
                 version = source.execute("PRAGMA data_version").fetchone()[0]
                 checkpoint("admitted")
                 candidate = self._database_path(prepare(current))
-                checkpoint("candidate_validated")
                 source.execute("BEGIN IMMEDIATE")
                 if source.execute("PRAGMA data_version").fetchone()[0] != version:
                     raise StaleGeneration("The source changed while the candidate was being prepared.")
@@ -99,15 +109,21 @@ class Authority:
                        for (path,) in conn.execute("SELECT path FROM generations")):
                     raise ValueError("A published generation file cannot be reused.")
                 next_format = "H" if current.format == "A" else "A"
-                with closing(sqlite3.connect(candidate.as_uri() + "?mode=ro", uri=True)) as probe:
+                with closing(sqlite3.connect(candidate.as_uri() + "?mode=rw", uri=True, timeout=30)) as probe:
+                    probe.execute("BEGIN IMMEDIATE")
                     marker = probe.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone()
                     if bool(marker) != (next_format == "H"):
                         raise ValueError("The candidate has the wrong storage format.")
-                conn.execute("INSERT INTO generations VALUES(?,?,?)",
-                             (current.epoch + 1, next_format, candidate.relative_to(self.directory).as_posix()))
-                checkpoint("before_commit")
-                conn.commit()
-                checkpoint("after_commit")
+                    if next_format == "H":
+                        verify(candidate, current.path)
+                    else:
+                        verify(current.path, candidate)
+                    checkpoint("candidate_validated")
+                    conn.execute("INSERT INTO generations VALUES(?,?,?)",
+                                 (current.epoch + 1, next_format, candidate.relative_to(self.directory).as_posix()))
+                    checkpoint("before_commit")
+                    conn.commit()
+                    checkpoint("after_commit")
         return self.current()
 
     def database(self, generation=None):

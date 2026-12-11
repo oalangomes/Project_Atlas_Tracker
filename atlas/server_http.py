@@ -24,6 +24,8 @@ from .media_utils import season_start_from_date
 from .server_utils import as_int, career_clock, input_bool, latest_snapshot, parse_raw, rows_to_dicts
 from .llm_credentials import public_config, update_config
 from .paths import write_snapshot_root, log_dir
+from .derived_receipts import HistoricalRecoveryPending
+from .db import StaleGeneration
 
 
 class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
@@ -65,6 +67,11 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             if parsed.path.startswith("/api/"):
                 try:
                     self._api_get(parsed.path, parse_qs(parsed.query))
+                except HistoricalRecoveryPending as exc:
+                    self._json({"error": str(exc), "status": "recovery_pending", "snapshotId": exc.snapshot_id},
+                               HTTPStatus.CONFLICT)
+                except StaleGeneration as exc:
+                    self._json({"error": str(exc), "status": "stale_generation"}, HTTPStatus.CONFLICT)
                 except ValueError as exc:
                     self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.NOT_FOUND)
                 except Exception as exc:  # pragma: no cover - defensive boundary
@@ -83,6 +90,11 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         try:
             try:
                 self._api_post(parsed.path, self._read_json())
+            except HistoricalRecoveryPending as exc:
+                self._json({"error": str(exc), "status": "recovery_pending", "snapshotId": exc.snapshot_id},
+                           HTTPStatus.CONFLICT)
+            except StaleGeneration as exc:
+                self._json({"error": str(exc), "status": "stale_generation"}, HTTPStatus.CONFLICT)
             except Exception as exc:
                 self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.BAD_REQUEST)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -605,6 +617,10 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         self._json({"error": f"API endpoint not found: {self.command} {path}"}, 404)
 
     def _api_post(self, path: str, payload: dict[str, Any]) -> None:
+        authority_lab = getattr(self.state, "authority_lab", None)
+        fixed_workspace = path.startswith("/api/workspaces/") and not path.startswith("/api/workspaces/binding/")
+        if authority_lab is not None and (fixed_workspace or path.startswith("/api/config/")):
+            raise ValueError("The authority laboratory uses a fixed workspace and hot folder.")
         match = re.fullmatch(r"/api/careers/(\d+)/matches/(\d+)/diary/(save|invalidate)", path)
         if match:
             career_id, fixture_id = int(match.group(1)), int(match.group(2))
@@ -1001,12 +1017,14 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             self._json(self.state.workspaces.clone_current(str(payload.get("name") or "")), HTTPStatus.CREATED)
             return
         if path == "/api/workspaces/binding/approve":
-            workspace = self.state.workspaces.approve_pending_binding(str(payload.get("workspaceId") or ""))
+            with self.state.database.write_guard() if authority_lab is not None else nullcontext():
+                workspace = self.state.workspaces.approve_pending_binding(str(payload.get("workspaceId") or ""))
             results = self.state.watcher.scan_once()
             self._json({"workspace": workspace, "imports": [result.__dict__ for result in results]})
             return
         if path == "/api/workspaces/binding/cancel":
-            self._json(self.state.workspaces.cancel_pending_binding(str(payload.get("workspaceId") or "")))
+            with self.state.database.write_guard() if authority_lab is not None else nullcontext():
+                self._json(self.state.workspaces.cancel_pending_binding(str(payload.get("workspaceId") or "")))
             return
         if path == "/api/workspaces/archive":
             self._json(self.state.workspaces.set_archived(str(payload.get("workspaceId") or ""), bool(payload.get("archived", True))))

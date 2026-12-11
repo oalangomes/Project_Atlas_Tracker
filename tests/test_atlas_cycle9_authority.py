@@ -60,6 +60,7 @@ class AuthorityTests(unittest.TestCase):
                 self.assertEqual(self.authority.current(), self.initial)
                 with self.authority.database().transaction() as conn:
                     conn.execute("INSERT OR REPLACE INTO app_meta VALUES('recovered','yes')")
+                    conn.execute("DELETE FROM app_meta WHERE key='recovered'")
 
     def test_forced_exit_after_commit_publishes_the_candidate_on_restart(self):
         db = self.authority.database()
@@ -120,6 +121,11 @@ class AuthorityTests(unittest.TestCase):
         with self.assertRaisesRegex(StaleGeneration, "source changed"):
             self.authority.switch(self.initial, change_origin)
         self.assertEqual(self.authority.current(), self.initial)
+        with self.assertRaisesRegex(RuntimeError, "Value or SQLite type differs"):
+            self.authority.switch(self.initial, lambda _: self.hybrid)
+        self.assertEqual(self.authority.current(), self.initial)
+        with self.authority.database().transaction() as conn:
+            conn.execute("DELETE FROM app_meta WHERE key='outside_registry'")
         new = self.authority.switch(self.initial, lambda _: self.hybrid)
         with self.assertRaisesRegex(ValueError, "cannot be reused"):
             self.authority.switch(new, lambda _: self.initial.path)

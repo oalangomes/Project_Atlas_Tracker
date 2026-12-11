@@ -5,7 +5,8 @@ import json
 import re
 import sqlite3
 
-from .derived_receipts import VERSION, receipt_storage_available, output_fingerprint, output_issues
+from .derived_receipts import (VERSION, historical_pending_available, receipt_storage_available,
+                               output_fingerprint, output_issues)
 
 
 def verify_generation_receipts(conn, snapshot_id, *, settings, include_inputs=False):
@@ -55,6 +56,9 @@ def _verify(conn, snapshot_id, settings, include_inputs, scope):
             raise ValueError('Receipt scope requires existing snapshots of one career')
     context = SettingsService.world_context_from_payload(settings, WORLD_MODEL)
     available = receipt_storage_available(conn)
+    pending = ({row[0] for row in conn.execute(
+        'SELECT p.snapshot_id FROM derived_historical_pending p JOIN snapshots s ON s.id=p.snapshot_id '
+        'WHERE s.career_id=?', (root['career_id'],))} if historical_pending_available(conn) else set())
     cache, nodes, visiting = {}, {}, set()
     if include_inputs:
         cache[snapshot_id] = derived_input_fingerprints(conn, snapshot_id, settings=settings)
@@ -77,6 +81,8 @@ def _verify(conn, snapshot_id, settings, include_inputs, scope):
         if key in nodes:
             return nodes[key]
         result = {'snapshotId': sid, 'kind': kind, 'status': 'missing', 'reasons': [], 'dependencies': []}
+        if sid in pending:
+            result['recoveryStatus'] = 'pending'
         row = load(sid, kind)
         if row is None:
             result['reasons'] = ['receipt_not_recorded' if available else 'receipt_storage_unavailable']
@@ -158,6 +164,8 @@ def _verify(conn, snapshot_id, settings, include_inputs, scope):
                 result['status'] = 'stale'
             elif any(item['status'] != 'verified' for item in result['dependencies']):
                 result.update(status='dependencies_unverified', reasons=['dependency_evidence_not_verified'])
+            elif sid in pending:
+                result.update(status='stale', reasons=['historical_recovery_pending'])
             else:
                 result['status'] = 'verified'
             return result
@@ -173,8 +181,11 @@ def _verify(conn, snapshot_id, settings, include_inputs, scope):
         cuts = []
         for sid in reversed(scope):
             dynamic, world = visit(sid, 'dynamics'), visit(sid, 'world')
-            cuts.append({'snapshotId': sid, 'status': _status((dynamic['status'], world['status'])),
-                         'world': world, 'dynamics': dynamic})
+            cut = {'snapshotId': sid, 'status': _status((dynamic['status'], world['status'])),
+                   'world': world, 'dynamics': dynamic}
+            if sid in pending:
+                cut['recoveryStatus'] = 'pending'
+            cuts.append(cut)
         by_id = {cut['snapshotId']: cut for cut in cuts}
         return {'version': VERSION, 'careerId': root['career_id'], 'status': _status(cut['status'] for cut in cuts),
                 'checkedNodes': len(nodes), 'nodes': [nodes[key] for key in sorted(nodes)],
@@ -187,4 +198,6 @@ def _verify(conn, snapshot_id, settings, include_inputs, scope):
             'nodes': [nodes[key] for key in sorted(nodes)]}
     if include_inputs:
         report['currentInputs'] = cache[snapshot_id]
+    if snapshot_id in pending:
+        report['recoveryStatus'] = 'pending'
     return report
