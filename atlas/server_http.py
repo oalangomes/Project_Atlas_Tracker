@@ -529,6 +529,8 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         if match:
             from .player_comparison import compare_players, comparison_options
             with self.state.database.connect() as conn:
+                if not conn.in_transaction:
+                    conn.execute("BEGIN")
                 snap = self._snapshot(conn, int(match.group(1)))
                 if "first" not in query and "second" not in query:
                     result = comparison_options(conn, snap)

@@ -18,6 +18,7 @@ from .world_simulation import WorldSimulationService
 from .player_identity import compatible_player_record, player_identities
 from .derived_state import previous_dynamic_snapshot
 from .derived_receipts import historical_recovery_pending, require_current_history
+from .derived_legacy_review import legacy_dependency_pending, legacy_evidence, require_legacy_generation
 
 MODEL_ID = "atlas-dynamic-performance-v13"  # v12 could blend exports imported after the snapshot.
 NOISE_SEED_ID = "atlas-dynamic-performance-v3"  # preserve established career trajectories
@@ -154,9 +155,15 @@ class PlayerDynamicsService:
     match history.
     """
 
-    def __init__(self, database):
+    def __init__(self, database, *, explicit_recovery=False):
         self.database = database
-        self.world = WorldSimulationService(database)
+        self._explicit_recovery = explicit_recovery
+        self.world = WorldSimulationService(database, explicit_recovery=explicit_recovery)
+
+    def _require_generation(self, conn, snapshot_id):
+        require_current_history(conn, snapshot_id)
+        if not self._explicit_recovery:
+            require_legacy_generation(conn, snapshot_id, 'dynamics', self.world.cache_context(read_only=True))
 
     @staticmethod
     def _aggregate_stats(conn: sqlite3.Connection, snapshot_id: int) -> dict[int, dict[str, Any]]:
@@ -650,6 +657,8 @@ class PlayerDynamicsService:
         requested = None if recalculate_ids is None else set(int(pid) for pid in recalculate_ids)
         if requested == set():
             return
+        with self.database.connect() as probe:
+            self._require_generation(probe, snapshot_id)
         # An explicit identity repair reuses existing contextual inputs. It must
         # not regenerate world leagues or unrelated player simulations.
         if requested is None:
@@ -658,7 +667,7 @@ class PlayerDynamicsService:
         # not depend on which profile the user opened first.
         previous_id = None
         with self.database.connect() as probe:
-            require_current_history(probe, snapshot_id)
+            self._require_generation(probe, snapshot_id)
             current = probe.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             if not current:
                 raise ValueError("Snapshot not found.")
@@ -691,7 +700,7 @@ class PlayerDynamicsService:
                     self.ensure_snapshot(previous_id, recalculate_ids=previous_pending)
 
         with self.database.transaction() as conn:
-            require_current_history(conn, snapshot_id)
+            self._require_generation(conn, snapshot_id)
             snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             if not snapshot:
                 raise ValueError("Snapshot not found.")
@@ -1124,10 +1133,12 @@ class PlayerDynamicsService:
         ids = tuple(dict.fromkeys(player_ids))
         if not ids:
             return {}
+        with self.database.connect() as conn:
+            self._require_generation(conn, snapshot_id)
         self.ensure_snapshot(snapshot_id)
         with self.database.connect() as conn:
             conn.execute("BEGIN")
-            require_current_history(conn, snapshot_id)
+            self._require_generation(conn, snapshot_id)
             rows = self._analysis_rows(conn, snapshot_id, ids)
         if len(rows) != len(ids):
             raise ValueError("Dynamic performance value could not be calculated.")
@@ -1150,11 +1161,20 @@ class PlayerDynamicsService:
                     "requiredModel": MODEL_ID, "storedModel": None}, None
         world = conn.execute("SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?",
                              (snapshot_id,)).fetchone()
-        expected_world, _ = self.world.cache_context(read_only=True)
+        context = self.world.cache_context(read_only=True)
+        expected_world, _ = context
+        evidence = legacy_evidence(conn, snapshot_id, 'dynamics', context)
+        world_evidence = legacy_evidence(conn, snapshot_id, 'world', context)
+        if evidence in (None, 'verified') and legacy_dependency_pending(conn, snapshot_id, context):
+            evidence = 'dependencies_unverified'
         world_state = "missing" if not world else "ready" if world["model_version"] == expected_world else "stale"
+        if world_evidence not in (None, 'verified'):
+            world_state = "recovery_pending"
         rows = self._analysis_rows(conn, snapshot_id, (player_id,))
         observed = rows[0]["model_version"] if rows else None
-        if not rows:
+        if evidence not in (None, 'verified') or world_state == "recovery_pending":
+            state = "recovery_pending"
+        elif not rows:
             state = "missing"
         elif observed != MODEL_ID:
             state = "incompatible"
@@ -1162,7 +1182,10 @@ class PlayerDynamicsService:
             state = "stale"
         else:
             state = "ready"
-        return {"state": state, "world": world_state, "requiredModel": MODEL_ID, "storedModel": observed}, (
+        status = {"state": state, "world": world_state, "requiredModel": MODEL_ID, "storedModel": observed}
+        if evidence is not None or world_evidence is not None:
+            status.update(evidence=evidence, worldEvidence=world_evidence)
+        return status, (
             self._analysis_payload(rows[0]) if state == "ready" else None)
 
     @staticmethod
@@ -1201,6 +1224,8 @@ class PlayerDynamicsService:
         }
 
     def scouting_board(self, snapshot_id: int, *, source: str = "all", position: str = "all", sort: str = "delta_desc", query: str = "", limit: int = 300) -> dict[str, Any]:
+        with self.database.connect() as conn:
+            self._require_generation(conn, snapshot_id)
         self.ensure_snapshot(snapshot_id)
         source = source if source in {"all", "observed", "hybrid", "simulated"} else "all"
         position = position if position in {"all", "goalkeeper", "defence", "midfield", "attack"} else "all"
@@ -1225,7 +1250,7 @@ class PlayerDynamicsService:
         filtered = source != "all" or bool(player_columns)
         with self.database.connect() as conn:
             conn.execute("BEGIN")
-            require_current_history(conn, snapshot_id)
+            self._require_generation(conn, snapshot_id)
             snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             rows = conn.execute(
                 "SELECT ds.player_ea_id,ds.performance_source,ds.dynamic_overall,ds.dynamic_delta,ds.form_score,"

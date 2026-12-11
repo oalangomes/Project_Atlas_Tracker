@@ -11,6 +11,7 @@ from .derived_recovery import VERSION as PLAN_VERSION, plan_derived_recovery
 from .derived_recovery_archive import (archive_tables, create_archive, open_archive, update_archive,
                                        table_schema, scoped_state, predicate, select_rows, quoted)
 from .derived_receipt_verification import verify_generation_receipt_scope
+from .derived_legacy_review import publish_legacy_review
 from .derived_receipts import HISTORICAL_PENDING_TABLE, SCHEMA_SQL
 from .derived_state import invalidate_player_dynamics
 from .player_dynamics import PlayerDynamicsService
@@ -23,7 +24,7 @@ class _ExplicitSettings(SettingsService):
         super().__init__(database)
         self.payload = dict(payload)
 
-    def _read_global_payload(self):
+    def _read_global_payload(self, *, migrate=True):
         return dict(self.payload)
 
 
@@ -136,6 +137,9 @@ def _install_guards(conn, plan):
             without_argument = {'database_list', 'page_count', 'page_size', 'schema_version', 'compile_options'}
             if table.lower() not in with_argument and not (table.lower() in without_argument and column is None):
                 return sqlite3.SQLITE_DENY
+        if (op == sqlite3.SQLITE_UPDATE and table == 'app_meta' and column == 'value'
+                and database == 'main' and (source or '').startswith('legacy_review_')):
+            return sqlite3.SQLITE_OK
         if op in ddl or (op in writes and (database != 'main' or table not in {*tables, 'sqlite_sequence'})):
             return sqlite3.SQLITE_DENY
         return sqlite3.SQLITE_OK
@@ -180,7 +184,7 @@ def recover_derived_states(database, career_id, snapshot_id, *, settings, archiv
         for table in ('atlas_world_simulation_runs', 'derived_generation_receipts'):
             where, params = predicate(plan, table)
             conn.execute(f'DELETE FROM {quoted(table)} WHERE {where}', params)
-        service = PlayerDynamicsService(database)
+        service = PlayerDynamicsService(database, explicit_recovery=True)
         service.world.settings = _ExplicitSettings(database, settings)
         selected = set(plan['generation']['dynamics'])
         for cut in plan['prerequisites']:
@@ -192,6 +196,8 @@ def recover_derived_states(database, career_id, snapshot_id, *, settings, archiv
         manifest.update(status='ready_to_commit', postState=scoped_state(conn, plan, manifest['schemas']),
                         postInputs=_input_state(conn, plan, monitored, settings))
         update_archive(archive_path, manifest)  # Durable postcondition before the source commit.
+        conn.set_authorizer(None)
+        publish_legacy_review(conn, verification, service.world.cache_context(read_only=True))
     archive_status = _mark_after_commit(archive_path, manifest, 'committed')
     return {'applied': True, 'archive': str(archive_path), 'archiveStatus': archive_status,
             'careerId': career_id, 'snapshotId': snapshot_id, 'planSha256': plan['planSha256'],

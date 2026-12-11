@@ -18,6 +18,7 @@ from .positions import broad_position_group, is_wide_position
 from .server_utils import age_on_date, as_int, parse_raw
 from .derived_state import invalidate_player_dynamics
 from .derived_receipts import historical_recovery_pending, require_current_history
+from .derived_legacy_review import legacy_evidence, require_legacy_generation
 from .team_strength import squad_rank_key
 from .fixture_identity import parse_fixture_integer
 
@@ -183,10 +184,16 @@ class WorldSimulationService:
     stores aggregate tables/player statistics without claiming individual fixtures.
     """
 
-    def __init__(self, database, settings=None, media=None):
+    def __init__(self, database, settings=None, media=None, *, explicit_recovery=False):
         self.database = database
         self.settings = settings
         self.media = media
+        self._explicit_recovery = explicit_recovery
+
+    def _require_generation(self, conn, snapshot_id, context):
+        require_current_history(conn, snapshot_id)
+        if not self._explicit_recovery:
+            require_legacy_generation(conn, snapshot_id, 'world', context)
 
     def cache_context(self, *, read_only: bool = False) -> tuple[str, bool]:
         if self.settings is None:
@@ -198,7 +205,10 @@ class WorldSimulationService:
     def visibility_inputs_current(self, conn: sqlite3.Connection, snapshot_id: int) -> bool:
         if historical_recovery_pending(conn, snapshot_id):
             return False
-        version, _ = self.cache_context()
+        context = self.cache_context(read_only=True)
+        if legacy_evidence(conn, snapshot_id, 'world', context) not in (None, 'verified'):
+            return False
+        version, _ = context
         if version == MODEL_ID:
             return True  # Legacy compatibility; no recorded visibility transition.
         run = conn.execute("SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?", (snapshot_id,)).fetchone()
@@ -627,15 +637,16 @@ class WorldSimulationService:
         return results, integrity
 
     def ensure_snapshot(self, snapshot_id: int) -> None:
-        cache_version, hide_womens = self.cache_context()
+        context = self.cache_context(read_only=True)
+        cache_version, hide_womens = context
         with self.database.connect() as probe:
-            require_current_history(probe, snapshot_id)
+            self._require_generation(probe, snapshot_id, context)
             run = probe.execute("SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?", (snapshot_id,)).fetchone()
             if run and run["model_version"] == cache_version:
                 return
 
         with self.database.transaction() as conn:
-            require_current_history(conn, snapshot_id)
+            self._require_generation(conn, snapshot_id, context)
             snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             if not snapshot:
                 raise ValueError("Snapshot not found.")
@@ -1032,7 +1043,7 @@ class WorldSimulationService:
         self.ensure_snapshot(snapshot_id)
         with self.database.connect() as conn:
             conn.execute("BEGIN")
-            require_current_history(conn, snapshot_id)
+            self._require_generation(conn, snapshot_id, self.cache_context(read_only=True))
             rows = conn.execute(
                 """SELECT league_ea_id,league_name,COUNT(*) team_count,MAX(matches_played) matches_played,
                           MIN(source) table_source,MIN(details_json) details_json
@@ -1066,7 +1077,7 @@ class WorldSimulationService:
         self.ensure_snapshot(snapshot_id)
         with self.database.connect() as conn:
             conn.execute("BEGIN")
-            require_current_history(conn, snapshot_id)
+            self._require_generation(conn, snapshot_id, self.cache_context(read_only=True))
             rows = conn.execute(
                 "SELECT * FROM atlas_league_simulations WHERE snapshot_id=? AND league_ea_id=? ORDER BY position",
                 (snapshot_id, league_id),
@@ -1223,7 +1234,7 @@ class WorldSimulationService:
             where.append("team_ea_id=?"); params.append(team_id)
         with self.database.connect() as conn:
             conn.execute("BEGIN")
-            require_current_history(conn, snapshot_id)
+            self._require_generation(conn, snapshot_id, self.cache_context(read_only=True))
             rows = conn.execute(
                 "SELECT * FROM atlas_simulated_player_stats WHERE " + " AND ".join(where) + " ORDER BY competition_name,player_ea_id",
                 params,

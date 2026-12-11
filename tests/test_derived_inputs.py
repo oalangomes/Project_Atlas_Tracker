@@ -246,7 +246,8 @@ class DerivedInputTests(unittest.TestCase):
                     'fixture_observations', 'fixtures', 'player_match_performances', 'player_dynamic_states',
                     'atlas_league_simulations', 'atlas_simulated_player_stats', 'atlas_world_simulation_runs',
                     'youth_player_states', 'match_stat_exports', 'match_player_detailed_stats',
-                    'derived_generation_receipts', 'derived_historical_pending'}  # Provenance and admission metadata.
+                    # Provenance and admission metadata do not participate in the model.
+                    'derived_generation_receipts', 'derived_historical_pending', 'derived_legacy_review', 'app_meta'}
         self.assertFalse(reads - declared, f'Generator inputs need an explicit fingerprint component: {reads - declared}')
         self.assertTrue({'snapshots', 'player_states', 'player_dynamic_states', 'match_stat_exports'} <= reads)
 

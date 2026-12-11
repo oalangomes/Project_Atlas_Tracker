@@ -236,18 +236,20 @@ class DashboardQueryMixin:
                     conn, snap, player_context, roster=roster_context, contract=contract_context,
                     team_state=team if item["team_ea_id"] == snap["managed_team_ea_id"] else None,
                 )
-                atlas_finance = finance_by_player[int(item["ea_player_id"])]
-                financial["market_value"] = {
-                    "value": atlas_finance["market"].get("value"),
-                    "available": True,
-                    "source": "atlas_player_finance",
-                    "label": "Atlas market value · independent model based on performance, league, club, age, potential and contract",
-                }
+                atlas_finance = finance_by_player.get(int(item["ea_player_id"]))
+                if atlas_finance:
+                    financial["market_value"] = {
+                        "value": atlas_finance["market"].get("value"),
+                        "available": True,
+                        "source": "atlas_player_finance",
+                        "label": "Atlas market value · independent model based on performance, league, club, age, potential and contract",
+                    }
+                    dynamic = atlas_finance.get("dynamic") or {}
+                    item["dynamic_overall"] = dynamic.get("dynamicOverall")
+                    item["dynamic_delta"] = dynamic.get("delta")
                 item["financial"] = financial
                 item["player_finance"] = atlas_finance
-                item["dynamic_overall"] = (atlas_finance.get("dynamic") or {}).get("dynamicOverall")
-                item["dynamic_delta"] = (atlas_finance.get("dynamic") or {}).get("delta")
-                item["market_value"] = atlas_finance["market"].get("value")
+                item["market_value"] = financial["market_value"].get("value")
                 item["weekly_wage"] = financial["weekly_wage"].get("value")
                 item["wage_label"] = financial["weekly_wage"].get("label")
                 players.append(item)

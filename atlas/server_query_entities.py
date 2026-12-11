@@ -14,7 +14,7 @@ from .positions import broad_position_group, trusted_actual_position
 from .player_identity import compatible_player_record, player_identities
 from .youth_trajectory import academy_journey
 from .team_strength import live_squad_strength
-from .derived_receipts import require_current_history
+from .derived_receipts import HistoricalRecoveryPending
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
     competition_format_info, contract_role_label, fixture_group_value, parse_fc_date,
@@ -412,11 +412,19 @@ class EntityQueryMixin:
 
     def _player(self, snapshot_id: int, player_id: int, *, stored_only: bool = False) -> dict[str, Any]:
         if not stored_only:
-            self.state.player_dynamics.ensure_snapshot(snapshot_id)
+            try:
+                with self.state.database.connect() as conn:
+                    self.state.player_dynamics._require_generation(conn, snapshot_id)
+                self.state.player_dynamics.ensure_snapshot(snapshot_id)
+            except HistoricalRecoveryPending:
+                stored_only = True
         with self.state.database.connect() as conn:
             conn.execute("BEGIN")
             if not stored_only:
-                require_current_history(conn, snapshot_id)
+                try:
+                    self.state.player_dynamics._require_generation(conn, snapshot_id)
+                except HistoricalRecoveryPending:
+                    stored_only = True
             snap = self._snapshot(conn, snapshot_id)
             state = conn.execute(
                 "SELECT * FROM player_states WHERE snapshot_id=? AND ea_player_id=?", (snapshot_id, player_id)
@@ -878,9 +886,15 @@ class EntityQueryMixin:
                 snapshot_id, (int(row["ea_player_id"]) for row in squad),
             )
             if not squad:
-                self.state.player_dynamics.world.ensure_snapshot(snapshot_id)
+                try:
+                    self.state.player_dynamics.world.ensure_snapshot(snapshot_id)
+                except HistoricalRecoveryPending:
+                    pass
             conn.execute("BEGIN")
-            require_current_history(conn, snapshot_id)
+            world = self.state.player_dynamics.world
+            world_ready = world.visibility_inputs_current(conn, snapshot_id)
+            if not world_ready:
+                finance_by_player = {}
             matches = self._fixture_rows(conn, snapshot_id, team_id=team_id)
             leaders = conn.execute(
                 """WITH canonical_stats AS (
@@ -894,7 +908,7 @@ class EntityQueryMixin:
                               COALESCE(ss.appearances,0),ss.average_rating,'simulated'
                        FROM atlas_simulated_player_stats ss
                        JOIN player_states p ON p.snapshot_id=ss.snapshot_id AND p.ea_player_id=ss.player_ea_id
-                       WHERE ss.snapshot_id=? AND ss.team_ea_id=? AND p.team_ea_id=?
+                       WHERE ss.snapshot_id=? AND ss.team_ea_id=? AND p.team_ea_id=? AND ?
                    ), aggregated AS (
                        SELECT player_ea_id,SUM(goals) goals,SUM(assists) assists,SUM(appearances) appearances,
                               CASE WHEN SUM(CASE WHEN rating IS NOT NULL AND appearances>0 THEN appearances ELSE 0 END)>0
@@ -908,7 +922,7 @@ class EntityQueryMixin:
                           CASE WHEN a.source_count>1 THEN 'hybrid' ELSE a.only_source END source
                    FROM aggregated a JOIN player_states p ON p.snapshot_id=? AND p.ea_player_id=a.player_ea_id
                    ORDER BY a.goals DESC,a.assists DESC,a.appearances DESC LIMIT 12""",
-                (snapshot_id, team_id, team_id, snapshot_id, team_id, team_id, snapshot_id),
+                (snapshot_id, team_id, team_id, snapshot_id, team_id, team_id, world_ready, snapshot_id),
             ).fetchall()
             loans_in = conn.execute(
                 "SELECT * FROM loan_states WHERE snapshot_id=? AND loan_team_ea_id=?", (snapshot_id, team_id)
@@ -949,7 +963,7 @@ class EntityQueryMixin:
             world_league_row = conn.execute(
                 "SELECT * FROM atlas_league_simulations WHERE snapshot_id=? AND team_ea_id=?",
                 (snapshot_id, team_id),
-            ).fetchone()
+            ).fetchone() if world_ready else None
             if world_league_row and not league_item.get("current_table_position"):
                 league_item.update({
                     "current_table_position": world_league_row["position"],
@@ -972,29 +986,34 @@ class EntityQueryMixin:
                     conn, snap, player_context, roster=roster_context, contract=contract_context,
                     team_state=team if item["team_ea_id"] == team_id else None,
                 )
-                atlas_finance = finance_by_player[int(item["ea_player_id"])]
-                player_financial["market_value"] = {
-                    "value": atlas_finance["market"].get("value"),
-                    "available": True,
-                    "source": "atlas_player_finance",
-                    "label": "Atlas market value · independent model based on performance, league, club, age, potential and contract",
-                }
+                atlas_finance = finance_by_player.get(int(item["ea_player_id"]))
+                if atlas_finance:
+                    player_financial["market_value"] = {
+                        "value": atlas_finance["market"].get("value"),
+                        "available": True,
+                        "source": "atlas_player_finance",
+                        "label": "Atlas market value · independent model based on performance, league, club, age, potential and contract",
+                    }
+                    dynamic = atlas_finance.get("dynamic") or {}
+                    item["dynamic_overall"] = dynamic.get("dynamicOverall")
+                    item["dynamic_delta"] = dynamic.get("delta")
                 item["financial"] = player_financial
                 item["player_finance"] = atlas_finance
-                item["dynamic_overall"] = (atlas_finance.get("dynamic") or {}).get("dynamicOverall")
-                item["dynamic_delta"] = (atlas_finance.get("dynamic") or {}).get("delta")
-                item["market_value"] = atlas_finance["market"].get("value")
+                item["market_value"] = player_financial["market_value"].get("value")
                 item["weekly_wage"] = player_financial["weekly_wage"].get("value")
                 item["wage_label"] = player_financial["weekly_wage"].get("label")
                 squad_financial_items.append(item)
             live_strength = live_squad_strength(conn, snapshot_id, team_id)
         league_id = as_int(team["league_ea_id"])
-        league_table = self.state.player_dynamics.world.league_table(snapshot_id, league_id) if league_id is not None else {"items": []}
+        try:
+            league_table = world.league_table(snapshot_id, league_id) if league_id is not None and world_ready else {"items": []}
+            simulated_team_stats = world.simulated_player_stats(snapshot_id, team_id=team_id) if world_ready else []
+        except HistoricalRecoveryPending:
+            league_table, simulated_team_stats = {"items": []}, []
         season_start = self._season_start(snap)
         squad_dicts = self._enrich_players(squad_financial_items)
         leader_items = self._enrich_players(rows_to_dicts(leaders))
         competition_items = rows_to_dicts(competitions)
-        simulated_team_stats = self.state.player_dynamics.world.simulated_player_stats(snapshot_id, team_id=team_id)
         if simulated_team_stats:
             simulated_name = simulated_team_stats[0].get("competition_name")
             if simulated_name and not any(competition_name_key(item.get("competition_name")) == competition_name_key(simulated_name) for item in competition_items):

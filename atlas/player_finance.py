@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from .derived_legacy_review import legacy_dependency_pending
+from .derived_receipts import HistoricalRecoveryPending
+
 import json
 import math
 import sqlite3
@@ -241,15 +244,23 @@ class PlayerFinanceService:
         overall = live_overall if live_overall is not None else 65.0
         return _clamp(0.78 + domestic * 0.020 + international * 0.025 + max(0, overall - 65) * 0.003, 0.80, 1.18)
 
-    def analyze(self, snapshot_id: int, player_id: int) -> dict[str, Any]:
-        return self.analyze_many(snapshot_id, (player_id,))[player_id]
+    def analyze(self, snapshot_id: int, player_id: int) -> dict[str, Any] | None:
+        return self.analyze_many(snapshot_id, (player_id,)).get(player_id)
 
     def analyze_many(self, snapshot_id: int, player_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
         ids = tuple(dict.fromkeys(player_ids))
         if not ids:
             return {}
-        dynamics = self.player_dynamics.analyze_many(snapshot_id, ids)
+        try:
+            dynamics = self.player_dynamics.analyze_many(snapshot_id, ids)
+        except HistoricalRecoveryPending:
+            return {}
         with self.database.connect() as conn:
+            conn.execute("BEGIN")
+            try:
+                self.player_dynamics._require_generation(conn, snapshot_id)
+            except HistoricalRecoveryPending:
+                return {}
             return self._analyze_many(conn, snapshot_id, ids, dynamics)
 
     def stored_player(self, conn, snapshot_id: int, player_id: int):
@@ -319,6 +330,9 @@ class PlayerFinanceService:
         if not ids:
             return {}
         if not self.player_dynamics.world.visibility_inputs_current(conn, int(snapshot["id"])):
+            return {}
+        if legacy_dependency_pending(conn, int(snapshot["id"]),
+                                     self.player_dynamics.world.cache_context(read_only=True)):
             return {}
         marks = ",".join("?" for _ in ids)
         args = (snapshot["id"], *ids)

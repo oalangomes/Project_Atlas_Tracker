@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from atlas.derived_state_audit import audit_derived_states, derived_state_markdown
 from atlas.derived_recovery import plan_derived_recovery, derived_recovery_markdown
+from atlas.derived_legacy_review import review_legacy_scope
 
 
 def main():
@@ -27,6 +28,8 @@ def main():
                         help='Offline verification of recorded input/output receipts and dependencies; requires --snapshot-id and --settings')
     parser.add_argument('--recovery-plan', action='store_true',
                         help='Read-only recovery impact preview; requires --career-id, --snapshot-id and --settings; never applies changes')
+    parser.add_argument('--review-legacy', action='store_true',
+                        help='Offline writer. Publish scoped review verdicts only; requires --career-id, --snapshot-id and --settings')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--markdown', type=Path)
     args = parser.parse_args()
@@ -37,6 +40,11 @@ def main():
             parser.error('--recovery-plan requires --career-id, --snapshot-id and --settings')
         if args.input_fingerprints or args.verify_receipts:
             parser.error('--recovery-plan already verifies its scope; use it separately from the other modes')
+    if args.review_legacy:
+        if args.career_id is None or args.snapshot_id is None or args.settings is None:
+            parser.error('--review-legacy requires --career-id, --snapshot-id and --settings')
+        if args.recovery_plan or args.input_fingerprints or args.verify_receipts or args.markdown:
+            parser.error('--review-legacy is a separate JSON-only mode')
     source = args.database.resolve()
     protected = [source, *(Path(str(source) + suffix) for suffix in ('-wal', '-shm', '-journal'))]
     if args.settings:
@@ -55,6 +63,13 @@ def main():
         settings = json.loads(settings_raw.decode('utf-8-sig')) if settings_raw is not None else None
         if settings_raw is not None and not isinstance(settings, dict):
             raise ValueError('Settings must be a JSON object')
+        if args.review_legacy:
+            with closing(sqlite3.connect(source.as_uri() + '?mode=rw', uri=True, timeout=30)) as conn:
+                reviewed = review_legacy_scope(conn, args.career_id, args.snapshot_id, settings=settings)
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_text(json.dumps(reviewed, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+            print(json.dumps({'status': reviewed['status'], 'checkedNodes': reviewed['checkedNodes']}))
+            return
         with closing(sqlite3.connect(source.as_uri() + '?mode=ro', uri=True)) as conn:
             conn.execute('PRAGMA query_only=ON')
             report = (plan_derived_recovery(conn, args.career_id, args.snapshot_id, settings=settings) if args.recovery_plan else

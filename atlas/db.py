@@ -1669,6 +1669,8 @@ class Database:
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (str(SCHEMA_VERSION),),
             )
+            from .derived_legacy_review import initialize_legacy_review
+            initialize_legacy_review(conn)
 
     def backup_dir(self) -> Path:
         path = self.path.parent / "backups"
