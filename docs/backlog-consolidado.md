@@ -480,6 +480,21 @@ As atualizações acima complementam os resultados dos ciclos anteriores. A [con
 
 Atlas Storage v2 **apto a experimentos**. [Execução, preflight e limites](atlas-cycle10-operations.md).
 
+## Ciclo 11 · Encerramento da pesquisa
+
+| Classificação | Estado |
+| --- | --- |
+| Engenharia resolvida | Invalidação A/H para novas inserções históricas, recuperação transacional e autoridade em bancada. Ferramentas administrativas e execução offline documentadas. |
+| Engenharia ainda necessária | As estimativas de ARGILA aparecem prontas apesar de comprovantes divergentes. Se a operação exigir derivados antes da recuperação, aplicar guarda passiva por corte aos consumidores históricos e preservar os dados observados. Uma reabertura com a correção do Ciclo 10 protege novas inserções e ainda requer tratamento do legado. |
+| Homologação operacional | Prévia atual confirmou 4 cortes de mundo, 21 de dinâmica e zero dependentes armazenados fora do plano. Bancada seletiva, ativação do runtime atualizado em A, confirmação após recuperação e EXT-01 dependem de janela e evidência real. |
+| Bloqueio de capacidade | Recuperação seletiva no banco operacional requer mais 12,179 GB livres em C: com reversão separada. OPS-02 integral exige 106,613 GB no destino antes da cópia, mais backup independente. Menor déficit integral de 23,616 GB em D:. |
+| Decisão do operador | Aprovar caminhos e janela da bancada seletiva, o lote de três temporários com 1.145.937.936 bytes em C:, os alvos de SLO, a rotação da possível credencial legada e a segunda conta autorizada. |
+| Pesquisa adiada | Congelar Storage v2 em bancada. Os gates de 1,20× leitura e 1,25× escrita permanecem vigentes. Retomar regressões materiais mediante frequência e impacto observados. OpenCode, Sports MCP, ai-memory e expansão A/B/C permanecem suspensos. |
+
+[Relatório final, matriz e procedimento de recuperação](atlas-cycle11-operations.md).
+
+**Encerramento em 11/12.** Storage v2 congelado por decisão do operador. O controle isolado reproduziu `ready` após abrir com o checkout corrigido um banco com divergência legada. Proteger a leitura desses cortes antes de autorizar a janela de reinício. O último checkpoint de ARGILA continuava em 148 e a prévia permaneceu aplicável como referência. A bancada D:/F: tem capacidade nominal e depende de autorização e acesso de cópia consistente. A aplicação em C: ainda tinha déficit seletivo de 12,164 GB. A limpeza A propõe três caminhos com 1.145.937.936 bytes. A categoria B, de 964.640.768 bytes, requer desativação e autorização próprias. EXT-01, SEG-01 e IA-02 permanecem nas condições registradas. [Preparação e bloqueios](atlas-cycle11-operations.md#encerramento-da-pesquisa-e-preparação-operacional--11122026).
+
 ## Fontes de consulta
 
 - [Auditoria UX de 26/11, histórica](auditoria-ux-funcional-2026-11-26.md) e [auditoria de 27/11 com entregas até 30/11](auditoria-ux-funcional-2026-11-27.md).

@@ -22,6 +22,8 @@ ARM-01 já dispõe de envelope lossless, protótipo de restore e leitores HTTP e
 
 Manter SQLite operacional, preservar observações temporais e evoluir a representação física incrementalmente: compactação lossless e deduplicação por igualdade efetiva; separação física por temporada somente se os resultados justificarem. Não substituir o banco por PostgreSQL/MongoDB para atacar duplicação; DuckDB/Parquet podem ser pesquisados para leitura analítica futura, sem substituir a fonte da verdade. VACUUM isolado não é política de crescimento.
 
+Em 11/12/2026, o operador congelou a candidata Storage v2 em bancada e priorizou a integridade operacional do SQLite A. A retomada requer autorização explícita, capacidade para recuperação integral, homologação dos gates vigentes de desempenho e contratos de manutenção e autoridade verificados. A proteção e a recuperação seletiva de ARGILA em A seguem no plano operacional. [Encerramento e condições de retomada](atlas-cycle11-operations.md#encerramento-da-pesquisa-e-preparação-operacional--11122026).
+
 Invariantes:
 - Reconstruir qualquer snapshot exatamente, preservando carreira, temporada, ordem, identidade temporal, valores, ausência de observação, NULL e zero. EA ID reutilizado não representa necessariamente a mesma pessoa.
 - Preservar fatos, MatchStats, transferências, relatórios da Comissão, resultados históricos, versões, linhagem, comprovantes e arquivos de reversão. Não recalcular história para economizar disco.
