@@ -11,7 +11,7 @@
     "useUnknownInCatchVariables": false,
     "noEmitOnError": true,
     "removeComments": true,
-    "outFile": "../atlas/static/app.js"
+    "outFile": ".build/app.js"
   },
   "files": [
     "src/types.ts",

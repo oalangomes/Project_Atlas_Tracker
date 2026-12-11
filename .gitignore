@@ -26,6 +26,7 @@ ResetArchive/
 
 # Generated or user-specific artifacts
 artifacts/
+/frontend/.build/
 media_cache/
 **/node_modules/*
 docs/reports/plymouth-season-1-snapshot-118/2025-07.md

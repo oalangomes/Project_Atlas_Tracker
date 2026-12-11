@@ -88,8 +88,9 @@ ela deixou de ser uma segunda definição do build.
   o resultado com `atlas/static/app.js`, sem escrever no bundle distribuído.
   Ignora apenas a diferença de finais de linha CRLF/LF. Erro de tipos ou bundle
   desatualizado encerra com falha.
-- `npm --prefix frontend run build` gera o bundle distribuído pelo mesmo
-  contrato. Incluir o bundle atualizado junto com a mudança das fontes.
+- `npm --prefix frontend run build` gera o candidato `frontend/.build/app.js`.
+  Para distribuir, seguir a [publicação explícita do bundle](atlas-cycle11-operations.md#publicação-explícita-do-bundle)
+  e incluir o bundle atualizado junto com a mudança das fontes.
 - `npm --prefix frontend test` executa os testes existentes de seleção e
   navegação com o compilador local, inclusive descarte de respostas tardias,
   histórico, comparação e relatório de atributos.
