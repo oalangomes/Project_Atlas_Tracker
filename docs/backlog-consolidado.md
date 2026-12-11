@@ -453,6 +453,20 @@ Aceite técnico exige o contrato e seus casos negativos; aceite de UI exige o pe
 
 As atualizações acima complementam os resultados dos ciclos anteriores. A [consolidação do Ciclo 8](atlas-cycle8-operations.md) inclui reprodução, critérios de aceite, inventário e evidências.
 
+## Ciclo 9 · Troca de autoridade e decisão de adoção
+
+| Frente | Resultado e condição restante |
+| --- | --- |
+| Ciclo 8 | Dois commits locais seletivos, `881259b` e `e7eeb5e`. As 23 regressões Lua pendentes passaram com o binário preservado no Ubuntu-A2. |
+| ARM-05 | A → H → A passou com processos independentes, leitor fixado, recusa de escritor antigo, falhas injetadas, watcher reaberto e sete jornadas HTTP equivalentes. Seis cortes e 12 comprovantes preservados no retorno. A importação histórica seguinte exigiu regeneração seletiva de mundo e dinâmica nos cortes resequenciados. Ao final, sete cortes e 14 comprovantes verificados. Pendentes adoção do mesmo guard pelos escritores operacionais e tratamento automático dos comprovantes de mundo após resequenciamento. |
+| PERF-03 | Cinco consultas com conteúdo idêntico. Na busca textual, o controle de processo caiu de 897/2.316 ms A/H no mesmo interpretador para 840/965 ms em processos separados. A margem continua excedida em outros cenários. Aceite de jornada visual e repetição da matriz com importador separado pendentes. |
+| SLOs | Proposta concluída. Margens de 1,25× em escrita e 1,20× em leitura mantidas. Limites absolutos e p95 por classe sujeitos à decisão do operador. |
+| OPS-02 | A origem atual exige 106,613 GB livres no destino isolado, antes da cópia. D: tem o menor déficit, 23,616 GB, e abriga o backup independente. |
+| EXT-01 / SEG-01 | Aguardar a próxima partida natural com a janela do Atlas já aberta. Procedimento de credencial legado atualizado. Rotação e segunda conta Windows pendentes. |
+| Retenção / pesquisa | 181 caminhos da limpeza conferidos. Cinco novos temporários verificados em C: sujeitos à autorização de descarte. OpenCode, Sports MCP e ai-memory permanecem suspensos. |
+
+[Evidências, limites e proposta do Ciclo 9](atlas-cycle9-operations.md).
+
 ## Fontes de consulta
 
 - [Auditoria UX de 26/11, histórica](auditoria-ux-funcional-2026-11-26.md) e [auditoria de 27/11 com entregas até 30/11](auditoria-ux-funcional-2026-11-27.md).

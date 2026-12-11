@@ -68,6 +68,25 @@ Segundo a análise estática, `GET /api/llm/config` expõe `**config`, incluindo
 3. Se o operador decidir rotacionar, emitir a substituta na conta do provedor e salvá-la pelo mecanismo protegido do Atlas. Conferir, na mesma conta Windows, apenas o status sanitizado da configuração, a persistência após reabertura e a identificação do provedor. Qualquer verificação funcional externa precisa de autorização própria.
 4. O operador revoga a chave anterior pelo provedor quando tiver confirmado a troca e as dependências. Tratar cópias legadas conforme a retenção autorizada e registrar apenas status, paths e resultado. A auditoria em segunda conta Windows continua pendente.
 
+Na operação do Ciclo 9, confirme primeiro a carreira ativa e o caminho do banco em
+**System status**. Na mesma sessão Windows que executa o Atlas, a seção **AI Analysis
+Engine** mostra o provedor selecionado e os slots configurados. O leitor da Comissão
+resolve as credenciais de `llm_config` no banco da carreira, pelo armazenamento
+DPAPI. Para identificar consumidores do `.env` legado, rastreie launchers, serviços
+e scripts externos pelo nome da configuração e pelo caminho do arquivo. Registre o
+consumidor e a origem, sem valores nem capturas de campos de senha.
+
+Para trocar uma chave, o operador salva a substituta no slot do provedor, reabre
+a configuração com a mesma conta Windows e confirma os estados de configuração e
+desbloqueio. Se houver autorização para uma validação externa, use uma análise
+controlada e confira o provedor que efetivamente respondeu, pois o fallback pode
+mascarar a falha do slot escolhido. Após a confirmação de todos os consumidores, o
+operador revoga a anterior e autoriza a retirada da configuração legada. Reabra os
+consumidores que usavam o arquivo e registre somente os resultados. Na segunda
+conta Windows autorizada, use uma fixture com credencial sintética e confira o
+estado bloqueado com o mesmo banco descartável. [Armazenamento protegido](../../atlas/llm_credentials.py)
+· [Teste nativo de referência](../../tests/test_native_credentials_http.py).
+
 A etapa de armazenamento de credenciais do arranque está em
 `llm_credentials.initialize_storage`, reutilizada pelo AppState e pelo ensaio
 nativo. Preserva a sequência existente: criar `app_settings` quando necessário
