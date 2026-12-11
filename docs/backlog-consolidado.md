@@ -467,6 +467,19 @@ As atualizações acima complementam os resultados dos ciclos anteriores. A [con
 
 [Evidências, limites e proposta do Ciclo 9](atlas-cycle9-operations.md).
 
+## Ciclo 10 · Decisão de adoção
+
+| Frente | Estado e evidência |
+| --- | --- |
+| DAD / ARM-05 | Resolvido em bancada. Importação histórica registra recuperação pendente e conserva os comprovantes originais em A/H. Recuperação explícita e reversão verificadas. ARGILA tem divergência confirmada em 140 e 141, com recuperação sujeita ao operador e preflight. |
+| ARM-05 | Runtime isolado mantém o pacote pendente após recusa do watcher antigo. Reinício em H importa o pacote. A → H → A, reconciliação, recusa de candidata divergente, leitor fixado e sete respostas HTTP verificados. Scripts diretos e operações sem adaptador seguem condicionados. |
+| PERF-03 / SLOs | Três consultas passaram com importador separado. Filtros compostos ficaram em 1,2006×. Persistem regressões de repouso, concorrência dinâmica e escrita pós-virada. Gates vigentes preservados. |
+| OPS-02 | Bloqueado por capacidade. Necessários 106.612.842.905 bytes livres antes da cópia no destino isolado, mais capacidade independente de backup. O reset atual exige a reserva no destino. |
+| ARTIFACTS | Cinco caminhos do Ciclo 9 descartados com autorização. Aumento líquido de 2.110.504.960 bytes em C: e dez evidências retidas conferidas por hash. |
+| EXT-01 / SEG-01 / IA-02 | Aguardar partida natural para o aceite visual e operador para as duas pendências de credenciais. Pesquisa de IA permanece suspensa. |
+
+Atlas Storage v2 **apto a experimentos**. [Execução, preflight e limites](atlas-cycle10-operations.md).
+
 ## Fontes de consulta
 
 - [Auditoria UX de 26/11, histórica](auditoria-ux-funcional-2026-11-26.md) e [auditoria de 27/11 com entregas até 30/11](auditoria-ux-funcional-2026-11-27.md).

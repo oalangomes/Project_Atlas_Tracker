@@ -2591,6 +2591,13 @@ operacional; não mede expansão dos modelos nem comprova restauração em escal
 
 ### Transação, arquivo de reversão e preservação
 
+Para importações históricas do Ciclo 10, o arquivo inclui as marcas de
+recuperação afetadas, além dos comprovantes e valores originais. A geração
+explícita limpa essas marcas na própria transação. Uma reversão as repõe.
+No laboratório com registro de autoridade, usar `--authority-lab` em vez de
+`--database` para resolver a geração A publicada e manter a admissão durante
+a aplicação ou reversão. [Integridade histórica e reprodução](atlas-cycle10-operations.md#dad--arm-05--evidência-histórica).
+
 O adaptador `atlas.repair_database.RepairDatabase`, extraído do reparo de
 identidades, mantém as leituras/gerações recursivas na mesma conexão. O executor
 reutiliza `PlayerDynamicsService`, seu mundo e as regras de invalidação, com
