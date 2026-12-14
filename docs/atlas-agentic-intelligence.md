@@ -225,7 +225,7 @@ a avaliação A/B/C completa.
 | Componente | Estado e ponto de entrada |
 | --- | --- |
 | Sports MCP | Implementado e testado em stdio com seis ferramentas e uma origem configurada. [Servidor](../scripts/atlas_sports_mcp.py) · [Regressões](../tests/test_atlas_sports_mcp.py). |
-| OpenCode via ACP | Protótipo funcional comprovado nos traços do OpenCode 2.0.31, dependente do ambiente experimental WSL e de inferência local isolada. O relé admite apenas o modelo fixado e as ferramentas esportivas. Falta o adaptador da Comissão. [Piloto](../scripts/atlas_sports_opencode_pilot.py). |
+| OpenCode via ACP | Protótipo funcional reexecutado com OpenCode 2.0.31, WSL e inferência local isolada. O relé admite apenas o modelo fixado e as ferramentas esportivas. Falta o adaptador da Comissão. [Piloto](../scripts/atlas_sports_opencode_pilot.py). |
 | ai-memory e mediação | Protótipo funcional no 3.4.7 com persistência, isolamento, corte, revalidação e supersessão. Hook, Dreaming e captura ficaram desativados no piloto. Faltam integração à sessão agêntica, retenção durável, teto de volume e orçamento de contexto. [Mediação](../scripts/atlas_sports_memory_pilot.py) · [Ciclo 4](atlas-cycle4-benchmarks.md#ia-02--fundamentação-e-memória). |
 | Validação de afirmações | Implementada e testada. A Comissão tem filtros de publicação e reuso de cache. O piloto valida projeções tipadas, valor, origem, identidade, revisão, cobertura e denominador contra a fonte reapresentada. A conclusão esportiva exige avaliação própria. [Validador do piloto](../scripts/atlas_sports_grounding.py) · [Comissão](comissao-tecnica-atlas.md). |
 | Indicadores e evidências | Implementados e testados. O [catálogo de indicadores](indicator-catalog.md) define o significado das métricas. O [leitor de evidências](../atlas/metric_evidence.py) qualifica por fixture a disponibilidade dos insumos e alimenta o [contrato de cobertura](coverage-audit.md). |
@@ -236,10 +236,9 @@ No WSL Ubuntu-A2 foram confirmados OpenCode 2.0.31 em
 `~/.opencode/bin/opencode`, OpenCode 1.19.5 em `~/.local/bin/opencode`
 e ai-memory 3.4.7 em `~/.local/bin/ai-memory`. Para reproduzir o piloto,
 informar os binários explícitos ao harness. A escolha pelo PATH pode
-carregar outra instalação. O teste de acesso a Ollama pelo loopback do
-WSL recebeu conexão recusada. A reprodução desta rodada usou o Ollama
-Windows em processo isolado. O piloto ACP com inferência fica condicionado
-a uma rota local verificada entre o relé e o provedor.
+carregar outra instalação. Nesta instalação, o relé ACP alcança o
+Ollama Windows pelo gateway do adaptador WSL. O processo OpenCode
+permanece em namespace com loopback e acessa somente o relé.
 
 ### Acervo e reprodução
 
@@ -251,6 +250,31 @@ caminhos originais. O utilitário privado `read_evidence.py` verifica o
 SHA-256 de cada objeto ao extraí-lo de `evidence.zip`. Um backup existente em leitura permite
 reproduzir as consultas nos cortes 118, 119 e 126. As fixtures pequenas
 cobrem isolamento de carreira, EA ID reutilizado e revisão Hub.
+
+O cartão arquivado foi recusado porque a revisão da fonte mudou, apesar
+de a referência do item e o escopo continuarem válidos. Em três novas
+sessões ai-memory 3.4.7 com um cartão de controle baseado na revisão
+vigente, a mediação recuperou a revisão 1 no corte 118 e a revisão 2
+no 119. Também recusou carreira cruzada, corte futuro, elo de supersessão
+inválido e revisão obsoleta. O exercício ocorreu em WSL isolado, com o
+backup 151 em leitura e a instância temporária. O traço está no acervo
+local em `agentic-resumption/memory-governance-replay-2026-12-14.json`.
+
+### Sessão ACP com o Sports MCP v1
+
+O OpenCode 2.0.31 concluiu uma sessão sem memória em 139,44 s.
+O provedor observou `qwen3.5:9b` em 11 requisições, com 38.569
+tokens de entrada e 3.709 de saída. As requisições com ferramentas
+ofereceram somente as seis do Sports MCP. O agente consultou contexto,
+cobertura e partida nos cortes 118 e 119 e verificou a referência
+do placar. As sete chamadas foram aceitas e a cópia permaneceu estável.
+
+O texto final identificou a transição de indisponível para Bradford 0–1
+Plymouth. Também afirmou disponibilidade de métricas de posse e citou
+uma métrica ausente do catálogo, embora a partida tivesse apenas placar
+na consulta. A sessão comprova transporte, seleção de ferramentas e
+inferência. A fundamentação esportiva da conclusão reprova. O traço
+está no acervo local em `agentic-resumption/opencode-acp-v1-retry-2026-12-14.json`.
 
 ### Diagnóstico local dos três casos pendentes
 

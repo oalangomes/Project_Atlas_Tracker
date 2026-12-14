@@ -15,7 +15,7 @@ from threading import Event, Thread
 import time
 from urllib.request import Request, ProxyHandler, build_opener
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.atlas_sports_mcp import DESCRIPTIONS
 
 MODEL = "qwen3.5:9b"
