@@ -167,9 +167,14 @@ class SportsTools:
                      version=1, source=self._snapshot_ref(cut))], []
 
     def _coverage(self, conn, cut):
-        rows = snapshot_fixture_evidence(conn, cut)
+        scoped_fixture_ids = {row[0] for row in conn.execute("""
+            SELECT f.id FROM fixtures f JOIN fixture_observations o ON o.fixture_id=f.id
+            WHERE f.career_id=? AND o.snapshot_id=?
+            """, (cut["career_id"], cut["id"]))}
         values = []
-        for row in rows:
+        for row in snapshot_fixture_evidence(conn, cut):
+            if row["fixtureId"] not in scoped_fixture_ids:
+                continue
             key = str(row["fixtureId"])
             evidence = row["evidence"]
             export = evidence["source"]
