@@ -13,7 +13,10 @@ from scripts.atlas_sports_grounding_pilot import ollama
 from scripts.atlas_sports_mcp import SportsTools, ToolError
 
 
-def run(source, output, binary, models, *, explicit_method=False):
+CASE_NAMES = ("post_match", "player_evolution", "incomplete_denominator", "longitudinal", "future")
+
+
+def run(source, output, binary, models, *, explicit_method=False, selected_cases=CASE_NAMES, expected_digest=None):
     workspace = "sports-pilot"
     mcp = SportsTools(source, workspace, 1, 126, immutable=True)
 
@@ -62,8 +65,12 @@ def run(source, output, binary, models, *, explicit_method=False):
     report = {"method": "local Ollama with rematerialized MCP claims", "future_gate": future_gate,
               "explicit_method": explicit_method, "runs": []}
     with ollama(binary, models) as (digest, chat):
+        if expected_digest is not None and digest != expected_digest:
+            raise ValueError("The installed model digest differs from the reviewed diagnostic")
         report["model_digest"] = digest
         for name, cut, question, facts, required, decision in cases:
+            if name not in selected_cases:
+                continue
             bound = call(cut, "career_context")["scope"]["import_sequence"]
             schema = {"type": "object", "additionalProperties": False, "required": ["decision", "claims"],
                       "properties": {"decision": {"enum": ["available", "limited", "refuted"]}, "claims": {
@@ -131,6 +138,9 @@ if __name__ == "__main__":
     for option in ("source", "output", "ollama", "model-store"):
         parser.add_argument(f"--{option}", type=Path, required=True)
     parser.add_argument("--explicit-method", action="store_true")
+    parser.add_argument("--case", action="append", choices=CASE_NAMES)
+    parser.add_argument("--expected-model-digest")
     args = parser.parse_args()
     run(args.source.resolve(strict=True), args.output, args.ollama.resolve(strict=True),
-        args.model_store.resolve(strict=True), explicit_method=args.explicit_method)
+        args.model_store.resolve(strict=True), explicit_method=args.explicit_method,
+        selected_cases=args.case or CASE_NAMES, expected_digest=args.expected_model_digest)
