@@ -142,7 +142,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--database', type=Path, required=True)
     parser.add_argument('--career-id', type=int, required=True)
-    parser.add_argument('--output-dir', type=Path, default=Path('artifacts/player-identity-repair'))
+    parser.add_argument('--output-dir', type=Path, default=Path('backups/player-identity-repair'))
     parser.add_argument('--apply', action='store_true')
     args = parser.parse_args()
     result = repair(RepairDatabase(args.database), args.career_id, args.output_dir, apply=args.apply)

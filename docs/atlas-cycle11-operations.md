@@ -298,10 +298,10 @@ A conferência final da reaplicação confirmou novamente os hashes, contagens e
 
 ```powershell
 $AtlasWork = 'D:/Atlas-ARGILA-Cycle11-Recovery/argila-working.sqlite3'
-$AtlasEvidence = 'artifacts/argila-retroactive-2026-12-11'
-$AtlasSettings = Join-Path $AtlasEvidence 'settings.json'
+$AtlasEvidence = 'backups/atlas-storage-retirement-2026-12-11/recovery-current'
+$AtlasSettings = 'backups/atlas-storage-retirement-2026-12-11/argila-settings.json'
 $AtlasUndo = 'F:/Atlas-ARGILA-Cycle11-Undo/argila-through-148-undo.sqlite3'
-python -B -m scripts.audit_derived_states --database $AtlasWork --career-id 1 --snapshot-id 148 --settings $AtlasSettings --review-legacy --output (Join-Path $AtlasEvidence 'review-before.json')
+python -B -m scripts.audit_derived_states --database $AtlasWork --career-id 1 --snapshot-id 148 --settings $AtlasSettings --review-legacy --output (Join-Path $AtlasEvidence 'review-148-reproduced.json')
 python -B -m scripts.recover_derived_states --database $AtlasWork --career-id 1 --snapshot-id 148 --settings $AtlasSettings --archive $AtlasUndo
 ```
 

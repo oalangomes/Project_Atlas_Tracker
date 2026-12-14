@@ -159,7 +159,7 @@ def main() -> int:
     parser.add_argument("--scan", action="store_true", help="Scan the hot folder once and exit")
     parser.add_argument("--import-snapshot", type=Path, help="Validate and import one snapshot without moving it")
     parser.add_argument("--workspace", help="Workspace ID for this run only")
-    parser.add_argument("--authority-lab", type=Path, help="Use an initialized authority register under artifacts/")
+    parser.add_argument("--authority-lab", type=Path, help="Use an initialized authority register in an isolated lab")
     parser.add_argument("--enable-auto-match-analysis", metavar="LOCAL_MODEL",
                         help="Enable automatic collective reports with an installed local Ollama model")
     parser.add_argument("--enqueue-auto-match", type=int, metavar="FIXTURE_ID",
