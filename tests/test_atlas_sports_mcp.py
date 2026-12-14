@@ -70,6 +70,49 @@ class SportsMcpTests(unittest.TestCase):
         self.assertEqual(result["items"][0]["value"]["home_score"], 1)
         self.assertIn("This copy predates the Hub season-totals view.", result["limitations"])
 
+    def test_recent_form_is_bounded_by_managed_team_calendar_and_cut(self):
+        with self.db.transaction() as db:
+            day = db.execute("SELECT career_date FROM snapshots WHERE id=?", (self.cut,)).fetchone()[0]
+            included = []
+            for key, date, completed, managed, career in (
+                ("previous", "2025-12-31", 1, 1, self.career),
+                ("today", day, 1, 1, self.career),
+                ("scheduled", day, 0, 1, self.career),
+                ("outside", "2099-01-01", 1, 1, self.career),
+                ("other_team", day, 1, 0, self.career),
+                ("other_career", day, 1, 1, self.fixture.b1.career_id),
+            ):
+                fixture = db.execute("""INSERT INTO fixtures(career_id,fixture_key,home_team_ea_id,away_team_ea_id)
+                                      VALUES(?,?,10,20)""", (career, key)).lastrowid
+                db.execute("""INSERT INTO fixture_observations(snapshot_id,fixture_id,fixture_key,date,is_completed,
+                            home_score,away_score,managed_team_involved,raw_json)
+                            VALUES(?,?,?,?,?,0,0,?,'{}')""", (self.cut, fixture, key, date, completed, managed))
+                if key in ("previous", "today"):
+                    included.append(fixture)
+                if key == "scheduled":
+                    scheduled = fixture
+                if key == "other_career":
+                    foreign = fixture
+        first = self.call("recent_form", limit=1)
+        self.assertEqual(first["items"][0]["temporal_identity"], {"fixture_id": included[-1]})
+        self.assertEqual(first["items"][0]["value"]["home_score"], 0)
+        reference = first["items"][0]["evidence_refs"][0]
+        self.assertTrue(self.call("verify_evidence", reference=reference)["verified"])
+        second = self.call("recent_form", cursor=first["next_cursor"])
+        self.assertEqual({row["item_id"] for row in second["items"]}, {str(included[0]), str(self.match)})
+        result = self.call("match_stats", fixture_id=scheduled)["items"][0]
+        self.assertEqual((result["coverage"], result["value"]["home_score"]), ("absent", None))
+        with self.assertRaisesRegex(ToolError, "fixture_unavailable"):
+            self.call("match_stats", fixture_id=foreign)
+        self.assertNotIn(str(foreign), {row["item_id"] for row in self.call("data_coverage")["items"]})
+
+    def test_match_stats_does_not_expose_an_export_bound_to_a_foreign_career_cut(self):
+        with self.db.transaction() as db:
+            db.execute("UPDATE match_stat_exports SET snapshot_id=? WHERE id=?",
+                       (self.fixture.b1.database_snapshot_id, self.export))
+        result = self.call("match_stats", fixture_id=self.match)
+        self.assertEqual([row["item_id"] for row in result["items"]], ["result"])
+
     def test_claims_must_match_value_provenance_revision_nature_and_scope(self):
         result = self.call("match_stats", fixture_id=self.match)
         score = evidence_claim(result, result["items"][0], "score")
@@ -127,10 +170,14 @@ class SportsMcpTests(unittest.TestCase):
             pending = db.execute("""INSERT INTO fixtures(career_id,fixture_key,home_team_ea_id,away_team_ea_id)
                 VALUES(?,'hub',10,20)""", (self.career,)).lastrowid
             db.execute("""INSERT INTO fixture_observations(snapshot_id,fixture_id,fixture_key,date,is_completed,
-                managed_team_involved,raw_json) VALUES(?,?,'hub','2026-01-02',0,1,'{}')""", (self.cut, pending))
+                managed_team_involved,home_penalties,away_penalties,raw_json)
+                VALUES(?,?,'hub','2026-01-02',0,1,4,2,'{}')""", (self.cut, pending))
             db.execute("INSERT INTO hub_match_results VALUES(?,?,?,2,0,NULL,NULL,'W')", (self.cut, pending, token))
             db.execute("INSERT INTO hub_season_stat_batches VALUES(?,'one','[]')", (token,))
-        self.assertEqual(self.call("match_stats", fixture_id=pending)["items"][0]["origin"], "fc26_hub")
+        observed = self.call("match_stats", fixture_id=pending)["items"][0]
+        self.assertEqual(observed["origin"], "fc26_hub")
+        self.assertIsNone(observed["value"]["home_penalties"])
+        self.assertIsNone(observed["value"]["away_penalties"])
         first = self.call("match_stats", fixture_id=self.match, limit=1)
         with self.db.transaction() as db:
             db.execute("UPDATE hub_season_stat_batches SET content_hash='two' WHERE capture_id=?", (token,))
@@ -158,6 +205,8 @@ class SportsMcpTests(unittest.TestCase):
                 self.call("career_context")
         cancel = Event()
         cancel.set()
+        with self.assertRaisesRegex(ToolError, "cancelled"):
+            self.tools.call("career_context", self.args, cancel)
         with closing(open_read(self.db.path, cancel)) as conn:
             with self.assertRaisesRegex(sqlite3.OperationalError, "interrupted"):
                 conn.execute("""WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<100000)
@@ -192,7 +241,8 @@ class SportsMcpTests(unittest.TestCase):
                 send("notifications/initialized")
                 listed = send("tools/list", id_=2)["result"]["tools"]
                 self.assertEqual({tool["name"] for tool in listed},
-                                 {"career_context", "data_coverage", "match_stats", "player_progress", "verify_evidence"})
+                                 {"career_context", "data_coverage", "match_stats", "player_progress",
+                                  "recent_form", "verify_evidence"})
                 failure = send("tools/call", {"name": "sql", "arguments": {"sql": "DELETE FROM snapshots"}}, 3)
                 self.assertEqual(failure["error"]["code"], -32602)
                 result = send("tools/call", {"name": "match_stats", "arguments": {**self.args, "fixture_id": self.match}}, 4)

@@ -1,4 +1,4 @@
-"""Experimental Atlas Sports MCP for a local client and an explicit SQLite copy."""
+"""Read-only Atlas Sports MCP for one operator-selected SQLite source and career."""
 from __future__ import annotations
 
 import argparse
@@ -34,6 +34,7 @@ DESCRIPTIONS = {
     "data_coverage": "List MatchStats coverage of completed managed fixtures in the full snapshot.",
     "match_stats": "Read the selected fixture result and bounded team indicators.",
     "player_progress": "Read overall and potential for the incarnation known at the selected cut.",
+    "recent_form": "List dated completed managed fixtures at the cut, newest first, with observed results and fixture IDs.",
     "verify_evidence": "Verify a previously returned evidence reference in the requested cut.",
 }
 REFERENCE = {"tool": {"type": "string", "enum": list(DESCRIPTIONS)[:-1]},
@@ -185,30 +186,71 @@ class SportsTools:
             FROM match_stat_exports WHERE id=?""", (export_id,)).fetchone()
         return {"kind": "match_export", **dict(proof)}
 
-    def _match(self, conn, cut, fixture_id):
-        observation = conn.execute("""SELECT date,is_completed,home_score,away_score,home_penalties,away_penalties,
-                result_source,home_team_name,away_team_name
-            FROM current_fixture_observations WHERE snapshot_id=? AND fixture_id=?""", (cut["id"], fixture_id)).fetchone()
-        if observation is None:
-            raise ToolError("fixture_unavailable")
+    def _result_item(self, cut, observation, *, item_id):
         score = dict(observation)
+        fixture_id = score.pop("fixture_id")
+        capture = score.pop("hub_capture_id")
         from_hub = score.pop("result_source") == "fc26_hub"
+        # Keep penalties from the same provenance as the result. The calendar
+        # view may coalesce missing Hub shootout scores from the snapshot.
+        hub_penalties = (score.pop("hub_home_penalties"), score.pop("hub_away_penalties"))
         origin = "fc26_hub" if from_hub else "snapshot"
         proof = self._snapshot_ref(cut)
-        capture = None
         if from_hub:
-            capture = conn.execute("SELECT capture_id FROM hub_match_results WHERE snapshot_id=? AND fixture_id=?",
-                                   (cut["id"], fixture_id)).fetchone()[0]
+            score["home_penalties"], score["away_penalties"] = hub_penalties
             proof = {"kind": "hub_result", "snapshot_id": cut["id"], "fixture_id": fixture_id, "capture_id": capture}
         complete = score["is_completed"] == 1 and score["home_score"] is not None and score["away_score"] is not None
-        rows = [item("result", score, origin=origin, metric="fixture.result", version=1, unit="goal",
-                     denominator={"fixtures": 1}, identity={"fixture_id": fixture_id},
-                     coverage="available" if complete else "absent", source=proof)]
+        if not complete:
+            for field in ("home_score", "away_score", "home_penalties", "away_penalties"):
+                score[field] = None
+        return item(item_id, score, origin=origin, metric="fixture.result", version=1, unit="goal",
+                    denominator={"fixtures": 1}, identity={"fixture_id": fixture_id},
+                    coverage="available" if complete else "absent", source=proof)
+
+    @staticmethod
+    def _fixture_results(conn, cut, fixture_id=None):
+        query = """SELECT o.fixture_id,o.date,o.is_completed,o.home_score,o.away_score,o.home_penalties,
+                          o.away_penalties,o.result_source,o.home_team_name,o.away_team_name,
+                          h.capture_id hub_capture_id,h.home_penalties hub_home_penalties,
+                          h.away_penalties hub_away_penalties
+                   FROM current_fixture_observations o
+                   JOIN fixtures f ON f.id=o.fixture_id AND f.career_id=?
+                   LEFT JOIN hub_match_results h USING(snapshot_id,fixture_id)
+                   WHERE o.snapshot_id=?"""
+        params = (cut["career_id"], cut["id"])
+        if fixture_id is not None:
+            return conn.execute(query + " AND o.fixture_id=?", (*params, fixture_id))
+        return conn.execute(query + """ AND o.managed_team_involved=1 AND o.is_completed=1
+                                      AND o.date>'' AND o.date<=?
+                                      ORDER BY o.date DESC,o.time DESC,o.fixture_id DESC""",
+                            (*params, cut["career_date"]))
+
+    def _recent_form(self, conn, cut):
+        values = [self._result_item(cut, row, item_id=str(row["fixture_id"]))
+                  for row in self._fixture_results(conn, cut)]
+        return values, ["Dated managed fixtures marked complete at the selected cut. "
+                        "Rows can lack a verified score. No rates, trends or minimum sample size are inferred."]
+
+    def _match(self, conn, cut, fixture_id):
+        observation = self._fixture_results(conn, cut, fixture_id).fetchone()
+        if observation is None:
+            raise ToolError("fixture_unavailable")
+        result = self._result_item(cut, observation, item_id="result")
+        rows = [result]
+        from_hub = result["origin"] == "fc26_hub"
+        capture = observation["hub_capture_id"] if from_hub else None
+        if result["coverage"] != "available":
+            return rows, ["No MatchStats evidence eligible at this cut."]
         export = linked_match_export(conn, fixture_id, career_id=cut["career_id"], season_index=cut["season_index"],
                                      as_of_import_sequence=cut["import_sequence"], include_partial_recovery=True,
-                                     confirmed_only=not from_hub, hub_capture_id=capture) if complete else None
+                                     confirmed_only=not from_hub, hub_capture_id=capture)
         if export is None:
             return rows, ["No MatchStats evidence eligible at this cut."]
+        # Exports and their source snapshots carry independent foreign keys.
+        # A malformed historical link must never expose another career's rows.
+        source = conn.execute("SELECT career_id FROM snapshots WHERE id=?", (export["snapshot_id"],)).fetchone()
+        if source is None or source["career_id"] != cut["career_id"]:
+            return rows, ["MatchStats source is outside the authorized career."]
         proof = self._export_ref(conn, export["id"])
         partial = export["export_status"] == "partial_save_recovery"
         teams = detailed_match_teams(conn, export["id"], partial_recovery=partial)
@@ -251,6 +293,8 @@ class SportsTools:
             return self._coverage(conn, cut)
         if name == "match_stats":
             return self._match(conn, cut, subject)
+        if name == "recent_form":
+            return self._recent_form(conn, cut)
         return self._progress(conn, cut, subject)
 
     def _cursor(self, query, revision, offset):
@@ -278,6 +322,8 @@ class SportsTools:
         return {"tool": name, "subject_id": subject, "item_id": row["item_id"], "sha256": digest([scope, row])}
 
     def call(self, name, args, cancelled):
+        if cancelled.is_set():
+            raise ToolError("cancelled")
         if name not in DESCRIPTIONS or not validate(args, tool_description(name)["inputSchema"]):
             raise ToolError("invalid_arguments")
         self._check_immutable()
@@ -294,6 +340,8 @@ class SportsTools:
             if not hub["totals_supported"]:
                 limits.append("This copy predates the Hub season-totals view.")
             revision = digest([cut["content_hash"], hub, items])
+        if cancelled.is_set():
+            raise ToolError("cancelled")
         result = {"scope": scope, "source_revision": revision, "items": [], "item_count": len(items),
                   "next_cursor": None, "limitations": limits}
         if reference:
@@ -380,7 +428,7 @@ class Stdio:
                 self.negotiated = True
                 self.send(id_, {"protocolVersion": requested if requested in VERSIONS else VERSIONS[0],
                                  "capabilities": {"tools": {}},
-                                 "serverInfo": {"name": "atlas-sports-mcp-poc", "version": "0.1.0"}})
+                                 "serverInfo": {"name": "atlas-sports-mcp", "version": "1.0.0"}})
             elif method == "ping":
                 self.send(id_, {})
             elif not self.ready:

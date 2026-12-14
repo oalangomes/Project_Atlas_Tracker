@@ -15,9 +15,11 @@ from threading import Event, Thread
 import time
 from urllib.request import Request, ProxyHandler, build_opener
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from scripts.atlas_sports_mcp import DESCRIPTIONS
 
 MODEL = "qwen3.5:9b"
-NAMES = {"atlas_" + name for name in ("career_context", "data_coverage", "match_stats", "player_progress", "verify_evidence")}
+NAMES = {"atlas_" + name for name in DESCRIPTIONS}
 MEMORY_KEYS = ("type", "claim", "recommendation", "status", "recommendation_execution", "scope",
                "source_revision", "evidence", "contradictory_evidence", "previous_hypothesis")
 PROMPT = """Investigue para a comissão do Plymouth, em português. Use exclusivamente as ferramentas Atlas.
@@ -227,7 +229,6 @@ def inner():
 
 
 def approved_anchor(path, source):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from scripts.atlas_sports_mcp import SportsTools
 
     if path.stat().st_size > 4000:

@@ -179,6 +179,7 @@ def snapshot_fixture_evidence(conn: Any, snapshot: Mapping[str, Any]) -> list[di
                   e.linkage_status,e.superseded_by_export_id,e.imported_at,e.pipeline_capture_id,
                   t.team_index,t.team_ea_id,t.stats_json
            FROM fixture_observations fo
+           JOIN fixtures f ON f.id=fo.fixture_id AND f.career_id=?
            LEFT JOIN match_stat_exports e ON e.id=(
                SELECT candidate.id FROM match_stat_exports candidate
                JOIN snapshots source ON source.id=candidate.snapshot_id
@@ -197,7 +198,7 @@ def snapshot_fixture_evidence(conn: Any, snapshot: Mapping[str, Any]) -> list[di
            LEFT JOIN match_team_detailed_stats t ON t.export_id=e.id
            WHERE fo.snapshot_id=? AND fo.managed_team_involved=1 AND fo.is_completed=1
            ORDER BY fo.date,fo.fixture_id,t.team_index""",
-        (snapshot["career_id"], snapshot["career_id"], snapshot["season_index"],
+        (snapshot["career_id"], snapshot["career_id"], snapshot["career_id"], snapshot["season_index"],
          snapshot["import_sequence"], snapshot["import_sequence"], snapshot["id"]),
     ).fetchall()
     by_fixture: dict[int, dict[str, Any]] = {}
