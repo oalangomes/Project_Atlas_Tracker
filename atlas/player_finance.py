@@ -13,7 +13,7 @@ from typing import Any
 from .finance_core import as_minor, input_date, utc_now
 from .server_utils import age_on_date, as_int, effective_career_date, input_bool, parse_raw
 from .media_utils import season_start_from_date
-from .player_dynamics import PlayerDynamicsService, position_group
+from .player_dynamics import MODEL_ID as DYNAMIC_MODEL_ID, PlayerDynamicsService, position_group
 from .team_strength import live_squad_strength
 
 
@@ -285,6 +285,23 @@ class PlayerFinanceService:
             return status, None
         result = self._analyze_many(conn, snapshot_id, (player_id,), {player_id: dynamic})
         return status, result[player_id]
+
+    def stored_squad_finances(
+        self, conn: sqlite3.Connection, snapshot_id: int, player_ids: Iterable[int],
+    ) -> dict[int, dict[str, Any]]:
+        ids = tuple(dict.fromkeys(player_ids))
+        if not ids or not self.player_dynamics.world.visibility_inputs_current(conn, snapshot_id):
+            return {}
+        try:
+            self.player_dynamics._require_generation(conn, snapshot_id)
+        except HistoricalRecoveryPending:
+            return {}
+        dynamics = {
+            int(row["player_ea_id"]): self.player_dynamics._analysis_payload(row)
+            for row in self.player_dynamics._analysis_rows(conn, snapshot_id, ids)
+            if row["model_version"] == DYNAMIC_MODEL_ID
+        }
+        return self._analyze_many(conn, snapshot_id, tuple(dynamics), dynamics) if dynamics else {}
 
     def estimate_weekly_wages_from_snapshot(
         self, conn: sqlite3.Connection, snapshot: sqlite3.Row, player_ids: Iterable[int],

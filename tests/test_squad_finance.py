@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from atlas.competition_squads import competition_squads
 from atlas.db import Database
 from atlas.finance_core import FinanceCoreService
 from atlas.financial import FinancialService, PROFILE_FILE
@@ -234,3 +235,52 @@ class SquadFinanceTests(unittest.TestCase):
             club = self.query()._club(1, 200)
         self.assertTrue(all(not p["financial"]["weekly_wage"]["available"] for p in club["squad"]))
         self.assertIsNone(club["summary"]["wage_total"])
+
+    def test_competition_squad_averages_use_available_players_and_full_financial_totals(self):
+        query = self.query()
+        expected = query._club(2, 200)
+        with self.database.read_only(), self.database.connect() as conn, \
+             patch.object(self.dynamics, "ensure_snapshot", side_effect=AssertionError("must not generate states")):
+            selected = conn.execute("SELECT * FROM snapshots WHERE id=2").fetchone()
+            result = competition_squads(conn, selected, {100: "Home", 200: "Away", 300: "No roster"},
+                                        query.state, registered_league=True)
+        home, away, unknown = (next(row for row in result["clubs"] if row["teamId"] == team_id)
+                               for team_id in (100, 200, 300))
+        self.assertEqual([row["teamId"] for row in result["clubs"]], [200, 100, 300])
+        self.assertEqual(away["weeklyPayroll"], expected["summary"]["wage_total"])
+        self.assertEqual(away["marketValue"], sum(row["market_value"] for row in expected["squad"]))
+        self.assertEqual(away["estimatedWageCount"], 1)
+        self.assertEqual(home["weeklyPayroll"], 1500)
+        self.assertEqual((home["payrollCount"], home["playerCount"]), (1, 2))
+        self.assertIsNone(unknown["weeklyPayroll"])
+        self.assertIsNone(unknown["averageAge"])
+        self.assertEqual(result["averages"]["weeklyPayroll"], {"value": away["weeklyPayroll"], "clubCount": 1})
+        self.assertEqual(result["averages"]["averageOverall"], {"value": 70, "clubCount": 2})
+        self.assertEqual(result["averages"]["averageAge"], {"value": 24, "clubCount": 2})
+
+    def test_world_competition_uses_the_captured_league_registry_for_its_squad_overview(self):
+        query = self.query()
+        table = {"snapshotId": 2, "leagueEaId": 19, "items": [], "notice": "Table pending"}
+        with self.database.read_only(), patch.object(self.dynamics.world, "league_table", return_value=table), \
+             patch.object(self.dynamics, "ensure_snapshot", side_effect=AssertionError("must not generate states")):
+            result = query._world_competition(2, 19)
+        self.assertEqual(result["notice"], "Table pending")
+        self.assertTrue(result["squadOverview"]["registeredLeague"])
+        self.assertEqual([club["teamId"] for club in result["squadOverview"]["clubs"]], [200])
+
+    def test_competition_squads_exclude_national_teams_and_free_agent_pools(self):
+        with self.database.transaction() as conn:
+            for team_id, league in [(500, 78), (600, 2136), (700, 382)]:
+                entity = conn.execute(
+                    """INSERT INTO entities(career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id)
+                       VALUES(1,'team',?,2,2)""", (str(team_id),),
+                ).lastrowid
+                conn.execute(
+                    """INSERT INTO team_states(snapshot_id,entity_id,ea_team_id,team_name,league_ea_id,raw_json)
+                       VALUES(2,?,?,?,?,'{}')""", (entity, team_id, str(team_id), league),
+                )
+        with self.database.read_only(), self.database.connect() as conn:
+            selected = conn.execute("SELECT * FROM snapshots WHERE id=2").fetchone()
+            result = competition_squads(conn, selected, {100: "Home", 500: "National", 600: "Women", 700: "Free"},
+                                        self.query().state, registered_league=False)
+        self.assertEqual([club["teamId"] for club in result["clubs"]], [100])

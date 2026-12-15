@@ -752,6 +752,66 @@ async function renderMatch(isCurrent: () => boolean) {
         $$("[data-match-performance-panel]",content).forEach((panel:any)=>panel.hidden=panel.dataset.matchPerformancePanel!==key);
     });
 }
+function competitionSquadOverview(data: any): string {
+    if (!data?.clubs?.length) return "";
+    const labels = {
+        "pt-BR": {
+            title: "Ranking de elencos", club: "Clube", payroll: "Folha semanal", overall: "GER médio",
+            market: "Valor do elenco", age: "Idade média", avgPayroll: "Folha semanal média",
+            avgOverall: "GER médio dos elencos", avgMarket: "Valor médio dos elencos", avgAge: "Idade média dos elencos",
+            clubs: "clubes na média", players: "jogadores com dados", estimated: "salários estimados",
+            method: "Médias por clube. Folha e valor de mercado entram na média quando há dados para todo o elenco capturado. A folha pode incluir estimativas e os valores de mercado são estimados.",
+            partial: "O ranking cobre os clubes identificados neste corte.",
+        },
+        "en-GB": {
+            title: "Squad rankings", club: "Club", payroll: "Weekly payroll", overall: "Avg. OVR",
+            market: "Squad value", age: "Avg. age", avgPayroll: "Average weekly payroll",
+            avgOverall: "Average squad OVR", avgMarket: "Average squad value", avgAge: "Average squad age",
+            clubs: "clubs in average", players: "players with data", estimated: "estimated wages",
+            method: "Averages are per club. Payroll and market value enter the average when data covers the captured squad. Payroll may include estimates, and market values are estimated.",
+            partial: "The ranking covers clubs identified in this snapshot.",
+        },
+        "es-ES": {
+            title: "Ranking de plantillas", club: "Club", payroll: "Masa salarial semanal", overall: "GRL medio",
+            market: "Valor de plantilla", age: "Edad media", avgPayroll: "Masa salarial semanal media",
+            avgOverall: "GRL medio de las plantillas", avgMarket: "Valor medio de las plantillas", avgAge: "Edad media de las plantillas",
+            clubs: "clubes en la media", players: "jugadores con datos", estimated: "salarios estimados",
+            method: "Medias por club. La masa salarial y el valor de mercado se incluyen en la media si hay datos de toda la plantilla capturada. La masa salarial puede incluir estimaciones y los valores de mercado son estimados.",
+            partial: "El ranking incluye los clubes identificados en este corte.",
+        },
+    };
+    const t = labels[atlasLanguage() as keyof typeof labels] || labels["en-GB"];
+    const metrics = [
+        {key: "weeklyPayroll", count: "payrollCount", label: t.payroll, average: t.avgPayroll, format: moneyFull},
+        {key: "averageOverall", count: "overallCount", label: t.overall, average: t.avgOverall, format: (value: number | null) => num(value, 1)},
+        {key: "marketValue", count: "marketCount", label: t.market, average: t.avgMarket, format: moneyFull},
+        {key: "averageAge", count: "ageCount", label: t.age, average: t.avgAge, format: (value: number | null) => num(value, 1)},
+    ];
+    const cards = metrics.map(field => {
+        const summary = data.averages?.[field.key];
+        return metric(field.average, field.format(summary?.value ?? null),
+                      `${num(summary?.clubCount ?? 0)}/${num(data.clubs.length)} ${t.clubs}`);
+    }).join("");
+    const rows = data.clubs.map((club: any) => {
+        const cells = metrics.map(field => {
+            const value = club[field.key];
+            const coverage = `${num(club[field.count])}/${num(club.playerCount)} ${t.players}`;
+            const estimates = field.key === "weeklyPayroll" && club.estimatedWageCount
+                ? ` · ${num(club.estimatedWageCount)} ${t.estimated}` : "";
+            const partial = value != null && club[field.count] < club.playerCount;
+            return `<td class="num"${value == null ? "" : ` data-sort="${esc(value)}"`} title="${esc(coverage + estimates)}">${field.format(value)}${partial ? ` <small>(${num(club[field.count])}/${num(club.playerCount)})</small>` : ""}</td>`;
+        }).join("");
+        return `<tr><td>${clubLink(club.teamId, club.teamName)}</td>${cells}</tr>`;
+    });
+    return `<section aria-label="${esc(t.title)}" data-competition-squad-overview>
+        <div class="grid metrics" style="grid-template-columns:repeat(auto-fit,minmax(165px,1fr))">${cards}</div>
+        <details class="league-split-table"><summary>${esc(t.title)}</summary>
+          ${table([{label:t.club}, ...metrics.map(field => ({label:field.label, cls:"num"}))], rows)}
+          <p class="data-note">${esc(t.method)}${data.registeredLeague ? "" : ` ${esc(t.partial)}`}</p>
+        </details>
+    </section>`;
+}
+
 async function renderCompetitions(isCurrent: () => boolean) {
     const d = await api(`/api/snapshots/${state.snapshotId}/competitions`);
     if (!isCurrent()) return;
@@ -761,7 +821,9 @@ async function renderCompetitions(isCurrent: () => boolean) {
     const atlas=(d.worldCompetitions||[]).filter((c:any)=>!q||String(c.leagueName||"").toLowerCase().includes(q));
     const tabs=`<div class="tabbar"><button data-competition-list-tab="deeper" class="${mode==="deeper"?"active":""}">Deeper Simulation <b>${num((d.competitions||[]).length)}</b></button><button data-competition-list-tab="atlas" class="${mode==="atlas"?"active":""}">Atlas World <b>${num((d.worldCompetitions||[]).length)}</b></button></div>`;
     const deeperCards=`<div class="grid competition-grid">${deeper.map((c:any)=>`<button class="competition-card card" data-competition="${c.competition_object_id}"><div class="competition-top">${identityLogo(c.identity,c.competition_name,"competition-logo-card")}<div><h3>${esc(c.competition_name)}</h3><p>Object ID ${num(c.competition_object_id)}${c.identity?.mediaCompetitionId?` · Media ID ${num(c.identity.mediaCompetitionId)}`:""}</p></div></div><div class="competition-format-line">${statusBadge(c.notStarted?"Not started":(c.format?.label||"Detecting format"),c.notStarted?"blue":c.format?.type==="league"?"good":c.format?.type==="hybrid"?"amber":"")}</div><div class="competition-stats"><div><strong>${num(c.fixture_count)}</strong><small>Matches</small></div><div><strong>${num(c.completed)}</strong><small>Completed</small></div><div><strong>${num(c.managed_matches)}</strong><small>Your club</small></div></div><div class="change-fields">${(c.sources||[]).map((source:any)=>`<span class="mini-tag">${esc(source)}</span>`).join("")}</div></button>`).join("")}</div>`;
-    const atlasCards=`<div class="grid competition-grid">${atlas.map(worldCompetitionCard).join("")}</div>`;
+    const worldPending = {"pt-BR":"A tabela do Atlas World aguarda verificação.", "en-GB":"The Atlas World table is pending verification.", "es-ES":"La tabla de Atlas World está pendiente de verificación."}[atlasLanguage()];
+    const atlasCards=d.worldPending ? `<section class="card pad muted">${esc(worldPending)}</section>`
+        : `<div class="grid competition-grid">${atlas.map(worldCompetitionCard).join("")}</div>`;
     const count=mode==="deeper"?deeper.length:atlas.length;
     content.innerHTML=`<div class="content-inner">${pageHead("Competitions","Reliable EA competitions and clearly separated Atlas league models")}${tabs}<div class="filter-row"><input id="competitionQuery" class="filter-input" value="${esc(state.competitionQuery)}" placeholder="Search competitions…"><span class="chip">${num(count)} competitions</span></div>${mode==="deeper"?deeperCards:atlasCards}</div>`;
     $("#competitionQuery",content).oninput=(event:any)=>{state.competitionQuery=event.target.value;render();};
@@ -779,6 +841,7 @@ async function renderWorldCompetition(isCurrent: () => boolean) {
         :leaderList(rows,metricName,formatter);
     content.innerHTML=`<div class="content-inner wide">${pageHead(d.leagueName||`${t.league} ${num(d.leagueEaId)}`,`Atlas World · ${t.leagueId} ${num(d.leagueEaId)}`,`<button class="button" data-route="competitions">${esc(t.all)}</button>`)}
       <section class="card competition-identity-hero" ${identityStyle(d.identity)}><div>${identityLogo(d.identity,d.leagueName,"competition-hero-logo")}</div><div><p>ATLAS WORLD</p><h2>${esc(d.leagueName||`${t.league} ${d.leagueEaId}`)}</h2><div class="profile-badges"><span class="chip">${esc(t.leagueId)} ${num(d.leagueEaId)}</span>${d.identity?.logo?statusBadge(t.logo,"good"):statusBadge(t.noLogo)}${statusBadge(view.source,view.tone)}</div></div>${trophyImage(d.identity,d.leagueName,"competition-trophy")}</section>
+      ${competitionSquadOverview(d.squadOverview)}
       <div class="grid metrics">${metric(t.clubs,items.length?num(items.length):"–",t.participants)}${metric(t.rounds,view.rounds,view.update,"green")}${metric(t.progress,view.progress,view.season,"blue")}${metric(t.matches,num(matches),view.source)}</div>
       <div class="grid split-65">
         <div><section class="card"><header class="card-header"><div><h2>${esc(t.table)}</h2><p>${esc(view.notice)}</p></div>${statusBadge(view.source,view.tone)}</header>${rows.length?table([{label:"#",cls:"center"},{label:t.club},{label:t.played,cls:"num"},{label:t.wins,cls:"num"},{label:t.draws,cls:"num"},{label:t.losses,cls:"num"},{label:t.goals,cls:"num"},{label:t.gd,cls:"num"},{label:t.points,cls:"num"}],rows):`<div class="card-body muted">${esc(t.noTable)}</div>`}${split(t.home,d.homeItems||[])}${split(t.away,d.awayItems||[])}${view.playerNotice?`<div class="data-note">${esc(view.playerNotice)}</div>`:""}${additional?`<div class="data-note">${esc(additional)}</div>`:""}</section></div>
@@ -985,6 +1048,7 @@ async function renderCompetition(isCurrent: () => boolean) {
         <div><p>COMPETITION</p><h2>${esc(c.competition_name)}</h2><div class="profile-badges"><span class="chip">Object ID ${num(c.competition_object_id)}</span>${d.identity?.mediaCompetitionId ? `<span class="chip">Media ID ${num(d.identity.mediaCompetitionId)}</span>` : ""}${statusBadge(d.format?.label || "Unknown format", formatType === "league" ? "good" : formatType === "hybrid" ? "amber" : "")}</div></div>
         ${trophyImage(d.identity, c.competition_name, "competition-trophy")}
       </section>
+      ${competitionSquadOverview(d.squadOverview)}
       <div class="grid metrics">
         ${metric("Format", esc(d.format?.label || "Unknown"), `${esc(d.format?.source || "no source")} · ${num((d.format?.confidence || 0) * 100)} %`)}
         ${metric("Participants", num(d.summary.participant_count), "identified from fixtures")}

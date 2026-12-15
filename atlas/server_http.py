@@ -571,7 +571,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/world-leagues/(\d+)", path)
         if match:
-            self._json(self.state.player_dynamics.world.league_table(int(match.group(1)), int(match.group(2))))
+            self._json(self._world_competition(int(match.group(1)), int(match.group(2))))
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/competitions/(\d+)", path)
         if match:

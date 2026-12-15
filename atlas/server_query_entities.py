@@ -25,30 +25,7 @@ from .match_stats import (
     detailed_player_season_summary,
 )
 from .goalkeeper_metrics import contexts_for_exports, summarize_keeper_matches
-
-def _external_weekly_wage(
-    contract_wage: int | None, atlas_finance: dict[str, Any] | None, snapshot_wage: int | None,
-) -> dict[str, Any]:
-    if contract_wage is not None:
-        return {
-            "value": contract_wage, "available": True, "source": "snapshot_contract",
-            "label": "Imported weekly wage", "confidence": "observed",
-        }
-    wage_model = (atlas_finance or {}).get("wage") or {}
-    if wage_model.get("display") is not None:
-        return {
-            "value": wage_model["display"], "available": True,
-            "source": wage_model["operativeSource"], "label": "Estimated weekly wage (Atlas)",
-        }
-    if snapshot_wage is not None:
-        return {
-            "value": snapshot_wage, "annual": snapshot_wage * 52, "available": True,
-            "source": "atlas_snapshot_wage_estimate", "label": "Estimated weekly wage (Atlas, base overall)",
-        }
-    return {
-        "value": None, "available": False, "source": "unavailable", "label": "Weekly wage unavailable",
-    }
-
+from .financial import external_weekly_wage
 
 def _static_asset_version(path: Path) -> str:
     try:
@@ -824,7 +801,7 @@ class EntityQueryMixin:
                     snapshot_wage = self.state.player_finance.estimate_weekly_wages_from_snapshot(
                         conn, snap, (player_id,),
                     ).get(player_id)
-            financial["weekly_wage"] = _external_weekly_wage(contract_wage, player_finance, snapshot_wage)
+            financial["weekly_wage"] = external_weekly_wage(contract_wage, player_finance, snapshot_wage)
             if player_item is not None:
                 player_item["weekly_wage"] = financial["weekly_wage"]["value"]
         reconstructed_by_fixture = {str(item.get("fixtureKey") or ""): item for item in reconstructed_matches}
@@ -1041,7 +1018,7 @@ class EntityQueryMixin:
                     item["dynamic_overall"] = dynamic.get("dynamicOverall")
                     item["dynamic_delta"] = dynamic.get("delta")
                 if not managed_club:
-                    player_financial["weekly_wage"] = _external_weekly_wage(
+                    player_financial["weekly_wage"] = external_weekly_wage(
                         as_int(contract_context["wage"]), atlas_finance,
                         snapshot_wages.get(int(item["ea_player_id"])),
                     )

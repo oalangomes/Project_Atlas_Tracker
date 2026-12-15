@@ -116,10 +116,10 @@ class CompetitionStandingsApiTests(unittest.TestCase):
             entity = conn.execute("SELECT id FROM entities WHERE entity_type='competition'").fetchone()[0]
             conn.execute("INSERT INTO competition_states VALUES(30,?,9000,13,'League','{}')", (entity,))
 
-    def observe(self, fixture, home, away, hs, aw, group=1):
+    def observe(self, fixture, home, away, hs, aw, group=1, *, competition_id=9000):
         with self.db.transaction() as conn:
             conn.execute('INSERT INTO fixtures(id,career_id,fixture_key,competition_object_id,home_team_ea_id,away_team_ea_id) '
-                         'VALUES(?,1,?,9000,?,?)', (fixture, f'new-{fixture}', home, away))
+                         'VALUES(?,1,?,?,?,?)', (fixture, f'new-{fixture}', competition_id, home, away))
             conn.execute('INSERT INTO fixture_observations(snapshot_id,fixture_id,fixture_key,date,is_completed,'
                          'managed_team_involved,home_team_name,away_team_name,home_score,away_score,raw_json) '
                          "VALUES(30,?,?,'2025-08-01',1,1,?,?,?,?,?)",
@@ -162,9 +162,28 @@ class CompetitionStandingsApiTests(unittest.TestCase):
         data=self.api._competition(30,9000)
         self.assertEqual(data['standingsCoverage']['participants']['missingTeamIds'],[300,400])
         self.assertTrue(all(row['position'] is None for row in data['standings']))
+        self.assertTrue(data["squadOverview"]["registeredLeague"])
+        self.assertEqual({club["teamId"] for club in data["squadOverview"]["clubs"]}, {100, 200, 300, 400})
+        self.assertIsNone(data["squadOverview"]["averages"]["weeklyPayroll"]["value"])
         with self.db.connect() as conn:
             self.assertIsNone(self.api._current_league_position(conn,30,100))
             self.assertEqual(list(conn.iterdump()),before)
+
+    def test_squad_overview_does_not_expand_a_playoff_to_the_domestic_league(self):
+        with self.db.transaction() as conn:
+            entity = conn.execute(
+                """INSERT INTO entities(career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id)
+                   VALUES(1,'competition','9001',30,30)"""
+            ).lastrowid
+            conn.execute("INSERT INTO competition_states VALUES(30,?,9001,13,'Barrages Ligue 1','{}')", (entity,))
+            conn.executemany(
+                "INSERT INTO team_league_states(snapshot_id,team_ea_id,league_ea_id,raw_json) VALUES(30,?,13,'{}')",
+                [(100,), (200,), (300,)],
+            )
+        self.observe(101, 100, 200, 1, 0, competition_id=9001)
+        data = self.api._competition(30, 9001)
+        self.assertFalse(data["squadOverview"]["registeredLeague"])
+        self.assertEqual({club["teamId"] for club in data["squadOverview"]["clubs"]}, {100, 200})
 
     def test_confirmed_captured_population_keeps_current_position(self):
         self.observe(101,100,200,1,0)

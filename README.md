@@ -258,6 +258,8 @@ FC26 does not currently expose reliable market values and wages for every player
 
 On an opponent's club profile, each player's weekly wage comes from the selected snapshot's contract when available, or from the same Atlas weekly estimate used on the player profile. When performance data is pending, Atlas uses the captured base rating and club context for the estimate. The club and player profiles show these weekly amounts in full euros so the squad wages can be reconciled with the payroll. The weekly payroll sums the available squad wages and is unavailable when none are known. The managed club profile totals the imported weekly wages.
 
+Competition details compare captured club squads by weekly payroll, average base OVR, average age and total estimated player market value. The cards at the top show averages per club. Payroll and market value use clubs with full coverage of their captured squad for the competition averages. The ranking shows partial totals with their coverage so unavailable player values stay visible as gaps. Domestic leagues use the captured club registry when confirmed by observed participants. Cups and playoffs use the clubs identified in the selected snapshot. National selections and free-agent pools are excluded.
+
 ## September 2026 FC26 update
 
 Tracker resolves competitions by stable names and reference data when FC26 changes runtime object IDs. In the supplied post-update snapshot, Bundesliga object IDs `1016` and `1019` correctly map to league/media IDs `19` and `20`. They are shown as separate league competitions with the correct Bundesliga and 2. Bundesliga logos.

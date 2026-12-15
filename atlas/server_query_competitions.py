@@ -8,9 +8,11 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from .media_utils import competition_name_key, season_start_from_date
+from .media_utils import competition_crosswalk_name_key, competition_name_key, season_start_from_date
 from .competition_population import captured_league_population
 from .competition_leaders import aggregate_competition_players, competition_leaders
+from .competition_squads import competition_squads
+from .derived_receipts import HistoricalRecoveryPending
 from .server_utils import (
     reconstruct_standings,
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
@@ -144,16 +146,39 @@ class CompetitionQueryMixin:
                     as_int(item.get("static_competition_id")),
                 )
             result.append(item)
-        world_competitions = self.state.player_dynamics.world.simulated_leagues(snapshot_id)
+        try:
+            world_competitions = self.state.player_dynamics.world.simulated_leagues(snapshot_id)
+            world_pending = False
+        except HistoricalRecoveryPending:
+            world_competitions = []
+            world_pending = True
         return {
             "snapshot": dict(snap),
             "competitions": result,
             "worldCompetitions": world_competitions,
+            "worldPending": world_pending,
             "tabs": [
                 {"id": "deeper", "name": "Deeper Simulation", "count": len(result)},
                 {"id": "atlas", "name": "atlas-world-simulation", "count": len(world_competitions)},
             ],
         }
+
+    def _world_competition(self, snapshot_id: int, league_id: int) -> dict[str, Any]:
+        result = self.state.player_dynamics.world.league_table(snapshot_id, league_id)
+        with self.state.database.connect() as conn:
+            conn.execute("BEGIN")
+            snapshot = self._snapshot(conn, snapshot_id)
+            population = captured_league_population(conn, snapshot_id, league_id)
+            registered = population["status"] == "available"
+            participants = {int(team["team_ea_id"]): team["team_name"] for team in result["items"]}
+            if registered:
+                participants = {
+                    team_id: participants.get(team_id) or f"Team {team_id}" for team_id in population["teamIds"]
+                }
+            result["squadOverview"] = competition_squads(
+                conn, snapshot, participants, self.state, registered_league=registered,
+            )
+        return result
 
     def _competition(self, snapshot_id: int, competition_id: int) -> dict[str, Any]:
         with self.state.database.connect() as conn:
@@ -199,7 +224,28 @@ class CompetitionQueryMixin:
                 if as_int(fixture.get("match_group_id")) in phase_groups
             ]
         with self.state.database.connect() as conn:
+            conn.execute("BEGIN")
             population = captured_league_population(conn, snapshot_id, format_info.get('participantLeagueId'))
+            fixture_participants = {team_id: name for team_id, name in participant_map.items() if team_id > 0}
+            round_name = competition_crosswalk_name_key(competition["competition_name"])
+            is_playoff = bool(re.search(r"\b(?:barrage[s]?|relegation|play[ -]?offs?)\b", round_name))
+            registered = (population["status"] == "available" and bool(fixture_participants)
+                          and fixture_participants.keys() <= set(population["teamIds"]) and not is_playoff)
+            if registered:
+                squad_participants = {
+                    team_id: participant_map.get(team_id) or f"Team {team_id}" for team_id in population["teamIds"]
+                }
+            else:
+                squad_participants = fixture_participants
+                for evidence in (*stats, *progress):
+                    team_id = as_int(evidence["represented_team_ea_id"] if isinstance(evidence, dict)
+                                     else evidence["team_ea_id"])
+                    if team_id is not None and team_id > 0:
+                        name = evidence["represented_team_name"] if isinstance(evidence, dict) else evidence["team_name"]
+                        squad_participants.setdefault(team_id, name or f"Team {team_id}")
+            squads = competition_squads(
+                conn, snap, squad_participants, self.state, registered_league=registered,
+            )
         standings = reconstruct_standings(table_fixtures if format_info.get("hasTable") else [],
                                          participant_population=population if format_info.get('hasTable') else None)
         if not format_info.get('hasTable'):
@@ -259,6 +305,7 @@ class CompetitionQueryMixin:
             "participants": participant_items,
             "standings": table,
             "standingsCoverage": standings['coverage'],
+            "squadOverview": squads,
             "topPlayers": top_scorers,
             "topScorers": top_scorers,
             "topAssists": top_assists,

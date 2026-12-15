@@ -2421,6 +2421,40 @@ for (const [language, scores, partial, ties] of [
     });
 }
 
+test("competition details show squad averages above the table and sort clubs by numeric metrics", async () => {
+    const overview = {
+        registeredLeague:true,
+        averages:{weeklyPayroll:{value:15700,clubCount:1},averageOverall:{value:72.5,clubCount:2},
+            marketValue:{value:2400000,clubCount:2},averageAge:{value:23.5,clubCount:2}},
+        clubs:[
+            {teamId:7,teamName:"<Leader>",weeklyPayroll:15700,payrollCount:2,estimatedWageCount:2,
+                averageOverall:75.5,overallCount:2,marketValue:2700000,marketCount:2,averageAge:23,ageCount:2,playerCount:2},
+            {teamId:8,teamName:"Partial",weeklyPayroll:1000,payrollCount:1,estimatedWageCount:0,
+                averageOverall:69.5,overallCount:2,marketValue:2100000,marketCount:2,averageAge:24,ageCount:2,playerCount:2},
+        ],
+    };
+    for (const world of [false,true]) {
+        const {run,page,requests}=app();
+        run('state.status={settings:{language:"pt-BR"}};state.routeData={id:13};competitionGroups=()=>({html:""});bindCompetitionGroups=()=>{};');
+        const task=run(world ? "renderWorldCompetition(()=>true)" : "renderCompetition(()=>true)");
+        const payload = world ? {leagueEaId:13,leagueName:"League",items:[],calendar:{}}
+            : {snapshot:{career_date:"2026-01-01"},competition:{competition_name:"League",competition_object_id:13},
+                format:{type:"league",hasTable:true},summary:{},fixtureGroups:[],participants:[],progress:[],standings:[]};
+        requests[0].resolve({...payload,squadOverview:overview});
+        await task;
+        for (const label of ["Folha semanal média","GER médio dos elencos","Idade média dos elencos","Ranking de elencos"]) {
+            assert.ok(page.innerHTML.includes(label),label);
+        }
+        assert.match(page.innerHTML,/1\/2 clubes na média/);
+        assert.match(page.innerHTML,/data-sort="15700"/);
+        assert.match(page.innerHTML,/data-sort="75.5"/);
+        assert.match(page.innerHTML,/data-sort="2700000"/);
+        assert.match(page.innerHTML,/<small>\(1\/2\)<\/small>/);
+        assert.ok(page.innerHTML.indexOf("&lt;Leader&gt;") < page.innerHTML.indexOf(">Partial<"));
+        assert.ok(page.innerHTML.indexOf("data-competition-squad-overview") < page.innerHTML.indexOf("split-65"));
+    }
+});
+
 test('FUT-04 standings coverage keeps legacy and malformed metadata unknown',()=>{
     const {run}=app();
     for(const value of [null,{}, {completedFixtures:3,eligibleCompletedFixtures:3,excludedCompletedFixtures:1,unresolvedTieTeams:0},
