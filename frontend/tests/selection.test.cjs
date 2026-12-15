@@ -2421,7 +2421,7 @@ for (const [language, scores, partial, ties] of [
     });
 }
 
-test("competition details show squad averages above the table and sort clubs by numeric metrics", async () => {
+test("competition details put squad averages at the top and show the ranking below the standings", async () => {
     const overview = {
         registeredLeague:true,
         averages:{weeklyPayroll:{value:15700,clubCount:1},averageOverall:{value:72.5,clubCount:2},
@@ -2437,9 +2437,11 @@ test("competition details show squad averages above the table and sort clubs by 
         const {run,page,requests}=app();
         run('state.status={settings:{language:"pt-BR"}};state.routeData={id:13};competitionGroups=()=>({html:""});bindCompetitionGroups=()=>{};');
         const task=run(world ? "renderWorldCompetition(()=>true)" : "renderCompetition(()=>true)");
-        const payload = world ? {leagueEaId:13,leagueName:"League",items:[],calendar:{}}
+        const identity = {logo:{url:"/crest.png"}};
+        const payload = world ? {leagueEaId:13,leagueName:"League",items:[{team_ea_id:7,team_name:"Club",identity}],calendar:{}}
             : {snapshot:{career_date:"2026-01-01"},competition:{competition_name:"League",competition_object_id:13},
-                format:{type:"league",hasTable:true},summary:{},fixtureGroups:[],participants:[],progress:[],standings:[]};
+                format:{type:"league",hasTable:true},summary:{},fixtureGroups:[],participants:[],progress:[],
+                standings:[{team_id:7,team_name:"Club",identity}]};
         requests[0].resolve({...payload,squadOverview:overview});
         await task;
         for (const label of ["Folha semanal média","GER médio dos elencos","Idade média dos elencos","Ranking de elencos"]) {
@@ -2451,7 +2453,18 @@ test("competition details show squad averages above the table and sort clubs by 
         assert.match(page.innerHTML,/data-sort="2700000"/);
         assert.match(page.innerHTML,/<small>\(1\/2\)<\/small>/);
         assert.ok(page.innerHTML.indexOf("&lt;Leader&gt;") < page.innerHTML.indexOf(">Partial<"));
-        assert.ok(page.innerHTML.indexOf("data-competition-squad-overview") < page.innerHTML.indexOf("split-65"));
+        const main = page.innerHTML.indexOf("split-65");
+        const ranking = page.innerHTML.indexOf('data-competition-squad-ranking');
+        assert.ok(page.innerHTML.indexOf("Folha semanal média") < main);
+        assert.ok(main < ranking && ranking < page.innerHTML.indexOf("<aside"));
+        const standingsTitle = world ? run("worldLabels().table") : "Reconstructed table";
+        assert.ok(page.innerHTML.indexOf(`<h2>${standingsTitle}</h2>`) < ranking);
+        if (!world) assert.ok(page.innerHTML.indexOf('data-competition-tab="results"') < ranking);
+        const rankingMarkup = page.innerHTML.slice(ranking, page.innerHTML.indexOf("</section>", ranking));
+        assert.match(rankingMarkup, /<header class="card-header"><div><h2>Ranking de elencos<\/h2>/);
+        assert.match(rankingMarkup, /<table [^>]*class="data-table sortable-table/);
+        assert.match(rankingMarkup, /src="\/crest\.png"/);
+        assert.doesNotMatch(rankingMarkup, /<details\b/);
     }
 });
 

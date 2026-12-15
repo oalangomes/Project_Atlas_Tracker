@@ -752,8 +752,8 @@ async function renderMatch(isCurrent: () => boolean) {
         $$("[data-match-performance-panel]",content).forEach((panel:any)=>panel.hidden=panel.dataset.matchPerformancePanel!==key);
     });
 }
-function competitionSquadOverview(data: any): string {
-    if (!data?.clubs?.length) return "";
+function competitionSquadOverview(data: any, identities: Map<number, any>) {
+    if (!data?.clubs?.length) return {cards: "", ranking: ""};
     const labels = {
         "pt-BR": {
             title: "Ranking de elencos", club: "Clube", payroll: "Folha semanal", overall: "GER médio",
@@ -801,15 +801,15 @@ function competitionSquadOverview(data: any): string {
             const partial = value != null && club[field.count] < club.playerCount;
             return `<td class="num"${value == null ? "" : ` data-sort="${esc(value)}"`} title="${esc(coverage + estimates)}">${field.format(value)}${partial ? ` <small>(${num(club[field.count])}/${num(club.playerCount)})</small>` : ""}</td>`;
         }).join("");
-        return `<tr><td>${clubLink(club.teamId, club.teamName)}</td>${cells}</tr>`;
+        return `<tr><td><span class="inline-identity">${identityLogo(identities.get(club.teamId), club.teamName, "table-club-logo")}${clubLink(club.teamId, club.teamName)}</span></td>${cells}</tr>`;
     });
-    return `<section aria-label="${esc(t.title)}" data-competition-squad-overview>
-        <div class="grid metrics" style="grid-template-columns:repeat(auto-fit,minmax(165px,1fr))">${cards}</div>
-        <details class="league-split-table"><summary>${esc(t.title)}</summary>
+    return {
+        cards: `<div class="grid metrics" style="grid-template-columns:repeat(auto-fit,minmax(165px,1fr))">${cards}</div>`,
+        ranking: `<section class="card" data-competition-squad-ranking>
+          <header class="card-header"><div><h2>${esc(t.title)}</h2><p>${esc(t.method)}${data.registeredLeague ? "" : ` ${esc(t.partial)}`}</p></div></header>
           ${table([{label:t.club}, ...metrics.map(field => ({label:field.label, cls:"num"}))], rows)}
-          <p class="data-note">${esc(t.method)}${data.registeredLeague ? "" : ` ${esc(t.partial)}`}</p>
-        </details>
-    </section>`;
+        </section>`,
+    };
 }
 
 async function renderCompetitions(isCurrent: () => boolean) {
@@ -832,6 +832,7 @@ async function renderWorldCompetition(isCurrent: () => boolean) {
     const d=await api(`/api/snapshots/${state.snapshotId}/world-leagues/${Number(state.routeData.id)}`);
     if (!isCurrent()) return;
     const view=worldPresentation(d,d.calendar||{}),t=view.t,items=d.items||[];
+    const squads = competitionSquadOverview(d.squadOverview, new Map(items.map((team: any) => [team.team_ea_id, team.identity])));
     const counts=items.map((item:any)=>worldCount(item.matches_played));
     const matches=counts.length&&counts.every((value:any)=>value!=null)?Math.max(...counts):null;
     const additional=worldAdditionalNotice(d);
@@ -841,10 +842,12 @@ async function renderWorldCompetition(isCurrent: () => boolean) {
         :leaderList(rows,metricName,formatter);
     content.innerHTML=`<div class="content-inner wide">${pageHead(d.leagueName||`${t.league} ${num(d.leagueEaId)}`,`Atlas World · ${t.leagueId} ${num(d.leagueEaId)}`,`<button class="button" data-route="competitions">${esc(t.all)}</button>`)}
       <section class="card competition-identity-hero" ${identityStyle(d.identity)}><div>${identityLogo(d.identity,d.leagueName,"competition-hero-logo")}</div><div><p>ATLAS WORLD</p><h2>${esc(d.leagueName||`${t.league} ${d.leagueEaId}`)}</h2><div class="profile-badges"><span class="chip">${esc(t.leagueId)} ${num(d.leagueEaId)}</span>${d.identity?.logo?statusBadge(t.logo,"good"):statusBadge(t.noLogo)}${statusBadge(view.source,view.tone)}</div></div>${trophyImage(d.identity,d.leagueName,"competition-trophy")}</section>
-      ${competitionSquadOverview(d.squadOverview)}
+      ${squads.cards}
       <div class="grid metrics">${metric(t.clubs,items.length?num(items.length):"–",t.participants)}${metric(t.rounds,view.rounds,view.update,"green")}${metric(t.progress,view.progress,view.season,"blue")}${metric(t.matches,num(matches),view.source)}</div>
       <div class="grid split-65">
-        <div><section class="card"><header class="card-header"><div><h2>${esc(t.table)}</h2><p>${esc(view.notice)}</p></div>${statusBadge(view.source,view.tone)}</header>${rows.length?table([{label:"#",cls:"center"},{label:t.club},{label:t.played,cls:"num"},{label:t.wins,cls:"num"},{label:t.draws,cls:"num"},{label:t.losses,cls:"num"},{label:t.goals,cls:"num"},{label:t.gd,cls:"num"},{label:t.points,cls:"num"}],rows):`<div class="card-body muted">${esc(t.noTable)}</div>`}${split(t.home,d.homeItems||[])}${split(t.away,d.awayItems||[])}${view.playerNotice?`<div class="data-note">${esc(view.playerNotice)}</div>`:""}${additional?`<div class="data-note">${esc(additional)}</div>`:""}</section></div>
+        <div class="grid"><section class="card"><header class="card-header"><div><h2>${esc(t.table)}</h2><p>${esc(view.notice)}</p></div>${statusBadge(view.source,view.tone)}</header>${rows.length?table([{label:"#",cls:"center"},{label:t.club},{label:t.played,cls:"num"},{label:t.wins,cls:"num"},{label:t.draws,cls:"num"},{label:t.losses,cls:"num"},{label:t.goals,cls:"num"},{label:t.gd,cls:"num"},{label:t.points,cls:"num"}],rows):`<div class="card-body muted">${esc(t.noTable)}</div>`}${split(t.home,d.homeItems||[])}${split(t.away,d.awayItems||[])}${view.playerNotice?`<div class="data-note">${esc(view.playerNotice)}</div>`:""}${additional?`<div class="data-note">${esc(additional)}</div>`:""}</section>
+          ${squads.ranking}
+        </div>
         <aside class="grid">
           <section class="card"><header class="card-header"><h2>${esc(t.scorers)}</h2></header><div class="card-body list">${leaders(d.topScorers,"Goals",(p:any)=>num(p.goals))}</div></section>
           <section class="card"><header class="card-header"><h2>${esc(t.assists)}</h2></header><div class="card-body list">${leaders(d.topAssists,"Assists",(p:any)=>num(p.assists))}</div></section>
@@ -1042,13 +1045,17 @@ async function renderCompetition(isCurrent: () => boolean) {
       : "Calculated from completed fixtures available in the snapshot";
     const groupView = competitionGroups(d.fixtureGroups, mode);
     const leaderLabels = worldLabels();
+    const identities = new Map<number, any>(
+        [...d.participants, ...d.standings].map((team: any) => [team.team_id, team.identity]),
+    );
+    const squads = competitionSquadOverview(d.squadOverview, identities);
     content.innerHTML = `<div class="content-inner wide">${pageHead(c.competition_name, `Competition ID ${num(c.competition_object_id)} · Snapshot ${dateText(d.snapshot.career_date)}`, `<button class="button" data-route="competitions">All competitions</button>`)}
       <section class="card competition-identity-hero" ${identityStyle(d.identity)}>
         <div>${identityLogo(d.identity, c.competition_name, "competition-hero-logo")}</div>
         <div><p>COMPETITION</p><h2>${esc(c.competition_name)}</h2><div class="profile-badges"><span class="chip">Object ID ${num(c.competition_object_id)}</span>${d.identity?.mediaCompetitionId ? `<span class="chip">Media ID ${num(d.identity.mediaCompetitionId)}</span>` : ""}${statusBadge(d.format?.label || "Unknown format", formatType === "league" ? "good" : formatType === "hybrid" ? "amber" : "")}</div></div>
         ${trophyImage(d.identity, c.competition_name, "competition-trophy")}
       </section>
-      ${competitionSquadOverview(d.squadOverview)}
+      ${squads.cards}
       <div class="grid metrics">
         ${metric("Format", esc(d.format?.label || "Unknown"), `${esc(d.format?.source || "no source")} · ${num((d.format?.confidence || 0) * 100)} %`)}
         ${metric("Participants", num(d.summary.participant_count), "identified from fixtures")}
@@ -1070,6 +1077,7 @@ async function renderCompetition(isCurrent: () => boolean) {
           <section class="card"><header class="card-header"><div><h2>${mode === "results" ? "Results" : "Schedule"}</h2><p data-calendar-grouping-note>${esc(groupingLabels.note)}</p></div>
             <div class="segmented"><button data-competition-tab="results" class="${mode === "results" ? "active" : ""}">Results</button><button data-competition-tab="schedule" class="${mode === "schedule" ? "active" : ""}">Schedule</button></div>
           </header>${groupView.html}</section>
+          ${squads.ranking}
         </div>
         <aside class="grid">
           <section class="card"><header class="card-header"><h2>${esc(leaderLabels.scorers)}</h2></header><div class="card-body list">${leaderList(d.topScorers, "Goals", (p: any) => num(p.goals))}</div></section>
