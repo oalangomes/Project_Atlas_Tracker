@@ -256,6 +256,8 @@ Snapshot data is stored locally under `%LOCALAPPDATA%\ProjectAtlasTracker`. Impo
 
 FC26 does not currently expose reliable market values and wages for every player through this export route. Values calculated by Tracker are explicitly marked as estimates and never written back to FC26.
 
+On an opponent's club profile, each player's weekly wage comes from the selected snapshot's contract when available, or from the same Atlas weekly estimate used on the player profile. When performance data is pending, Atlas uses the captured base rating and club context for the estimate. The club and player profiles show these weekly amounts in full euros so the squad wages can be reconciled with the payroll. The weekly payroll sums the available squad wages and is unavailable when none are known. The managed club profile totals the imported weekly wages.
+
 ## September 2026 FC26 update
 
 Tracker resolves competitions by stable names and reference data when FC26 changes runtime object IDs. In the supplied post-update snapshot, Bundesliga object IDs `1016` and `1019` correctly map to league/media IDs `19` and `20`. They are shown as separate league competitions with the correct Bundesliga and 2. Bundesliga logos.

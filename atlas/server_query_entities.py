@@ -26,6 +26,30 @@ from .match_stats import (
 )
 from .goalkeeper_metrics import contexts_for_exports, summarize_keeper_matches
 
+def _external_weekly_wage(
+    contract_wage: int | None, atlas_finance: dict[str, Any] | None, snapshot_wage: int | None,
+) -> dict[str, Any]:
+    if contract_wage is not None:
+        return {
+            "value": contract_wage, "available": True, "source": "snapshot_contract",
+            "label": "Imported weekly wage", "confidence": "observed",
+        }
+    wage_model = (atlas_finance or {}).get("wage") or {}
+    if wage_model.get("display") is not None:
+        return {
+            "value": wage_model["display"], "available": True,
+            "source": wage_model["operativeSource"], "label": "Estimated weekly wage (Atlas)",
+        }
+    if snapshot_wage is not None:
+        return {
+            "value": snapshot_wage, "annual": snapshot_wage * 52, "available": True,
+            "source": "atlas_snapshot_wage_estimate", "label": "Estimated weekly wage (Atlas, base overall)",
+        }
+    return {
+        "value": None, "available": False, "source": "unavailable", "label": "Weekly wage unavailable",
+    }
+
+
 def _static_asset_version(path: Path) -> str:
     try:
         return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
@@ -791,6 +815,18 @@ class EntityQueryMixin:
                 player_item["market_value"] = player_finance["market"].get("value")
                 player_item["dynamic_overall"] = (player_finance.get("dynamic") or {}).get("dynamicOverall")
                 player_item["dynamic_delta"] = (player_finance.get("dynamic") or {}).get("delta")
+        if financial.get("own_club") is False:
+            contract_wage = as_int(contract["wage"]) if contract is not None else None
+            snapshot_wage = None
+            if contract_wage is None and player_finance is None:
+                with self.state.database.connect() as conn:
+                    conn.execute("BEGIN")
+                    snapshot_wage = self.state.player_finance.estimate_weekly_wages_from_snapshot(
+                        conn, snap, (player_id,),
+                    ).get(player_id)
+            financial["weekly_wage"] = _external_weekly_wage(contract_wage, player_finance, snapshot_wage)
+            if player_item is not None:
+                player_item["weekly_wage"] = financial["weekly_wage"]["value"]
         reconstructed_by_fixture = {str(item.get("fixtureKey") or ""): item for item in reconstructed_matches}
         performance_items = rows_to_dicts(performances)
         for item in performance_items:
@@ -862,6 +898,7 @@ class EntityQueryMixin:
     def _club(self, snapshot_id: int, team_id: int) -> dict[str, Any]:
         with self.state.database.connect() as conn:
             snap = self._snapshot(conn, snapshot_id)
+            managed_club = team_id == as_int(snap["managed_team_ea_id"])
             team = conn.execute(
                 "SELECT * FROM team_states WHERE snapshot_id=? AND ea_team_id=?", (snapshot_id, team_id)
             ).fetchone()
@@ -895,6 +932,12 @@ class EntityQueryMixin:
             world_ready = world.visibility_inputs_current(conn, snapshot_id)
             if not world_ready:
                 finance_by_player = {}
+            snapshot_wages = {}
+            if not managed_club:
+                snapshot_wages = self.state.player_finance.estimate_weekly_wages_from_snapshot(
+                    conn, snap, (int(row["ea_player_id"]) for row in squad
+                                 if row["wage"] is None and int(row["ea_player_id"]) not in finance_by_player),
+                )
             matches = self._fixture_rows(conn, snapshot_id, team_id=team_id)
             leaders = conn.execute(
                 """WITH canonical_stats AS (
@@ -997,6 +1040,11 @@ class EntityQueryMixin:
                     dynamic = atlas_finance.get("dynamic") or {}
                     item["dynamic_overall"] = dynamic.get("dynamicOverall")
                     item["dynamic_delta"] = dynamic.get("delta")
+                if not managed_club:
+                    player_financial["weekly_wage"] = _external_weekly_wage(
+                        as_int(contract_context["wage"]), atlas_finance,
+                        snapshot_wages.get(int(item["ea_player_id"])),
+                    )
                 item["financial"] = player_financial
                 item["player_finance"] = atlas_finance
                 item["market_value"] = player_financial["market_value"].get("value")
@@ -1012,6 +1060,7 @@ class EntityQueryMixin:
             league_table, simulated_team_stats = {"items": []}, []
         season_start = self._season_start(snap)
         squad_dicts = self._enrich_players(squad_financial_items)
+        weekly_wages = [row["weekly_wage"] for row in squad_dicts if row["weekly_wage"] is not None]
         leader_items = self._enrich_players(rows_to_dicts(leaders))
         competition_items = rows_to_dicts(competitions)
         if simulated_team_stats:
@@ -1071,7 +1120,7 @@ class EntityQueryMixin:
                 "squad_count": len(squad_dicts),
                 "average_overall": round(float(live_strength["average"]), 2) if live_strength["average"] is not None else None,
                 "average_potential": round(sum((row["potential"] or 0) for row in squad_dicts) / len(squad_dicts), 1) if squad_dicts else None,
-                "wage_total": sum((row.get("weekly_wage") or 0) for row in squad_dicts),
-                "wage_label": "Snapshot wages" if int(team_id) == int(snap["managed_team_ea_id"] or -1) else "EA wages (calculated)",
+                "wage_total": sum(weekly_wages) if managed_club or weekly_wages else None,
+                "wage_label": "Snapshot wages" if managed_club else "Weekly wages (contracts and Atlas estimates)",
             },
         }

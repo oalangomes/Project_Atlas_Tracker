@@ -85,6 +85,22 @@ def _raw_number(raw: dict[str, Any], keys: tuple[str, ...]) -> float | None:
             return value
     return None
 
+def _weekly_market_wage(
+    overall: int, age: int | None, reputation: float | None, position: str | None,
+    league_factor: float, club_factor: float, dynamic_delta: float = 0.0,
+) -> int:
+    # Temporary form affects wage expectations more slowly than transfer value.
+    wage_overall = _clamp(overall + dynamic_delta * .35, 35.0, 99.0)
+    wage_base = _interpolate_anchor(wage_overall, WEEKLY_WAGE_ANCHORS)
+    wage_age = 0.80 if age is not None and age <= 20 else 0.90 if age is not None and age <= 23 else 1.0 if age is None or age <= 30 else 0.95
+    wage_reputation = _clamp(0.94 + (float(reputation or 1) - 1) * .065, .94, 1.20)
+    wage_position = 1.05 if str(position or "").upper() in {"ST", "CF", "LW", "RW", "CAM", "ZOM"} else 1.0
+    return _round_wage(
+        wage_base * wage_age * _clamp(league_factor, .78, 1.14)
+        * _clamp(club_factor, .84, 1.14) * wage_reputation * wage_position
+    )
+
+
 def _position_group(position: Any) -> str:
     value = str(position or "").strip().upper()
     if value in {"GK", "TW"}:
@@ -270,6 +286,48 @@ class PlayerFinanceService:
         result = self._analyze_many(conn, snapshot_id, (player_id,), {player_id: dynamic})
         return status, result[player_id]
 
+    def estimate_weekly_wages_from_snapshot(
+        self, conn: sqlite3.Connection, snapshot: sqlite3.Row, player_ids: Iterable[int],
+    ) -> dict[int, int]:
+        ids = tuple(dict.fromkeys(player_ids))
+        if not ids:
+            return {}
+        snapshot_id = int(snapshot["id"])
+        evaluation_date = effective_career_date(conn, snapshot)
+        clubs: dict[int, tuple[float, float]] = {}
+        estimates: dict[int, int] = {}
+        players = conn.execute(
+            """SELECT ea_player_id,team_ea_id,overall,primary_position,raw_json FROM player_states
+               WHERE snapshot_id=? AND ea_player_id IN (SELECT value FROM json_each(?))""",
+            (snapshot_id, json.dumps(ids)),
+        )
+        for player in players:
+            player_id = int(player["ea_player_id"])
+            override = self._override(conn, int(snapshot["career_id"]), snapshot_id, player_id)
+            if override and override.get("market_wage_weekly_minor") is not None:
+                estimates[player_id] = int(override["market_wage_weekly_minor"]) // 100
+                continue
+            overall = as_int(player["overall"])
+            team_id = as_int(player["team_ea_id"])
+            if overall is None or overall <= 0 or team_id is None:
+                continue
+            if team_id not in clubs:
+                team = conn.execute(
+                    "SELECT * FROM team_states WHERE snapshot_id=? AND ea_team_id=?", (snapshot_id, team_id),
+                ).fetchone()
+                if team is None:
+                    continue
+                league = self._league_market_context(team, snapshot, evaluation_date)
+                strength = live_squad_strength(conn, snapshot_id, team_id)["average"]
+                clubs[team_id] = (float(league["factor"]), self._club_market_factor(team, strength))
+            raw = parse_raw(player["raw_json"])
+            age = age_on_date(raw.get("birthdate_raw"), evaluation_date)
+            reputation = _raw_number(raw, ("international_reputation", "internationalreputation", "reputation"))
+            estimates[player_id] = _weekly_market_wage(
+                overall, age, reputation, player["primary_position"], *clubs[team_id],
+            )
+        return estimates
+
     def _analyze_many(self, conn, snapshot_id, ids, dynamics):
         snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
         if not snapshot:
@@ -451,17 +509,8 @@ class PlayerFinanceService:
         # remains the single fallback; no second salary model is introduced.
         observed_current_wage = as_int(contract["wage"]) if contract is not None else None
         current_wage = observed_current_wage
-        # Wages have their own curve. Temporary form affects salary expectations
-        # much more slowly than transfer value, so only 35% of the Dynamic-OVR
-        # change is used for a hypothetical new contract.
-        wage_overall = _clamp(overall + float(dynamic.get("delta") or 0) * .35, 35.0, 99.0)
-        wage_base = _interpolate_anchor(wage_overall, WEEKLY_WAGE_ANCHORS)
-        wage_age = 0.80 if age is not None and age <= 20 else 0.90 if age is not None and age <= 23 else 1.0 if age is None or age <= 30 else 0.95
-        wage_reputation = _clamp(0.94 + (float(reputation or 1) - 1) * .065, .94, 1.20)
-        wage_position = 1.05 if str(player["primary_position"] or "").upper() in {"ST", "CF", "LW", "RW", "CAM", "ZOM"} else 1.0
-        market_wage = _round_wage(
-            wage_base * wage_age * _clamp(league_factor, .78, 1.14)
-            * _clamp(club_factor, .84, 1.14) * wage_reputation * wage_position
+        market_wage = _weekly_market_wage(
+            overall, age, reputation, player["primary_position"], league_factor, club_factor, dynamic_delta,
         )
         current_anchor = int(current_wage) if current_wage is not None else market_wage
         demand_center = max(market_wage, int(current_anchor * (1.07 if contract_years <= 1.25 else 1.0)))

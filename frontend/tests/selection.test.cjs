@@ -1438,6 +1438,19 @@ test("opening another player returns to Overview with his recorded minutes, rati
     assert.match(page.innerHTML, />RB</);
 });
 
+test("player profile shows the weekly wage from base ratings while performance is pending", async () => {
+    const {page, requests, run} = app();
+    run('state.route="player";state.routeData={id:23}');
+    const rendered = run("renderPlayer(() => true)");
+    requests[0].resolve({snapshot:{career_date:"2026-03-20"}, player:{ea_player_id:23,display_name:"Player"},
+        totals:{}, history:[], performances:[], storedDerivatives:{state:"recovery_pending"},
+        financial:{own_club:false,weekly_wage:{source:"atlas_snapshot_wage_estimate",value:30100,annual:1565200,
+            label:"Estimated weekly wage (Atlas, base overall)"}}});
+    await rendered;
+    assert.match(page.innerHTML, /Estimated weekly wage \(Atlas, base overall\)/);
+    assert.match(page.innerHTML, /Wage\/week<\/b>&nbsp; €\s*30\.100/);
+});
+
 test("a MatchStats revision refreshes the open player at the same snapshot", async () => {
     const {page, requests, run} = app();
     run(`state.route = "player"; state.routeData = {id:246723};
@@ -1858,6 +1871,27 @@ test('UX-03 club profile retains alias, original name and media without a mainte
     assert.match(page.innerHTML,/Existing note/);
     assert.match(page.innerHTML,/Manually adjusted/);
     assert.doesNotMatch(page.innerHTML,/<form|data-club-name-(form|reset)|Save club name/);
+});
+
+test("club profile distinguishes unavailable opponent wages from weekly amounts", async () => {
+    async function clubMarkup(teamId, tab, weeklyWage) {
+        const {page,requests,run}=app();
+        run(`state.route="club";state.routeData={id:${teamId}};state.clubTab="${tab}"`);
+        const pending=run("renderClub(()=>true)");
+        requests[0].resolve({snapshot:{managed_team_ea_id:10},team:{ea_team_id:teamId,team_name:"Club"},
+            squad:[{ea_player_id:1,display_name:"Player",weekly_wage:weeklyWage}],
+            summary:{squad_count:1,wage_total:weeklyWage}});
+        requests[1].resolve({items:[]});
+        await pending;
+        return page.innerHTML;
+    }
+    assert.match(await clubMarkup(20,"overview",null),/Wages<\/span><strong class="metric-value amber">–<\/strong>/);
+    assert.match(await clubMarkup(20,"squad",null),/title="">–<\/td><td>–<\/td>/);
+    assert.match(await clubMarkup(20,"squad",0),/title="">€\s*0<\/td>/);
+    assert.match(await clubMarkup(20,"squad",30100),/title="">€\s*30\.100<\/td>/);
+    assert.match(await clubMarkup(20,"overview",457100),/Wages<\/span><strong class="metric-value amber">€\s*457\.100<\/strong>/);
+    assert.match(await clubMarkup(10,"overview",1500),/Wages<\/span><strong class="metric-value amber">€2k<\/strong>/);
+    assert.match(await clubMarkup(10,"squad",null),/title="">€0<\/td>/);
 });
 
 test('UX-03 club-name maintenance is explicit and preserves the selected alias and note', async () => {
