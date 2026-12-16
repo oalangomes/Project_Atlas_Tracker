@@ -801,6 +801,23 @@ body.workspace-sandbox .topbar{box-shadow:inset 0 2px 0 rgba(245,158,11,.72)}
 .saved-squad-groups ul{margin:0;padding:0;list-style:none}
 .saved-squad-groups li{display:flex;align-items:center;gap:8px;min-height:30px;padding:4px 0;border-top:1px solid var(--line)}
 .saved-squad-groups li button{text-align:left}
+.squad-saved-team{margin-top:14px}
+.saved-team-card .table-wrap{margin-top:12px;overflow:auto}
+.saved-team-card>.saved-squad-lineup{margin:14px 0 0}
+.saved-team-pickers{display:flex;flex-wrap:wrap;gap:10px 18px;margin-top:12px}
+.saved-team-pickers label{display:grid;gap:4px;flex:0 1 280px;min-width:0}
+.saved-team-pickers label>span{color:var(--muted);font-size:12px;font-weight:650}
+.saved-team-pickers select{width:100%}
+.saved-team-table{width:100%;border-collapse:collapse;text-align:left}
+.saved-team-table caption{text-align:left;font-weight:700;padding:4px 10px}
+.saved-team-table th,.saved-team-table td{padding:6px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.saved-team-table thead th{color:var(--muted);font-size:12px}
+.saved-team-table tbody th{font-weight:500}
+.saved-sheet-slots{margin-top:14px}
+.saved-sheet-slots>summary{cursor:pointer;font-weight:600}
+.saved-tactic-settings{display:flex;flex-wrap:wrap;gap:8px 24px;margin:12px 0 0}
+.saved-tactic-settings dt{color:var(--muted);font-size:12px}
+.saved-tactic-settings dd{margin:2px 0 0;font-weight:600}
 .lineup-suggestion{margin:16px 0;padding-top:12px;border-top:1px solid var(--line)}
 .lineup-suggestion .table-wrap{overflow-x:auto}
 .match-preview .preview-hero{padding:24px clamp(14px,3vw,36px) 18px;background:radial-gradient(ellipse at 50% 0,rgba(32,223,131,.13),transparent 64%),linear-gradient(180deg,#12243b,#0d1929)}

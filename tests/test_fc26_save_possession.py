@@ -268,6 +268,8 @@ class SavePossessionTests(unittest.TestCase):
             self.assertIsNone(snapshot_save_career_feed(conn, {**after_snapshot, "career_id": 2}))
 
     def test_career_setup_links_only_to_the_observed_snapshot_and_managed_club(self):
+        from atlas.fc26_save_career_setup import _ROLE_SLOTS, _SHEET_SLOTS, squad_save_tactics
+
         def table(fields, values):
             stride = sum(16 if isinstance(value, str) else 4 for value in values[0])
             data = bytearray(36 + 16 * len(fields) + len(values) * stride)
@@ -286,14 +288,23 @@ class SavePossessionTests(unittest.TestCase):
                 data[offset:offset + stride] = packed
             return data
 
+        first_sheet = tuple(range(1001, 1014))
+        second_sheet = (*first_sheet[:5], 1012, *first_sheet[6:11], 1013, 1006)
+        positions = (1, 4, 5, 7, 8, 10, 12, 13, 17, 19, 26)
+        roles = (4162, 8450, 12870, 12737, 8450, 18306, 17153, 25794, 25794, 29576, 38405)
         tables = {
             b"mPrV": table(("NTyS",), [(1930,)]),
             b"TcEm": table(("ykFq", "nVWT", "MERA"), [(1000, 9, 6), (1001, 127, 255), (1002, 0, 0)]),
-            b"zdMM": table(("jfDM", "mCXg", "TrVp"), [(0, 1930, "Valid sheet"), (0, 362, "Other club")]),
+            b"zdMM": table(("jfDM", "mCXg", "TrVp", "lBkr", *_SHEET_SLOTS),
+                           [(0, 1930, "Padrão", 2, *first_sheet, *([0] * 39)),
+                            (1, 1930, "Alternativa", 1, *second_sheet, *([0] * 39)),
+                            (0, 362, "Other club", 2, *first_sheet, *([0] * 39))]),
             b"emmj": table(("jfDM", "mCXg", "AwZu", "KAOA", "MVLC", "zWHI", "SfCW", "Ncmk", "Povf", "wjrR", "RaOP",
                             "OhyJ", "WCfU", "FJbC", "qhEx", "ZzVx", "CEZz", "nNch", "cGsr", "aCho", "BBlW", "ksMI",
-                            "fvcy", "TMpL", "sPtx", "FuLD"),
-                           [(0, 1930, 0, "Preset", *range(1001, 1012), 1, 4, 5, 7, 8, 10, 12, 13, 17, 19, 26)]),
+                            "fvcy", "TMpL", "sPtx", "FuLD", "mIWR", "nFPu", "nXaF", "vUzn", *_ROLE_SLOTS),
+                           [(0, 1930, 0, "Preset", *first_sheet[:11], *positions, 0, 4, 69, 1, *roles),
+                            (1, 1930, 0, "Preset", *second_sheet[:11], *positions, 2, 4, 49, 1,
+                             *roles[:-1], 60000)]),
         }
         header = bytearray(28 + 8 * len(tables))
         header[:8] = b"DB\x00\x08\x00\x00\x00\x00"
@@ -317,15 +328,43 @@ class SavePossessionTests(unittest.TestCase):
             self.assertNotIn("academy", setup)
             payload, = conn.execute("SELECT payload_json FROM fc26_save_career_setup WHERE snapshot_id=2").fetchone()
             self.assertNotIn('"academy"', payload)
-            self.assertEqual([sheet["name"] for sheet in setup["tactics"]], ["Valid sheet"])
-            slots = setup["tactics"][0]["presets"][0]["players"]
-            self.assertEqual(slots[0], {"playerId": 1000, "position": "GK"})
-            self.assertEqual(slots[-1], {"playerId": 1010, "position": "ST"})
+            self.assertEqual([sheet["name"] for sheet in setup["tactics"]], ["Padrão", "Alternativa"])
+            preset = setup["tactics"][0]["presets"][0]
+            self.assertEqual((preset["formation"], preset["buildUp"], preset["lineHeight"]),
+                             ("4-2-3-1 (2)", "balanced", 70))
+            self.assertEqual(preset["players"][5], {"playerId": 1005, "position": "RDM",
+                                                     "role": "box_crasher", "focus": "balanced"})
+            self.assertEqual(setup["tactics"][1]["presets"][0]["players"][-1],
+                             {"playerId": 1010, "position": "ST"})
+            roster = [{"ea_player_id": player - 1, "teamsheet_slot_raw": position - 1}
+                      for player, position in zip(first_sheet, (*positions, 29, 30))]
+            first, second = squad_save_tactics(setup, roster)["sheets"]
+            self.assertTrue(first["isDefault"])
+            self.assertFalse(second["isDefault"])
+            self.assertEqual(first["lineup"][5], {"playerId": 1005, "group": "xi", "position": "RDM"})
+            self.assertEqual(second["lineup"][5], {"playerId": 1011, "group": "xi", "position": "RDM"})
+            self.assertEqual(second["lineup"][-2:], [{"playerId": 1012, "group": "bench"}, {"playerId": 1005, "group": "reserve"}])
+            _, second = squad_save_tactics(setup, roster[:-2])["sheets"]
+            self.assertEqual(second["lineup"][-1]["group"], "outside_xi")
             self.assertIsNone(snapshot_save_career_setup(conn, 3))
             conn.execute("""UPDATE fc26_save_career_setup
                             SET payload_json=json_set(payload_json,'$.academy',json('[{"playerId":1000,"appearances":9,"goals":6}]'))
                             WHERE snapshot_id=2""")
             self.assertEqual(snapshot_save_career_setup(conn, 2), setup)
+            decoded = decode_save_possession(source.read_bytes())
+            legacy = '{"tactics":' + decoded.career_setup.legacy_tactics + '}'
+            conn.execute("UPDATE fc26_save_career_setup SET payload_json=? WHERE snapshot_id=2", (legacy,))
+            conn.commit()
+        # Re-observing the same save enriches the historic payload once.
+        importer = SavePossessionImporter(self.db, self.root)
+        self.assertEqual(importer.scan_once(), 1)
+        self.assertEqual(importer.scan_once(), 0)
+        with self.db.connect() as conn:
+            self.assertEqual(snapshot_save_career_setup(conn, 2), setup)
+            conn.execute("UPDATE fc26_save_career_setup SET payload_json=? WHERE snapshot_id=2",
+                         (legacy.replace("Alternativa", "Conflito"),))
+            conn.commit()
+        self.assertEqual(SavePossessionImporter(self.db, self.root).scan_once(), 0)
     def test_refuses_wrong_scores_players_ambiguous_careers_and_conflicting_saves(self):
         self.add_observation(players=range(1000, 1010))
         self.write_save()

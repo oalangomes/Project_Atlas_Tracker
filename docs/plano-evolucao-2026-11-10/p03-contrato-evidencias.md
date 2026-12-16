@@ -462,14 +462,49 @@ painel exige o snapshot exato, sem carregar o estado
 gravado para outros cortes. Dois arquivos empatados por modificação e com
 conteúdo divergente ficam fora da importação daquele corte.
 
-- **Elenco → Tática gravada** mostra as escalações personalizadas (`zdMM`)
-  e os presets (`emmj`) associados por clube e identificador interno. Abre
-  o XI e as posições gravadas quando todos os jogadores são identificados
-  no elenco do corte. A posição de cada vaga usa a correspondência dos
-  campos das formações, conferida com os 11 pares jogador/posição do XI do
-  Plymouth no snapshot 119. As posições são da configuração do treinador.
-  Os códigos de nome da formação, funções e instruções ainda precisam de
-  calibração. Um nome livre, como `3421`, permanece o nome do preset.
+- **Elenco → Escalações e táticas gravadas**, abaixo da lista de jogadores,
+  abre na folha padrão quando o save identifica uma única favorita.
+  Trocar de escalação atualiza a
+  lista de táticas da folha e seleciona seu único preset ativo ou, se
+  houver ambiguidade, o primeiro preset salvo. Os jogadores, as funções e
+  as atribuições acompanham o preset selecionado. As vagas fixas da folha
+  ficam disponíveis no mesmo painel, incluindo o XI da escalação quando
+  a tática muda jogadores ou posições.
+- As folhas vêm de `cm_teamsheets` (`zdMM`). As
+  primeiras 11 vagas trazem o XI da folha. O Atlas recupera as posições
+  dos presets com o mesmo XI em ordem e exibe apenas as posições em que
+  os presets candidatos concordam. Para a folha padrão, o slot do
+  jogador no elenco do snapshot pode suprir uma posição ausente.
+  A quantidade de vagas do banco vem do elenco capturado e é aplicada às
+  demais folhas quando o XI e o bloco de banco da folha padrão coincidem
+  com a captura e o restante da folha coincide com as reservas. Sem essa
+  evidência, a vaga de suplente das demais folhas aparece como “Fora do XI”.
+- O seletor de tática mostra os presets de `cm_mentalities`
+  (`emmj`) por clube e folha. Cada preset tem formação, construção de
+  jogo, altura da linha defensiva e, por posição, jogador, função e
+  atribuição (foco). A formação vem do código calibrado da formação,
+  independentemente do nome livre do preset. O selo “Ativa” exige
+  exatamente um preset marcado na folha. Jogadores ausentes do elenco
+  aparecem pelo ID EA e campos sem calibração ficam indisponíveis.
+
+Os nomes de campos seguem o [descritor do FC 26](https://github.com/ViniMacacari/eafc-db-kit/blob/main/templates/FC%2026/fifa_ng_db-meta.xml).
+Os códigos de função/foco, formação e construção de jogo foram cruzados
+com os códigos de compartilhamento dos saves locais usando o
+[TacticDB](https://www.fctacticdb.com/) como referência, em leitura local.
+No Plymouth, `pos5role=18306` no RDM de “Padrão PLYMOUTH” corresponde a
+Volante Oportunista com foco Equilíbrio. O campo de profundidade começa
+em 1 e foi conferido com a altura do código de compartilhamento.
+As [faixas de altura da linha](https://fifauteam.com/fc-26-tactics/)
+classificam 1–30 como baixa, 31–60 como equilibrada, 61–90 como alta e
+91–100 como agressiva.
+
+O endpoint completo de Elenco e o preview `?view=roster` usam o mesmo
+`saveTactics.sheets`. Registros anteriores ainda exibem os presets e
+posições disponíveis e usam o elenco capturado para a escalação. A
+importação normal enriquece o registro anterior ao reencontrar a mesma
+partida, hora de modificação e conteúdo tático anterior. Isso permite
+reprocessar um save já visto de forma idempotente. A configuração é
+aquela salva no corte. A participação efetiva fica nos dados de partida.
 
 No save vinculado ao Bradford City–Plymouth em 28/03/2026, o leitor retornou
 duas escalações e dez presets.

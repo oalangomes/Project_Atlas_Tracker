@@ -875,12 +875,10 @@ test("historical line-ups, missing presets and feed counts retain their own sour
     const lineup = run(`renderSavedSquadLineup([{ea_player_id:7,display_name:"Goleiro",teamsheet_slot_raw:0}], "2026-03-29")`);
     assert.match(lineup, /<summary>Escalação gravada · 29\/03\/2026/);
     assert.match(lineup, /Dados parciais/);
-    assert.match(run("savedTacticsMarkup(null, [])"), /Nenhuma predefinição tática registrada neste corte/);
-    const tactics = run(`savedTacticsMarkup({source:{observedCareerDate:"2026-03-29"}, sheets:[
-        {name:"Equipe A",presets:[]}, {name:"Equipe B",presets:[{name:"Ofensiva",players:[]}]}
-    ]}, [])`);
-    assert.match(tactics, /Equipe A[\s\S]*Sem predefinições registradas nesta escalação/);
-    assert.match(tactics, /Ofensiva[\s\S]*XI completo indisponível/);
+    const savedTeam = run(`savedTeamSetupMarkup(null, [{ea_player_id:7,display_name:"Goleiro",teamsheet_slot_raw:0}], "2026-03-29")`);
+    assert.match(savedTeam, /Escalações e táticas gravadas · 29\/03\/2026/);
+    assert.match(savedTeam, /Nenhuma predefinição tática registrada neste corte/);
+    assert.match(savedTeam, /Goleiro/);
     assert.match(run("careerFeedMarkup(null)"), /Nenhum registro do feed disponível até este corte/);
     const feed = run(`careerFeedMarkup({source:{observedCareerDate:"2026-03-25"},
         records:[{category:"news",key:"&code",count:4}],countsByCategory:{news:4}})`);
@@ -888,6 +886,56 @@ test("historical line-ups, missing presets and feed counts retain their own sour
     assert.match(feed, /texto e a data de cada ocorrência são indisponíveis/);
     assert.match(feed, /Notícias · 4 ocorrências/);
     assert.match(feed, /&amp;code/);
+});
+
+test("changing the saved sheet replaces its presets, players and roles in the same panel", () => {
+    const {run, requests} = app();
+    run(`const roster = [{ea_player_id:7,display_name:"Jogador & 7"},{ea_player_id:8,display_name:"Jogador 8"}];
+        const setup = {source:{observedCareerDate:"2026-11-29"}, sheets:[
+            {name:"Alternativa <2>",lineup:[{playerId:8,group:"xi",position:"RDM"},{playerId:7,group:"reserve"}],
+             presets:[{name:"Posse",buildUp:"short_passing",lineHeight:50,
+                 players:[{playerId:8,position:"RDM",role:"holding",focus:"defend"},{playerId:9,position:"GK"}]}]},
+            {name:"Padrão PLYMOUTH ARGYLE",isDefault:true,
+             lineup:[{playerId:7,group:"xi",position:"RDM"},{playerId:8,group:"bench"}],
+             presets:[{name:"Sem XI",players:[]},
+                 {name:"Padrão PLYMOUTH",formation:"4-2-3-1 (2)",buildUp:"balanced",lineHeight:70,active:true,
+                  players:[{playerId:7,position:"RDM",role:"box_crasher",focus:"balanced"}]}]},
+            {name:"Sem táticas",lineup:[{playerId:8,group:"xi",position:"GK"}],presets:[]}
+        ]};
+        const sheetControl = {value:""}, presetControl = {value:""}, detail = {innerHTML:"",querySelectorAll:()=>[]};
+        const controls = {"[data-saved-sheet]":sheetControl,"[data-saved-preset]":presetControl,"[data-saved-team-detail]":detail};
+        bindSavedTeamSetup({querySelector:key=>controls[key]}, setup, roster);`);
+    const panel = run("savedTeamSetupMarkup(setup, roster, null)");
+    assert.match(panel, /Escalações e táticas gravadas/);
+    assert.match(panel, /Padrão PLYMOUTH ARGYLE · Padrão · time titular/);
+    assert.match(panel, /Alternativa &lt;2&gt;/);
+    assert.equal(run("sheetControl.value"), "1");
+    assert.equal(run("presetControl.value"), "1");
+    assert.match(run("presetControl.innerHTML"), /Padrão PLYMOUTH · Ativa/);
+    assert.match(run("detail.innerHTML"), /4-2-3-1 \(2\)[\s\S]*Alta · 70/);
+    assert.match(run("detail.innerHTML"), /RDM<\/span><\/th>\s*<td>.*Jogador &amp; 7.*<\/td><td>Volante Oportunista<\/td><td>Equilíbrio<\/td>/);
+    run('presetControl.value = "0"; presetControl.onchange()');
+    assert.match(run("detail.innerHTML"), /XI completo indisponível[\s\S]*Vagas da escalação[\s\S]*Banco · 1/);
+    run('sheetControl.value = "0"; sheetControl.onchange()');
+    assert.equal(run("presetControl.value"), "0");
+    assert.match(run("presetControl.innerHTML"), /Posse/);
+    assert.doesNotMatch(run("presetControl.innerHTML"), /PLYMOUTH/);
+    assert.match(run("detail.innerHTML"), /Passes curtos[\s\S]*Jogador 8[\s\S]*Contenção<\/td><td>Defesa/);
+    assert.match(run("detail.innerHTML"), /Jogador #9<\/td><td>Indisponível<\/td><td>Indisponível/);
+    assert.match(run("detail.innerHTML"), /Reserva · 1[\s\S]*Jogador &amp; 7/);
+    assert.doesNotMatch(run("detail.innerHTML"), /Volante Oportunista|Banco · 1/);
+    run('sheetControl.value = "2"; sheetControl.onchange()');
+    assert.equal(run("presetControl.disabled"), true);
+    assert.match(run("detail.innerHTML"), /Sem predefinições registradas nesta escalação[\s\S]*GK[\s\S]*Jogador 8/);
+    assert.equal(requests.length, 0);
+});
+
+test("the saved team panel follows the squad results", () => {
+    const {run, page} = app();
+    run(`const control = {dataset: {}, querySelector: () => null};
+        content.querySelector = selector => selector === "[data-saved-team]" ? null : control;
+        mountSquad({snapshot:{career_date:"2026-11-29"}, players:[]}, "ready");`);
+    assert.match(page.innerHTML, /data-squad-results[\s\S]*class="squad-saved-team"[\s\S]*Escalações e táticas gravadas/);
 });
 
 test("preview opens earlier meetings at the observation and shows the saved squad separately", async () => {

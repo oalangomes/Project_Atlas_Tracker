@@ -1230,7 +1230,7 @@ async function renderSquad(isCurrent) {
         throw result.error;
     mountSquad(result.data, "ready");
 }
-function renderSavedSquadLineup(players, snapshotDate) {
+function renderSavedSquadLineup(players, snapshotDate, presentation = {}) {
     const lexicon = {
         "pt-BR": {
             title: "Escalação gravada", xi: "XI gravado", bench: "Banco", reserves: "Reserva", partial: "Dados parciais",
@@ -1247,6 +1247,8 @@ function renderSavedSquadLineup(players, snapshotDate) {
     };
     const language = atlasLanguage();
     const labels = language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
+    const title = esc(presentation.title || labels.title);
+    const note = presentation.note ? `<p class="muted">${esc(presentation.note)}</p>` : "";
     const xi = [];
     const bench = [];
     const reserves = [];
@@ -1261,7 +1263,7 @@ function renderSavedSquadLineup(players, snapshotDate) {
     }
     const assigned = xi.length + bench.length + reserves.length;
     if (assigned === 0) {
-        return `<section class="card pad saved-squad-lineup"><h2>${labels.title}</h2><p class="muted">${labels.unavailable}</p></section>`;
+        return `<section class="card pad saved-squad-lineup"><h2>${title}</h2><p class="muted">${labels.unavailable}</p>${note}</section>`;
     }
     const partial = assigned < players.length || xi.length !== 11 || new Set(xi.map(({ slot }) => slot)).size !== 11;
     xi.sort((a, b) => a.slot - b.slot);
@@ -1271,42 +1273,168 @@ function renderSavedSquadLineup(players, snapshotDate) {
         { label: labels.reserves, count: reserves.length, items: reserves.map(player => `<li>${playerLink(player.ea_player_id, player.display_name)}</li>`) },
     ];
     return `<details class="card pad saved-squad-lineup" data-history-detail="saved-lineup">
-      <summary>${labels.title}${snapshotDate ? ` · ${dateText(snapshotDate)}` : ""}${partial ? ` <span class="muted">· ${labels.partial}</span>` : ""}</summary>
+      <summary>${title}${snapshotDate ? ` · ${dateText(snapshotDate)}` : ""}${partial ? ` <span class="muted">· ${labels.partial}</span>` : ""}</summary>
       <p class="muted">${labels.source}</p>
+      ${note}
       <div class="grid saved-squad-groups">${groups.map(({ label, count, items }) => `<section>
         <h3 class="card-title">${label} · ${num(count)}</h3>
         ${items.length ? `<ul>${items.join("")}</ul>` : `<p class="muted">${labels.empty}</p>`}
       </section>`).join("")}</div>
     </details>`;
 }
-function savedTacticsMarkup(tactics, roster) {
-    const lexicon = {
-        "pt-BR": { title: "Tática gravada", source: "Arquivo da carreira", players: "XI gravado", unavailable: "Nenhuma predefinição tática registrada neste corte.", emptySheet: "Sem predefinições registradas nesta escalação.", incomplete: "XI completo indisponível neste corte." },
-        "en-GB": { title: "Saved tactics", source: "Career file", players: "Saved XI", unavailable: "No tactical preset recorded at this snapshot.", emptySheet: "No presets recorded for this team sheet.", incomplete: "Full XI unavailable at this snapshot." },
-        "es-ES": { title: "Táctica guardada", source: "Archivo de la carrera", players: "Once guardado", unavailable: "No hay preajustes tácticos registrados en esta captura.", emptySheet: "Sin preajustes registrados en esta alineación.", incomplete: "Once completo no disponible en esta captura." },
-    };
+const savedTeamText = {
+    setup: ["Escalações e táticas gravadas", "Saved line-ups and tactics", "Alineaciones y tácticas guardadas"],
+    lineup: ["Escalação", "Line-up", "Alineación"],
+    tactics: ["Tática", "Tactic", "Táctica"],
+    snapshotLineup: ["Escalação do snapshot", "Snapshot line-up", "Alineación de la captura"],
+    tacticalXI: ["XI da tática", "Tactical XI", "Once de la táctica"],
+    savedSlots: ["Vagas da escalação", "Saved line-up slots", "Puestos de la alineación"],
+    substitutes: ["Banco e reservas da escalação", "Line-up bench and reserves", "Banquillo y reservas de la alineación"],
+    source: ["Arquivo da carreira", "Career file", "Archivo de la carrera"],
+    first_team: ["Padrão · time titular", "Default · first team", "Predeterminada · equipo titular"],
+    active: ["Ativa", "Active", "Activa"],
+    player: ["Jogador", "Player", "Jugador"],
+    position: ["Posição", "Position", "Posición"],
+    role: ["Função", "Role", "Rol"],
+    focus: ["Atribuição", "Focus", "Enfoque"],
+    formation: ["Formação", "Formation", "Formación"],
+    buildUp: ["Construção de jogo", "Build-up style", "Estilo de construcción"],
+    approach: ["Linha defensiva", "Defensive line", "Línea defensiva"],
+    unavailable: ["Indisponível", "Unavailable", "No disponible"],
+    incomplete: ["XI completo indisponível neste corte.", "Full XI unavailable at this snapshot.", "Once completo no disponible en esta captura."],
+    emptyTactics: ["Nenhuma predefinição tática registrada neste corte.", "No tactical preset recorded at this snapshot.", "No hay preajustes tácticos registrados en esta captura."],
+    emptySheet: ["Sem predefinições registradas nesta escalação.", "No presets recorded for this team sheet.", "Sin preajustes registrados en esta alineación."],
+    xi: ["Titulares", "Starters", "Titulares"],
+    bench: ["Banco", "Bench", "Banquillo"],
+    reserve: ["Reserva", "Reserve", "Reserva"],
+    outside_xi: ["Fora do XI", "Outside the XI", "Fuera del once"],
+    short_passing: ["Passes curtos", "Short passing", "Pases cortos"],
+    counter: ["Contra-ataque", "Counter", "Contraataque"],
+    balanced: ["Equilíbrio", "Balanced", "Equilibrio"],
+    deep: ["Baixa", "Deep", "Baja"],
+    balanced_line: ["Equilibrada", "Balanced", "Equilibrada"],
+    high: ["Alta", "High", "Alta"],
+    aggressive_line: ["Agressiva", "Aggressive", "Agresiva"],
+    defend: ["Defesa", "Defend", "Defensa"],
+    versatile: ["Versátil", "Versatile", "Versátil"],
+    support: ["Apoio", "Support", "Apoyo"],
+    aggressive: ["Combatividade", "Aggressive", "Agresividad"],
+    ball_winning: ["Roubada de bola", "Ball winning", "Recuperación"],
+    roaming: ["Deslocamento", "Roaming", "Libertad de movimientos"],
+    build_up: ["Armação", "Build-up", "Construcción"],
+    attack: ["Ataque", "Attack", "Ataque"],
+    goalkeeper: ["Goleiro", "Goalkeeper", "Guardameta"],
+    fullback: ["Lateral", "Fullback", "Lateral"],
+    wingback: ["Ala", "Wingback", "Carrilero"],
+    attacking_wingback: ["Ala atacante", "Attacking wingback", "Carrilero ofensivo"],
+    defender: ["Defensor", "Defender", "Defensor"],
+    stopper: ["Marcador", "Stopper", "Marcador"],
+    ball_playing_defender: ["Zagueiro construtor", "Ball-playing defender", "Defensa con toque"],
+    wide_back: ["Zagueiro aberto", "Wide back", "Central abierto"],
+    centre_half: ["Zaga", "Centre half", "Pivote defensivo"],
+    holding: ["Contenção", "Holding", "Contención"],
+    deep_lying_playmaker: ["Armador recuado", "Deep-lying playmaker", "Pivote organizador"],
+    box_crasher: ["Volante Oportunista", "Box crasher", "Pivote con llegada"],
+    box_to_box: ["Box-to-box", "Box-to-box", "Todocampista"],
+    playmaker: ["Armador", "Playmaker", "Organizador"],
+    winger: ["Ponta", "Winger", "Extremo"],
+    wide_midfielder: ["Meio-campista aberto", "Wide midfielder", "Centrocampista abierto"],
+    inside_forward: ["Atacante interior", "Inside forward", "Extremo interior"],
+    shadow_striker: ["Atacante sombra", "Shadow striker", "Segundo punta"],
+    false_nine: ["Falso 9", "False 9", "Falso 9"],
+    poacher: ["Oportunista", "Poacher", "Cazagoles"],
+    advanced_forward: ["Centroavante", "Advanced forward", "Delantero móvil"],
+};
+function savedTeamLabel(key) {
     const language = atlasLanguage();
-    const labels = language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
+    return (key && Object.hasOwn(savedTeamText, key) ? savedTeamText[key] : savedTeamText.unavailable)[language === "en-GB" ? 1 : language === "es-ES" ? 2 : 0];
+}
+function savedTeamPlayer(playerId, names) {
+    if (playerId == null)
+        return savedTeamLabel("unavailable");
+    const name = names.get(playerId);
+    return name ? playerLink(playerId, name) : `${savedTeamLabel("player")} #${num(playerId)}`;
+}
+function savedTeamSetupMarkup(tactics, roster, snapshotDate) {
     if (!tactics?.sheets?.length) {
-        return `<section class="card pad"><h2 class="card-title">${labels.title}</h2><p class="muted">${labels.unavailable}</p></section>`;
+        return renderSavedSquadLineup(roster, snapshotDate, { title: savedTeamLabel("setup"), note: savedTeamLabel("emptyTactics") });
     }
-    const byId = new Map(roster.map(player => [player.ea_player_id, player]));
-    const sheets = tactics.sheets.map((sheet) => `<section>
-        <h3 class="card-title">${esc(sheet.name)}</h3>
-        ${sheet.presets.map((preset) => {
-        const lineup = preset.players.filter((slot) => byId.has(slot.playerId));
-        const name = esc(preset.name);
-        if (lineup.length !== 11)
-            return `<p>${name} · <span class="muted">${labels.incomplete}</span></p>`;
-        return `<details class="youth-development-report"><summary>${name} <span class="muted">· ${labels.players}</span></summary>
-              <ul>${lineup.map((slot) => `<li>${slot.position ? `${positionBadge(slot.position)} ` : ""}${playerLink(slot.playerId, byId.get(slot.playerId).display_name)}</li>`).join("")}</ul>
-            </details>`;
-    }).join("") || `<p class="muted">${labels.emptySheet}</p>`}
-    </section>`).join("");
-    return `<details class="card pad"><summary>${labels.title}</summary>
-      <p class="muted">${labels.source} · ${dateText(tactics.source.observedCareerDate)}</p>
-      <div class="grid two-col">${sheets}</div>
+    return `<details class="card pad saved-squad-lineup saved-team-card" data-saved-team>
+      <summary>${savedTeamLabel("setup")}</summary>
+      <p class="muted">${savedTeamLabel("source")} · ${dateText(tactics.source.observedCareerDate)}</p>
+      <div class="saved-team-pickers">
+        <label><span>${savedTeamLabel("lineup")}</span><select class="filter-select" data-saved-sheet>
+          ${tactics.sheets.map((sheet, index) => `<option value="${index}">${esc(sheet.name)}${sheet.isDefault ? ` · ${savedTeamLabel("first_team")}` : ""}</option>`).join("")}
+        </select></label>
+        <label><span>${savedTeamLabel("tactics")}</span><select class="filter-select" data-saved-preset></select></label>
+      </div>
+      <div data-saved-team-detail></div>
+      ${tactics.sheets.some(sheet => sheet.lineup?.length) ? "" :
+        renderSavedSquadLineup(roster, snapshotDate, { title: savedTeamLabel("snapshotLineup") })}
     </details>`;
+}
+function savedTeamSheetMarkup(sheet, preset, names) {
+    const starters = sheet.lineup?.filter(slot => slot.group === "xi") || [];
+    const players = preset?.players || [];
+    const sameXI = players.length === 11 && starters.length === 11 && players.every(slot => slot.position && starters.some(starter => starter.playerId === slot.playerId && starter.position === slot.position));
+    const groups = ["xi", "bench", "reserve", "outside_xi"].map(group => ({
+        group,
+        slots: sameXI && group === "xi" ? [] : sheet.lineup?.filter(slot => slot.group === group) || [],
+    })).filter(({ slots }) => slots.length);
+    const slotsTitle = !sameXI ? "savedSlots" :
+        groups.some(({ group }) => group === "outside_xi") ? "outside_xi" : "substitutes";
+    const slotsMarkup = groups.length ? `<div class="grid saved-squad-groups">${groups.map(({ group, slots }) => `<section>
+        <h3 class="card-title">${savedTeamLabel(group)} · ${num(slots.length)}</h3>
+        <ul>${slots.map(slot => `<li>${slot.position ? positionBadge(slot.position) : ""}${savedTeamPlayer(slot.playerId, names)}</li>`).join("")}</ul>
+      </section>`).join("")}</div>` : "";
+    if (!preset)
+        return `<p class="muted">${savedTeamLabel("emptySheet")}</p>${slotsMarkup}`;
+    const height = preset.lineHeight;
+    const approach = height == null ? null : height <= 30 ? "deep" :
+        height <= 60 ? "balanced_line" : height <= 90 ? "high" : "aggressive_line";
+    return `<dl class="saved-tactic-settings">
+      <div><dt>${savedTeamLabel("formation")}</dt><dd>${esc(preset.formation || savedTeamLabel("unavailable"))}</dd></div>
+      <div><dt>${savedTeamLabel("buildUp")}</dt><dd>${savedTeamLabel(preset.buildUp)}</dd></div>
+      <div><dt>${savedTeamLabel("approach")}</dt><dd>${savedTeamLabel(approach)}${height == null ? "" : ` · ${num(height)}`}</dd></div>
+    </dl>
+    ${players.length === 11 && players.every(slot => slot.playerId != null) ? "" : `<p class="muted">${savedTeamLabel("incomplete")}</p>`}
+    ${players.length ? `<div class="table-wrap"><table class="saved-team-table">
+      <caption>${savedTeamLabel("tacticalXI")}</caption><thead><tr>
+        ${["position", "player", "role", "focus"].map(key => `<th scope="col">${savedTeamLabel(key)}</th>`).join("")}
+      </tr></thead><tbody>${players.map(slot => `<tr>
+        <th scope="row">${slot.position ? positionBadge(slot.position) : savedTeamLabel("unavailable")}</th>
+        <td>${savedTeamPlayer(slot.playerId, names)}</td><td>${savedTeamLabel(slot.role)}</td><td>${savedTeamLabel(slot.focus)}</td>
+      </tr>`).join("")}</tbody>
+    </table></div>` : ""}
+    ${slotsMarkup ? `<details class="saved-sheet-slots">
+      <summary>${savedTeamLabel(slotsTitle)}</summary>${slotsMarkup}
+    </details>` : ""}`;
+}
+function bindSavedTeamSetup(root, tactics, roster) {
+    const sheetSelect = $("[data-saved-sheet]", root);
+    const presetSelect = $("[data-saved-preset]", root);
+    const detail = $("[data-saved-team-detail]", root);
+    const names = new Map(roster.map(player => [player.ea_player_id, player.display_name]));
+    const drawPreset = () => {
+        const sheet = tactics.sheets[Number(sheetSelect.value)];
+        const preset = presetSelect.disabled ? undefined : sheet.presets[Number(presetSelect.value)];
+        detail.innerHTML = savedTeamSheetMarkup(sheet, preset, names);
+        bindPlayerAndMatchLinks(detail);
+    };
+    const drawSheet = () => {
+        const sheet = tactics.sheets[Number(sheetSelect.value)];
+        const active = sheet.presets.filter(preset => preset.active);
+        const activePreset = active.length === 1 ? active[0] : undefined;
+        presetSelect.innerHTML = sheet.presets.map((preset, index) => `<option value="${index}">${esc(preset.name)}${preset === activePreset ? ` · ${savedTeamLabel("active")}` : ""}</option>`).join("") || `<option>${savedTeamLabel("unavailable")}</option>`;
+        presetSelect.disabled = !sheet.presets.length;
+        if (!presetSelect.disabled)
+            presetSelect.value = String(activePreset ? sheet.presets.indexOf(activePreset) : 0);
+        drawPreset();
+    };
+    sheetSelect.onchange = drawSheet;
+    presetSelect.onchange = drawPreset;
+    sheetSelect.value = String(Math.max(0, tactics.sheets.findIndex(sheet => sheet.isDefault)));
+    drawSheet();
 }
 function mountSquad(d, financeState) {
     const positions = [...new Set(d.players.map((p) => pos(p.primary_position)))].sort((a, b) => positionOrder(a) - positionOrder(b));
@@ -1319,15 +1447,17 @@ function mountSquad(d, financeState) {
         name: (a, b) => a.display_name.localeCompare(b.display_name, "en"),
     };
     content.innerHTML = `<div class="content-inner wide">${pageHead(tr("menuSquad"), "", `<button class="button primary" data-route="player-comparison" data-compare-position="${esc(state.squadPosition)}">${tr("menuComparePlayers")}</button>`)}
-      ${renderSavedSquadLineup(d.players, d.snapshot?.career_date)}
-      ${savedTacticsMarkup(d.saveTactics, d.players)}
       <div class="filter-row"><input class="filter-input" id="squadQuery" value="${esc(state.squadQuery)}" placeholder="Search players…"><select class="filter-select" id="squadPosition"><option value="all">All positions</option>${positions.map((p) => `<option ${p === state.squadPosition ? "selected" : ""}>${esc(p)}</option>`).join("")}</select><select class="filter-select" id="squadSort"><option value="number" ${state.squadSort === "number" ? "selected" : ""}>By shirt number</option><option value="position" ${state.squadSort === "position" ? "selected" : ""}>By position</option><option value="overall" ${state.squadSort === "overall" ? "selected" : ""}>By OVR</option><option value="potential" ${state.squadSort === "potential" ? "selected" : ""}>By POT</option><option value="age" ${state.squadSort === "age" ? "selected" : ""}>By age</option><option value="name" ${state.squadSort === "name" ? "selected" : ""}>By name</option></select></div>
       <div data-squad-finance-status class="data-note" aria-live="polite" hidden></div>
       <section class="card" data-squad-results></section>
+      <div class="squad-saved-team">${savedTeamSetupMarkup(d.saveTactics, d.players, d.snapshot?.career_date)}</div>
     </div>`;
     const subtitle = $(".page-head-copy p", content);
     const status = $("[data-squad-finance-status]", content);
     const results = $("[data-squad-results]", content);
+    const savedTeam = $("[data-saved-team]", content);
+    if (savedTeam)
+        bindSavedTeamSetup(savedTeam, d.saveTactics, d.players);
     const draw = () => {
         const comparison = $('[data-route="player-comparison"]', content);
         if (comparison)
