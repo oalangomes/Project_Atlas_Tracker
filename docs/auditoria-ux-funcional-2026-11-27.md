@@ -4,7 +4,7 @@
 
 **Decisão proposta.** Organizar o Atlas em torno de três momentos da carreira no FC26. Antes de jogar, abrir o próximo compromisso e consultar o elenco salvo. Depois de jogar, ler o resultado e as atuações. Ao fechar o mês, entender o que mudou e voltar aos jogos que explicam a mudança. O produto já tem os três pontos de partida. A prioridade é conectá-los e garantir que todos mostrem a mesma carreira, data e origem dos dados.
 
-O escopo é o Atlas que está no workspace, incluindo alterações locais sobre a revisão `3856036`. A referência histórica é a [auditoria de 26/11](auditoria-ux-funcional-2026-11-26.md). O plano utiliza apenas informações que o próprio Atlas lê ou calcula automaticamente. O papel do jogador é consultar, filtrar, comparar e, se quiser, pedir uma interpretação. A configuração inicial da captura é operacional.
+O escopo é o Atlas que está no workspace, incluindo alterações locais sobre a revisão `3856036`. A auditoria de 26/11 foi preservada no acervo privado da carreira. O plano utiliza apenas informações que o próprio Atlas lê ou calcula automaticamente. O papel do jogador é consultar, filtrar, comparar e, se quiser, pedir uma interpretação. A configuração inicial da captura é operacional.
 
 ## O que mudou desde a primeira auditoria
 
@@ -229,7 +229,7 @@ No cartão da Comissão, fontes com seção correspondente abrem o placar, os in
 
 No Chrome, abrir Bradford e expandir Hazard fez zero consultas à Comissão. Depois de pedir a leitura salva, as referências abriram a atuação do próprio Hazard e a comparação da partida no corte 119. Com o provedor simulado como indisponível, pedir a leitura de Huddersfield mostrou o 4 × 0 pelo resumo automático e o link voltou ao placar no mesmo corte. A verificação usou um servidor de teste local e abriu o banco em modo de leitura.
 
-Para reproduzir a amostra, execute `python -m scripts.audit_commission_reports --db <banco-do-workspace> --career-id 1 --plymouth-sample` na raiz. O comando usa a base em leitura. Se o cache substituir um relatório, identifica o registro faltante pelo hash. A medição usa a carreira e o cache disponíveis, sem nova geração. [Auditoria reproduzível](../scripts/audit_commission_reports.py) · [Regras da Comissão](comissao-tecnica-atlas.md)
+A reprodução da Entrega 5 usa o auditor original e o cache da carreira, preservados como referências no acervo privado. A [auditoria por manifesto](comissao-tecnica-atlas.md#ia-02--amostra-fixa-e-revisão-independente--03122026) é o procedimento atual para fixar relatórios salvos por hash e executar a revisão em leitura.
 
 ### UX-03 · Manutenção de movimentos em Dados · 03/12/2026
 

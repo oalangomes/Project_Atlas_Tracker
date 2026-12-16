@@ -86,7 +86,7 @@ O laboratório fixa uma época por instância. A admissão cooperativa usa `BEGI
 | `migrate_private_atlas.py` | SQLite direto no destino e staging. Migração legada offline, em cópia/destino A preparado. Sem suporte a layout H. |
 | `atlas_recovery_rehearsal.py`, `performance_workspace.py`, pilotos físicos `storage_*flows.py`, `storage_*prototype.py`, migração/incremental/ingestão de `storage_player_state*` e scripts experimentais `atlas_cycle*` | Abrem SQLite diretamente para cópias, medições, estágios ou operações administrativas. Executar na bancada retida, com fontes explícitas, preflight e isolamento. A ferramenta de publicação do Ciclo 9 usa seu registro no fluxo próprio. A compatibilidade H vale apenas para o adaptador que o ensaio declara. |
 | `audit_derived_states.py`, `audit_career_coverage.py`, `audit_commission_reports.py`, `audit_credential_footprints.py`, `audit_fixture_identity.py`, `audit_player_registrations.py`, `audit_save_fields.py`, `generate_monthly_reports.py`, `find_similar_players.py`, `reconcile_saved_xg.py`, `inventory_management.py` e `storage_inventory.py` | SQLite direto em leitura. Apontar para geração explícita, preferindo cópia consistente. Relatório, Markdown ou inventário são saídas próprias. Consultas lógicas sobre tabelas compactadas de H precisam do adaptador ou de A reconciliado. Inventário físico descreve a representação aberta. |
-| `storage_temporal_inventory.py`, `atlas_commission_local_pilot.py` e Sports MCP experimental | Fonte direta em leitura, com modos por ferramenta. Usar checkpoint sem WAL quando a abertura for imutável. Os pilotos seguem isolados. Sports MCP continua com pesquisa suspensa. |
+| `storage_temporal_inventory.py` e Sports MCP experimental | Fonte direta em leitura, com modos por ferramenta. Usar checkpoint sem WAL quando a abertura for imutável. Os pilotos seguem isolados. Sports MCP continua com pesquisa suspensa. |
 | `replay_commission_reports.py` e launchers de replay | Escrita via API do runtime que recebe o trabalho. A auditoria por arquivo, quando pedida, usa SQLite direto em leitura. Em laboratório, apontar o replay para a instância da época ativa. |
 | Cliente SQLite externo ou SQL manual | Fica fora do registro da autoridade. Auditoria em cópia somente leitura. Manutenção gravável offline em A ou após reconciliação de H para A. |
 
@@ -332,105 +332,33 @@ O `outFile` do TypeScript apontava para `atlas/static/app.js`. Tanto `npm run bu
 2. Em uma janela de publicação aprovada, com o listener encerrado, conferir `Get-FileHash -Algorithm SHA256 frontend/.build/app.js` com a revisão aprovada. Guardar o bundle anterior ou identificar o checkout de retorno. Publicar com `Copy-Item -LiteralPath frontend/.build/app.js -Destination atlas/static/app.js`, verificar o hash gravado e executar `npm --prefix frontend run check`.
 3. Depois da reabertura aprovada, comparar o SHA-256 da resposta de `/app.js` com o do artefato publicado. Se divergir, investigar o diretório servido e a revisão antes de liberar a interface.
 
-## Homologação operacional do ARGILA no corte 149
+## Recuperação seletiva de derivados
 
-O [encerramento das bancadas](atlas-storage-retirement.md) registra o acervo privado e a resolução de caminhos históricos. O plano abaixo é evidência do corte 149. O avanço do ARGILA exige nova prévia antes da aplicação operacional.
+A recuperação seletiva atua sobre SQLite A. Em Storage v2, use a
+[reconciliação para A](atlas-storage-v2-qualification.md#reversão-para-sqlite-a)
+antes de aplicar a ferramenta. Preserve os pacotes originais, comprovantes,
+estatísticas observadas e relatórios publicados.
 
-Em 11/12/2026, o PID `30256` servia `127.0.0.1:8765` com `C:/Python312/python.exe` 3.12.1 e Atlas 1.2.7. A linha de comando confirmou `run.py` no checkout operacional. O log do startup e as APIs identificaram `ws_f5151a33099c`, carreira 1, Plymouth Argyle. A versão anunciada é comum às revisões. A tabela de guarda criada no restart e o comportamento das rotas identificam o backend corrigido em execução. O processo serve o JavaScript diretamente do checkout. O SHA-256 servido, o arquivo estático e o candidato isolado coincidiram em `a3b7e932c0f7c057474379e31d2b1d433d8eb7f8be9864c72b434c477b4f4627` antes e depois da validação. A compilação direta por `tsc` também preservou o hash e o timestamp de escrita do bundle servido. O commit de isolamento altera o próximo startup e o destino de futuras compilações. [Evidências consolidadas](evidence/argila-operational-149.json).
+1. Valide um backup independente e ensaie a recuperação e a reversão em cópia.
+   Reserve espaço para o banco de trabalho, temporários e arquivo de undo.
+   Registre a identidade, o corte e o estado das filas. Use em `--settings`
+   uma cópia local e explícita do `global_settings.json` usado pela origem.
+2. Na janela autorizada, pare o Atlas e os escritores externos. Execute a
+   prévia com `python -B -m scripts.recover_derived_states --database <A> --career-id <id> --snapshot-id <corte> --settings <configuração> --archive <undo>` depois
+   de confirmar que o listener encerrou e conferir o estado do WAL e dos journals.
+   Use um caminho de undo novo. Se corte, identidade, configuração, insumos ou
+   espaço divergirem do ensaio, recalcule o plano antes de prosseguir.
+3. Na mesma janela, aplique com `--apply --expected-plan-sha256 <hash-da-prévia>`.
+   Confira os comprovantes do escopo, zero dependentes invalidados fora do
+   plano, integridade e chaves estrangeiras. Compare os dados observados e
+   relatórios originais com o backup.
+4. Se precisar reverter, mantenha os escritores parados. Use o mesmo comando
+   com `--restore` e, depois de obter `restore_ready`, repita com
+   `--restore --apply`. Confirme `restored` e os mesmos hashes dos dados
+   protegidos. Se a prévia recusar o estado, preserve os arquivos para inspeção.
+5. Reabra o launcher e confira workspace, corte e avanço do watcher. Valide
+   Perfil, Comparação, Elenco, MatchStats e a leitura de um relatório publicado.
 
-O watcher avançou `lastScanAt`. O ARGILA manteve os 148 snapshots e o último corte ID 149 de 17/10/2026. Na verificação final da fila, não havia snapshot `ready`. A Comissão manteve sete resultados automáticos `ready`. O replay mantém um registro `queued` e dois `running`, com últimas atualizações em novembro. Esses registros não comprovam jobs em execução. A revisão retroativa era `-1`, com 147 registros de mundo e 147 de dinâmica ainda sem veredito publicado. A checagem de leitura identifica a condição como `not_audited`. A prévia independente verificou os comprovantes e identificou as causas precisas, com mundo `stale` em 140 e 141 e dependências dinâmicas sem comprovação. Em 149, o mundo está ausente e a dinâmica permanece pendente por dependência do histórico. A revisão do cadastro operacional exige uma escrita explícita e fica incluída na janela da recuperação.
-
-| Consumidor | Resultado observado |
-| --- | --- |
-| Perfil | HTTP 200 em 140, 141 e 149 no modo armazenado. O Perfil padrão em 140 também retornou 200 e `recovery_pending`. GER, potencial e sete linhas oficiais na amostra permaneceram disponíveis. |
-| Comparação | HTTP 200 nos três cortes. Mercado Atlas ausente para os dois jogadores amostrados. Salário e sua origem permaneceram disponíveis. |
-| Scouting | `scouting_board` interrompeu com `HistoricalRecoveryPending` nos 22 cortes do plano usando a origem em leitura e uma conexão que rejeita geração. O serviço interno carece de rota HTTP própria nesse checkout. |
-| Financeiro | Elenco completo HTTP 200 em 140 e 149, com 31 jogadores e zero estimativas do modelo dinâmico em cada corte. Livro do clube HTTP 200, com estado de configuração e dados de navegação próprios. |
-| MatchStats, Hub e Comissão | Diagnóstico de captura HTTP 200. O status manteve 83 exports de MatchStats, 79 vinculados e quatro pendentes. A Comissão retornou HTTP 200, `ready`, `complete` e relatório publicado para a fixture 468240 no corte 148. |
-
-Os hashes de comprovantes, linhas detalhadas de MatchStats, recibos Hub e acumulados do corte 149 permaneceram iguais entre as sondas iniciais e finais. A contagem de relatórios ficou estável. O checkpoint SQLite principal permaneceu igual, com zero bytes pendentes no WAL quando medido. As sondas usaram GET e não iniciaram nova geração, revisão ou fila. [Evidência HTTP](../artifacts/argila-operational-closeout-2026-12-11/http-current.json) · [Escopo e hashes observados](../artifacts/argila-operational-closeout-2026-12-11/consumer-additional.json).
-
-### Timeout e custo da guarda
-
-O startup do listener operacional levou aproximadamente 4,8 s entre a primeira linha e a abertura da porta, incluindo 3,85 s da compilação antiga. Nas sondas seriais, os Perfis armazenados responderam em 5,87–6,55 s, a Comparação em 0,52–0,56 s e o Perfil padrão repetido em 5,30 s. Sondas sobrepostas atingiram 25,21–47,56 s nos logs do listener. Outra chamada ao Perfil padrão passou de 25 s e encerrou no servidor em 34,19 s. Os logs anteriores já registravam 21,87–24,53 s em algumas consultas semelhantes ao Perfil 140.
-
-Na chamada instrumentada em C: com SQLite em leitura, o Perfil levou 4,60 s, dos quais 4,29 s em `sqlite3.Connection.execute`. A apresentação e serialização levaram 0,43 s. A chamada direta que inclui a guarda e a consulta à estimativa armazenada levou 4,6 ms. O timeout de 240 s da bancada ocorreu antes dos cabeçalhos HTTP. A medição sustenta uma latência concentrada na consulta ao banco e sensível à sobreposição de leituras. C: e F: são SSDs SATA. D: é um dispositivo SATA independente cujo tipo de mídia o Windows não identificou. O timeout histórico em D: ainda carece de atribuição conclusiva ao dispositivo ou à contenção. As medições dispensam uma correção na guarda nesta etapa. [Perfil em C:](../artifacts/argila-operational-closeout-2026-12-11/profile-timing-C.json) · [Repetição do Perfil HTTP](../artifacts/argila-operational-closeout-2026-12-11/profile-default-retry.json).
-
-Depois do rollback, uma nova sonda do mesmo Perfil em D:, com listener isolado e SQLite imutável, retornou HTTP 200 e `ready` em 70,75 s. O listener iniciou em 6,4 ms. A chamada direta logo depois levou 4,51 s, com 4,11 s em `sqlite3.Connection.execute`, 24,6 ms na sonda da guarda com a estimativa armazenada e 0,43 s de apresentação e serialização. A diferença entre a primeira leitura e a repetição é compatível com espera de E/S que cai quando os dados entram em cache. As bancadas de C: e D: estavam em estados distintos de recuperação, e a contenção no evento anterior de 240 s não pôde ser reconstituída. [Sonda HTTP e instrumentação em D:](../artifacts/argila-operational-closeout-2026-12-11/profile-timing-D.json).
-
-### Escopo e procedimento da futura janela
-
-A prévia calculada novamente contra a origem em SQLite imutável, com checkpoint estável, reproduziu o hash `f658436ee6c424fcff5ba24ed8764be619b97df12183d0e88b73445d3bad6cb9`. Os cortes de mundo são `128, 129, 140, 141, 149`. Os de dinâmica, em ordem causal, são `128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 143, 140, 141, 142, 144, 145, 146, 147, 148, 149`. O incremento de 149 são dois nós ausentes, um de mundo e outro de dinâmica, com dependências do mundo 149 e da dinâmica 148. O plano preserva zero dependentes armazenados fora do escopo de substituição. Os 450.891 estados dinâmicos e 63 mil linhas de mundo a arquivar continuam os mesmos, pois o corte 149 chegou sem saídas derivadas. O pacote original arquivado validou o ID externo `20261211T155806Z-42ca50185254f602` e o hash `c3c40bd7cefd2e6e668a8bb9cc4eb7faf50f7d9a7203a50a07d8aa10c30bf864`. [Prévia recalculada](../artifacts/argila-operational-closeout-2026-12-11/current-plan.json).
-
-#### Bancada incremental até 149
-
-A bancada recuperada em D: foi reutilizada em uma transação revertida ao final. O importador leu o pacote original, preservando a origem. Após conciliar caminho e horário locais de importação na transação, cada componente dos insumos de mundo e dinâmica coincidiu com o operacional, incluindo 14 exports MatchStats selecionados. A contagem operacional de cache da Comissão era uma entrada maior que a da bancada. O cache não integra os insumos de mundo ou dinâmica. O ensaio comprova a equivalência das dependências do escopo de 149.
-
-A importação e a comparação de insumos terminaram em 123,14 s. A prévia incremental terminou em 498,86 s e selecionou apenas mundo e dinâmica de 149. Em 965,69 s, os dois nós estavam verificados, com 44 nós conferidos na cadeia, 21.471 estados dinâmicos novos e zero dependentes armazenados fora do plano. O rollback dos derivados levou 0,70 s e conservou as 21.471 linhas observadas de 149 na transação. O rollback externo também retirou a importação de 149 da bancada.
-
-A checagem final do executor encontrou o WAL ainda presente antes de fechar a última conexão e retornou código 1. Uma checagem independente após o fechamento confirmou a bancada novamente no corte 148, com 42 comprovantes, revisão 5, arquivo principal estável e journals vazios ou ausentes. Os SHA-256 dos dois arquivos de reversão em F: coincidiram com os registros anteriores. Este ensaio valida o rollback transacional do incremento. O exercício persistente de recuperação, arquivo de reversão e reaplicação permanece registrado até 148. [Importação, geração, rollback e conferência dos arquivos](../artifacts/argila-operational-closeout-2026-12-11/increment-through-149.json).
-
-| Volume | Reserva confirmada para o plano de 149 |
-| --- | ---: |
-| C: trabalho e margem | 54.744.048.844 bytes |
-| F: arquivo de reversão novo e margem | 28.675.454.156 bytes |
-| D: cópia de segurança consistente e independente, em caminho novo | 26.068.594.688 bytes lógicos, com espaço disponível a reconfirmar |
-
-O cálculo para outra bancada integral em D: exigiria 80.812.643.532 bytes livres e tinha déficit de 23.819.412.684 bytes na coleta. A reserva para o backup atualizado cabe isoladamente em D: com a reversão em F:. O backup histórico em D: e os dois arquivos de reversão de 148 em F: têm caminhos próprios e devem ser preservados. A recuperação permanece condicionada ao preflight operacional, ao backup atualizado verificado e à autorização específica.
-
-Os parâmetros de referência da janela são os seguintes. Confirmar identidade, disponibilidade dos destinos e igualdade das configurações com a prévia imediatamente antes de executar.
-
-```powershell
-$AtlasSource = Join-Path $env:LOCALAPPDATA 'ProjectAtlasTracker/workspaces/ws_f5151a33099c/atlas_tracker.sqlite3'
-$AtlasSettings = 'backups/atlas-storage-retirement-2026-12-11/argila-settings.json'
-$AtlasUndo = 'F:/Atlas-ARGILA-Cycle11-Undo/argila-operational-through-149-undo.sqlite3'
-$AtlasPlanSHA256 = 'f658436ee6c424fcff5ba24ed8764be619b97df12183d0e88b73445d3bad6cb9'
-```
-
-1. Definir a janela e registrar o listener, outros escritores, fila de snapshots, watcher, Comissão e imports pendentes. Encerrar o Atlas pelo procedimento aprovado. Confirmar o encerramento do listener e dos processos que podem tocar no banco. Manter o backup histórico, a bancada e os dois arquivos de reversão anteriores. Capturar o inventário observado e o inventário de relatórios que citaram estimativas dentro do escopo.
-2. Criar o backup consistente via SQLite Backup API num caminho inédito em D:, proposto `D:/Atlas-ARGILA-Operational-149/argila-before-recovery.sqlite3`. Verificar `integrity_check`, `foreign_key_check`, identidade, checkpoint e SHA-256. Confirmar origem, espaço efetivo e a reserva de reversão em dispositivo distinto. O arquivo de reversão proposto é `F:/Atlas-ARGILA-Cycle11-Undo/argila-operational-through-149-undo.sqlite3`. O caminho do backup e o do undo precisam estar livres. Qualquer alteração do corte, das fontes, da configuração ou do hash exige nova prévia e revisão do escopo.
-3. Com os gates cumpridos e autorização específica, consultar a prévia com `python -B -m scripts.recover_derived_states --database $AtlasSource --career-id 1 --snapshot-id 149 --settings $AtlasSettings --archive $AtlasUndo`. Aplicar com o mesmo comando acrescido de `--apply --expected-plan-sha256 $AtlasPlanSHA256`. Usar configurações controladas e o banco ARGILA já identificado. Na bancada 148, a aplicação levou 1.296,30 s, a reversão 3.037,45 s e a reaplicação 1.156,81 s. Reservar tempo adicional para backup e validação, com medição específica de 149 registrada à parte.
-4. Antes de liberar escritores, exigir 44 nós verificados, zero dependentes armazenados fora do plano, `integrity_check = ok`, zero violações de chave estrangeira e igualdade dos dados observados e relatórios originais. Relatórios cuja fundamentação derivada mudou devem ser sinalizados com os cortes e fontes afetados. Guardar seus originais e eventuais revisões em registros distintos.
-5. Em falha após a aplicação, manter Atlas e escritores parados e executar o comando com `--restore`, sem `--apply`, para conferir o arquivo e o estado. Com `restore_ready`, repetir com `--restore --apply` dentro da janela autorizada. Verificar os hashes e o estado de proteção revertido. Se a reversão for recusada, preservar o banco e o pacote para inspeção. Uma recuperação que regrave a origem a partir do backup exige autorização própria.
-6. Reabrir somente após o aceite, com o build explícito se requerido pela janela. Confirmar API, página do Perfil e Comparação, disponibilidade de observações e do relatório histórico, funcionamento do watcher e Comissão, além de que a resposta continua vinculada ao ARGILA. Encerrar a janela com os resultados, hashes e os pontos de interrupção exercitados.
-
-### Capacidade e retenção
-
-C: tinha 51.812.683.776 bytes livres na última medição de retenção, com déficit de 2.931.365.068 bytes. D: tinha 56.993.230.848 bytes e F: 61.468.299.264 bytes. Os volumes estão em dispositivos distintos. O preflight seletivo no operacional continua bloqueado. [Preflight e revisão](../artifacts/argila-operational-closeout-2026-12-11/current-preflight.json).
-
-O inventário registra 2.531.794.091 bytes de caches e instalador temporário em C: sujeitos às verificações de uso de cada caminho. O instalador do VS Code pode ser retirado após confirmar o fim da atualização. Os caches de npm, pip, Gradle, Puppeteer, MongoDB, Chrome e Edge são reproduzíveis e exigem encerrar os respectivos consumidores. O repositório Maven pode guardar resultados instalados localmente e ficou fora do lote. O tamanho consolidado desses caches e instalador não cobre sozinho o déficit medido.
-
-Há 7.014.871.325 bytes adicionais para avaliar como transferência de evidência fria de C: para F:. São as bancadas `atlas-cycle6-2026-12-09/direct-native`, `atlas-cycle8-2026-12-10/reconciliacao-captura` e quatro arquivos SQLite de prefixo dos ensaios PERF-04, discriminados no manifesto. Para a transferência, reservar a reversão do ARGILA em F:, confirmar desativação e ausência de handles nos caminhos, validar hashes e reabertura do acervo, remapear as referências e solicitar autorização específica antes de quitar as origens. As duas propostas totalizam 9.546.665.416 bytes lógicos, sujeitos à alocação e às verificações. O lote A antigo já saiu de C: na janela anterior. Os 964.640.768 bytes do lote B seguem protegidos. Esta rodada recuperou zero bytes. [Manifesto de retenção atualizado](../artifacts/argila-operational-closeout-2026-12-11/retention-current.json).
-
-## Plano operacional do ARGILA no corte 151
-
-O ARGILA avançou para o corte 151, com data de carreira 18/10/2026, 150 snapshots e 40 comprovantes armazenados. A prévia usou o banco em leitura, conferiu o pacote original e preservou zero dependentes armazenados fora do escopo. O SHA-256 lógico do plano é `c35a9087710810c7b62383c766015483a63bbccf1eb7c50a16da5bd9c55bae2a`. [Prévia completa](../backups/atlas-storage-retirement-2026-12-11/recovery-current/preview-151.json).
-
-| Família | Cortes no plano |
-| --- | --- |
-| Mundo | `128, 129, 140, 141, 149, 150, 151` |
-| Dinâmica em ordem causal | `128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 143, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 151` |
-
-A origem tinha 26.199.732.224 bytes após a limpeza. A reserva atualizada é de **55.019.437.670 bytes em C:** e **28.819.705.446 bytes em F:**. A prévia repetida no corte 151 manteve o mesmo hash mesmo com a variação de 8 KiB na alocação lógica. O executor recalcula os valores no SQLite antes de escrever. Se o corte, o hash da prévia, a identidade, os insumos ou o espaço mudarem, interromper a janela e atualizar o plano. [Prévia repetida](../backups/atlas-storage-retirement-2026-12-11/recovery-current/recheck-151.json).
-
-O backup histórico de 126 cortes em D: não estava mais no caminho documentado na pré-checagem. O operador autorizou a limpeza após validar um novo backup independente do corte atual. O SQLite Backup API produziu `D:/Atlas-ARGILA-Operational-Recovery-2026-12-11/argila-before-recovery-cut-151.sqlite3`, com 26.199.724.032 bytes e SHA-256 `2b8df8d331c4587c37138f8bc3ae41469d6ec3b1b57b8d8fcd3176e0d4dc7bfe`. A cópia bit a bit em A: teve o mesmo hash e passou em `integrity_check` e `foreign_key_check`. O arquivo de D: foi selado antes da exclusão e a cópia em A: é a única usada para escrever durante a homologação. [Evidência do backup](../backups/atlas-storage-retirement-2026-12-11/recovery-current/backup-151.json).
-
-Na bancada do corte 151, a aplicação em WAL levou **18 min 20 s**, verificou **48 nós** e confirmou zero dependentes invalidados fora do escopo. A prévia da reversão retornou `restore_ready` em **2 min 13 s**. O executor restaurou o banco de bancada em **6 min 17 s** e registrou `restored` no arquivo de reversão em F:. Os tempos foram medidos na bancada, em dispositivo diferente do banco em produção, e excluem as conferências antes e depois de aplicar. [Execução na bancada](../backups/atlas-storage-retirement-2026-12-11/recovery-current/rehearsal-151.json).
-
-Na checagem posterior à reversão, os hashes das tabelas revertidas coincidiram com os estados originais registrados no arquivo de reversão. Os hashes das dez consultas sobre dados observados também coincidiram com o backup. O SQLite da bancada restaurada retornou `integrity_check = ok` e zero violações de chave estrangeira. A verificação dos comprovantes reproduziu a prévia original. O arquivo de reversão da bancada tem SHA-256 `47dc1bea8dace292d986f52eae1cd244deffa1757de4e00fa7c481fa778f4e95`. [Verificação posterior à reversão](../backups/atlas-storage-retirement-2026-12-11/recovery-current/rehearsal-151.json).
-
-Às 19:55 de 11/12, C: tinha **77.157.392.384 bytes livres** e F: tinha **58.524.745.728 bytes livres**, com margens de **22.137.954.714** e **29.705.040.282 bytes**, respectivamente. C:, D: e F: foram verificados como dispositivos distintos. O corte, o hash do plano, a identidade do backup e a ausência do novo arquivo de reversão operacional foram reconferidos. O Atlas seguia ativo, com o watcher avançando e a Comissão respondendo. A janela operacional aguarda autorização. [Preflight final](../backups/atlas-storage-retirement-2026-12-11/recovery-current/operational-final-gates-151.json).
-
-### Parâmetros da janela de aplicação
-
-```powershell
-$AtlasSource = Join-Path $env:LOCALAPPDATA 'ProjectAtlasTracker/workspaces/ws_f5151a33099c/atlas_tracker.sqlite3'
-$AtlasSettings = 'backups/atlas-storage-retirement-2026-12-11/argila-settings.json'
-$AtlasUndo = 'F:/Atlas-ARGILA-Cycle11-Undo/argila-operational-through-151-undo.sqlite3'
-$AtlasPlanSHA256 = 'c35a9087710810c7b62383c766015483a63bbccf1eb7c50a16da5bd9c55bae2a'
-```
-
-1. Em janela autorizada, encerrar o Atlas pelo procedimento normal e confirmar que o listener e todos os escritores terminaram. Registrar frente de importação, fila da Comissão, PID, versão, identidade do banco, configuração e corte. Confirmar o backup independente e os dois volumes de reserva. Usar um destino de reversão que ainda não exista.
-2. Executar a prévia passiva com `python -B -m scripts.recover_derived_states --database $AtlasSource --career-id 1 --snapshot-id 151 --settings $AtlasSettings --archive $AtlasUndo`. Conferir o hash e o escopo desta página. Aplicar somente na janela e com autorização específica, acrescentando `--apply --expected-plan-sha256 $AtlasPlanSHA256`.
-3. Antes de reabrir, exigir 48 nós verificados, zero dependentes invalidados fora do plano, `integrity_check = ok`, zero violações de chave estrangeira e igualdade dos dados observados e relatórios originais. Depois da reabertura, conferir o ARGILA, watcher, importador, Perfil, Comparação e Comissão.
-4. Se precisar reverter, manter a instância e escritores parados. Executar o mesmo comando de prévia com `--restore`. Com `restore_ready`, repetir com `--restore --apply`. Confirmar que o arquivo registra `restored`, que as evidências originais voltaram e que os valores observados permaneceram estáveis. Se a prévia de reversão recusar o estado encontrado, preservar banco e arquivos para inspeção. A restauração integral a partir do backup exige uma decisão específica.
+As prévias, hashes, medições e recibos dos cortes 149, 151 e 157 foram
+preservados no acervo privado. O inventário local identifica as revisões e os
+arquivos de origem de cada caso.

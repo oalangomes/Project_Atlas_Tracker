@@ -1,6 +1,8 @@
-# Qualificação do Storage v2 no ARGILA
+# Storage v2 — autoridade, qualificação e reversão
 
-O Storage v2 é a prioridade de implantação aprovada em 14/12/2026. H continua sendo o SQLite com observações estáticas deduplicadas e dinâmicas ATJ/zlib. A Comissão atual, o Sports MCP, OpenCode ACP e ai-memory permanecem no projeto. A adoção de H precede a ativação da Comissão Agêntica.
+H mantém observações estáticas deduplicadas e estados dinâmicos em ATJ/zlib
+no SQLite. O launcher ativa H por workspace, através do registro de autoridade.
+A Comissão nativa e os demais consumidores usam a geração publicada.
 
 ## Autoridade e consumidores
 
@@ -14,123 +16,115 @@ Reset e clonagem de H exigem reconciliação para A. Ferramentas diretas de manu
 
 A verificação de uso compartilhado de exports consulta a geração publicada de cada workspace, inclusive os arquivados. Workspaces sem vínculo continuam usando o caminho legado. Se um vínculo não puder ser conferido ou a geração mudar durante a consulta, a rotina preserva os pacotes brutos.
 
-## Homologação integral
+## Qualificação em cópia
 
-1. Rode `python -B -m scripts.atlas_storage_v2 budget <origem>` e reconfirme o espaço de cada volume. Use `--checkpoint-estimate` só para estimar páginas estáveis quando a abertura com WAL for indisponível.
-2. Use um checkpoint independente posterior ao reparo, com 60 comprovantes ou estado atualizado equivalente. A operação `backup <origem> <destino-novo>` fixa uma transação de leitura do SQLite, escreve em outro volume e verifica integridade e chaves estrangeiras. Preserve o backup histórico anterior ao reparo como ponto de recuperação independente.
-3. Rode `prepare <backup-pós-reparo> <trabalho-novo> <estágios-novos> <configuração-global.json>`. A rotina restaura uma única cópia A, confere seu SHA-256 e usa esse arquivo como controle e origem dos dois estágios físicos. A conversão de H ocorre uma vez. A redução compara bytes alocados em disco depois do fechamento. A candidata limpa é preservada. Uma cópia compacta H recebe as escritas do ensaio, permitindo preservar a candidata limpa para eventual publicação se a origem continuar equivalente.
-4. Rode `consumers <trabalho>` em perfil isolado. O procedimento compara as seis ferramentas do Sports MCP, referências e jornadas HTTP A/H e grava um relatório de controle pelo publicador da Comissão com inferência controlada. O relatório de paridade e os tempos dirigidos ficam em `consumers.json`. Uma amostra curta serve para verificar funcionamento e identificar desvios materiais. O aceite de p95 exige amostra operacional suficiente.
-5. Com os escritores da bancada parados, rode `reconcile <trabalho> <qualification-settings.json>`. O registro só publica A após conferir esquema, tipos e conteúdo lógico do H gravado e validar integridade, chaves estrangeiras e comprovantes. Confirme a reabertura pelo launcher e preserve o relatório de controle.
+Os comandos abaixo usam `python -B -m scripts.atlas_storage_v2`. A bancada foi
+desenvolvida para o checkpoint qualificado do ARGILA. `prepare` exige o
+histórico reparado com pelo menos 60 comprovantes e `sync-frozen-a` valida a
+identidade do arquivo A operacional desse perfil. Avalie esses contratos antes
+de adaptar a ferramenta a outro workspace.
 
-`qualify` encadeia a conversão, os consumidores e a reversão em bancada. Se a execução parar após a validação estática e antes da conversão de H, `qualify --resume-static` reaproveita o A restaurado e o estágio estático comprovado. A compactação dinâmica integral lê a tabela pela chave primária. Essa ordem reduz leituras dispersas em disco e conserva os IDs e os dois JSONs originais. Se H já foi fechado e medido, `resume-converted <trabalho>` retoma a verificação antes da publicação da época H, preservando o arquivo convertido. Após uma interrupção de publicação causada pela revisão de derivados, `resume-publication <trabalho>` valida o H já produzido e sua cópia de ensaio sem repetir a conversão.
+1. Rode `budget <origem>` e confira o espaço por volume, incluindo trabalho,
+   estágios e temporários do SQLite. `--checkpoint-estimate` considera apenas
+   as páginas estáveis quando não houver acesso em leitura ao WAL.
+2. Use `backup <origem> <destino-novo>` para selar um checkpoint independente
+   em outro volume. Confira o SHA-256, a integridade, as chaves estrangeiras
+   e o inventário de comprovantes. Preserve o checkpoint anterior ao reparo.
+3. Rode `prepare <backup> <trabalho-novo> <estágios-novos> <configuração.json>`.
+   O trabalho usa um único A restaurado como controle e preserva o H limpo.
+   Uma cópia de ensaio recebe as gravações. Compare os bytes alocados depois
+   de fechar os arquivos e registre o menor saldo por fase.
+4. Rode `consumers <trabalho>` em perfil isolado para comparar ferramentas
+   Sports MCP, referências, jornadas HTTP e uma publicação controlada da
+   Comissão. Valide paridade lógica, tipos, comprovantes e verificações do
+   SQLite. A aprovação de p95 exige amostra operacional suficiente.
+5. Com os escritores da bancada parados, rode `reconcile <trabalho>
+   <qualification-settings.json>`. Confira a volta a A pelo launcher e a
+   preservação do relatório gravado em H.
 
-O corte 157 tem 27.597.406.208 bytes lógicos e 3.335.409 observações estáticas. A reserva inicial foi de 30,36 GB em F: para o checkpoint, 103,43 GB em D: para preparar H com A já contabilizado, 69,65 GB em A: para os estágios e 39,30 GB em C: para temporários do SQLite. Os valores incluem margem e são reavaliados antes das escritas. A rotina registra o menor espaço livre amostrado por fase em `capacity-observed.json` e checa a reserva de reversão separadamente, com o tamanho efetivo de H. Os 113,15 GB do procedimento de reset integral correspondem ao ensaio que restaura, volta um corte, reimporta e reverte. Seu preflight permanece aplicável a esse procedimento.
+`qualify` encadeia conversão, consumidores e reversão. Se a execução parar,
+`--resume-static` reaproveita o estágio estático antes da primeira conversão.
+`resume-converted <trabalho>` verifica uma conversão já fechada e
+`resume-publication <trabalho>` reaproveita a candidata validada antes da
+publicação. `reconcile --resume` retoma o A em materialização, preservando o
+checkpoint e as verificações cujos arquivos e selos ainda coincidem.
 
-Os critérios operacionais aprovados foram 6 s no p95 da importação incremental e 8 s no primeiro corte ou na virada, além de 1 s no p95 do Scouting textual/composto em repouso e 1,75 s sob escrita ou geração. Preserve os resultados, a semântica da busca e a disponibilidade. [Medições históricas](atlas-cycle11-operations.md#perf-03--arm-01-e-arm-02--desempenho-consolidado)
+As metas do ensaio foram 6 s no p95 da importação incremental, 8 s no
+primeiro corte ou na virada, 1 s no p95 do Scouting em repouso e 1,75 s sob
+escrita ou geração. Registre também a primeira abertura do Perfil e se o cache
+do sistema foi preservado. [Medições de referência](atlas-cycle11-operations.md#perf-03--arm-01-e-arm-02--desempenho-consolidado)
 
-### Evidências do corte 157
+## Sincronização e publicação
 
-- O checkpoint pós-reparo em F: e a única restauração A em D: contêm os 156 snapshots e os 60 comprovantes esperados. O SHA-256 da cópia restaurada coincidiu com o do checkpoint.
-- Os estágios físicos em A: reconstruíram 3.335.409 observações estáticas em 998.010.880 bytes e compactaram 3.335.409 estados dinâmicos em 4.774.096.896 bytes. A passagem sequencial dos dinâmicos levou 546,73 s e foi seguida do `integrity_check` do estágio. Essa ocupação cobre os estágios intermediários.
-- A conversão alocou 12.261.928.960 bytes em H ante 27.597.406.208 bytes em A. A economia física foi de 15.335.477.248 bytes, ou 55,57%, após o fechamento dos dois arquivos. Esse resultado passou a meta de 30%.
-- A candidata H passou no `integrity_check`, com zero violações de chaves estrangeiras. Os 60 comprovantes foram revalidados e o inventário de comprovantes coincidiu com o checkpoint independente. Durante a conversão, os menores saldos livres amostrados foram 61,14 GB em D:, 60,75 GB em C: e 101,83 GB em A:.
-- As seis ferramentas do Sports MCP passaram sobre o A restaurado e o H convertido do corte 157. Foram comparados o contexto, a cobertura de 20 partidas, a forma, os sete itens da partida selecionada, o histórico de 30 observações de jogador e a revalidação das referências. Os cursores opacos ficaram vinculados às respectivas sessões.
-- A comparação integral de esquema, linhas, valores e tipos autorizou a publicação da época 2 em H na bancada. A revisão da auditoria de derivados legados foi preservada em 2. A candidata limpa manteve a mesma imagem lógica de páginas que a cópia destinada às gravações de ensaio.
-- O launcher normal resolveu a época 2 em H no perfil isolado e retornou o corte 157, 156 snapshots e 60 comprovantes. As oito jornadas HTTP produziram o mesmo SHA-256 da resposta em A e H. A Comissão gravou o relatório de controle da fixture 468294 no H de ensaio com inferência controlada.
-- A leitura de transferências globais passa pelo índice das observações físicas em H. A visão lógica não oferece `rowid`. O recorte real da temporada 2 até a sequência de importação 129 retornou os mesmos 376 eventos em A e H, com SHA-256 `8ed2f507edbb3c36f067f6a65467303eb64ba83a2717d2ba4c3112f925ca42b6`.
-- A seleção final de 131 testes dirigidos passou, incluindo autoridade, launcher, importação e histórico, codecs, recuperação e os consumidores da Comissão e do Sports MCP.
-- O primeiro GET observado do Perfil levou 13,59 s em A e 145,38 s em H. A leitura seguinte levou 5,69 s e 5,92 s, respectivamente. A primeira leitura em H consumiu 9,86 s de CPU. A amostra foi sequencial e sem controle do cache do sistema. O desvio da primeira leitura deve ser confirmado no ambiente de implantação antes do aceite de desempenho.
-- Os resultados em andamento são registrados no diretório privado `D:/Atlas-Storage-v2-2026-12-14-qualificacao`, em `qualification.json`, `consumers.json` e `reversal.json`, conforme cada etapa conclui.
+1. Atualize o H limpo com `catch-up <trabalho> <backup-selado> <raiz-das-capturas>`.
+   A atualização inclui as tabelas que recebem gravações fora do importador.
+   `catch-up.json` registra paridade, integridade e tamanho depois do commit.
+   Após uma interrupção, confirme o corte persistido antes de repetir a etapa.
+2. Execute `first-profile <trabalho>` para registrar a abertura de controle e
+   `preflight <trabalho> <A-operacional>` para verificar selos e capacidade.
+   Recalcule as reservas com os tamanhos atuais. A transferência, o journal,
+   os temporários e a reversão podem exigir reservas em volumes distintos.
+   Confira a lista `blockers` em `operational-preflight.json`.
+3. Na janela autorizada, drene a Comissão e os trabalhos retroativos, suspenda
+   as gravações e pare o launcher por `POST /api/shutdown` no loopback.
+   Confirme o fim do listener, dos workers e dos escritores externos.
+   Verifique os sidecars, o corte selado, os comprovantes e o backup. Se houver
+   avanço, use `sync-frozen-a <trabalho> <A-operacional> <raiz-das-capturas>
+   --cut <corte> --verified-baseline <backup-da-revisão-em-H>` no perfil
+   qualificado. Compare novamente o A e o H. Refaça o preflight com os
+   escritores parados e avance para a publicação somente com `blockers` vazio.
+4. Com `SingleInstanceLock` e os escritores parados, transfira o H selado para
+   um caminho novo no volume do registro operacional com `restore_checkpoint`.
+   Confira o hash da cópia. Use `Authority(diretório-do-perfil)` e chame
+   `initialize(arquivo_a, workspace_id=id_do_workspace)`. Publique H com
+   `authority.switch(authority.current(), lambda _: arquivo_h, verify_audit=prova_da_janela)`.
+   Após o commit da época, use
+   [`atomic_json`](../scripts/storage_player_state_migration.py) para gravar
+   `storage-authority.json` no diretório de dados do workspace, com
+   `{"workspaceId": "<id-do-workspace>", "directory": "<diretório-absoluto-do-registro>"}`.
+   Preserve o registro de bancada separado e o A anterior. Se a publicação
+   parar depois do commit da época, confira a geração registrada e seus selos.
+   Se H continuar sendo a geração verificada, retome pela gravação do vínculo
+   e pela verificação offline dessa mesma época.
+5. Libere o bloqueio da janela com os escritores ainda parados. Execute
+   `python -B run.py --workspace <workspace-id> --verify-storage` para conferir
+   identidade, formato, caminho, época, corte e comprovantes. Esse verificador
+   adquire o próprio bloqueio. Inicie o launcher e confira `/api/status`, o
+   watcher e a ausência de reinício pendente. Reabra o Sports MCP e os demais
+   leitores que apontavam diretamente para a geração anterior. Configure o
+   [Sports MCP](../scripts/atlas_sports_mcp.py) com `--database <H-publicado>`,
+   `--workspace <id-do-workspace>`, `--career-id <id-da-carreira>` e
+   `--through-snapshot <corte-autorizado>` na leitura normal do H gravável.
+6. Na primeira gravação autorizada, confira a escrita no H publicado e a
+   estabilidade do A retido. Valide que captura, importação, MatchStats,
+   Comissão e Sports MCP resolvem a mesma geração.
 
-### Retomada e atualização do corte
+## Reversão para SQLite A
 
-A reversão deixou uma representação A confirmada pelo SQLite no arquivo `reconciled.sqlite3`. Use `python -B -m scripts.atlas_storage_v2 reconcile <trabalho> <configuração> --resume` com o mesmo diretório. A rotina calcula o crescimento restante do arquivo, deixa o SQLite concluir qualquer checkpoint pendente e valida o inventário dos comprovantes e o relatório de controle. Uma pausa conserva a reconstrução. A verificação dos comprovantes aprovada é reaproveitada enquanto os arquivos, a configuração e o inventário coincidirem com `reversal-receipts-verified.json`. O registro publica A depois da comparação canônica com H e das verificações de integridade. Após publicar A, use `python -B run.py --workspace ws_f5151a33099c --verify-storage` com `LOCALAPPDATA` apontando para o caminho absoluto de `artifacts/atlas-storage-v2-launcher-verification/local`. Esse perfil isolado já está vinculado ao registro da bancada.
+Se H ainda conserva os bytes selados e A conserva o corte da virada, pare
+o Atlas, arquive o vínculo com um nome novo e reabra A. Preserve o registro,
+o manifesto arquivado e os dois bancos para conferência.
 
-Os arquivos `reversal-audit.json` e `catch-up-audit.json` registram as comparações e as verificações concluídas por tabela. O SQLite verifica a estrutura global com `quick_check`, a consistência dos índices e das restrições únicas com `integrity_check` por tabela e as referências com `foreign_key_check`. Cada resultado só é reaproveitado enquanto os arquivos e seus jornais corresponderem ao estado registrado. [Referência do SQLite](https://www.sqlite.org/pragma.html#pragma_integrity_check)
+Se H já recebeu gravações, drene os escritores e consolide seu WAL com
+`checkpoint_existing` sob exclusão de escrita. Registre hash, corte e
+comprovantes. Execute `prepare-reversal <H-consolidado> <A-novo>
+--estimated-a-bytes <estimativa>` em volume de recuperação com espaço para
+o arquivo e seu journal. Confirme a paridade com
+`scripts.atlas_cycle8_reconciliation.verify` e verifique a integridade.
+Transfira o A fechado para o volume do registro com `restore_checkpoint`,
+confira o hash e publique uma nova época com `Authority.switch` a partir de H.
+Mantenha o vínculo no mesmo registro. Rode `--verify-storage` antes de retomar
+o watcher e compare corte, comprovantes, relatórios e última gravação.
 
-A reversão da bancada foi concluída na época 3. O A reconstruído passou nas verificações do SQLite, preservou o inventário de 60 comprovantes e manteve o relatório de controle gravado pela Comissão em H. O launcher normal abriu esse A no perfil isolado, com 156 snapshots e último ID 157. As evidências estão em `reversal.json` e `reversal-launcher.json`.
+Para recuperar um backup independente, confira o selo e a ausência de WAL
+pendente. Use `restore_checkpoint` para um destino novo. Valide identidade,
+corte, revisão e comprovantes antes de iniciar um launcher isolado.
 
-Em 15/12/2026, o banco operacional avançou para o ID 162, sequência de importação 161. O backup independente em `A:/Atlas-ARGILA-Operational-Recovery-2026-12-15/argila-pos-reparo-cut-162.sqlite3` foi copiado com reinício habilitado e SHA-256 idêntico à origem. A cópia passou no `integrity_check` e no `foreign_key_check`. Seu inventário contém 161 snapshots, 63 comprovantes, 92 exports MatchStats, 29 resultados Hub, 11 lotes de acumulados oficiais e 1.719 relatórios da Comissão. Os cinco pacotes posteriores ao corte 157 foram localizados e seus hashes de conteúdo coincidiram com o banco.
+## Evidência de implantação
 
-O preflight posterior encontrou o corte operacional 163, com 162 snapshots. O histórico de snapshots até 162 coincide com o backup. A comparação de conteúdo também confirmou o mesmo inventário de 63 comprovantes e igualdade nas tabelas de MatchStats, Hub, acumulados do Hub e relatórios da Comissão. A candidata solicitada permanece no corte 162. A janela operacional exige incorporar o corte 163 ou o estado vigente então, e conferir a paridade completa sob exclusão dos escritores.
-
-A conferência seguinte encontrou o corte 165, com 164 snapshots e 64 comprovantes. O checkpoint independente em `A:/Atlas-ARGILA-Operational-Recovery-2026-12-15-cut-165/argila-pos-reparo-cut-165.sqlite3` tem 28.213.530.624 bytes e SHA-256 idêntico ao A de origem no momento da cópia. Os pacotes dos cortes 163, 164 e 165 foram conferidos pelos hashes registrados no banco. O acréscimo reaproveita H no corte 162, os pacotes originais e a paridade já demonstrada. O backup do corte 162 continua disponível para recuperação.
-
-O acréscimo ao corte 165 produziu um H de 12.545.966.080 bytes, 15.667.564.544 bytes abaixo do A correspondente (55,53%). A comparação confirmou a igualdade das 99 tabelas canônicas e dos 64 comprovantes, com 93 exports MatchStats, 30 resultados Hub, 12 lotes de acumulados oficiais e 1.720 relatórios da Comissão. O H e o backup A passaram nas verificações do SQLite. O SHA-256 de H foi `92e6c88852072da67f27023fa6eddac3550c2a5a261445cb4bd8d362ca66a715`. Após o início da validação, o ARGILA ativo avançou para o corte 166, com 165 snapshots e os mesmos 64 comprovantes. A comparação encontrou um export MatchStats, um resultado Hub, um lote de acumulados, uma entrada de relatório da Comissão e uma entrada da fila automática a mais. O pacote do corte 166 coincide com o hash registrado na origem. O preflight deve registrar a diferença até que a janela fixe uma revisão comum aos dois bancos.
-
-A transação incremental do H foi confirmada no corte 162. A candidata fechada alocou 12.447.985.664 bytes diante de 27.993.321.472 bytes em A, com economia de 15.545.335.808 bytes (55,53%). O inventário de 63 comprovantes coincidiu com o backup, assim como o conteúdo das 99 tabelas canônicas. O H passou nas verificações de integridade e de chaves estrangeiras. O SHA-256 do arquivo selado foi `123e0150e39dabaf0b72d010387c5778139ccb79048c39df703baa7b9d892376`. Para cada corte, o procedimento grava o resultado em `catch-up.json` depois das verificações do SQLite.
-
-O comando `python -B -m scripts.atlas_storage_v2 catch-up <trabalho> <backup-selado> <raiz-das-capturas>` reaproveita o H limpo. O acréscimo usa os IDs, valores e datas da origem selada, os pacotes originais como prova e o escritor estático de H. As alterações nas tabelas operacionais, inclusive as que ocorrem fora do importador de snapshots, entram na mesma transação. Se a execução parar antes do commit, o H anterior fica utilizável. Se parar depois, a retomada pula o acréscimo e repete somente a verificação pendente. `catch-up.json` registra a paridade integral, a integridade e a economia física depois que a atualização passa.
-
-Antes do trabalho em D:, o A reconstruído exigia até 8,29 GB de crescimento físico, mais 2,76 GB de margem. O crescimento observado foi de 8.287.072.256 bytes. O espaço livre mínimo em D: durante o checkpoint foi de 30.778.085.376 bytes. Ao concluir a incorporação do WAL, o arquivo A ficou com 28.504.092.672 bytes. A comparação reservou 30,36 GB no volume C: para os temporários. A cópia independente do corte 162 usou uma reserva de 30,79 GB no volume A:. Cada execução da atualização calcula sua própria reserva a partir dos tamanhos medidos. Depois da paridade e sem concorrência das outras etapas, execute `python -B -m scripts.atlas_storage_v2 first-profile <trabalho>`. O comando mede uma única abertura HTTP do Perfil com derivados armazenados, no mesmo jogador e corte da homologação anterior. Ele inicia um processo independente e registra em `first-profile.json` que o cache do Windows foi mantido.
-
-A única abertura do Perfil no H 165 levou 138,125 s e retornou HTTP 200. Ela usou o jogador 266886 no corte histórico 157 e realizou 3.726.715.482 bytes de leitura lógica, com 11,48 s de CPU. A amostra confirmou uma espera longa na primeira abertura desse recorte. Não houve requisição de aquecimento nem alteração do cache do Windows.
-
-## Janela definitiva
-
-Na janela de sincronização, o launcher encerra o Atlas pelo endpoint local de parada. O comando `python -B -m scripts.atlas_storage_v2 sync-frozen-a <trabalho> <A-operacional> <raiz-dos-snapshots> --cut 166` adquire o bloqueio da instalação e o bloqueio de escrita do SQLite em A. Confere o corte esperado e usa o A fechado como origem em leitura, com a candidata H em D: como único banco a receber dados. O backup independente do corte 165 continua identificado por seu próprio hash. O procedimento registra a comparação integral com o A do corte 166 e libera os bloqueios para abrir novamente o A operacional. A publicação de H exige uma autorização separada.
-
-Em 15/12/2026, a sincronização do corte 166 confirmou a igualdade do esquema e do conteúdo das 99 tabelas canônicas, 165 snapshots e 65 comprovantes. A candidata passou nas verificações do SQLite, com zero violações de chaves estrangeiras. A alocação foi de 12.605.026.304 bytes em H ante 28.301.836.288 bytes em A, com economia de 55,46%. O preflight registrou 13,87 GB necessários em C: e 31,13 GB em A:, além de 44,86 GB em D: como reserva estimada de preparo de uma futura reversão após gravações em H. O Atlas reabriu no A original com o watcher ativo. A evidência do corte 166 usa o A operacional como origem, e o backup independente mais recente continua no corte 165. A pasta temporária desapareceu durante a comparação e foi restabelecida vazia. O saldo final foi medido, com uma lacuna na amostragem contínua de espaço.
-
-Com autorização específica, fixe o corte, drene as filas e pare todos os escritores. Confirme o checkpoint independente atualizado, os volumes e a correspondência integral entre o A operacional e o A usado na conversão. Uma mudança na origem exige reconciliação comprovada ou uma candidata atualizada. A candidata com as gravações de controle fica restrita à bancada.
-
-Prepare um registro operacional novo no diretório do A ativo em C:, separado do registro de qualificação. Com o Atlas parado e o corte confirmado, transfira somente o H selado de D: para esse diretório. Assim a época A pode apontar para o arquivo ativo já existente e o registro satisfaz o requisito de gerações no mesmo volume. Confira o hash da transferência, valide a publicação H e grave a vinculação no perfil. Execute `python -B run.py --workspace ws_f5151a33099c --verify-storage` para conferir identidade, época, formato, origem da captura, quantidade de snapshots e comprovantes antes de iniciar os escritores.
-
-No corte 162, a transferência de H ocupa 12,45 GB em C:. Com margem de 10% para o arquivo e reserva de 30,79 GB para os temporários de validação no mesmo volume, o orçamento é de 44,49 GB livres antes da transferência. Recalcule usando o H e o A da janela definitiva. O A preservado em C: já está contabilizado no saldo livre.
-
-Para o corte 165, o orçamento separado é de 13.800.562.688 bytes para transferir H com margem em C: e 31.034.883.686 bytes para os temporários em A:. Recalcule se o corte da janela avançar.
-
-O preflight executado após a reversão e a medição encontrou 55,22 GB livres em C:, 41,07 GB em A: e 51,47 GB em D:. O A operacional permanecia no corte 166. A reserva atualizada foi de 13,80 GB em C: e 31,13 GB em A:. O dimensionamento da reversão posterior à primeira gravação em H foi de 44,80 GB em D: para a candidata e seu journal, 32,13 GB em A: para temporários e 32,13 GB em C: para receber o A fechado. O único bloqueio registrado foi a diferença entre o A operacional e o backup usado para selar H.
-
-Execute `python -B -m scripts.atlas_storage_v2 preflight <trabalho> <atlas_tracker.sqlite3-operacional>` após o fechamento da reversão, do acréscimo e da medição do Perfil. O comando confere os selos, compara o SHA-256 do A fechado com o backup independente e calcula a capacidade para a transferência de H e os temporários por volume. Para usar A: nos temporários, aponte `TEMP`, `TMP` e `SQLITE_TMPDIR` para o diretório de estágios também na janela definitiva. O comando registra o resultado em `operational-preflight.json` no diretório de bancada. Repita a conferência de identidade, integridade e capacidade durante a janela com os escritores parados, antes de instalar o vínculo operacional.
-
-Preserve o A anterior à virada. Enquanto a operação estiver só em verificação, ele permite reabrir no mesmo estado. Depois que H aceitar gravações, drene os escritores e use o H vigente como fonte da reversão. O A materializado e fechado deve estar no volume C: para publicar a época seguinte. Se o espaço para materialização, WAL e temporários concorrer com os arquivos retidos em C:, faça a materialização no volume de recuperação com espaço medido e transfira apenas o A já fechado para a publicação. Confira a paridade sob bloqueio de escritores. Preserve o H revertido, o A anterior à migração e os backups independentes.
-
-Para produzir o A pós-gravação fora de C:, o comando `python -B -m scripts.atlas_storage_v2 prepare-reversal <H-consolidado> <A-novo-em-D> --estimated-a-bytes <estimativa>` cria uma única candidata fora do banco ativo. O SQLite usa um journal de reversão na candidata, que guarda as páginas anteriores do H de origem. A integridade e a comparação integral ainda são verificadas na publicação da nova época. No dimensionamento do corte 165, com o tamanho do A ativo medido após a entrada do corte 166, a reserva estimada é de 44,78 GB em D: e 32,11 GB em A: para temporários, com 32,11 GB para receber o A pronto em C: após a transferência de H. Recalcule com os tamanhos e o espaço livre efetivos antes de uma reversão.
-
-### Preflight definitivo do corte 166
-
-Em 15/12/2026, o ARGILA estava em A, com o launcher no PID 17740, watcher ativo e fila de snapshots prontos vazia. A e H preservavam a identidade dos arquivos verificados no corte 166, sem WAL pendente. A e H tinham esquema 5, revisão legada `-2`, 165 snapshots e 65 comprovantes. A consulta de processos em uso do Windows encontrou zero outros detentores dos arquivos A e H após o backup. O registro de autoridade e o vínculo operacional ainda estavam ausentes. O checkout estava em `feat/atlas-audit-evolution`, HEAD `652a300`, com alterações locais já presentes e as correções dirigidas da preparação.
-
-O backup definitivo foi validado às 23h23, horário de São Paulo. Foi criado diretamente em `A:/Atlas-ARGILA-Operational-Recovery-2026-12-15-cut-166/argila-pos-reparo-cut-166.sqlite3` com a API de backup online do SQLite. As páginas comparáveis coincidiram com o A de origem. O arquivo independente abriu em leitura, com esquema, revisão, corte e inventário de comprovantes iguais. A integridade retornou `ok`, com zero violações de chaves estrangeiras. Seu SHA-256 é `db3751f0c5aa148692009d9ef74b505194c5e773aabb5c8783c5de7477d55696`. A prova de backup registra os hashes de origem e destino e o horário exato. O backup do corte 165 foi preservado.
-
-| Volume | Disco físico | Saldo após backup | Reserva por etapa |
-| --- | --- | ---: | --- |
-| C: | 1, Samsung SSD 860 EVO | 54,61 GB | 13,87 GB para receber H. Após essa transferência, 42,01 GB livres para temporários da materialização de A ou para receber o A fechado. |
-| A: | 3, Kingston SNVS500G | 18,69 GB | O backup ocupou 28,30 GB. Sua reserva inicial foi de 31,13 GB. |
-| D: | 0, Samsung HD103SI | 51,41 GB | 31,13 GB para temporários do cutover ou 44,86 GB para preparar o A da reversão. |
-| F: | 2, Western Digital WDS120G2G0A | 24,20 GB | Saldo observado. |
-
-Use D: como volume temporário na publicação de H. Para uma reversão após gravações, reserve 44,86 GB em D: para materializar A e 32,13 GB dos 42,01 GB disponíveis em C: para temporários dessa primeira etapa. Depois que a validação do A preparado terminar, a reserva de 32,13 GB em C: passa a cobrir a recepção do arquivo fechado. As reservas de C: nessa reversão são sequenciais. A comparação na publicação percorre as tabelas na ordem dos índices ou do `rowid`.
-
-Preflight em `artifacts/atlas-storage-v2-preflight-definitivo-corte-166.json`. A autorização da janela deve identificar o corte que será publicado. Reconfirme a revisão, os escritores e o saldo depois de parar o Atlas nessa janela.
-
-### Procedimento para a janela operacional
-
-O perfil ARGILA é `ws_f5151a33099c`. A origem A é `%LOCALAPPDATA%/ProjectAtlasTracker/workspaces/ws_f5151a33099c/atlas_tracker.sqlite3`. A candidata de bancada é `D:/Atlas-Storage-v2-2026-12-14-qualificacao/direct.sqlite3`. A publicação cria um arquivo H novo no diretório do A, com nome `atlas_storage_v2.sqlite3`. O arquivo `authority.sqlite3` e o vínculo `storage-authority.json` ficam nesse diretório. O registro da bancada permanece separado.
-
-| Escritor ou consumidor | Controle na janela |
-| --- | --- |
-| Watcher e importação de snapshots | Pare pelo launcher. O launcher em H aciona o importador híbrido e seu worker. |
-| MatchStats, Hub, acumulados e mídia | Pare os workers do launcher. Preserve a captura em arquivo e valide que o watcher retomado a consome no banco autorizado. |
-| Operações manuais, análises e derivados | Suspenda novas operações no HTTP. As gravações usam transações ou admissão da época. |
-| Comissão, fila automática e replays | Aguarde o processo terminar e preserve as linhas de fila e os relatórios. Os dois registros `running` observados tinham última atualização em 05/11, anterior ao processo atual. |
-| Sports MCP e OpenCode | O MCP lê via SQLite em modo somente leitura. Reaponte os consumidores de ARGILA ao H publicado e preserve os outros perfis. |
-| Manutenção e scripts externos | Interrompa tarefas CLI com caminho direto para A. Confirme que a origem e a candidata estão sem processos externos antes da publicação. |
-
-1. Na janela especificamente autorizada, suspenda novas importações, chamadas de gravação e lotes da Comissão. Confirme a situação dos lotes retroativos em andamento. Solicite a parada normal pelo endpoint de loopback `POST /api/shutdown` e aguarde o PID encerrar, incluindo watcher, workers do Atlas e relatórios iniciados no processo. Confira processos que ainda tenham acesso aos bancos e os sidecars. O exportador do jogo entrega arquivos ao watcher.
-2. Compare os hashes de A e H com o corte selado e os comprovantes. Se houver um delta, mantenha o launcher parado e execute `sync-frozen-a` para o corte real, apontando `--verified-baseline` para o backup independente do corte que já está em H. Preserve a origem e confirme integridade, paridade e o checkpoint de recuperação correspondente à janela.
-3. Adquira o bloqueio da instalação `SingleInstanceLock`, reconfirme o corte e mantenha o bloqueio até gravar o vínculo. Transfira o H selado para o caminho definitivo em C: com `restore_checkpoint(origem_h, destino_h)`. Esse helper exige origem consolidada, usa criação exclusiva e confirma o SHA-256 da transferência. Compare o resultado com o selo de H. Preserve o A e o H da bancada.
-4. Inicialize `Authority(diretorio_do_perfil).initialize(arquivo_a, workspace_id="ws_f5151a33099c")`. Publique o H com `authority.switch(authority.current(), lambda _: arquivo_h)`. A API mantém a exclusão durante a comparação e grava a nova época em transação. Para preservar o ponto de retomada, use `verify_audit` em um arquivo novo da janela. Escreva o vínculo com `atomic_json` somente depois do commit da época. O conteúdo é `{"workspaceId": "ws_f5151a33099c", "directory": "<diretório absoluto do perfil>"}`. Em nova tentativa após falha, confira a época registrada antes de chamar `initialize` ou `switch`.
-5. Depois de gravar o vínculo, libere o bloqueio da janela e mantenha os escritores parados. Execute `python -B run.py --workspace ws_f5151a33099c --verify-storage` com o perfil operacional. O verificador adquire seu próprio bloqueio da instalação. Confirme formato H, caminho, época, corte e comprovantes. Depois inicie o launcher e confira `/api/status`, `watcherActive`, o banco anexado e a ausência de reinício pendente. Reabra os leitores externos apontados ao A. Configure o Sports MCP que consome a carreira para `--database <H-operacional> --workspace ws_f5151a33099c --career-id 1 --through-snapshot 166`, ajustando o corte à janela e preservando sua configuração de autenticação. Use leitura normal no H gravável.
-6. No primeiro pacote real ou alteração funcional autorizada, confira a gravação em H, a ausência de variação de conteúdo no A retido e que launcher, watcher, MatchStats/Hub, Comissão e Sports MCP leem a época publicada. Se a janela não tiver pacote apto para importar, faça essa prova com a primeira gravação operacional prevista.
-
-Para voltar antes de H aceitar gravações, mantenha o Atlas parado, confirme que o H conserva os bytes selados e que o A conserva o corte da virada, arquive o manifesto de vínculo com um nome novo no mesmo diretório e reabra o launcher pelo A original. Preserve o manifesto arquivado, o registro de épocas e os dois arquivos.
-
-Para voltar depois que H aceitar gravações, pare o Atlas, drene os escritores e consolide o WAL de H pelo helper `checkpoint_existing` com exclusão de escritores. Registre o SHA-256 do H fechado, seu último corte e inventário de comprovantes. O contador `hybrid_writes` auxilia a auditoria, e o hash consolidado cobre também gravações que passam por outros serviços. Use `prepare-reversal` para materializar um A novo em D:, mantendo H como origem. Confirme a comparação e a integridade com `scripts.atlas_cycle8_reconciliation.verify`. Transfira esse A fechado para C: com `restore_checkpoint`, preservando o arquivo de D:, e publique uma nova época com `Authority.switch` a partir do H corrente. O vínculo existente continua apontando para o mesmo registro. Rode `--verify-storage` antes de iniciar o watcher e compare corte, comprovantes, relatórios e última gravação com H. Para o corte 166, as 198 consultas canônicas ordenadas de A e H usam índices ou ordem física sem ordenação temporária no plano observado. Reconfirme os planos se o esquema mudar. A publicação após o retorno relê os bancos em fluxo, e o temporário amplo é reservado durante a materialização em D: e a validação do A fechado antes da transferência.
-
-Para restaurar o backup independente, abra somente o arquivo selado em leitura, confirme SHA-256 e ausência de WAL pendente, e use `restore_checkpoint` para um destino novo em disco com espaço. Compare os bytes escritos com o selo e confira corte, revisão e comprovantes no arquivo de destino antes de apontar um launcher isolado a ele.
-
-### Resultado operacional em 16/12/2026
-
-O resultado da virada, a comprovação da gravação em H e a capacidade de reversão estão registrados na [virada operacional do ARGILA para Storage v2](atlas-argila-storage-v2-cutover.md). [Prova operacional da janela](../artifacts/atlas-storage-v2-operational-cutover/operational-verification.json).
+A virada de 16/12/2026 confirmou paridade das 99 tabelas canônicas e economia
+física de 55,46% na candidata comparada. O launcher reabriu na época H, a
+Comissão gravou no H e o A preservou o hash. Uma captura pós-jogo validou
+Hub, MatchStats e a importação completa do snapshot seguinte. A primeira
+abertura do Perfil continua em acompanhamento. Os relatórios originais,
+selos, amostras da carreira e medições por volume ficam no acervo privado.

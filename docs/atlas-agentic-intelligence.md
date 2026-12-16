@@ -230,7 +230,7 @@ a avaliação A/B/C completa.
 | Validação de afirmações | Implementada e testada. A Comissão tem filtros de publicação e reuso de cache. O piloto valida projeções tipadas, valor, origem, identidade, revisão, cobertura e denominador contra a fonte reapresentada. A conclusão esportiva exige avaliação própria. [Validador do piloto](../scripts/atlas_sports_grounding.py) · [Comissão](comissao-tecnica-atlas.md). |
 | Indicadores e evidências | Implementados e testados. O [catálogo de indicadores](indicator-catalog.md) define o significado das métricas. O [leitor de evidências](../atlas/metric_evidence.py) qualifica por fixture a disponibilidade dos insumos e alimenta o [contrato de cobertura](coverage-audit.md). |
 | Comissão nativa, filas e publicação | Implementadas e testadas. A Comissão mantém modos, provedores, revisão, cache revalidado e cancelamento. A fila automática preserva claims, tentativas e recuperação após falha, com publicação condicionada às fontes. [Comissão](../atlas/commission.py) · [Fila](../atlas/automatic_match_reports.py) · [Testes de publicação](../tests/test_commission_report_publication.py). |
-| Avaliação | Casos executáveis e amostra nativa existente. A/B/C equivalente, revisão cega e aceite esportivo da Beta permanecem pendentes. [Casos longitudinais](../tests/fixtures/commission_intelligence_cases.json) · [Amostra da Comissão](commission-quality-sample.json) · [Diagnóstico](../scripts/atlas_cycle5_grounding.py). |
+| Avaliação | Casos executáveis e amostra nativa existente. A/B/C equivalente, revisão cega e aceite esportivo da Beta permanecem pendentes. [Casos longitudinais](../tests/fixtures/commission_intelligence_cases.json) · [Auditoria por manifesto](comissao-tecnica-atlas.md#ia-02--amostra-fixa-e-revisão-independente--03122026). |
 
 No WSL Ubuntu-A2 foram confirmados OpenCode 2.0.31 em
 `~/.opencode/bin/opencode`, OpenCode 1.19.5 em `~/.local/bin/opencode`
@@ -293,7 +293,7 @@ primeira geração levou 21,02 s. As demais levaram de 1,80 s a 2,92 s.
 
 O traço está no acervo local, em
 `agentic-resumption/grounding-method-replay-2026-12-14.json`.
-Reproduzir com `scripts.atlas_cycle5_grounding`, `--explicit-method`,
+Reproduzir com o piloto arquivado `scripts.atlas_cycle5_grounding`, `--explicit-method`,
 `--expected-model-digest` e os casos `player_evolution`, `longitudinal`
 e `future`, repetindo `--case` para cada um. A rodada usou fatos
 rematerializados com uma revisão das respostas. A seleção autônoma de
@@ -345,10 +345,7 @@ e de qualquer geração ou cache da Comissão. Para publicar futuros
 derivados, exigir leitura armazenada com revisão auditada e controles de
 ausência, obsolescência e corte anterior.
 
-No corte 157, a consulta real confirmou Plymouth 2–0 Middlesbrough em
-31/10/2026, com 10–1 chutes, 166–129 passes e 3,107824–0,403205 NPK-xG de
-MatchStats. A primeira página de forma trouxe as cinco últimas partidas.
-A auditoria identificou 20 partidas completas no snapshot e exercitou a
-mudança de página. Referências de forma, partida e evolução foram
-revalidadas. As consultas cruzadas de escopo e corte foram recusadas.
-[Evidência em stdio](evidence/atlas-sports-mcp-v1-argila-157.json).
+A sessão real em stdio conferiu placar e métricas com MatchStats, paginou
+a forma e revalidou referências de forma, partida e evolução. As consultas
+cruzadas de escopo e corte foram recusadas. O resultado por partida e o
+registro original em JSON ficam no acervo privado da validação.
