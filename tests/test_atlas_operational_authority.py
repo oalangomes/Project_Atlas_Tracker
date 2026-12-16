@@ -4,6 +4,7 @@ from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 import csv
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -19,7 +20,7 @@ from atlas.db import Database
 from atlas.hub_season_stats import FIELDS, import_hub_season_stats
 from atlas.player_dynamics import PlayerDynamicsService
 from atlas.settings import SettingsService
-from scripts.atlas_cycle6_hybrid import DirectPublication
+from scripts.atlas_cycle6_hybrid import DirectPublication, install_database
 from scripts.atlas_cycle9_authority import Authority
 from tests import test_fixture_identity_ingestion as fixtures
 from tests import test_player_goalkeeper_context as hub_fixtures
@@ -99,6 +100,74 @@ else:
 
 
 class OperationalAuthorityTests(unittest.TestCase):
+    def test_normal_launcher_routes_workspace_and_worker_to_hybrid(self):
+        root = Path(self.enterContext(TemporaryDirectory(prefix="atlas-workspace-h-")))
+        appdata = root / "local" / "ProjectAtlasTracker"
+        generations = root / "generations"
+        workspace = "ws_aabbccddeeff"
+        profile = appdata / "workspaces" / workspace
+        profile.mkdir(parents=True)
+        generations.mkdir()
+        legacy = Database(profile / "atlas_tracker.sqlite3")
+        initial = Database(generations / "a.sqlite3")
+        hybrid = install_database(generations / "h.sqlite3")
+        authority = Authority(generations)
+        a = authority.initialize(initial.path, workspace_id=workspace)
+        authority.switch(a, lambda _: hybrid.path)
+        ready = root / "exports" / "ready"
+        ready.mkdir(parents=True)
+        (appdata / "workspaces.json").write_text(json.dumps({
+            "schemaVersion": 3, "activeWorkspaceId": workspace, "workspaces": [
+                {"id": workspace, "kind": "career", "dataDir": f"workspaces/{workspace}",
+                 "snapshotRoot": str(ready.parent), "careerFingerprint": "a"}],
+        }), encoding="utf-8")
+        (profile / "storage-authority.json").write_text(json.dumps({
+            "workspaceId": workspace, "directory": str(generations),
+        }), encoding="utf-8")
+        fixture = fixtures.FixtureIdentityIngestionTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        packet = fixture.packet(is_completed=0)
+        shutil.copytree(packet, ready / packet.name)
+        log = root / "server.log"
+        env = dict(os.environ, LOCALAPPDATA=str(appdata.parent), USERPROFILE=str(root / "user"),
+                   ATLAS_AUTO_MATCH_ANALYSIS="0")
+        checked = subprocess.run([sys.executable, "-B", str(ROOT / "run.py"), "--verify-storage"],
+                                 cwd=ROOT, env=env, check=True, capture_output=True, timeout=15)
+        offline = json.loads(checked.stdout)
+        self.assertEqual((offline["workspaceId"], offline["format"], offline["snapshots"]), (workspace, "H", 0))
+        self.assertFalse((appdata / "runtime_state.json").exists())
+        self.assertFalse((appdata / "export_path.txt").exists())
+        with log.open("wb") as output:
+            proc = subprocess.Popen([sys.executable, "-B", str(ROOT / "run.py"), "--no-browser", "--port", "18765"],
+                                    cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT)
+        try:
+            ready_by = time.monotonic() + 30
+            while not (appdata / "runtime_state.json").exists() and proc.poll() is None and time.monotonic() < ready_by:
+                time.sleep(0.05)
+            self.assertTrue((appdata / "runtime_state.json").exists(), log.read_text(errors="replace"))
+            url = json.loads((appdata / "runtime_state.json").read_text(encoding="utf-8"))["url"]
+            with urlopen(Request(url + "api/import/scan", data=b"{}",
+                                 headers={"Content-Type": "application/json"}), timeout=15) as response:
+                self.assertEqual(response.status, 200)
+            with urlopen(url + "api/status", timeout=5) as response:
+                info = json.load(response)
+            self.assertEqual(info["workspace"]["id"], workspace)
+            self.assertEqual(info["storageAuthority"]["format"], "H")
+            self.assertEqual(Path(info["snapshotRoot"]), ready.parent)
+            self.assertEqual(info["snapshotCount"], 1, log.read_text(errors="replace"))
+            with closing(authority.database().connect()) as conn, legacy.connect() as original:
+                self.assertEqual(conn.execute("SELECT count(*) FROM player_states").fetchone()[0], 1)
+                self.assertEqual(original.execute("SELECT count(*) FROM snapshots").fetchone()[0], 0)
+            with urlopen(Request(url + "api/shutdown", data=b"{}",
+                                 headers={"Content-Type": "application/json"}), timeout=10) as response:
+                self.assertEqual(response.status, 200)
+            self.assertEqual(proc.wait(timeout=15), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=10)
+
     def test_cutover_keeps_committed_receipts_and_new_authority_retries_hub_totals(self):
         fixture = hub_fixtures.PlayerGoalkeeperContextTests()
         self.addCleanup(fixture.doCleanups)

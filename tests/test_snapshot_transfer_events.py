@@ -11,6 +11,23 @@ from atlas.server_query_analysis import AnalysisQueryMixin
 
 
 class SnapshotTransferEventsTests(unittest.TestCase):
+    def test_global_transfers_use_physical_hybrid_assignments_under_the_logical_view(self):
+        with closing(self.database()) as conn:
+            conn.executemany('INSERT INTO snapshots VALUES(?,?,?,?,?)',
+                             [(1, 1, 1, 1, '2025-07-01'), (2, 1, 1, 2, '2025-07-02')])
+            conn.executemany("INSERT INTO player_states VALUES(?,11,'Player',?,NULL,60,'CM','{}')",
+                             [(1, 10), (2, 20)])
+            query = AnalysisQueryMixin()
+            expected = query._snapshot_transfer_events(conn, 1, 1)
+            self.assertEqual(len(expected), 1)
+            conn.executescript("""
+                ALTER TABLE main.player_states RENAME TO observations;
+                CREATE INDEX player_assignment ON observations(snapshot_id,ea_player_id,team_ea_id);
+                CREATE TABLE hybrid_writes(id INTEGER PRIMARY KEY,epoch INTEGER);
+                CREATE TEMP VIEW player_states AS SELECT * FROM main.observations;
+            """)
+            self.assertEqual(query._snapshot_transfer_events(conn, 1, 1), expected)
+
     def test_covering_assignments_pair_by_rowid_with_full_schema_and_refresh_after_import(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Database(Path(folder) / 'assignments.sqlite3')

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from scripts.storage_codec_prototype import (
-    INSERT_SQL, SCHEMA, decode_row, encode_row, run_prototype,
+    INSERT_SQL, SCHEMA, copy_all, decode_row, encode_row, run_prototype,
 )
 
 
@@ -52,6 +52,13 @@ class StorageCodecPrototypeTests(unittest.TestCase):
                 connection.executemany(INSERT_SQL.replace("states", "player_dynamic_states"), rows)
                 connection.commit()
             before = hashlib.sha256(source_path.read_bytes()).hexdigest()
+            with closing(sqlite3.connect(source_path.as_uri() + "?mode=ro", uri=True)) as source, \
+                    closing(sqlite3.connect(":memory:")) as destination:
+                destination.executescript(SCHEMA.format(json_type="BLOB"))
+                count, _ = copy_all(source, destination, compressed=True)
+                restored = [decode_row(row, True) for row in destination.execute("SELECT * FROM states ORDER BY id")]
+                self.assertEqual(count, len(rows))
+                self.assertEqual(restored, rows)
             result = run_prototype(source_path, (1, 2, 3))
             self.assertEqual(result["rows_verified"], 1200)
             self.assertEqual(result["snapshots"], (1, 2, 3))

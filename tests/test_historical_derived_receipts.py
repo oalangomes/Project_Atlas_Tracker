@@ -24,6 +24,22 @@ from tests import test_operational_recovery as fixtures
 
 
 class HistoricalDerivedReceiptTests(unittest.TestCase):
+    def test_hybrid_restart_resumes_incarnations_without_replaying_the_prefix(self):
+        fixture = fixtures.OperationalRecoveryTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        hybrid = install_database(fixture.root / "hybrid-restart.sqlite3")
+        original = HybridImporter(hybrid, None)
+        result = original.import_validated(fixture.package("restart", 1), root=None, move_after=False)
+        self.assertEqual(result.status, "imported")
+        reopened = HybridImporter(HybridDatabase(hybrid.path), None)
+        with patch("scripts.atlas_cycle6_hybrid._source_cut", side_effect=AssertionError("prefix replayed")):
+            result = reopened.import_validated(fixture.package("restart", 2), root=None, move_after=False)
+        self.assertEqual(result.status, "imported")
+        with reopened.database.connect() as conn:
+            cuts = conn.execute("SELECT COUNT(DISTINCT snapshot_id) FROM player_states").fetchone()[0]
+            self.assertEqual(cuts, 2)
+
     def test_resequence_preserves_original_evidence_and_requires_recovery(self):
         fixture = fixtures.OperationalRecoveryTests()
         self.addCleanup(fixture.doCleanups)

@@ -334,6 +334,8 @@ O `outFile` do TypeScript apontava para `atlas/static/app.js`. Tanto `npm run bu
 
 ## Homologação operacional do ARGILA no corte 149
 
+O [encerramento das bancadas](atlas-storage-retirement.md) registra o acervo privado e a resolução de caminhos históricos. O plano abaixo é evidência do corte 149. O avanço do ARGILA exige nova prévia antes da aplicação operacional.
+
 Em 11/12/2026, o PID `30256` servia `127.0.0.1:8765` com `C:/Python312/python.exe` 3.12.1 e Atlas 1.2.7. A linha de comando confirmou `run.py` no checkout operacional. O log do startup e as APIs identificaram `ws_f5151a33099c`, carreira 1, Plymouth Argyle. A versão anunciada é comum às revisões. A tabela de guarda criada no restart e o comportamento das rotas identificam o backend corrigido em execução. O processo serve o JavaScript diretamente do checkout. O SHA-256 servido, o arquivo estático e o candidato isolado coincidiram em `a3b7e932c0f7c057474379e31d2b1d433d8eb7f8be9864c72b434c477b4f4627` antes e depois da validação. A compilação direta por `tsc` também preservou o hash e o timestamp de escrita do bundle servido. O commit de isolamento altera o próximo startup e o destino de futuras compilações. [Evidências consolidadas](evidence/argila-operational-149.json).
 
 O watcher avançou `lastScanAt`. O ARGILA manteve os 148 snapshots e o último corte ID 149 de 17/10/2026. Na verificação final da fila, não havia snapshot `ready`. A Comissão manteve sete resultados automáticos `ready`. O replay mantém um registro `queued` e dois `running`, com últimas atualizações em novembro. Esses registros não comprovam jobs em execução. A revisão retroativa era `-1`, com 147 registros de mundo e 147 de dinâmica ainda sem veredito publicado. A checagem de leitura identifica a condição como `not_audited`. A prévia independente verificou os comprovantes e identificou as causas precisas, com mundo `stale` em 140 e 141 e dependências dinâmicas sem comprovação. Em 149, o mundo está ausente e a dinâmica permanece pendente por dependência do histórico. A revisão do cadastro operacional exige uma escrita explícita e fica incluída na janela da recuperação.
@@ -380,7 +382,7 @@ Os parâmetros de referência da janela são os seguintes. Confirmar identidade,
 
 ```powershell
 $AtlasSource = Join-Path $env:LOCALAPPDATA 'ProjectAtlasTracker/workspaces/ws_f5151a33099c/atlas_tracker.sqlite3'
-$AtlasSettings = 'artifacts/argila-retroactive-2026-12-11/settings.json'
+$AtlasSettings = 'backups/atlas-storage-retirement-2026-12-11/argila-settings.json'
 $AtlasUndo = 'F:/Atlas-ARGILA-Cycle11-Undo/argila-operational-through-149-undo.sqlite3'
 $AtlasPlanSHA256 = 'f658436ee6c424fcff5ba24ed8764be619b97df12183d0e88b73445d3bad6cb9'
 ```
@@ -399,3 +401,36 @@ C: tinha 51.812.683.776 bytes livres na última medição de retenção, com dé
 O inventário registra 2.531.794.091 bytes de caches e instalador temporário em C: sujeitos às verificações de uso de cada caminho. O instalador do VS Code pode ser retirado após confirmar o fim da atualização. Os caches de npm, pip, Gradle, Puppeteer, MongoDB, Chrome e Edge são reproduzíveis e exigem encerrar os respectivos consumidores. O repositório Maven pode guardar resultados instalados localmente e ficou fora do lote. O tamanho consolidado desses caches e instalador não cobre sozinho o déficit medido.
 
 Há 7.014.871.325 bytes adicionais para avaliar como transferência de evidência fria de C: para F:. São as bancadas `atlas-cycle6-2026-12-09/direct-native`, `atlas-cycle8-2026-12-10/reconciliacao-captura` e quatro arquivos SQLite de prefixo dos ensaios PERF-04, discriminados no manifesto. Para a transferência, reservar a reversão do ARGILA em F:, confirmar desativação e ausência de handles nos caminhos, validar hashes e reabertura do acervo, remapear as referências e solicitar autorização específica antes de quitar as origens. As duas propostas totalizam 9.546.665.416 bytes lógicos, sujeitos à alocação e às verificações. O lote A antigo já saiu de C: na janela anterior. Os 964.640.768 bytes do lote B seguem protegidos. Esta rodada recuperou zero bytes. [Manifesto de retenção atualizado](../artifacts/argila-operational-closeout-2026-12-11/retention-current.json).
+
+## Plano operacional do ARGILA no corte 151
+
+O ARGILA avançou para o corte 151, com data de carreira 18/10/2026, 150 snapshots e 40 comprovantes armazenados. A prévia usou o banco em leitura, conferiu o pacote original e preservou zero dependentes armazenados fora do escopo. O SHA-256 lógico do plano é `c35a9087710810c7b62383c766015483a63bbccf1eb7c50a16da5bd9c55bae2a`. [Prévia completa](../backups/atlas-storage-retirement-2026-12-11/recovery-current/preview-151.json).
+
+| Família | Cortes no plano |
+| --- | --- |
+| Mundo | `128, 129, 140, 141, 149, 150, 151` |
+| Dinâmica em ordem causal | `128, 129, 130, 131, 132, 133, 134, 135, 136, 137, 138, 139, 143, 140, 141, 142, 144, 145, 146, 147, 148, 149, 150, 151` |
+
+A origem tinha 26.199.732.224 bytes após a limpeza. A reserva atualizada é de **55.019.437.670 bytes em C:** e **28.819.705.446 bytes em F:**. A prévia repetida no corte 151 manteve o mesmo hash mesmo com a variação de 8 KiB na alocação lógica. O executor recalcula os valores no SQLite antes de escrever. Se o corte, o hash da prévia, a identidade, os insumos ou o espaço mudarem, interromper a janela e atualizar o plano. [Prévia repetida](../backups/atlas-storage-retirement-2026-12-11/recovery-current/recheck-151.json).
+
+O backup histórico de 126 cortes em D: não estava mais no caminho documentado na pré-checagem. O operador autorizou a limpeza após validar um novo backup independente do corte atual. O SQLite Backup API produziu `D:/Atlas-ARGILA-Operational-Recovery-2026-12-11/argila-before-recovery-cut-151.sqlite3`, com 26.199.724.032 bytes e SHA-256 `2b8df8d331c4587c37138f8bc3ae41469d6ec3b1b57b8d8fcd3176e0d4dc7bfe`. A cópia bit a bit em A: teve o mesmo hash e passou em `integrity_check` e `foreign_key_check`. O arquivo de D: foi selado antes da exclusão e a cópia em A: é a única usada para escrever durante a homologação. [Evidência do backup](../backups/atlas-storage-retirement-2026-12-11/recovery-current/backup-151.json).
+
+Na bancada do corte 151, a aplicação em WAL levou **18 min 20 s**, verificou **48 nós** e confirmou zero dependentes invalidados fora do escopo. A prévia da reversão retornou `restore_ready` em **2 min 13 s**. O executor restaurou o banco de bancada em **6 min 17 s** e registrou `restored` no arquivo de reversão em F:. Os tempos foram medidos na bancada, em dispositivo diferente do banco em produção, e excluem as conferências antes e depois de aplicar. [Execução na bancada](../backups/atlas-storage-retirement-2026-12-11/recovery-current/rehearsal-151.json).
+
+Na checagem posterior à reversão, os hashes das tabelas revertidas coincidiram com os estados originais registrados no arquivo de reversão. Os hashes das dez consultas sobre dados observados também coincidiram com o backup. O SQLite da bancada restaurada retornou `integrity_check = ok` e zero violações de chave estrangeira. A verificação dos comprovantes reproduziu a prévia original. O arquivo de reversão da bancada tem SHA-256 `47dc1bea8dace292d986f52eae1cd244deffa1757de4e00fa7c481fa778f4e95`. [Verificação posterior à reversão](../backups/atlas-storage-retirement-2026-12-11/recovery-current/rehearsal-151.json).
+
+Às 19:55 de 11/12, C: tinha **77.157.392.384 bytes livres** e F: tinha **58.524.745.728 bytes livres**, com margens de **22.137.954.714** e **29.705.040.282 bytes**, respectivamente. C:, D: e F: foram verificados como dispositivos distintos. O corte, o hash do plano, a identidade do backup e a ausência do novo arquivo de reversão operacional foram reconferidos. O Atlas seguia ativo, com o watcher avançando e a Comissão respondendo. A janela operacional aguarda autorização. [Preflight final](../backups/atlas-storage-retirement-2026-12-11/recovery-current/operational-final-gates-151.json).
+
+### Parâmetros da janela de aplicação
+
+```powershell
+$AtlasSource = Join-Path $env:LOCALAPPDATA 'ProjectAtlasTracker/workspaces/ws_f5151a33099c/atlas_tracker.sqlite3'
+$AtlasSettings = 'backups/atlas-storage-retirement-2026-12-11/argila-settings.json'
+$AtlasUndo = 'F:/Atlas-ARGILA-Cycle11-Undo/argila-operational-through-151-undo.sqlite3'
+$AtlasPlanSHA256 = 'c35a9087710810c7b62383c766015483a63bbccf1eb7c50a16da5bd9c55bae2a'
+```
+
+1. Em janela autorizada, encerrar o Atlas pelo procedimento normal e confirmar que o listener e todos os escritores terminaram. Registrar frente de importação, fila da Comissão, PID, versão, identidade do banco, configuração e corte. Confirmar o backup independente e os dois volumes de reserva. Usar um destino de reversão que ainda não exista.
+2. Executar a prévia passiva com `python -B -m scripts.recover_derived_states --database $AtlasSource --career-id 1 --snapshot-id 151 --settings $AtlasSettings --archive $AtlasUndo`. Conferir o hash e o escopo desta página. Aplicar somente na janela e com autorização específica, acrescentando `--apply --expected-plan-sha256 $AtlasPlanSHA256`.
+3. Antes de reabrir, exigir 48 nós verificados, zero dependentes invalidados fora do plano, `integrity_check = ok`, zero violações de chave estrangeira e igualdade dos dados observados e relatórios originais. Depois da reabertura, conferir o ARGILA, watcher, importador, Perfil, Comparação e Comissão.
+4. Se precisar reverter, manter a instância e escritores parados. Executar o mesmo comando de prévia com `--restore`. Com `restore_ready`, repetir com `--restore --apply`. Confirmar que o arquivo registra `restored`, que as evidências originais voltaram e que os valores observados permaneceram estáveis. Se a prévia de reversão recusar o estado encontrado, preservar banco e arquivos para inspeção. A restauração integral a partir do backup exige uma decisão específica.

@@ -10,9 +10,15 @@ from threading import Event, Thread
 import unittest
 from unittest.mock import patch
 
+from atlas.derived_legacy_review import initialize_legacy_review, legacy_review_revision
 from atlas.match_stats import detailed_match
+from scripts.atlas_cycle6_hybrid import install_database
+from scripts.atlas_cycle8_reconciliation import copy_database, materialize
 from scripts.atlas_sports_mcp import SportsTools, Stdio, ToolError, encode, open_read
 from scripts.atlas_sports_grounding import evidence_claim, validate_claim
+from scripts.atlas_recovery_rehearsal import readonly
+from scripts.storage_codec_prototype import copy_all, create_variant
+from scripts.storage_player_state_migration import stage
 from tests import test_operational_recovery as samples
 
 
@@ -43,6 +49,47 @@ class SportsMcpTests(unittest.TestCase):
 
     def call(self, name, **extra):
         return self.tools.call(name, {**self.args, **extra}, Event())
+
+    def test_all_six_tools_keep_the_same_evidence_on_hybrid(self):
+        with self.db.transaction() as conn:
+            conn.execute("DELETE FROM app_meta WHERE key='derived_legacy_review_revision'")
+            conn.execute("INSERT OR IGNORE INTO derived_legacy_review(snapshot_id,kind) VALUES(?,'world')", (self.cut,))
+            initialize_legacy_review(conn)
+            conn.execute("UPDATE app_meta SET value='2' WHERE key='derived_legacy_review_revision'")
+        sealed = self.fixture.root / "sealed.sqlite3"
+        copy_database(self.db.path, sealed)
+        static = stage(sealed, self.fixture.root / "static")
+        packed = self.fixture.root / "packed.sqlite3"
+        with readonly(sealed) as source, closing(create_variant(packed, True)) as target:
+            copy_all(source, target, compressed=True)
+            player = source.execute("SELECT ea_player_id FROM player_states WHERE snapshot_id=?", (self.cut,)).fetchone()[0]
+        hybrid = install_database(self.fixture.root / "hybrid.sqlite3", source=sealed, static=static, packed=packed)
+        with hybrid.connect() as conn:
+            self.assertEqual(legacy_review_revision(conn), ("2",))
+        client = SportsTools(hybrid.path, "lab", self.career, self.cut)
+        for name, extra in (("career_context", {}), ("data_coverage", {}),
+                            ("match_stats", {"fixture_id": self.match}), ("recent_form", {}),
+                            ("player_progress", {"player_id": player})):
+            with self.subTest(tool=name):
+                expected = self.call(name, **extra)
+                actual = client.call(name, {**self.args, **extra}, Event())
+                self.assertEqual(bool(actual.pop("next_cursor")), bool(expected.pop("next_cursor")))
+                self.assertEqual(actual, expected)
+                if expected["items"]:
+                    reference = expected["items"][0]["evidence_refs"][0]
+                    verified = client.call("verify_evidence", {**self.args, "reference": reference}, Event())
+                    self.assertTrue(verified["verified"])
+                    self.assertEqual(verified, self.call("verify_evidence", reference=reference))
+                if name == "player_progress":
+                    self.assertTrue(expected["items"])
+        with closing(open_read(hybrid.path, Event(), immutable=True)) as conn:
+            with self.assertRaisesRegex(sqlite3.DatabaseError, "not authorized"):
+                conn.execute("DROP VIEW temp.player_states")
+        materialized = self.fixture.root / "materialized.sqlite3"
+        copy_database(hybrid.path, materialized)
+        materialize(materialized)
+        with readonly(materialized) as conn:
+            self.assertEqual(legacy_review_revision(conn), ("2",))
 
     def test_pages_and_evidence_match_the_reader_and_preserve_no_observation_vs_zero(self):
         first = self.call("match_stats", fixture_id=self.match, limit=2)

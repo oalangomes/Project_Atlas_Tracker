@@ -1453,6 +1453,24 @@ CREATE TABLE IF NOT EXISTS transfer_calendar_settings (
 SCHEMA_SQL += '\n' + RECEIPT_SCHEMA_SQL + '\n' + HISTORICAL_PENDING_SCHEMA
 
 
+def open_logical_read(path: Path, *, immutable: bool = False, timeout: float = 30.0) -> sqlite3.Connection:
+    """Open either storage representation without granting database writes."""
+    options = "?mode=ro&immutable=1" if immutable else "?mode=ro"
+    conn = sqlite3.connect(path.resolve(strict=True).as_uri() + options, uri=True, timeout=timeout)
+    try:
+        if conn.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone():
+            from scripts.atlas_cycle6_hybrid import _views
+
+            # SQLite permits temporary views in mode=ro. Set query_only after
+            # installing them, so callers cannot write to either schema.
+            _views(conn)
+        conn.execute("PRAGMA query_only=ON")
+        return conn
+    except BaseException:
+        conn.close()
+        raise
+
+
 class Database:
     def __init__(self, path: Path):
         self.path = path
@@ -1494,6 +1512,8 @@ class Database:
         if self.path.is_file() and self.path.stat().st_size:
             probe = sqlite3.connect(self.path, timeout=30.0)
             try:
+                if probe.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone():
+                    raise ValueError("Open this hybrid generation through its storage authority.")
                 table = probe.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_meta'"
                 ).fetchone()

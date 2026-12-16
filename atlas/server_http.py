@@ -4,7 +4,6 @@ import json
 import mimetypes
 import os
 import re
-import sqlite3
 import subprocess
 import threading
 import time
@@ -25,7 +24,7 @@ from .server_utils import as_int, career_clock, input_bool, latest_snapshot, par
 from .llm_credentials import public_config, update_config
 from .paths import write_snapshot_root, log_dir
 from .derived_receipts import HistoricalRecoveryPending
-from .db import StaleGeneration
+from .db import StaleGeneration, open_logical_read
 
 
 class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
@@ -345,8 +344,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             language = (query.get("language") or ["pt-BR"])[0]
             if output_format not in {"json", "markdown"} or language not in {"pt-BR", "en-GB", "es-ES"}:
                 raise ValueError("Unsupported attribute report format or language")
-            database_uri = Path(self.state.database.path).resolve(strict=True).as_uri() + "?mode=ro"
-            with closing(sqlite3.connect(database_uri, uri=True)) as conn:
+            with closing(open_logical_read(self.state.database.path)) as conn:
                 conn.execute("BEGIN")
                 report = build_attribute_report(
                     conn, int(match.group(1)), int(raw_season), int(raw_snapshot),
@@ -378,8 +376,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 raise ValueError("Semester must be 1 or 2.")
             from .monthly_reports import build_season_report
             from .semester_report import build_semester_report
-            database_uri = Path(self.state.database.path).resolve(strict=True).as_uri() + "?mode=ro"
-            with closing(sqlite3.connect(database_uri, uri=True)) as conn:
+            with closing(open_logical_read(self.state.database.path)) as conn:
                 season_report = build_season_report(conn, int(match.group(1)), int(raw_season), int(raw_snapshot))
             self._json(build_semester_report(season_report, semester))
             return
@@ -407,8 +404,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             output_format = (query.get("format") or ["json"])[0]
             if output_format not in {"json", "markdown"}:
                 raise ValueError("Unsupported sporting report format.")
-            database_uri = Path(self.state.database.path).resolve(strict=True).as_uri() + "?mode=ro"
-            with closing(sqlite3.connect(database_uri, uri=True)) as conn:
+            with closing(open_logical_read(self.state.database.path)) as conn:
                 conn.execute("BEGIN")
                 report = build_season_report(conn, int(match.group(1)), season_index, snapshot_id)
             if start_month is not None and end_month is not None:
@@ -489,7 +485,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             if not re.fullmatch(r"[0-9]+", raw_snapshot) or not 0 < int(raw_snapshot) <= 9223372036854775807:
                 raise ValueError("Capture diagnostics requires a positive snapshot_id")
             from .capture_diagnostics import capture_diagnostics
-            with closing(sqlite3.connect(self.state.database.path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            with closing(open_logical_read(self.state.database.path)) as conn:
                 self._json(capture_diagnostics(conn, int(match.group(1)), int(raw_snapshot)))
             return
         match = re.fullmatch(r"/api/careers/(\d+)/coverage-audit", path)
@@ -503,7 +499,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             if not 0 < snapshot_id <= 9223372036854775807:
                 raise ValueError("Coverage audit requires a positive snapshot_id")
             from .coverage_audit import audit_career_coverage
-            with closing(sqlite3.connect(self.state.database.path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            with closing(open_logical_read(self.state.database.path)) as conn:
                 self._json(audit_career_coverage(conn, int(match.group(1)), snapshot_id), apply_presentation=False)
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/coverage", path)
@@ -620,6 +616,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
 
     def _api_post(self, path: str, payload: dict[str, Any]) -> None:
         authority_lab = getattr(self.state, "authority_lab", None)
+        authority = getattr(self.state.database, "generation", None)
         fixed_workspace = path.startswith("/api/workspaces/") and not path.startswith("/api/workspaces/binding/")
         if authority_lab is not None and (fixed_workspace or path.startswith("/api/config/")):
             raise ValueError("The authority laboratory uses a fixed workspace and hot folder.")
@@ -1019,13 +1016,13 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             self._json(self.state.workspaces.clone_current(str(payload.get("name") or "")), HTTPStatus.CREATED)
             return
         if path == "/api/workspaces/binding/approve":
-            with self.state.database.write_guard() if authority_lab is not None else nullcontext():
+            with self.state.database.write_guard() if authority is not None else nullcontext():
                 workspace = self.state.workspaces.approve_pending_binding(str(payload.get("workspaceId") or ""))
             results = self.state.watcher.scan_once()
             self._json({"workspace": workspace, "imports": [result.__dict__ for result in results]})
             return
         if path == "/api/workspaces/binding/cancel":
-            with self.state.database.write_guard() if authority_lab is not None else nullcontext():
+            with self.state.database.write_guard() if authority is not None else nullcontext():
                 self._json(self.state.workspaces.cancel_pending_binding(str(payload.get("workspaceId") or "")))
             return
         if path == "/api/workspaces/archive":
@@ -1051,14 +1048,16 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             raw = str(payload.get("path") or "").strip()
             if not raw:
                 raise ValueError("No folder path was provided.")
-            root = write_snapshot_root(raw)
+            with self.state.database.write_guard() if authority is not None else nullcontext():
+                root = write_snapshot_root(raw)
             self.state.watcher.trigger()
             self._json({"ok": True, "path": str(root)})
             return
         if path == "/api/config/pick-folder":
             selected = self._pick_folder()
             if selected:
-                root = write_snapshot_root(selected)
+                with self.state.database.write_guard() if authority is not None else nullcontext():
+                    root = write_snapshot_root(selected)
                 self.state.watcher.trigger()
                 self._json({"ok": True, "path": str(root)})
             else:

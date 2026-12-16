@@ -101,6 +101,18 @@ def copy_selected(
     return count, time.perf_counter() - started
 
 
+def copy_all(source: sqlite3.Connection, destination: sqlite3.Connection, *, compressed: bool) -> tuple[int, float]:
+    """Copy an entire checkpoint in primary-key order for sequential disk I/O."""
+    started = time.perf_counter()
+    count = 0
+    cursor = source.execute(f"SELECT {SELECT_COLUMNS} FROM player_dynamic_states ORDER BY id")
+    while batch := cursor.fetchmany(500):
+        destination.executemany(INSERT_SQL, (encode_row(row, compressed) for row in batch))
+        count += len(batch)
+    destination.commit()
+    return count, time.perf_counter() - started
+
+
 def verify_lossless(plain: sqlite3.Connection, packed: sqlite3.Connection) -> int:
     query = f"SELECT {SELECT_COLUMNS} FROM states ORDER BY snapshot_id,player_ea_id"
     left = plain.execute(query)

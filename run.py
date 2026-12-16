@@ -25,7 +25,7 @@ from atlas.db import Database
 from atlas.instance_lock import SingleInstanceLock, AtlasAlreadyRunning
 from atlas.importer import SnapshotImporter
 from atlas.manifest import SnapshotContract, SnapshotValidator
-from atlas.paths import app_data_dir, database_path, log_dir, read_snapshot_root, initialize_workspace_context, current_workspace_id, write_snapshot_root
+from atlas.paths import app_data_dir, database_path, log_dir, read_snapshot_root, initialize_workspace_context, write_snapshot_root
 from atlas.server import AppState, AtlasHttpServer
 from atlas.media import MediaLibrary, MediaWatcher
 from atlas.reference import ReferenceImporter
@@ -58,8 +58,9 @@ def build_core(authority=None) -> tuple[Database, SnapshotImporter]:
     from scripts.atlas_cycle6_hybrid import HybridImporter
 
     db = authority.database()
+    db.profile_database = database_path()
     importer_type = HybridImporter if db.generation.format == "H" else SnapshotImporter
-    return db, importer_type(db, validator, profile_database=database_path())
+    return db, importer_type(db, validator, profile_database=db.profile_database)
 
 
 def find_edge() -> Path | None:
@@ -159,6 +160,8 @@ def main() -> int:
     parser.add_argument("--scan", action="store_true", help="Scan the hot folder once and exit")
     parser.add_argument("--import-snapshot", type=Path, help="Validate and import one snapshot without moving it")
     parser.add_argument("--workspace", help="Workspace ID for this run only")
+    parser.add_argument("--verify-storage", action="store_true",
+                        help="Verify the bound storage generation offline without starting writers")
     parser.add_argument("--authority-lab", type=Path, help="Use an initialized authority register in an isolated lab")
     parser.add_argument("--enable-auto-match-analysis", metavar="LOCAL_MODEL",
                         help="Enable automatic collective reports with an installed local Ollama model")
@@ -167,6 +170,9 @@ def main() -> int:
     args = parser.parse_args()
     if args.enqueue_auto_match is not None and not args.enable_auto_match_analysis:
         parser.error("--enqueue-auto-match requires --enable-auto-match-analysis")
+    if args.verify_storage and (args.authority_lab or args.scan or args.import_snapshot or args.desktop
+                                or args.ensure_running or args.enable_auto_match_analysis):
+        parser.error("--verify-storage is an offline workspace check")
     authority = None
     if args.authority_lab is not None:
         from scripts.atlas_cycle9_authority import Authority
@@ -202,9 +208,27 @@ def main() -> int:
         return 2
     atexit.register(instance_lock.release)
 
-    workspace_id = initialize_workspace_context(args.workspace)
+    workspace_id = initialize_workspace_context(args.workspace, sync_export_config=not args.verify_storage)
     if authority is not None:
         write_snapshot_root(authority.directory / "watch")
+    else:
+        from scripts.atlas_cycle9_authority import Authority
+
+        authority = Authority.for_workspace(database_path().parent, workspace_id)
+    if args.verify_storage:
+        if authority is None:
+            parser.error("The workspace has no bound storage authority.")
+        database = authority.database()
+        with database.connect() as conn:
+            snapshots, latest = conn.execute("""SELECT count(*),
+                (SELECT id FROM snapshots ORDER BY import_sequence DESC,id DESC LIMIT 1) FROM snapshots""").fetchone()
+            receipts = conn.execute("SELECT count(*) FROM derived_generation_receipts").fetchone()[0]
+            conn.execute("SELECT 1 FROM player_states LIMIT 1").fetchone()
+        print(json.dumps({"workspaceId": workspace_id, "format": database.generation.format,
+                          "epoch": database.generation.epoch, "path": str(database.path),
+                          "snapshotRoot": str(read_snapshot_root()), "snapshots": snapshots,
+                          "lastSnapshotId": latest, "receipts": receipts}))
+        return 0
     session = datetime.now().strftime("%Y%m%d%H%M%S")
     log_path = log_dir() / f"atlas_start_{session}.log"
     report_logger = logging.getLogger("atlas.automatic_match_reports")
@@ -228,6 +252,7 @@ def main() -> int:
         if sys.stdout:
             print(line, flush=True)
 
+    snapshot_worker = None
     try:
         log(f"Project Atlas Tracker v{__version__}")
         log(f"Workspace: {workspace_id}")
@@ -241,7 +266,12 @@ def main() -> int:
                 result = importer.import_folder(args.import_snapshot, move_after=False)
             log(str(result))
             return 0 if result.status in {"imported", "duplicate"} else 1
-        watcher = HotFolderWatcher(importer, scan_guard=scan_guard)
+        if authority is not None and args.authority_lab is None and db.generation.format == "H" and not args.scan:
+            from atlas.storage_import_worker import StorageImportWorker
+
+            snapshot_worker = StorageImportWorker(db, workspace_id, CONTRACT_PATH)
+        watcher = HotFolderWatcher(importer, scan_guard=scan_guard,
+                                  snapshot_scan=snapshot_worker.scan if snapshot_worker else None)
         if args.scan:
             watcher.match_stats_importer = MatchStatsImporter(db)
             results = watcher.scan_once()
@@ -256,7 +286,7 @@ def main() -> int:
         media_library = MediaLibrary(db)
         media_watcher = MediaWatcher(media_library)
         state = AppState(db, watcher, STATIC_DIR, shutdown_event, media_library, reference_importer,
-                         authority_lab=authority.directory if authority is not None else None)
+                         authority_lab=authority.directory if args.authority_lab is not None else None)
 
         def reconcile_media_after_snapshot(results) -> None:
             if any(result.status == "imported" for result in results):
@@ -322,6 +352,8 @@ def main() -> int:
             pass
         return 1
     finally:
+        if snapshot_worker is not None:
+            snapshot_worker.stop()
         if report_handler is not None:
             report_logger.removeHandler(report_handler)
             report_handler.close()

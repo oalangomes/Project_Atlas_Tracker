@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from atlas.commission import get_commission_report_for_database
 from atlas.db import Database
+from atlas.derived_legacy_review import preserve_legacy_review_revision
 from atlas.importer import SnapshotImporter
 from atlas.manifest import SnapshotContract, SnapshotValidator
 from atlas.match_stats_importer import MatchStatsImporter
@@ -21,6 +22,8 @@ from atlas.settings import SettingsService
 from scripts.atlas_cycle5_publication import Publication
 from scripts.atlas_cycle6_hybrid import HybridDatabase, HybridImporter, _views
 from scripts.atlas_recovery_rehearsal import CONTRACT
+from scripts.storage_player_state_migration import atomic_json
+from scripts.storage_player_states_prototype import FIELDS
 
 
 HYBRID_TABLES = ('observations', 'versions', 'cuts', 'experiment', 'hybrid_writes')
@@ -42,11 +45,13 @@ def copy_database(origin, destination):
         source.backup(target)
 
 
-def materialize(path, *, fail=False):
+def materialize(path, *, fail=False, rollback_journal=False):
     with closing(sqlite3.connect(path)) as conn:
+        if rollback_journal and conn.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
+            raise ValueError("The isolated reversal database could not use a rollback journal.")
         conn.execute('PRAGMA foreign_keys=ON')
         conn.execute('BEGIN IMMEDIATE')
-        with conn:
+        with conn, preserve_legacy_review_revision(conn):
             _views(conn)
             for trigger in HYBRID_TRIGGERS:
                 conn.execute(f'DROP TRIGGER {trigger}')
@@ -72,35 +77,135 @@ def schema(conn):
     return set(conn.execute("SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE sql IS NOT NULL"))
 
 
-def verify(hybrid, candidate):
-    counts = {}
+def _compare_rows(source, target):
     absent = object()
+    count = 0
+    while True:
+        # Read each file in batches before switching to the other file on disk.
+        old_rows = source.fetchmany(2048)
+        new_rows = target.fetchmany(2048)
+        if not old_rows and not new_rows:
+            return count, True
+        for old, new in zip_longest(old_rows, new_rows, fillvalue=absent):
+            if old is absent or new is absent or old != new or any(type(a) is not type(b) for a, b in zip(old, new)):
+                return count, False
+            count += 1
+
+
+def verification_files(*paths):
+    files = {}
+    for path in paths:
+        for entry in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-journal")):
+            try:
+                stat = entry.stat()
+            except FileNotFoundError:
+                if entry == path:
+                    raise
+                continue
+            if entry == path or stat.st_size:
+                files[str(entry)] = [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns]
+    return files
+
+
+def _validate_sqlite(conn, tables, progress, checked_steps, save):
+    # quick_check covers the whole file, including shared pages and the
+    # freelist. Each table check supplies the UNIQUE and index consistency
+    # checks skipped by quick_check. Foreign keys are checked separately.
+    checks = [("sqlite/quick_check", "PRAGMA main.quick_check", [("ok",)])]
+    checks.extend((f"sqlite/{table}", f"PRAGMA main.integrity_check({quote(table)})", [("ok",)])
+                  for table in tables)
+    checks.extend((f"foreign_keys/{table}", f"PRAGMA main.foreign_key_check({quote(table)})", [])
+                  for table in tables if conn.execute(f"PRAGMA main.foreign_key_list({quote(table)})").fetchone())
+    for label, statement, expected in checks:
+        if label in checked_steps:
+            continue
+        progress(label)
+        rows = conn.execute(statement).fetchmany(5)
+        if rows != expected:
+            raise RuntimeError(f"Candidate failed {label}: {rows}")
+        checked_steps.append(label)
+        save()
+
+
+def verify(hybrid, candidate, *, check_hybrid=False, progress=lambda _: None, audit_path=None):
+    counts = {}
+    stamp = None
+    audit = {}
+    if audit_path is not None:
+        stamp = {"files": verification_files(hybrid, candidate), "checkHybrid": check_hybrid}
+        previous = json.loads(audit_path.read_text(encoding="utf-8")) if audit_path.is_file() else {}
+        audit = previous if previous.get("inputs") == stamp else {"inputs": stamp, "tables": {}, "checks": []}
+        counts = audit["tables"]
+
+    def save():
+        if audit_path is not None:
+            if verification_files(hybrid, candidate) != stamp["files"]:
+                raise RuntimeError("The SQLite verification inputs changed during the audit.")
+            atomic_json(audit_path, audit)
+
     with closing(read_only(hybrid)) as source, closing(read_only(candidate)) as target:
+        for connection in (source, target):
+            connection.execute("PRAGMA cache_size=-524288")
         _views(source)
         canonical = {item for item in schema(source)
                      if item[2] not in HYBRID_TABLES and not item[1].startswith('hybrid_')}
         if canonical != schema(target):
             raise RuntimeError('Canonical schema differs')
-        for kind, name, _, _ in sorted(canonical):
-            if kind != 'table':
+        for kind, name, _, definition in sorted(canonical):
+            if kind != 'table' or name in counts or audit.get("parityComplete"):
                 continue
+            progress(name)
+            table = quote(name)
             identifiers = sorted((r[5], quote(r[1])) for r in target.execute(f'PRAGMA table_info({quote(name)})') if r[5])
             order = ORDERS.get(name) or ','.join(key for _, key in identifiers) or 'rowid'
-            statement = f'SELECT * FROM {quote(name)} ORDER BY {order}'
-            count = 0
-            for old, new in zip_longest(source.execute(statement), target.execute(statement), fillvalue=absent):
-                if old is absent or new is absent or old != new or any(type(a) is not type(b) for a, b in zip(old, new)):
-                    raise RuntimeError(f'Value or SQLite type differs in {name}, row {count + 1}')
-                count += 1
+            logical = f'SELECT * FROM {table} ORDER BY {order}'
+            if name == 'player_states':
+                direct = {'ea_player_id', 'display_name', 'team_ea_id'}
+                fields = ','.join(f'{"o" if field in direct else "v"}.{field}' for field in FIELDS)
+                joined = f'SELECT o.snapshot_id,{fields} FROM main.observations o LEFT JOIN main.versions v ON v.id=o.version_id'
+                count, equal = _compare_rows(source.execute(f'{joined} ORDER BY o.rowid'),
+                                             target.execute(f'SELECT * FROM {table} ORDER BY rowid'))
+                if not equal:
+                    count, equal = _compare_rows(source.execute(f'{joined} ORDER BY o.snapshot_id,o.ea_player_id'),
+                                                 target.execute(logical))
+            elif name == 'player_dynamic_states' or 'WITHOUT ROWID' in definition.upper():
+                count, equal = _compare_rows(source.execute(logical), target.execute(logical))
+            else:
+                # The original copy generally preserves physical row order.
+                # Exact row equality proves parity there; otherwise compare by key.
+                physical = f'SELECT * FROM {table} ORDER BY rowid'
+                count, equal = _compare_rows(source.execute(physical), target.execute(physical))
+                if not equal:
+                    count, equal = _compare_rows(source.execute(logical), target.execute(logical))
+            if not equal:
+                raise RuntimeError(f'Value or SQLite type differs in {name}, row {count + 1}')
             counts[name] = count
-        if target.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
-            raise RuntimeError('Candidate failed the SQLite integrity check')
-        if target.execute('PRAGMA foreign_key_check').fetchone() is not None:
-            raise RuntimeError('Candidate failed the foreign-key check')
+            save()
+        if audit_path is not None:
+            if audit.get("parityComplete"):
+                progress("reusing_verified_parity")
+            audit["parityComplete"] = True
+            save()
+            checked = source if check_hybrid else target
+            checked.execute("PRAGMA cache_size=-2097152")
+            checked.execute("PRAGMA mmap_size=8589934592")
+            names = [r[0] for r in checked.execute(
+                "SELECT name FROM main.sqlite_schema WHERE type='table' ORDER BY name")]
+            _validate_sqlite(checked, names, progress, audit["checks"], save)
+            return counts
+        progress("integrity_check")
+        checked = source if check_hybrid else target
+        integrity = checked.execute('PRAGMA integrity_check').fetchall()
+        if integrity != [('ok',)]:
+            raise RuntimeError(f'Candidate failed the SQLite integrity check: {integrity[:5]}')
+        progress("foreign_key_check")
+        violation = checked.execute('PRAGMA foreign_key_check').fetchone()
+        if violation is not None:
+            raise RuntimeError(f'Candidate failed the foreign-key check: {violation}')
     return counts
 
 
-def publish_control_report(database, *, before_result=lambda: None):
+def publish_control_report(database, *, before_result=lambda: None, force_refresh=False):
     with closing(database.connect()) as conn:
         career, cut, fixture = conn.execute('''SELECT s.career_id,s.id,f.fixture_id
             FROM snapshots s JOIN fixture_observations f ON f.snapshot_id=s.id
@@ -114,7 +219,7 @@ def publish_control_report(database, *, before_result=lambda: None):
 
     with patch('atlas.commission.get_commission_report', side_effect=controlled_inference):
         result = get_commission_report_for_database(database, career, cut, 'match', fixture_id=fixture,
-                                                    _local_model='cycle8-control')
+                                                    _local_model='cycle8-control', force_refresh=force_refresh)
     if not result.get('available'):
         raise RuntimeError('Synthetic report did not publish through the Atlas writer')
 

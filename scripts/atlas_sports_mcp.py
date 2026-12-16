@@ -14,6 +14,7 @@ import sys
 from threading import Event, Lock, Thread
 import time
 
+from atlas.db import open_logical_read
 from atlas.match_stats import DETAILED_MODEL_ID, detailed_match_teams, linked_match_export
 from atlas.metric_evidence import EVIDENCE_VERSION, snapshot_fixture_evidence
 from atlas.player_identity import player_identities
@@ -91,11 +92,9 @@ def _read_authorizer(action, arg1, arg2, database, caller):
 
 
 def open_read(database, cancelled, *, immutable=False):
-    options = "?mode=ro&immutable=1" if immutable else "?mode=ro"
-    conn = sqlite3.connect(database.as_uri() + options, uri=True, timeout=1)
+    conn = open_logical_read(database, immutable=immutable, timeout=1)
     try:
         conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA query_only=ON")
         conn.set_authorizer(_read_authorizer)
         deadline = time.monotonic() + 20
         conn.set_progress_handler(lambda: cancelled.is_set() or time.monotonic() > deadline, 2000)

@@ -168,6 +168,22 @@ def _observe_identity(previous, career, ea_id, snapshot, fingerprint):
     return start
 
 
+def save_identity_checkpoint(conn, career, scope, identities):
+    rows = [(ea_id, start, known) for (owner, ea_id), (start, known) in identities.items() if owner == career]
+    payload = json.dumps({"scope": scope, "identities": rows}, separators=(",", ":"))
+    conn.execute("INSERT OR REPLACE INTO experiment VALUES(?,?)", (f"identity-prefix-v1:{career}", payload))
+
+
+def load_identity_checkpoint(conn, career, scope):
+    row = conn.execute("SELECT value FROM experiment WHERE key=?", (f"identity-prefix-v1:{career}",)).fetchone()
+    if row is None:
+        return None
+    document = json.loads(row[0])
+    if [tuple(item) for item in document["scope"]] != scope:
+        return None
+    return {(career, ea_id): (start, known) for ea_id, start, known in document["identities"]}
+
+
 def _dec(row, codec):
     return (*row[:-1], codec.unpack_json_text(row[-1])) if codec else row
 
@@ -500,6 +516,11 @@ def run(source_path: Path, directory: Path, variant: str, *, page_size=4096, cut
                                    "database_bytes": file_size, "wal_before_checkpoint_bytes": sizes["wal"],
                                    "transaction_s": transaction_s, "checkpoint": checkpoint, **counters})
                 previous_file_size = file_size
+            if incremental:
+                with conn:
+                    for career in {item[1] for item in scope}:
+                        prefix = [(snapshot, stamp) for snapshot, owner, _, stamp in scope if owner == career]
+                        save_identity_checkpoint(conn, career, prefix, identities)
             elapsed, cpu_seconds = time.perf_counter() - wall, time.process_time() - cpu
             io_after = io_counters() if io_counters else None
             peak_write_rss = _peak_rss_bytes()

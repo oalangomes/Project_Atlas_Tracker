@@ -18,7 +18,7 @@ SAVE_NOTIFICATION_RETRY_SECONDS = 15.0
 class HotFolderWatcher:
     """Polling watcher. Filesystem events are only triggers in the contract; validation remains authoritative."""
 
-    def __init__(self, importer: SnapshotImporter, interval: float = 3.0, on_results: Callable[[list[ImportResult]], None] | None = None, match_stats_importer=None, on_match_stats: Callable[[list[dict[str, int]]], None] | None = None, *, scan_guard=nullcontext):
+    def __init__(self, importer: SnapshotImporter, interval: float = 3.0, on_results: Callable[[list[ImportResult]], None] | None = None, match_stats_importer=None, on_match_stats: Callable[[list[dict[str, int]]], None] | None = None, *, scan_guard=nullcontext, snapshot_scan=None):
         self.importer = importer
         self.save_possession = SavePossessionImporter(importer.database)
         self.interval = max(1.0, interval)
@@ -26,6 +26,7 @@ class HotFolderWatcher:
         self.match_stats_importer = match_stats_importer
         self.on_match_stats = on_match_stats
         self._scan_guard = scan_guard
+        self._snapshot_scan = snapshot_scan
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._scan_lock = threading.Lock()
@@ -105,20 +106,26 @@ class HotFolderWatcher:
         self._save_changed()
 
     def scan_once(self, *, read_save: bool = True) -> list[ImportResult]:
-        with self._scan_lock, self._scan_guard():
-            with self.importer.database.defer_automatic_reports_wake():
-                results = self._scan_once(read_save=read_save)
-            if results and self.on_results:
-                self.on_results(results)
-            return results
+        with self._scan_lock:
+            root = read_snapshot_root()
+            # The separate process needs its own authority admission. Holding
+            # the parent's writer slot while awaiting it would deadlock.
+            imported = self._snapshot_scan(root) if self._snapshot_scan is not None and root is not None else None
+            if imported and any(result.status == "imported" for result in imported):
+                self.importer.database.automatic_reports_wake.set()
+            with self._scan_guard():
+                with self.importer.database.defer_automatic_reports_wake():
+                    results = self._scan_once(root=root, read_save=read_save, imported=imported)
+                if results and self.on_results:
+                    self.on_results(results)
+                return results
 
-    def _scan_once(self, *, read_save: bool) -> list[ImportResult]:
-        root = read_snapshot_root()
+    def _scan_once(self, *, root, read_save: bool, imported=None) -> list[ImportResult]:
         self.last_results = []
         if root is not None:
             for name in ("incoming", "ready", "imported", "failed"):
                 (root / name).mkdir(parents=True, exist_ok=True)
-            self.last_results = self.importer.import_ready_root(root)
+            self.last_results = self.importer.import_ready_root(root) if imported is None else imported
         linked = []
         if self.match_stats_importer is not None:
             try:

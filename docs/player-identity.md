@@ -76,12 +76,12 @@ permanecem iguais, preservando as estimativas dos outros jogadores.
 Para revisar todos os estados persistidos afetados de uma carreira:
 
 ```powershell
-python scripts/recalculate_reused_estimates.py --database "CAMINHO_DO_BANCO_ATIVO" --career-id 1
+python scripts/recalculate_reused_estimates.py --database "CAMINHO_DO_BANCO_ATIVO" --career-id 1 --output-dir "backups/player-identity-repair"
 ```
 
 A prévia é somente leitura. Para aplicar, encerrar o Atlas e repetir com
 `--apply`. O script salva primeiro um JSON com todas as colunas dos registros
-originais em `artifacts/player-identity-repair/`, valida essa cópia e executa o
+originais no diretório indicado em `--output-dir`, valida essa cópia e executa o
 recálculo em uma única transação. Triggers temporários restringem os pares
 snapshot/jogador permitidos; um authorizer impede alterações em outras tabelas
 de dados. Uma tentativa fora do escopo ou identidade divergente causa rollback.

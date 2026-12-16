@@ -1,7 +1,8 @@
-"""Coordinate cooperating Atlas writers in a disposable, local SQLite laboratory."""
+"""Coordinate cooperating Atlas writers across local SQLite generations."""
 
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
+import json
 from pathlib import Path
 import sqlite3
 from threading import local
@@ -36,6 +37,37 @@ class Authority:
             raise ValueError("The isolated registry must own its SQLite file.")
         return lab
 
+    @classmethod
+    def for_workspace(cls, profile, workspace_id):
+        binding = profile / "storage-authority.json"
+        try:
+            document = json.loads(binding.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            if binding.is_symlink():
+                raise ValueError("The workspace storage binding is broken.")
+            return None
+        if binding.is_symlink() or not isinstance(document, dict) or document.get("workspaceId") != workspace_id:
+            raise ValueError("The storage binding does not belong to this workspace.")
+        value = document.get("directory")
+        if not isinstance(value, str):
+            raise ValueError("The workspace storage binding needs a directory.")
+        directory = Path(value)
+        if not directory.is_absolute():
+            raise ValueError("The workspace storage directory must be absolute.")
+        authority = cls(directory)
+        if directory != authority.directory:
+            raise ValueError("The workspace storage directory cannot redirect.")
+        authority._check_registry_file()
+        with closing(authority._connect(read_only=True)) as conn:
+            scoped = conn.execute("SELECT workspace_id FROM workspace_scope WHERE id=1").fetchone()
+            if scoped != (workspace_id,):
+                raise ValueError("The storage registry does not belong to this workspace.")
+        return authority
+
+    def _check_registry_file(self):
+        if self.registry.resolve(strict=True) != self.registry or self.registry.stat().st_nlink != 1:
+            raise ValueError("The authority directory must own its SQLite registry.")
+
     def _connect(self, *, read_only=False):
         mode = "ro" if read_only else "rw"
         conn = sqlite3.connect(self.registry.as_uri() + "?mode=" + mode, uri=True, timeout=180)
@@ -44,9 +76,14 @@ class Authority:
         return conn
 
     def _database_path(self, path):
-        candidate = (self.directory / path).resolve(strict=True)
-        if not candidate.is_relative_to(self.directory) or not candidate.is_file() or candidate == self.registry:
-            raise ValueError("Every generation needs a distinct SQLite file within the laboratory.")
+        relative = Path(path)
+        if relative.is_absolute():
+            relative = relative.relative_to(self.directory)
+        candidate = self.directory / relative
+        if (not relative.parts or relative.anchor or ".." in relative.parts
+                or candidate.resolve(strict=True) != candidate
+                or not candidate.is_file() or candidate == self.registry):
+            raise ValueError("Every generation needs a distinct local file without redirects.")
         info = candidate.stat()
         if info.st_dev != self.directory.stat().st_dev:
             raise ValueError("The registry and all generations must use the same local volume.")
@@ -54,7 +91,7 @@ class Authority:
             raise ValueError("A generation may not be shared through a hard link.")
         return candidate
 
-    def initialize(self, path):
+    def initialize(self, path, *, workspace_id=None):
         candidate = self._database_path(path)
         self.registry.touch(exist_ok=False)
         with closing(self._connect()) as conn:
@@ -67,6 +104,10 @@ class Authority:
                     path TEXT NOT NULL UNIQUE) STRICT""")
                 conn.execute("INSERT INTO generations VALUES(1,'A',?)",
                              (candidate.relative_to(self.directory).as_posix(),))
+                if workspace_id is not None:
+                    conn.execute("""CREATE TABLE workspace_scope(
+                        id INTEGER PRIMARY KEY CHECK(id=1), workspace_id TEXT NOT NULL) STRICT""")
+                    conn.execute("INSERT INTO workspace_scope VALUES(1,?)", (workspace_id,))
         return self.current()
 
     def _current(self, conn):
@@ -91,7 +132,8 @@ class Authority:
             # No registry update is needed for a data commit. Closing releases
             # admission after the data connection has committed and closed.
 
-    def switch(self, expected, prepare, *, checkpoint=lambda _: None):
+    def switch(self, expected, prepare, *, checkpoint=lambda _: None, verify_progress=lambda _: None,
+               verify_audit=None):
         """Publish a previously closed and validated candidate supplied by prepare."""
         with closing(self._connect()) as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -105,7 +147,9 @@ class Authority:
                 source.execute("BEGIN IMMEDIATE")
                 if source.execute("PRAGMA data_version").fetchone()[0] != version:
                     raise StaleGeneration("The source changed while the candidate was being prepared.")
-                if any(candidate.samefile(self._database_path(path))
+                # Paths stay reserved even after their retired files are archived.
+                # Live candidates have one link and cannot be symlinks or junctions.
+                if any(candidate == self.directory / path
                        for (path,) in conn.execute("SELECT path FROM generations")):
                     raise ValueError("A published generation file cannot be reused.")
                 next_format = "H" if current.format == "A" else "A"
@@ -115,9 +159,9 @@ class Authority:
                     if bool(marker) != (next_format == "H"):
                         raise ValueError("The candidate has the wrong storage format.")
                     if next_format == "H":
-                        verify(candidate, current.path)
+                        verify(candidate, current.path, progress=verify_progress, audit_path=verify_audit)
                     else:
-                        verify(current.path, candidate)
+                        verify(current.path, candidate, progress=verify_progress, audit_path=verify_audit)
                     checkpoint("candidate_validated")
                     conn.execute("INSERT INTO generations VALUES(?,?,?)",
                                  (current.epoch + 1, next_format, candidate.relative_to(self.directory).as_posix()))

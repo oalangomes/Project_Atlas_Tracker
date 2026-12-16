@@ -179,7 +179,7 @@ def transfers():
     return None
 
 
-def run_trial(db, snapshot, first, second, samples, timeout, excluded, **options):
+def run_trial(db, snapshot, first, second, samples, timeout, excluded, *, only=None, **options):
     handler, server_class, state, routes = worker(db, snapshot, first, second, **options)
     http = server_class(("127.0.0.1", 0), state)
     http.RequestHandlerClass = handler
@@ -188,7 +188,7 @@ def run_trial(db, snapshot, first, second, samples, timeout, excluded, **options
     results = {}
     try:
         for name, path in routes.items():
-            if name in excluded:
+            if name in excluded or (only is not None and name not in only):
                 continue
             duration, cpu, io = [], [], []
             checksum = None
@@ -197,6 +197,7 @@ def run_trial(db, snapshot, first, second, samples, timeout, excluded, **options
                 io_started = transfers()
                 try:
                     with urlopen(f"http://127.0.0.1:{http.server_port}{path}", timeout=timeout) as response:
+                        status = response.status
                         payload = json.load(response)
                 except HTTPError as exc:
                     with exc:
@@ -222,9 +223,12 @@ def run_trial(db, snapshot, first, second, samples, timeout, excluded, **options
                     raise ValueError(f"Nondeterministic response for {name}")
                 checksum = observed
             else:
-                results[name] = {"first_ms": duration[0], "warm_ms": duration[1:], "cpu_ms": cpu, "io_transfer_bytes": io,
+                results[name] = {"status": status, "first_ms": duration[0], "warm_ms": duration[1:], "cpu_ms": cpu, "io_transfer_bytes": io,
                                  "sha256": checksum, "response_bytes": len(content)}
-                print(f"{name}: {statistics.median(duration[1:]):.0f} ms median", flush=True)
+                if samples:
+                    print(f"{name}: {statistics.median(duration[1:]):.0f} ms median", flush=True)
+                else:
+                    print(f"{name}: {duration[0]:.0f} ms first request", flush=True)
     finally:
         http.shutdown()
         thread.join()

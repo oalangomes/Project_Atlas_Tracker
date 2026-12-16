@@ -109,8 +109,8 @@ class AppState:
             )
         workspace = workspace_record()
         authority_details = {}
-        if self.authority_lab is not None:
-            attached = self.database.generation
+        attached = getattr(self.database, "generation", None)
+        if attached is not None:
             published = self.database.registry.current()
             authority_details = {"storageAuthority": {"attachedEpoch": attached.epoch,
                                  "publishedEpoch": published.epoch, "format": attached.format,

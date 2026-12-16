@@ -297,7 +297,8 @@ class MatchStatsImporter:
         teams = _rows(files[TEAMS_FILE])
         summary_rows = _rows(files[SUMMARY_FILE])
         summary, validation = _validate_export(participants, teams, summary_rows)
-        active_profile = Path(self.database.path).resolve() == active_workspace_database_path().resolve()
+        profile = getattr(self.database, "profile_database", self.database.path)
+        active_profile = Path(profile).resolve() == active_workspace_database_path().resolve()
         artifact_fingerprint = str(summary.get("career_fingerprint_candidate") or "").strip()
         if active_profile and artifact_fingerprint:
             validation["careerIdentity"] = CareerIdentityGuard.validate_artifact_fingerprint(artifact_fingerprint, artifact="MatchStats")

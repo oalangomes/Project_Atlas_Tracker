@@ -233,7 +233,7 @@ class SnapshotImporter:
     def _resolve_career(self, conn: sqlite3.Connection, item: ValidatedSnapshot) -> int:
         data = item.manifest["career"]
         fingerprint = str(data["fingerprintCandidate"])
-        active_profile = Path(self.database.path).resolve() == active_workspace_database_path().resolve()
+        active_profile = Path(self.profile_database).resolve() == active_workspace_database_path().resolve()
         existing = None
         if active_profile:
             rows = conn.execute("SELECT * FROM careers ORDER BY id LIMIT 2").fetchall()

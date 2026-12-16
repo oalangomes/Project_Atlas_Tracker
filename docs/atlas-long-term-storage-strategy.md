@@ -24,6 +24,10 @@ Manter SQLite operacional, preservar observações temporais e evoluir a represe
 
 Em 11/12/2026, o operador congelou a candidata Storage v2 em bancada e priorizou a integridade operacional do SQLite A. A retomada requer autorização explícita, capacidade para recuperação integral, homologação dos gates vigentes de desempenho e contratos de manutenção e autoridade verificados. A proteção e a recuperação seletiva de ARGILA em A seguem no plano operacional. [Encerramento e condições de retomada](atlas-cycle11-operations.md#encerramento-da-pesquisa-e-preparação-operacional--11122026).
 
+### Retomada para implantação · 14/12/2026
+
+O operador aprovou concluir o Storage v2 com a candidata gravável H existente e economia física mínima de 30%. A janela de migração do ARGILA tem autorização própria. A [qualificação e o procedimento operacional](atlas-storage-v2-qualification.md) registram a configuração de workspace, o orçamento por volume e a reversão após escritas.
+
 Invariantes:
 - Reconstruir qualquer snapshot exatamente, preservando carreira, temporada, ordem, identidade temporal, valores, ausência de observação, NULL e zero. EA ID reutilizado não representa necessariamente a mesma pessoa.
 - Preservar fatos, MatchStats, transferências, relatórios da Comissão, resultados históricos, versões, linhagem, comprovantes e arquivos de reversão. Não recalcular história para economizar disco.

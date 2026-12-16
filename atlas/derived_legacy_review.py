@@ -1,6 +1,7 @@
 """Fence previously stored generations until their existing receipts are verified."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import json
 
 from .derived_receipts import (HISTORICAL_PENDING_SCHEMA, SCHEMA_SQL, HistoricalRecoveryPending,
@@ -10,6 +11,28 @@ from .derived_receipts import (HISTORICAL_PENDING_SCHEMA, SCHEMA_SQL, Historical
 _REVISION_KEY = 'derived_legacy_review_revision'
 _TABLE = 'derived_legacy_review'
 _WORLD_TABLES = ('atlas_world_simulation_runs', 'atlas_league_simulations', 'atlas_simulated_player_stats')
+
+
+def legacy_review_revision(conn):
+    row = conn.execute('SELECT value FROM app_meta WHERE key=?', (_REVISION_KEY,)).fetchone()
+    return tuple(row) if row is not None else None
+
+
+def restore_legacy_review_revision(conn, previous):
+    current = legacy_review_revision(conn)
+    if current == previous:
+        return
+    if previous is None or int(previous[0]) <= 0 or current != (str(-int(previous[0])),):
+        raise ValueError('Unexpected legacy review revision during format conversion')
+    conn.execute('UPDATE app_meta SET value=? WHERE key=?', (previous[0], _REVISION_KEY))
+
+
+@contextmanager
+def preserve_legacy_review_revision(conn):
+    """Physical rewrites keep the already-audited logical source and its revision."""
+    previous = legacy_review_revision(conn)
+    yield
+    restore_legacy_review_revision(conn, previous)
 
 
 def initialize_legacy_review(conn):

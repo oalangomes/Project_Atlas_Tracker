@@ -362,6 +362,9 @@ def migrate(source: Path, target: Path, *, replace_existing: bool = False) -> di
         raise RuntimeError(f"Source database does not exist: {source}")
     if source == target:
         raise RuntimeError("Source and target database must be different.")
+    binding = target.parent / "storage-authority.json"
+    if binding.exists() or binding.is_symlink():
+        raise RuntimeError("Run the legacy import on a separate A workspace without storage authority.")
     target.parent.mkdir(parents=True, exist_ok=True)
 
     target_had_data = False
@@ -369,6 +372,8 @@ def migrate(source: Path, target: Path, *, replace_existing: bool = False) -> di
         try:
             with sqlite3.connect(target, timeout=60) as existing:
                 existing.execute("PRAGMA busy_timeout = 60000")
+                if existing.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone():
+                    raise RuntimeError("Reconcile the hybrid generation to A before legacy import.")
                 has_careers = existing.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='careers'"
                 ).fetchone()

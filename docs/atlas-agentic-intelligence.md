@@ -310,7 +310,9 @@ transação confere carreira e temporada no SQLite e compara o corte por
 `(import_sequence, id)`. Usar `--immutable` somente com um backup estático
 e checkpointado. A origem ativa exige abertura somente leitura convencional.
 Se a abertura do journal em leitura for recusada, usar um backup
-checkpointado com o mesmo corte e configuração.
+checkpointado com o mesmo corte e configuração. Para uma geração H, passar
+o arquivo publicado da época desejada. A conexão instala a projeção lógica
+local antes de ativar `query_only` e o autorizador. [Qualificação Storage v2](atlas-storage-v2-qualification.md).
 
 | Ferramenta | Contrato vigente |
 | --- | --- |

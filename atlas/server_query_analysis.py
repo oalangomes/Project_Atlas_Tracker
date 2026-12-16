@@ -209,12 +209,18 @@ class AnalysisQueryMixin:
         player_args = (player_id,) if player_id is not None else ()
         events: list[dict[str, Any]] = []
         previous_teams: dict[int, int | None] | None = None
+        assignment_table = 'player_states'
         covering_assignments = False
         if team_id is None and player_id is None:
-            assignment_index = next((row for row in conn.execute('PRAGMA index_list(player_states)').fetchall()
-                                     if row[1] == 'idx_player_states_assignment'), None)
+            index_name = 'idx_player_states_assignment'
+            if conn.execute("SELECT 1 FROM main.sqlite_schema WHERE name='hybrid_writes'").fetchone():
+                # The projected H player view has no physical rowid. The three
+                # assignment columns live unmodified in the observations table.
+                assignment_table, index_name = 'observations', 'player_assignment'
+            assignment_index = next((row for row in conn.execute(f'PRAGMA index_list({assignment_table})')
+                                     if row[1] == index_name), None)
             covering_assignments = bool(assignment_index is not None and not assignment_index[4] and tuple(
-                row[2] for row in conn.execute('PRAGMA index_info(idx_player_states_assignment)').fetchall()
+                row[2] for row in conn.execute(f'PRAGMA index_info({index_name})')
             ) == ('snapshot_id', 'ea_player_id', 'team_ea_id'))
 
         def team_assignments(snapshot_id: int) -> dict[int, int | None]:
@@ -228,7 +234,7 @@ class AnalysisQueryMixin:
                     try:
                         player_ids, team_ids = cursor.execute(
                             'SELECT json_group_array(ea_player_id),json_group_array(team_ea_id) '
-                            'FROM player_states WHERE snapshot_id=?', (snapshot_id,),
+                            f'FROM {assignment_table} WHERE snapshot_id=?', (snapshot_id,),
                         ).fetchone()
                     except sqlite3.OperationalError as exc:
                         if 'JSON cannot hold BLOB values' not in str(exc):
@@ -236,7 +242,7 @@ class AnalysisQueryMixin:
                         # Retain the previous native read if legacy SQLite values
                         # (for example BLOBs) cannot be represented by JSON.
                         return dict(cursor.execute(
-                            'SELECT ea_player_id,team_ea_id FROM player_states WHERE snapshot_id=?', (snapshot_id,),
+                            f'SELECT ea_player_id,team_ea_id FROM {assignment_table} WHERE snapshot_id=?', (snapshot_id,),
                         ))
                     return dict(zip(json.loads(player_ids), json.loads(team_ids)))
                 # Legacy stores remain read-only compatible without this index.
@@ -244,12 +250,12 @@ class AnalysisQueryMixin:
                 # Aggregate integer IDs to avoid millions of row crossings on this path.
                 row_ids, player_ids = cursor.execute(
                     'SELECT json_group_array(rowid),json_group_array(ea_player_id) '
-                    'FROM player_states WHERE snapshot_id=?', (snapshot_id,),
+                    f'FROM {assignment_table} WHERE snapshot_id=?', (snapshot_id,),
                 ).fetchone()
                 players_by_row = dict(zip(json.loads(row_ids), json.loads(player_ids)))
                 assignments = {}
                 for team_id, row_ids in cursor.execute(
-                    'SELECT team_ea_id,json_group_array(rowid) FROM player_states '
+                    f'SELECT team_ea_id,json_group_array(rowid) FROM {assignment_table} '
                     'WHERE snapshot_id=? GROUP BY team_ea_id', (snapshot_id,),
                 ):
                     assignments.update(dict.fromkeys(map(players_by_row.__getitem__, json.loads(row_ids)), team_id))

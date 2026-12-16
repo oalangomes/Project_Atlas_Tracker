@@ -39,6 +39,8 @@ def plan_repair(conn, career_id):
 
 def repair(database, career_id, output_dir, *, apply=False):
     with database.connect() as conn:
+        if conn.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone():
+            raise ValueError("Reconcile the hybrid generation to A before repairing estimates.")
         plan = plan_repair(conn, career_id)
         receipt_cuts = dependent_dynamic_cuts(conn, [entry['snapshotId'] for entry in plan])
         receipts = ([dict(row) for row in conn.execute(

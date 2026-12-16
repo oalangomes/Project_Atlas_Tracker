@@ -3,13 +3,15 @@ from contextlib import closing, contextmanager
 from itertools import zip_longest
 import sqlite3
 
-from atlas.db import Database
+from atlas.db import Database, SCHEMA_VERSION
+from atlas.derived_legacy_review import preserve_legacy_review_revision
 from atlas.importer import SnapshotImporter
 from atlas.json_storage_codec import pack_json_text, unpack_json_text
 from scripts.atlas_cycle5_publication import Publication
 from scripts.storage_codec_prototype import COLUMNS
 from scripts.storage_player_states_prototype import (
     FIELDS, READ_CUT, RecentVersions, _schema, _source_cut, append_identity_batches, cut_identities,
+    load_identity_checkpoint, save_identity_checkpoint,
 )
 
 
@@ -40,7 +42,7 @@ def install_database(path, *, source=None, static=None, packed=None):
         dest.execute("PRAGMA journal_mode=WAL")
         dest.execute("PRAGMA foreign_keys=ON")
         dest.execute("BEGIN IMMEDIATE")
-        with dest:
+        with dest, preserve_legacy_review_revision(dest):
             dest.execute("CREATE UNIQUE INDEX hybrid_snapshot_scope ON snapshots(id,career_id)")
             _schema(dest, True, False, integrated=True)
             dest.execute("CREATE TABLE hybrid_writes (id INTEGER PRIMARY KEY CHECK(id=1), epoch INTEGER NOT NULL)")
@@ -49,6 +51,7 @@ def install_database(path, *, source=None, static=None, packed=None):
                 dest.execute("INSERT INTO cuts SELECT snapshot_id,career_id,sequence,complete_rows FROM staged.cuts")
                 dest.execute("INSERT INTO versions SELECT * FROM staged.versions")
                 dest.execute("INSERT INTO observations SELECT * FROM staged.observations")
+                dest.execute("INSERT INTO experiment SELECT * FROM staged.experiment WHERE key LIKE 'identity-prefix-v1:%'")
                 dest.execute("""UPDATE main.player_dynamic_states
                     SET (stats_json,breakdown_json)=(SELECT stats_json,breakdown_json FROM encoded.states WHERE id=player_dynamic_states.id)""")
                 _views(dest)
@@ -88,7 +91,10 @@ class HybridDatabase(Database):
     def initialize(self):
         # The constructor can only reopen a prepared experimental database.
         with closing(sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-            conn.execute("SELECT epoch FROM hybrid_writes WHERE id=1").fetchone()
+            marker = conn.execute("SELECT epoch FROM hybrid_writes WHERE id=1").fetchone()
+            version = conn.execute("SELECT value FROM app_meta WHERE key='schema_version'").fetchone()
+            if marker is None or version is None or int(version[0]) != SCHEMA_VERSION:
+                raise ValueError("The hybrid generation must use the current Atlas schema.")
 
     def connect(self):
         conn = super().connect()
@@ -134,10 +140,12 @@ class HybridImporter(SnapshotImporter):
         # The cache is disposable. In particular, an aborted commit cannot
         # match the committed prefix on the next transaction.
         if cached != prefix:
-            identities, recent = {}, RecentVersions()
-            for sid, _ in prefix:
-                for _ in _source_cut(conn, sid, career_id, identities, True):
-                    pass
+            identities, recent = load_identity_checkpoint(conn, career_id, prefix), RecentVersions()
+            if identities is None:
+                identities = {}
+                for sid, _ in prefix:
+                    for _ in _source_cut(conn, sid, career_id, identities, True):
+                        pass
         self.last_write = []
         for seq, (sid, _) in enumerate(suffix, start=start + 1):
             if sid == snapshot_id:
@@ -156,6 +164,7 @@ class HybridImporter(SnapshotImporter):
         if len(suffix) > 1:
             conn.execute("DELETE FROM versions WHERE career_id=? AND id NOT IN (SELECT version_id FROM observations)", (career_id,))
             recent = RecentVersions()
+        save_identity_checkpoint(conn, career_id, scope, identities)
         self.cached_prefix[career_id] = scope, identities, recent
 
 
