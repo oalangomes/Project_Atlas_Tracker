@@ -12,6 +12,8 @@ As transformações físicas A ↔ H preservam a revisão da auditoria de deriva
 
 Reset e clonagem de H exigem reconciliação para A. Ferramentas diretas de manutenção operam offline sobre A identificado. Uma cópia física de H representa o mesmo formato e precisa da mesma projeção. Arquive gerações aposentadas somente após validar as retenções e a restauração. O registro preserva os caminhos históricos e impede a reutilização desses nomes.
 
+A verificação de uso compartilhado de exports consulta a geração publicada de cada workspace, inclusive os arquivados. Workspaces sem vínculo continuam usando o caminho legado. Se um vínculo não puder ser conferido ou a geração mudar durante a consulta, a rotina preserva os pacotes brutos.
+
 ## Homologação integral
 
 1. Rode `python -B -m scripts.atlas_storage_v2 budget <origem>` e reconfirme o espaço de cada volume. Use `--checkpoint-estimate` só para estimar páginas estáveis quando a abertura com WAL for indisponível.

@@ -10,6 +10,8 @@ from atlas.db import Database
 from atlas.importer import SnapshotImporter
 from atlas.manifest import SnapshotValidator, ValidatedSnapshot
 from atlas.raw_package_usage import RawPackageUsage
+from scripts.atlas_cycle6_hybrid import HybridImporter, install_database
+from scripts.atlas_cycle9_authority import Authority
 from tests import test_operational_recovery as fixtures
 
 
@@ -47,6 +49,22 @@ class SharedRawPackagesTests(unittest.TestCase):
         self.other_path.parent.mkdir(parents=True)
         CareerResetService._copy_database(self.h.db.path,self.other_path)
         self.register_other()
+
+    def publish_other_hybrid(self):
+        self.other_path.parent.mkdir(parents=True)
+        legacy = Database(self.other_path)
+        self.register_other()
+        profile = self.other_path.parent
+        workspace_id = profile.name
+        authority = Authority(profile)
+        initial = authority.initialize(legacy.path, workspace_id=workspace_id)
+        hybrid = install_database(profile / 'atlas_storage_v2.sqlite3')
+        published = authority.switch(initial, lambda _: hybrid.path)
+        (profile / 'storage-authority.json').write_text(json.dumps(
+            {'workspaceId': workspace_id, 'directory': str(profile)},
+        ), encoding='utf-8')
+        legacy.path.rename(self.root / 'retired.sqlite3')
+        return authority.database(published)
 
     def reset(self, delete=False):
         with patch('atlas.career_reset.read_snapshot_root',return_value=self.export):
@@ -101,6 +119,35 @@ class SharedRawPackagesTests(unittest.TestCase):
         self.assertEqual(result['rawFilesDeleted'],0)
         self.assertTrue(self.package.path.is_dir())
         self.assertTrue(any('could not be verified' in warning for warning in result['rawFileWarnings']))
+
+    def test_retired_a_does_not_block_archiving_an_unreferenced_export(self):
+        self.publish_other_hybrid()
+        result = self.reset()
+        self.assertEqual(result['rawFilesMoved'], 1)
+        self.assertFalse(self.package.path.exists())
+        self.assertFalse(self.other_path.exists())
+
+    def test_published_h_reference_protects_a_shared_export(self):
+        database = self.publish_other_hybrid()
+        with database.write_guard():
+            HybridImporter(database, None).import_validated(self.package, root=None, move_after=False)
+
+        result = self.reset(delete=True)
+        self.assertEqual(result['rawFilesDeleted'], 0)
+        self.assertTrue(self.package.path.is_dir())
+        self.assertTrue(any('still referenced by ws_aaaaaaaaaaaa' in warning
+                            for warning in result['rawFileWarnings']))
+
+    def test_unreadable_binding_does_not_fall_back_to_retired_a(self):
+        self.clone()
+        binding = self.other_path.parent / 'storage-authority.json'
+        binding.write_text('{invalid', encoding='utf-8')
+
+        result = self.reset(delete=True)
+        self.assertEqual(result['rawFilesDeleted'], 0)
+        self.assertTrue(self.package.path.is_dir())
+        self.assertTrue(any('could not be verified in ws_aaaaaaaaaaaa' in warning
+                            for warning in result['rawFileWarnings']))
 
     def test_registry_failure_is_not_repaired_or_treated_as_exclusive_ownership(self):
         self.registry.write_text('{invalid',encoding='utf-8')

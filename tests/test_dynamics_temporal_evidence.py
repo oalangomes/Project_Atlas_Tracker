@@ -12,7 +12,8 @@ class DynamicsTemporalEvidenceTests(unittest.TestCase):
     def setUp(self):
         # Reuse the full-schema, two-snapshot finance fixture and its ready world runs.
         fixture = fixtures.SquadFinanceTests()
-        fixture.setUp()
+        # The archived fingerprints depend on this three-player input set.
+        fixture.setUp(include_uncontracted=False)
         self.addCleanup(fixture.doCleanups)
         self.db, self.dynamics = fixture.database, fixture.dynamics
         with self.db.transaction() as conn:

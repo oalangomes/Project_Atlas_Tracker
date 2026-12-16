@@ -11,9 +11,9 @@ from tests import test_reused_estimate_repair, test_squad_finance
 
 
 class StorageCodecFlowTests(unittest.TestCase):
-    def fixture(self, case):
+    def fixture(self, case, **fixture_options):
         fixture = case()
-        fixture.setUp()
+        fixture.setUp(**fixture_options)
         self.addCleanup(fixture.doCleanups)
         return fixture
 
@@ -108,7 +108,7 @@ class StorageCodecFlowTests(unittest.TestCase):
         self.assertEqual(after, {1})
 
     def test_real_http_flows_are_equal_and_original_database_is_unchanged(self):
-        fixture = self.fixture(test_squad_finance.SquadFinanceTests)
+        fixture = self.fixture(test_squad_finance.SquadFinanceTests, include_uncontracted=False)
         path = fixture.database.path
         before = hashlib.sha256(path.read_bytes()).hexdigest()
         result = run_flows(path, (1, 2), 11, 22, samples=1)

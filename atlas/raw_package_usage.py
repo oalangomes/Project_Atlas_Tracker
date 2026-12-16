@@ -41,7 +41,10 @@ class RawPackageUsage:
             return
         current = Path(database_path).resolve()
         records = [(current, 'current workspace', snapshot_root)]
+        publications = []
         try:
+            from scripts.atlas_cycle9_authority import Authority
+
             registry_path = workspace_registry_path()
             registry = json.loads(registry_path.read_text(encoding='utf-8-sig'))
             if not _registry_valid(registry):
@@ -53,9 +56,21 @@ class RawPackageUsage:
                 if record['id'] != 'main' and not re.fullmatch('ws_[0-9a-f]{12}', str(record['id'])):
                     raise ValueError('invalid workspace ID')
                 seen.add(record['id'])
-                path = (_safe_workspace_data_dir(record, base=registry_path.parent) / 'atlas_tracker.sqlite3').resolve()
+                workspace_id = record['id']
+                profile = _safe_workspace_data_dir(record, base=registry_path.parent)
+                try:
+                    authority = Authority.for_workspace(profile, workspace_id)
+                    if authority is None:
+                        path = (profile / 'atlas_tracker.sqlite3').resolve()
+                    else:
+                        generation = authority.current()
+                        publications.append((workspace_id, authority, generation))
+                        path = generation.path
+                except (OSError, sqlite3.Error, ValueError, RuntimeError):
+                    self.issues.append(f'package usage could not be verified in {workspace_id}')
+                    continue
                 if path != current:
-                    records.append((path, str(record['id']), record.get('snapshotRoot')))
+                    records.append((path, workspace_id, record.get('snapshotRoot')))
         except (OSError, ValueError, TypeError, RuntimeError):
             self.issues.append('workspace registry could not be verified')
             return
@@ -83,6 +98,14 @@ class RawPackageUsage:
                                 (label, root, row['source_path'], row['career_id'], row['content_hash']))
             except (OSError, sqlite3.Error, ValueError, RuntimeError):
                 self.issues.append(f'package usage could not be verified in {label}')
+
+        for workspace_id, authority, generation in publications:
+            try:
+                if authority.current() == generation:
+                    continue
+            except (OSError, sqlite3.Error, ValueError, RuntimeError):
+                pass
+            self.issues.append(f'package usage could not be verified in {workspace_id}')
 
     def preservation_reason(self, kind, row, source):
         if self.issues:

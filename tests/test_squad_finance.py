@@ -17,10 +17,13 @@ from atlas.world_simulation import MODEL_ID as WORLD_MODEL
 
 
 class SquadFinanceTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self, *, include_uncontracted=True):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.database = Database(Path(folder.name) / "atlas.sqlite3")
+        player_entities = [(11, "player", "11"), (22, "player", "22"), (33, "player", "33")]
+        if include_uncontracted:
+            player_entities.append((44, "player", "44"))
         with self.database.transaction() as conn:
             conn.execute(
                 "INSERT INTO careers(id,public_id,fingerprint_candidate,display_name,created_at,updated_at) "
@@ -37,35 +40,38 @@ class SquadFinanceTests(unittest.TestCase):
             conn.executemany(
                 """INSERT INTO entities(id,career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id)
                    VALUES(?,1,?,?,1,2)""",
-                [(11, "player", "11"), (22, "player", "22"), (33, "player", "33"), (44, "player", "44"),
-                 (100, "team", "100"), (200, "team", "200")],
+                [*player_entities, (100, "team", "100"), (200, "team", "200")],
             )
             for snapshot_id in (1, 2):
                 conn.executemany(
                     """INSERT INTO team_states(snapshot_id,entity_id,ea_team_id,team_name,league_ea_id,league_name,
                            profitability,raw_json) VALUES(?,?,?,?,?,?,?,'{}')""",
                     [(snapshot_id, 100, 100, "Home", 13, "Premier League", None),
-                     (snapshot_id, 200, 200, "Away", 19, "Bundesliga", 8)],
+                     (snapshot_id, 200, 200, "Away", 19, "Bundesliga", 8 if include_uncontracted else None)],
                 )
+                players = [(snapshot_id, 11, 11, "First", 100, 62), (snapshot_id, 22, 22, "Second", 100, 68),
+                           (snapshot_id, 33, 33, "Third", 200, 75)]
+                managed_slots = [(29, "RES"), (None, None)] if snapshot_id == 1 else [(0, "GK"), (28, "SUB")]
+                roster = [(snapshot_id, 11, 100, 11, 100, 9, *managed_slots[0]),
+                          (snapshot_id, 22, 100, 22, 100, 7, *managed_slots[1]),
+                          (snapshot_id, 33, 200, 33, 200, 5, 25, "ST")]
+                if include_uncontracted:
+                    players.append((snapshot_id, 44, 44, "Uncontracted", 200, 75))
+                    roster.append((snapshot_id, 44, 200, 44, 200, 6, None, None))
                 conn.executemany(
                     """INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,team_ea_id,
                            overall,potential,primary_position,contract_valid_until,raw_json)
                        VALUES(?,?,?,?,?,?,80,'CM','2027-06-30','{"birthdate_raw":"20010305"}')""",
-                    [(snapshot_id, 11, 11, "First", 100, 62), (snapshot_id, 22, 22, "Second", 100, 68),
-                     (snapshot_id, 33, 33, "Third", 200, 75), (snapshot_id, 44, 44, "Uncontracted", 200, 75)],
+                    players,
                 )
-                managed_slots = [(29, "RES"), (None, None)] if snapshot_id == 1 else [(0, "GK"), (28, "SUB")]
                 conn.executemany(
                     """INSERT INTO roster_states(snapshot_id,player_entity_id,team_entity_id,player_ea_id,
                            team_ea_id,jersey_number,teamsheet_slot_raw,teamsheet_slot_label,raw_json)
                        VALUES(?,?,?,?,?,?,?,?,'{}')""",
-                    [(snapshot_id, 11, 100, 11, 100, 9, *managed_slots[0]),
-                     (snapshot_id, 22, 100, 22, 100, 7, *managed_slots[1]),
-                     (snapshot_id, 33, 200, 33, 200, 5, 25, "ST"),
-                     (snapshot_id, 44, 200, 44, 200, 6, None, None)],
+                    roster,
                 )
                 contracts = [(snapshot_id, 11, 100, 1500)]
-                if snapshot_id == 2:
+                if snapshot_id == 2 or not include_uncontracted:
                     contracts.append((snapshot_id, 33, 200, 2400))
                 conn.executemany(
                     "INSERT INTO contract_states(snapshot_id,player_ea_id,team_ea_id,wage,raw_json) VALUES(?,?,?,?,'{}')",
