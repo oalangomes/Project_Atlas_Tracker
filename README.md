@@ -15,6 +15,11 @@ The [indicator and source catalogue](docs/indicator-catalog.md) maps metrics to
 their formulas, units, cutoffs and consumers. `GET /api/indicators/catalog` serves
 definitions without reading career data or generating model states.
 
+Keep generated reports, save-specific audit inputs and benchmark output in
+`artifacts/` or the private evidence archive. Use synthetic data for fixtures
+checked into the test suite. The [monthly report guide](docs/monthly-reports.md#geração-por-linha-de-comando)
+shows a local output path for career exports.
+
 ## v1.2.7 hotfix
 
 - Serializes Atlas-internal SQLite writers so snapshot imports, MatchStats and media background work no longer race for the single SQLite writer slot.

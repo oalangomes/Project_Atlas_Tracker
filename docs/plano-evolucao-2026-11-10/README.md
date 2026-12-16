@@ -12,7 +12,7 @@ Repositório: [oalangomes/Project_Atlas_Tracker](https://github.com/oalangomes/P
 
 As seis entregas e AT-001–AT-023 permanecem rastreáveis. A investigação do Hub adicionou AT-024 (goleiros) e AT-025 (defesa contextual). A [matriz Hub → Atlas](matriz-reaproveitamento-hub-atlas.md), o [backlog de bloqueios](backlog-metricas-hub.md), o [plano de execução](plano-execucao-integracao-hub.md) e as seções de cada entrega registram a revisão de novembro. O remapeamento de estado e sequência de 01/12 está no [backlog consolidado](../backlog-consolidado.md).
 
-Este conjunto foi a referência de planejamento do ciclo de novembro. O [roadmap anterior de integração cloud](../roadmap_cloud_integration.md) também permanece histórico. Ambos devem ser lidos com o remapeamento atual, sem atualização retroativa de resultados ou presunção de que propostas antigas ainda exigem implementação.
+Este conjunto registra o planejamento do ciclo de novembro. Para a sequência atual, consulte SEG-01/02, IA-01–IA-03 e PERF-01–PERF-04 no [backlog consolidado](../backlog-consolidado.md).
 
 ## Documentos e ordem de leitura
 
@@ -20,7 +20,6 @@ Este conjunto foi a referência de planejamento do ciclo de novembro. O [roadmap
 | --- | --- | --- | --- | --- |
 | Planejamento vigente | Todas | [Backlog consolidado de 01/12/2026](../backlog-consolidado.md) | Todas as frentes | Entregas comprovadas, deltas restantes, dependências e remapeamento integral de IDs |
 | Experiência do treinador | Produto | [Auditoria de UX e análise funcional de 27/11/2026](../auditoria-ux-funcional-2026-11-27.md) | Plano atual de UX | 26 telas, evolução entre cortes, interações de IA e prioridades verificáveis com os dados automáticos do Atlas |
-| Experiência do treinador | Histórico | [Auditoria de 26/11/2026](../auditoria-ux-funcional-2026-11-26.md) | Referência anterior | Situação da carreira e das telas no corte 113 |
 | Regras comuns | Todas | [Governança e validação](governanca-e-validacao.md) | Transversal | Critérios, evidências, rollback e sequência de PRs |
 | Reuso Hub | Todas | [Matriz Hub → Atlas](matriz-reaproveitamento-hub-atlas.md) | H01–H35 | Origem, fórmula, estado, destino e decisão |
 | Impedimentos | Todas | [Backlog](backlog-metricas-hub.md) | BL-01–BL-13 | Bloqueio, custo, benefício e condição de desbloqueio |

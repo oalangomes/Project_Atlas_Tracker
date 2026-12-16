@@ -51,7 +51,7 @@ O modo `derived=stored` do Perfil foi reaproveitado na comparação nativa. Perf
 
 ## IA-02 · Auditoria dos quatro casos e hipótese longitudinal
 
-Os traços do Ciclo 5 e da variante com instrução explícita ficaram em `grounding.json` e `grounding-method.json`. O [diagnóstico](../scripts/atlas_cycle5_grounding.py) conserva o modelo `qwen3.5:9b` GGUF Q4_K_M e o digest, cortes, temperatura zero, seed 1723, teto de 900 tokens e uma revisão. O contexto máximo seguiu o valor do serviço local. Foram observados 359 a 715 tokens de entrada e mediana de 3,39 s em nove gerações, incluindo o sexto caso. O catálogo rematerializa as provas. O diagnóstico injeta evidências coletadas por Sports MCP, sem escolha de ferramentas pelo modelo e sem consulta a memória nesses seis casos.
+Os traços do Ciclo 5 e da variante com instrução explícita ficaram em `grounding.json` e `grounding-method.json`. O piloto arquivado `scripts/atlas_cycle5_grounding.py` conserva o modelo `qwen3.5:9b` GGUF Q4_K_M e o digest, cortes, temperatura zero, seed 1723, teto de 900 tokens e uma revisão. O contexto máximo seguiu o valor do serviço local. Foram observados 359 a 715 tokens de entrada e mediana de 3,39 s em nove gerações, incluindo o sexto caso. O catálogo rematerializa as provas. O diagnóstico injeta evidências coletadas por Sports MCP, sem escolha de ferramentas pelo modelo e sem consulta a memória nesses seis casos.
 
 | Caso e ferramentas | Evidência disponível e revisão anterior | Resultado com instrução explícita |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ A auditoria sanitizada do Ciclo 5 continua sendo a referência de SEG-01. A poss
 
 - Escrita. Executar `py -3 scripts/atlas_cycle6_write.py --lab <pasta nova> --rounds 3 <seis pacotes>`. Usar os IDs e hashes de `write/write.json`. Para a publicação usar `scripts/atlas_cycle6_publication.py` com o SQLite selado de `hybrid-gate` e o primeiro pacote da temporada 2. O relatório registra hashes de comprovantes, tempos e paridade por leitor.
 - Scouting. Executar `scripts/atlas_cycle6_scouting.py` com `source.sqlite3`, `static/stage/players.sqlite3` e `dynamic.sqlite3` da mesma geração do Ciclo 5 e o corte registrado em `authorized_generation.snapshot`. O comparador extrai somente o método anterior do Git e usa as mesmas entradas. A evidência final está em `scouting-selective.json`.
-- IA. Reexecutar `scripts/atlas_cycle5_grounding.py --explicit-method` sobre a cópia PERF-01, `scripts/atlas_cycle6_revision.py` com as duas revisões e `scripts/atlas_cycle6_memory.py` com `memory-effect.json` do Ciclo 5. Os parâmetros de origem, saída e executável estão em `--help`. A inferência usa o modelo fixado no armazenamento local.
+- IA. No checkout histórico, reexecutar `scripts/atlas_cycle5_grounding.py --explicit-method` sobre a cópia PERF-01, `scripts/atlas_cycle6_revision.py` com as duas revisões e `scripts/atlas_cycle6_memory.py` com `memory-effect.json` do Ciclo 5. Os parâmetros de origem, saída e executável estão em `--help`. A inferência usa o modelo fixado no armazenamento local.
 - Operação. `workload-current.json` preserva a distribuição por corte. `capture-db.json` identifica vínculo, corte, estado da fila e fonte do placar, para cruzamento com o monitor do exportador.
 - Regressão. `py -3 -m unittest discover -s tests -q` executou a suíte de 885 testes, com 11 pulados e zero falhas. A suíte `frontend/tests/selection.test.cjs` aprovou 176 testes. Os links locais deste relatório foram conferidos.
 

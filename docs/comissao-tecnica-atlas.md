@@ -205,15 +205,15 @@ O Ollama é opcional. Sem serviço local, as estatísticas, gráficos e compara�
 
 ## IA-02 — Amostra fixa e revisão independente · 03/12/2026
 
-A auditoria existente agora aceita uma amostra explícita em
-[`commission-quality-sample.json`](commission-quality-sample.json). Os cinco
+A auditoria aceita uma amostra explícita. O manifesto histórico
+`commission-quality-sample.json` fica no acervo privado de evidências. Os cinco
 relatórios fixados na Entrega 5 foram reaproveitados, com mais um perfil de
 jogador e uma identidade coletiva: sete relatórios v37, em cinco modos, e 20
 frases do modelo. Resumos e observações marcados `model_generated: false` ficam
 fora da contagem de frases de IA.
 
 ```powershell
-python -m scripts.audit_commission_reports --db CAMINHO_DO_BANCO --career-id 1 --quality-sample docs/commission-quality-sample.json
+python -m scripts.audit_commission_reports --db "$AtlasDatabase" --career-id $AtlasCareer --quality-sample "$AtlasSampleManifest"
 ```
 
 O comando abre SQLite com `mode=ro`, `query_only` e uma transação de leitura. Não

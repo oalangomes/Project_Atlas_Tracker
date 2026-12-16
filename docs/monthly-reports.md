@@ -16,9 +16,8 @@ Arquivos da implementação: `atlas/monthly_reports.py` (consulta e agregação)
 `atlas/monthly_report_markdown.py` (apresentação),
 `atlas/monthly_report_api.py` (projeção para a tela e download),
 `atlas/server_http.py` (endpoint de leitura), `frontend/src/views_temporal_report.ts` (painel),
-`scripts/generate_monthly_reports.py` (CLI), `tests/test_monthly_reports.py`
-(contratos de cálculo), este documento, a ligação no `README.md` e os Markdown
-gerados em `docs/reports/plymouth-season-1-snapshot-94/`.
+`scripts/generate_monthly_reports.py` (CLI) e `tests/test_monthly_reports.py`
+(contratos de cálculo).
 
 ## Execução
 
@@ -72,14 +71,17 @@ carreira, temporada e snapshot.
 
 ### Geração por linha de comando
 
-No diretório do repositório, escolha explicitamente o banco do workspace ativo,
-carreira, temporada e snapshot. Exemplo validado para o Plymouth:
+No diretório do repositório, preencha `$AtlasDatabase` com o caminho de um banco
+no formato SQLite A, que a CLI abre diretamente. Defina `$AtlasCareer`,
+`$AtlasSeason` e `$AtlasSnapshot` com os IDs da carreira e do recorte nesse banco.
+Para um workspace ativo em Storage v2 (H), use **Baixar Markdown** na interface,
+que consulta a geração publicada com as projeções do Atlas.
 
 ```powershell
 py -3 -m scripts.generate_monthly_reports `
-  --database "$env:LOCALAPPDATA\ProjectAtlasTracker\workspaces\ws_f5151a33099c\atlas_tracker.sqlite3" `
-  --career 1 --season 1 --snapshot 94 `
-  --out docs/reports/plymouth-season-1-snapshot-94
+  --database "$AtlasDatabase" `
+  --career $AtlasCareer --season $AtlasSeason --snapshot $AtlasSnapshot `
+  --out "artifacts/reports/career-$AtlasCareer/season-$AtlasSeason/snapshot-$AtlasSnapshot"
 ```
 
 Adicione `--month 2026-01` para gerar apenas esse mês. A conexão SQLite usa
@@ -87,7 +89,8 @@ Adicione `--month 2026-01` para gerar apenas esse mês. A conexão SQLite usa
 por mês com partida concluída. Para selecionar outra carreira ou snapshot, consulte
 `careers` e `snapshots` no banco correspondente e passe os IDs encontrados.
 Reexecutar com os mesmos argumentos sobrescreve os mesmos arquivos com conteúdo
-determinístico, sem timestamp de geração.
+determinístico, sem timestamp de geração. O exemplo grava os relatórios da
+carreira em `artifacts/`, que fica fora do Git.
 
 ## Fontes e regras
 
@@ -129,37 +132,15 @@ determinístico, sem timestamp de geração.
   É classificação cadastral, sem modelo de dificuldade de partida. Diferenças de
   elenco entre fechamentos mensais são mudanças cadastrais, não prova de transação.
 
-## Caso de validação e cobertura
-
-Em 21/11/2026, o banco do workspace `ws_f5151a33099c` continha o Plymouth
-(`fc26v2-e7050151`, carreira 1), temporada 1, snapshot 94 de 03/02/2026.
-O recorte contém 44 jogos únicos de julho de 2025 a janeiro de 2026, 40 exports
-completos vinculados e 61 atletas vinculados à carreira, academia ou empréstimos durante o
-período. [Índice dos relatórios gerados](reports/plymouth-season-1-snapshot-94/README.md).
-Os 81 pontos de liga no consolidado são recalculados dos fixtures, pois o campo
-de classificação armazenado não foi tomado como autoridade para esse total.
-
-Na validação das estatísticas individuais, o corte 119 do Plymouth listou 61
-atletas em março de 2026. Conor Hazard teve nove defesas em cinco atuações com
-MatchStats no mês. A ficha do Bradford e o relatório da Comissão mostraram uma
-defesa, zero gols sofridos e quatro passes certos em quatro tentativas. No
-Chrome, o link abriu a atuação de Hazard e **Voltar** recuperou março, o atleta
-aberto e o foco no link. A verificação usou a base em leitura e um relatório
-salvo.
-
 ## Limitações
 
-Quatro partidas não têm export detalhado elegível; suas métricas avançadas são
-`n/d`. O recorte de notas/minutos pode ter cobertura diferente do export.
+Partidas sem export detalhado elegível exibem `n/d` nas métricas que dependem
+dele. O recorte de notas e minutos pode ter cobertura diferente do export.
 Titularidade, cronologia dos eventos, posição jogada sem proveniência confiável,
 força excepcional de um adversário da mesma divisão e efeito causal de decisões
-táticas não são reconstruídos. A tabela `transfer_market_events` não continha
-eventos confirmados no banco validado; o relatório não converte mudança de elenco
-em venda ou contratação. Meses do mesmo mês do snapshot selecionado são tratados
-como parciais, pois ainda podem receber novos jogos ou correções.
-O snapshot 94 tem `import_status=degraded` por aviso de lucratividade de equipes
-fora da faixa esperada. Fixtures, notas e estatísticas da temporada foram
-validados separadamente para este relatório.
+táticas não são reconstruídos. Uma mudança de elenco sem evento confirmado em
+`transfer_market_events` aparece como mudança cadastral. O mês do snapshot
+selecionado é parcial e ainda pode receber jogos ou correções.
 
 Cobertura de escalações, eventos de mercado e MatchStats deve crescer nas fontes
 do Atlas; o serviço mensal não mantém um motor paralelo para essas métricas.
