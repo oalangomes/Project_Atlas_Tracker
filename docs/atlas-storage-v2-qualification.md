@@ -64,28 +64,37 @@ do sistema foi preservado. [Medições de referência](atlas-cycle11-operations.
    `preflight <trabalho> <A-operacional>` para verificar selos e capacidade.
    Recalcule as reservas com os tamanhos atuais. A transferência, o journal,
    os temporários e a reversão podem exigir reservas em volumes distintos.
+   Confira a lista `blockers` em `operational-preflight.json`.
 3. Na janela autorizada, drene a Comissão e os trabalhos retroativos, suspenda
    as gravações e pare o launcher por `POST /api/shutdown` no loopback.
    Confirme o fim do listener, dos workers e dos escritores externos.
    Verifique os sidecars, o corte selado, os comprovantes e o backup. Se houver
    avanço, use `sync-frozen-a <trabalho> <A-operacional> <raiz-das-capturas>
    --cut <corte> --verified-baseline <backup-da-revisão-em-H>` no perfil
-   qualificado. Compare novamente o A e o H. A sincronização não publica H.
+   qualificado. Compare novamente o A e o H. Refaça o preflight com os
+   escritores parados e avance para a publicação somente com `blockers` vazio.
 4. Com `SingleInstanceLock` e os escritores parados, transfira o H selado para
    um caminho novo no volume do registro operacional com `restore_checkpoint`.
    Confira o hash da cópia. Use `Authority(diretório-do-perfil)` e chame
    `initialize(arquivo_a, workspace_id=id_do_workspace)`. Publique H com
-   `authority.switch(authority.current(), lambda _: arquivo_h)` e grave
-   `storage-authority.json` atomicamente após o commit da época. Preserve o
-   registro de bancada separado e o A anterior. Em nova tentativa, confira a
-   época já publicada antes de repetir a troca. Use um `verify_audit` novo
-   para registrar o progresso da comparação.
+   `authority.switch(authority.current(), lambda _: arquivo_h, verify_audit=prova_da_janela)`.
+   Após o commit da época, use
+   [`atomic_json`](../scripts/storage_player_state_migration.py) para gravar
+   `storage-authority.json` no diretório de dados do workspace, com
+   `{"workspaceId": "<id-do-workspace>", "directory": "<diretório-absoluto-do-registro>"}`.
+   Preserve o registro de bancada separado e o A anterior. Se a publicação
+   parar depois do commit da época, confira a geração registrada e seus selos.
+   Se H continuar sendo a geração verificada, retome pela gravação do vínculo
+   e pela verificação offline dessa mesma época.
 5. Libere o bloqueio da janela com os escritores ainda parados. Execute
    `python -B run.py --workspace <workspace-id> --verify-storage` para conferir
    identidade, formato, caminho, época, corte e comprovantes. Esse verificador
    adquire o próprio bloqueio. Inicie o launcher e confira `/api/status`, o
    watcher e a ausência de reinício pendente. Reabra o Sports MCP e os demais
-   leitores que apontavam diretamente para a geração anterior.
+   leitores que apontavam diretamente para a geração anterior. Configure o
+   [Sports MCP](../scripts/atlas_sports_mcp.py) com `--database <H-publicado>`,
+   `--workspace <id-do-workspace>`, `--career-id <id-da-carreira>` e
+   `--through-snapshot <corte-autorizado>` na leitura normal do H gravável.
 6. Na primeira gravação autorizada, confira a escrita no H publicado e a
    estabilidade do A retido. Valide que captura, importação, MatchStats,
    Comissão e Sports MCP resolvem a mesma geração.

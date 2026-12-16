@@ -212,6 +212,14 @@ jogador e uma identidade coletiva: sete relatórios v37, em cinco modos, e 20
 frases do modelo. Resumos e observações marcados `model_generated: false` ficam
 fora da contagem de frases de IA.
 
+Para uma nova amostra, crie um JSON local com `version: 1` e uma lista
+`cases`. Em cada caso informe `case_id` único, `career_id`, `snapshot_id`,
+`mode`, `scope_key`, `model`, `source_hash` e `payload_sha256`. Copie a
+identidade da linha salva em `technical_commission_report_cache` e calcule o
+SHA-256 do texto original de `payload_json` codificado em UTF-8. As anotações
+opcionais ficam em `reviews`, indexadas pelo hash da afirmação, com `verdict`
+e `rationale`. Passe o caminho do novo JSON em `$AtlasSampleManifest`.
+
 ```powershell
 python -m scripts.audit_commission_reports --db "$AtlasDatabase" --career-id $AtlasCareer --quality-sample "$AtlasSampleManifest"
 ```

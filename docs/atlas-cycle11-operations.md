@@ -341,9 +341,11 @@ estatísticas observadas e relatórios publicados.
 
 1. Valide um backup independente e ensaie a recuperação e a reversão em cópia.
    Reserve espaço para o banco de trabalho, temporários e arquivo de undo.
-   Registre a identidade, a configuração, o corte e o estado das filas.
+   Registre a identidade, o corte e o estado das filas. Use em `--settings`
+   uma cópia local e explícita do `global_settings.json` usado pela origem.
 2. Na janela autorizada, pare o Atlas e os escritores externos. Execute a
-   prévia com `python -B -m scripts.recover_derived_states --database <A> --career-id <id> --snapshot-id <corte> --settings <configuração> --archive <undo>`.
+   prévia com `python -B -m scripts.recover_derived_states --database <A> --career-id <id> --snapshot-id <corte> --settings <configuração> --archive <undo>` depois
+   de confirmar que o listener encerrou e conferir o estado do WAL e dos journals.
    Use um caminho de undo novo. Se corte, identidade, configuração, insumos ou
    espaço divergirem do ensaio, recalcule o plano antes de prosseguir.
 3. Na mesma janela, aplique com `--apply --expected-plan-sha256 <hash-da-prévia>`.
