@@ -136,6 +136,11 @@ Object.assign(ATLAS_TEXT["pt-BR"],{moreContextTitle:"A comissão pediu mais cont
 Object.assign(ATLAS_TEXT["en-GB"],{moreContextTitle:"The commission needs more context",moreContextHelp:"Answer only what you know. Your response is sent separately from imported statistics.",yourContext:"Your answer",sendContext:"Send context to the commission",contextSent:"Context sent to Ollama; refreshing the analysis…"});
 Object.assign(ATLAS_TEXT["es-ES"],{moreContextTitle:"La comisión necesita más contexto",moreContextHelp:"Responde solo lo que sepas. Tu respuesta se envía por separado de las estatísticas importadas.",yourContext:"Tu respuesta",sendContext:"Enviar contexto a la comisión",contextSent:"Contexto enviado a Ollama; atualizando el análisis…"});
 function atlasLanguage(): string { const selected=String(state.status?.settings?.language||"pt-BR");return ATLAS_TEXT[selected]?selected:"pt-BR"; }
+const CONTRACT_ROLE_UNSET_PT_BR = "a definir";
+function contractSquadRoleText(rawRole: number | null | undefined, label: string): string {
+    return atlasLanguage() === "pt-BR" && (rawRole === -1 || rawRole === 0)
+        ? CONTRACT_ROLE_UNSET_PT_BR : label;
+}
 Object.assign(ATLAS_TEXT["pt-BR"], {
     loanSummaryScope: "Totais de entrada/saída do clube; totais por origem do histórico global visível neste corte.",
     menuHome: "Início", menuMatches: "Partidas", menuSquad: "Elenco", menuPerformance: "Desempenho", menuSeason: "Temporada",
