@@ -43,8 +43,10 @@ atuações registradas do atleta. MatchStats, campos do arquivo da carreira e go
 e assistências atribuídos por diferença entre snapshots têm blocos próprios.
 Zero registrado aparece como zero. A falta de cobertura fica indicada na ficha.
 A nota do período usa as atuações avaliadas e os minutos somam as atuações
-rastreadas. Quando divergem, os valores de histórico e MatchStats aparecem na
-mesma linha da partida com a origem. Meses sem jogos concluídos ficam fora da trajetória.
+rastreadas. Nas atuações individuais e na ficha da partida, cada nota e minutagem
+é exibida com a precisão disponível na fonte. Quando divergem, o MatchStats
+aparece em destaque e o histórico da carreira aparece na mesma linha, com as
+duas origens identificadas. Meses sem jogos concluídos ficam fora da trajetória.
 O período é sinalizado como parcial quando alcança o mês do snapshot de corte
 ou avança além dele.
 
@@ -101,12 +103,10 @@ determinístico, sem timestamp de geração.
   até o corte. O ID do clube determina o lado, inclusive fora de casa. A média
   considera uma observação por jogo coberto e acompanha a fração de jogos com
   leitura sobre partidas concluídas do recorte. Sem leitura, o valor fica `n/d`.
-- `player_match_performances` fornece notas e minutos quando não há export; havendo
-  export, a nota e minutagem dele têm precedência no mesmo jogo. O jogador e o
-  fixture são deduplicados pela observação mais recente até o snapshot selecionado.
-  A comparação de jogadores prioriza o histórico da carreira, com MatchStats como
-  alternativa. Por isso seus resumos de notas e minutos podem diferir deste relatório;
-  a tela e o Markdown identificam essa precedência.
+- `player_match_performances` fornece a nota ou os minutos quando o campo está
+  ausente no MatchStats da mesma atuação. O jogador e o fixture são deduplicados
+  pela observação mais recente até o snapshot selecionado. A comparação de
+  jogadores usa a mesma precedência por campo.
 - `match_stats.aggregate_detailed_stats` soma contagens e calcula cobertura por
   campo. O Atlas recompõe as taxas do período a partir das contagens dos fixtures
   e apresenta a taxa quando os componentes cobrem os mesmos exports da fonte.

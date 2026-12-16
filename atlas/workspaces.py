@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from contextlib import closing
 import re
 import shutil
 import sqlite3
@@ -55,7 +56,7 @@ class WorkspaceManager:
         if not self.database_path.is_file() or not self.database_path.stat().st_size:
             return
         try:
-            conn = sqlite3.connect(self.database_path, timeout=2.0)
+            conn = sqlite3.connect(self.database_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0)
             conn.row_factory = sqlite3.Row
             try:
                 if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='careers'").fetchone():
@@ -107,12 +108,18 @@ class WorkspaceManager:
     def _workspace_stats(self, item: dict[str, Any]) -> dict[str, Any]:
         workspace_id = str(item.get("id"))
         data_dir = workspace_data_dir(workspace_id)
-        db_path = data_dir / "atlas_tracker.sqlite3"
+        if workspace_id == current_workspace_id():
+            db_path = self.database_path
+        else:
+            from scripts.atlas_cycle9_authority import Authority
+
+            authority = Authority.for_workspace(data_dir, workspace_id)
+            db_path = authority.current().path if authority else data_dir / "atlas_tracker.sqlite3"
         careers = snapshots = 0
         career_row = latest_row = None
         if db_path.is_file() and db_path.stat().st_size:
             try:
-                conn = sqlite3.connect(db_path, timeout=2.0)
+                conn = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2.0)
                 try:
                     has_careers = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='careers'").fetchone()
                     if has_careers:
@@ -222,6 +229,9 @@ class WorkspaceManager:
         return self._workspace_stats(dict(target))
     def clone_current(self, name: str) -> dict[str, Any]:
         name = _safe_name(name)
+        with closing(sqlite3.connect(self.database_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            if conn.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone():
+                raise ValueError("Reconcile the hybrid generation to A before cloning the workspace.")
         registry = load_workspace_registry()
         if any(str(item.get("name") or "").casefold() == name.casefold() for item in registry.get("workspaces", []) if isinstance(item, dict)):
             raise ValueError("A workspace with this name already exists.")
@@ -232,7 +242,7 @@ class WorkspaceManager:
         target_dir.mkdir(parents=True, exist_ok=False)
         target_db = target_dir / "atlas_tracker.sqlite3"
 
-        source = sqlite3.connect(self.database_path, timeout=30.0)
+        source = sqlite3.connect(self.database_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
         destination = sqlite3.connect(target_db, timeout=30.0)
         try:
             source.backup(destination)
@@ -311,6 +321,9 @@ class WorkspaceManager:
         target = next((item for item in registry.get("workspaces", []) if isinstance(item, dict) and str(item.get("id")) == workspace_id), None)
         if target is None:
             raise ValueError("Workspace not found.")
+        binding = workspace_data_dir(workspace_id) / "storage-authority.json"
+        if binding.exists() or binding.is_symlink():
+            raise ValueError("Archive a workspace using storage authority; its generations must be retained.")
         stats = self._workspace_stats(dict(target))
         if str(target.get("kind")) not in {"branch", "sandbox"} and int(stats.get("careerCount") or 0) > 0:
             raise ValueError("A career save with imported data cannot be deleted for safety. Archive it instead.")

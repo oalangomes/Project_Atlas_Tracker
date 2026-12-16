@@ -115,15 +115,18 @@ def selection_evidence(conn: Any, snapshot: Any, fixture: Any,
         "recent_team_game_count": len(recent_keys),
     }
     following = conn.execute(
-        f"""SELECT fo.fixture_id,fo.date,fo.home_team_name,fo.away_team_name,fo.competition_name
+        f"""SELECT fo.fixture_id,fo.date,fo.home_team_name,fo.away_team_name,fo.competition_name,fo.is_completed
              FROM {calendar_source} fo
             WHERE fo.snapshot_id=? AND fo.managed_team_involved=1 AND fo.is_completed=0 AND fo.date>?
             ORDER BY fo.date,fo.time,fo.fixture_id LIMIT 1""",
         (snapshot_id, fixture["date"]),
     ).fetchone()
-    previous = completed[0] if completed else None
+    # A later preview can have scheduled games between the cut and its fixture.
+    # They constrain the calendar, but never supply projected minutes or ratings.
+    previous = next((item for item in calendar if item["is_completed"] == 0
+                     or (item["is_completed"] == 1 and item["date"] <= snapshot["career_date"])), None)
     for key, row in (("previous_fixture", previous), ("following_fixture", following)):
-        match[key] = ({field: row[field] for field in ("fixture_id", "date", "home_team_name", "away_team_name", "competition_name")}
+        match[key] = ({field: row[field] for field in ("fixture_id", "date", "home_team_name", "away_team_name", "competition_name", "is_completed")}
                       if row else None)
     match["days_since_previous_game"] = _fixture_gap(previous["date"], fixture["date"]) if previous else None
     match["days_until_following_game"] = _fixture_gap(fixture["date"], following["date"]) if following else None

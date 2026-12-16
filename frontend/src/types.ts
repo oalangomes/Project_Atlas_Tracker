@@ -101,6 +101,7 @@ interface AtlasHistoryEntry {
   reportContext?: TemporalContext | null;
   attributeReportContext?: AttributeReportContext | null;
   matchCompetition?: string;
+  chronologyFilters?: {query: string; type: string};
 }
 
 interface AtlasState {
@@ -132,8 +133,6 @@ interface AtlasState {
   loanScope: string;
   transferScope: string;
   movementSeasonIndex: number | null;
-  movementEditKind: "transfer" | "loan" | null;
-  movementEditId: number | null;
   analysisSeasonIndex: number | null;
   recordsSeasonIndex: number | null;
   seasonReportTab: string;
@@ -144,6 +143,8 @@ interface AtlasState {
   mediaStatus: string;
   mediaSources: JsonRecord[] | null;
   manualSeasonId: number | null;
+    manualClubNameId: number | null;
+    manualReportSeasonSelection: string;
   manualTab: string;
   manualEditKind: string | null;
   manualEditId: number | null;
@@ -235,6 +236,11 @@ interface ManualDataResponse extends JsonRecord {
   transactions: ManualTransaction[];
   leagueFinishes: ManualLeagueFinish[];
   developments?: JsonRecord[];
+  developmentSeasons?: ManualSeason[];
+  reportSeasons?: JsonRecord[];
+  seasonAwards?: JsonRecord[];
+  seasonReports?: JsonRecord[];
+  awardCategories?: JsonRecord[];
   changes: JsonRecord[];
   backups: JsonRecord[];
   references: {

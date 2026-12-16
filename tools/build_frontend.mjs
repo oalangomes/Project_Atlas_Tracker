@@ -24,9 +24,11 @@ try {
     const generated = await readFile(join(temporary, "app.js"), "utf8");
     const deployed = await readFile(join(root, "atlas", "static", "app.js"), "utf8");
     if (normalize(generated) !== normalize(deployed)) {
-      throw new Error("atlas/static/app.js is stale. Run npm --prefix frontend run build and include the generated bundle.");
+      throw new Error("atlas/static/app.js differs from the source. Build frontend/.build/app.js and use the documented publication procedure.");
     }
     console.log("Strict TypeScript build matches atlas/static/app.js.");
+  } else {
+    console.log("Candidate bundle built at frontend/.build/app.js.");
   }
 } finally {
   if (temporary) {

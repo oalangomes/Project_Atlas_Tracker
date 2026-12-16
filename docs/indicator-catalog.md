@@ -1,10 +1,10 @@
 # Catálogo de indicadores e fontes — DAD-01
 
-O catálogo `atlas-indicator-catalog-v4` descreve os indicadores das consultas
+O catálogo `atlas-indicator-catalog-v5` descreve os indicadores das consultas
 esportivas automáticas e os modelos que as complementam. A referência estruturada
 é [atlas/indicator_catalog.py](../atlas/indicator_catalog.py); a
-[matriz completa](indicator-catalog-matrix.md) relaciona **483 definições em 25
-famílias**, **14 consumidores** e suas fontes. Esta entrega amplia o contrato de
+[matriz completa](indicator-catalog-matrix.md) relaciona **490 definições em 26
+famílias**, **15 consumidores** e suas fontes. Esta entrega amplia o contrato de
 [evidência por fixture](plano-evolucao-2026-11-10/p03-contrato-evidencias.md), sem
 substituir leitores, acumuladores, modelos ou telas existentes.
 
@@ -20,6 +20,15 @@ evidência de carreira real no snapshot 127, separada do inventário de definiç
 
 A v4 acompanha DAD-03: `position.registeredFamily` e `position.observedFamily`
 descrevem as famílias canônicas de exibição, com posição desconhecida explícita.
+
+A v5 inclui o consumidor `competition`, da rota capturada de competições, e a
+família `competition-leaders`: quatro definições com fonte em
+`season_stat_states` no snapshot/competição exatos, sem fallback do World.
+World ganha a definição do mínimo de jogos com nota e explicita as guardas de
+contadores já entregues em [UX-02/FUT-04](plano-evolucao-2026-11-10/p11-comissao-semestre.md#ux-02fut-04--contadores-elegíveis-e-zero-jogos-nos-líderes--07122026).
+A lista `snapshot.tables` agora inclui a tabela de temporada realmente usada.
+Os IDs anteriores permanecem; a versão do catálogo muda, não os modelos,
+sementes, comprovantes de derivados ou o estado de qualquer carreira.
 
 ## Contrato e uso
 
@@ -75,11 +84,15 @@ legados não são requisitos deste inventário esportivo automático. Contratos
 comerciais locais e overrides de modelos são identificados como estado do Atlas,
 sem serem promovidos a fatos esportivos extraídos do FC26.
 
+O [inventário de gestão EXT-04](plano-evolucao-2026-11-10/p03-contrato-evidencias.md#inventário-de-gestão--ext-04--04122026) complementa este catálogo com campos de persistência e layouts brutos, estado por bloco e lacunas de significado/unidade. Não acrescenta indicadores esportivos nem promove cabeçalhos de save a fatos de uma carreira.
+
+A [conferência por campo EXT-03](plano-evolucao-2026-11-10/p03-contrato-evidencias.md#conferência-por-campo-entre-save-e-matchstats--ext-03--04122026) reutiliza os produtores para medir paridade no banco/carreira/corte escolhidos. Zero, ausência, divergência e relógios não comparáveis permanecem distintos; a ferramenta não ativa flags nem estabelece equivalência de xG.
+
 ## Diferenças e lacunas verificadas
 
 | ID | Evidência concreta | Destino / disposição |
 | --- | --- | --- |
-| CAT-01 · proveniência de atributos | Corrigido em DAD-06: atributo atual ausente e 42 no crescimento agora produz null em `attributes` e 42 somente em `growthAttributes`. O extrator compartilhado preserva zero e null; a proveniência separa a data do registro da data-base desconhecida. API real no corte 127: Oseni 67 atual/62 referência; Pepple 70/64. | **Implementado e validado em API/testes**; resta inspeção visual real, bloqueada pela ferramenta de controle. [Contrato e limites](player-comparison.md). |
+| CAT-01 · proveniência de atributos | Corrigido em DAD-06: atributo atual ausente e 42 no crescimento agora produz null em `attributes` e 42 somente em `growthAttributes`. O extrator compartilhado preserva zero e null; a proveniência separa a data do registro da data-base desconhecida. API real no corte 127: Oseni 67 atual/62 referência; Pepple 70/64. | **Implementado e validado em API/testes e inspeção visual real no corte 127**, conforme a evidência registrada ao final deste documento. [Contrato e limites](player-comparison.md). |
 | CAT-02 · família posicional resumida | **Corrigido em DAD-03:** CAM/LAM/RAM usam MID e família `attacking_midfield`; ST usa ATT e `striker`. Desconhecidos não são atacantes presumidos. Posições originais e observadas permanecem separadas. | [Regras, JSON, Markdown e validação](monthly-reports.md#famílias-posicionais-dad-03); mesma família em Comparação e Relatórios, com aliases canônicos. |
 | CAT-03 · projeção opcional do save na cobertura | **Corrigido em DAD-05.** `snapshot_fixture_evidence` passa os cinco campos validados de `save_shooting_defending`, com origem e identidade dos clubes, quando a flag já estiver ligada e sem substituir MatchStats disponível. | [Conferência e regressões](coverage-audit.md): flag ligada/desligada em fixture isolada, zeros e corte preservados. Nenhuma flag ativada na carreira real. **EXT-03** mantém o gate de paridade para ampliar a fonte. |
 | CAT-04 · taxas de goleiro diferentes | `save_success_pct_derived` usa `saves/(saves+conceded)`; `saveRatePct` contextual reconcilia isso com chutes a gol do rival. Com 4 defesas, 1 gol e 8 chutes a gol, o primeiro é 80% e o segundo fica indisponível com `shots_on_target_mismatch`. | **Contrato distinto, não defeito confirmado.** Documentado na matriz e protegido por exemplo executável; ampliações seguem FUT-02/UX-02. |
@@ -162,6 +175,54 @@ CAT-01 em DAD-06 foi publicada em `a96447b`, com os três jobs da CI aprovados.
 [Publicação e evidências da Comparação](player-comparison.md). A inspeção visual
 real de DAD-06 foi posteriormente concluída no corte 127: valores atuais 67/70
 e referência de crescimento 62/64 para Oseni/Pepple, separados e com data-base
-desconhecida explícita. O catálogo atual v4 contém 483 definições e 14
+desconhecida explícita. Na entrega v4, o catálogo continha 483 definições e 14
 consumidores; sua matriz gerada foi reconferida. Isso não preenche as cinco
 células reais faltantes da pesquisa de xG em DAD-02.
+
+## Consumidores dos líderes e guardas — v5 · 07/12/2026
+
+A revisão de UX-02/FUT-04 encontrou uma lacuna do inventário: o consumidor
+World estava declarado, mas a rota capturada
+`/api/snapshots/{snapshotId}/competitions/{competitionId}` não tinha entrada
+própria. A v5 descreve seus `topScorers`, `topAssists`, `topRatings` e
+`ratingMinimumAppearances`, com referência a `_competition`/`renderCompetition`.
+Essas linhas têm origem derivada de fatos observados; não recebem `modelId`
+World. A matriz existente é regenerada, sem outro catálogo paralelo.
+
+As definições distinguem contador principal desconhecido de zero, exclusão de
+zero jogos explícito, jogos ausentes preservados, contador secundário ausente
+e amostra baseada em jogos com nota. São as regras do leitor já entregue,
+sem inferir cobertura global ou regulamento oficial. World mantém o contexto
+capturado/estimado por clube; seu mínimo aparece apenas no consumidor World.
+
+A nova regressão cruza as quatro definições capturadas com uma resposta do
+produtor executado em banco descartável com dados controlados e confere
+fonte/origem separadas do modelo.
+**26 testes direcionados** do catálogo e dos dois leitores aprovados, incluindo
+a rota HTTP estática, rejeição de parâmetros de cobertura e proibição de acesso
+ao banco/geração nesse endpoint. Definições não comprovam cobertura da carreira.
+
+Na candidata isolada final, **759 testes Windows** e **759 Linux com oito
+skips** aprovados; matriz consistente. A comparação com a v4 preservou os
+**483 IDs anteriores**, todos os consumidores anteriores e `producerVersions`.
+Há cinco definições novas e quatro fórmulas World esclarecidas. Evidências
+privadas em `artifacts/dad01-leader-consumers-2026-12-07/`. A validação de dados
+reais e renderização pertence ao recorte UX-02/FUT-04 acima; esta ampliação do
+catálogo não reabre a instalação, os provedores ou os modelos.
+
+## Taxas individuais da Comissão — v6 · 07/12/2026
+
+A v6 acrescenta `commission-player.pass_accuracy_pct` e
+`commission-player.shot_accuracy_pct`, com referência ao acumulador existente
+e sua guarda completa de componentes em todas as atuações detalhadas. Essas
+definições distinguem zero observado, denominador zero e componentes ausentes;
+as contagens originais permanecem independentes da disponibilidade da taxa.
+
+O produtor `commissionMetrics` passa a 6 para impedir reuso do cálculo anterior;
+`commissionReports` permanece 37. O [contrato, reproduções e validação](comissao-tecnica-atlas.md#taxas-individuais-com-componentes-incompletos--ux-02dad-05--07122026)
+registra a diferença em relação aos demais consumidores, a preservação do
+cache v5 e os limites das amostras reais. São **490 definições, 26 famílias e
+15 consumidores**; os 488 registros anteriores foram comparados integralmente
+e permaneceram iguais. Matriz regenerada pela ferramenta existente. Valores
+esportivos dos recortes reais examinados não mudaram; isso não certifica
+cobertura universal nem dispensa os gates de DAD-02/05 e IA-02/03.

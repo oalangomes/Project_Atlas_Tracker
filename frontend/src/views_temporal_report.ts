@@ -155,7 +155,7 @@ const temporalLabels = {
     search: ["Buscar atleta", "Find a player", "Buscar jugador"],
     noPlayers: ["Nenhum atleta encontrado.", "No players found.", "No se encontraron jugadores."],
     players: ["atletas", "players", "jugadores"],
-    squadNote: ["Minutos e notas priorizam MatchStats; quando ausentes, usam o histórico da carreira. A comparação de jogadores prioriza o histórico, por isso os resumos podem diferir. GER e potencial vêm do último snapshot disponível de cada mês.", "Minutes and ratings prioritize MatchStats, using career history when missing. Player comparison prioritizes career history, so summaries may differ. OVR and potential use the last available snapshot for each month.", "Minutos y notas priorizan MatchStats; si faltan, usan el historial de carrera. La comparación de jugadores prioriza el historial, por lo que los resúmenes pueden diferir. GRL y potencial usan el último snapshot disponible de cada mes."],
+    squadNote: ["Minutos e notas priorizam o MatchStats e usam o histórico da carreira quando falta o valor. GER e potencial vêm do último snapshot disponível de cada mês.", "Minutes and ratings prioritize MatchStats, using the career record when a value is missing. OVR and potential use the last available snapshot for each month.", "Los minutos y las notas priorizan MatchStats y usan el historial de carrera cuando falta el valor. GRL y potencial usan el último snapshot disponible de cada mes."],
     playerCoverage: ["Gols e assistências indicam jogos com a métrica disponível sobre exports vinculados.", "Goals and assists show matches with the metric available out of linked exports.", "Goles y asistencias muestran partidos con la métrica disponible sobre exports vinculados."],
     individualStats: ["Estatísticas individuais", "Individual statistics", "Estadísticas individuales"],
     metricPeriod: ["Recorte das estatísticas", "Statistics period", "Período de estadísticas"],
@@ -167,6 +167,7 @@ const temporalLabels = {
     snapshotDelta: ["Diferença entre snapshots", "Snapshot difference", "Diferencia entre snapshots"],
     goalkeeperContext: ["Contexto do goleiro", "Goalkeeper context", "Contexto del portero"],
     goalkeeperHelp: ["Chutes do rival só entram nos jogos com atribuição verificada. O xG contra descreve as chances do adversário.", "Opponent shots only count in matches with verified attribution. Opponent xG describes the opposition's chances.", "Solo se cuentan los tiros del rival en partidos con atribución verificada. El xG rival describe sus ocasiones."],
+    goalkeeperSample: ["Cobertura sobre {total} atuações no período; {context} têm registros para conferir o contexto de goleiro. Cada indicador usa sua própria amostra.", "Coverage out of {total} appearances in the period; {context} have records for checking goalkeeper context. Each indicator uses its own sample.", "Cobertura sobre {total} actuaciones del período; {context} tienen registros para comprobar el contexto del portero. Cada indicador usa su propia muestra."],
     minutes: ["Minutos (jogos)", "Minutes (matches)", "Minutos (partidos)"],
     rating: ["Nota média (jogos)", "Avg. rating (matches)", "Nota media (partidos)"],
     overall: ["GER", "OVR", "Media"],
@@ -292,6 +293,7 @@ async function renderTemporalSeasonReport(isCurrent: () => boolean): Promise<voi
             `<button class="button" data-temporal-retry>${temporalText("retry")}</button>`));
         const retry = content.querySelector<HTMLButtonElement>("[data-temporal-retry]");
         if (retry) retry.onclick = () => { void render(); };
+        finishPerformanceRun(currentPerformanceRun(), "error", true);
         return;
     }
     if (!isCurrent()) return;
@@ -621,8 +623,10 @@ function reportGoalkeeperMarkup(stats: ReportGoalkeeping | null | undefined, tot
     ];
     const rows = metrics.filter(metric => metric.value != null).map(metric => `<div><span>${esc(metric.name)}</span>
         <strong>${num(metric.value, 2)}${metric.suffix}${total === undefined ? "" : ` <small>(${num(metric.count)}/${num(total)})</small>`}</strong></div>`);
+    const sample = total !== undefined && stats.sample.appearances != null
+        ? `<p class="muted">${esc(temporalText("goalkeeperSample").replace("{total}", num(total)).replace("{context}", num(stats.sample.appearances)))}</p>` : "";
     return rows.length ? `<div class="detailed-stat-groups"><section class="detailed-stat-group"><h4>${temporalText("goalkeeperContext")}</h4>
-        <p class="muted">${temporalText("goalkeeperHelp")}</p>${rows.join("")}</section></div>` : "";
+        <p class="muted">${temporalText("goalkeeperHelp")}</p>${sample}${rows.join("")}</section></div>` : "";
 }
 
 function temporalPlayerStatisticsMarkup(stats: ReportPlayerStatistics, playerId: number): string {
@@ -640,8 +644,8 @@ function temporalPlayerStatisticsMarkup(stats: ReportPlayerStatistics, playerId:
         data-evidence-player="${playerId}">${esc(game.opponent || temporalText("noData"))}</button>
         ${game.competition ? `<small class="table-subline">${esc(game.competition)}</small>` : ""}</td>
         <td>${esc(game.position || temporalText("noData"))}</td>
-        <td class="num">${appearanceValue(game.historyMinutes ?? null, game.detailedMinutes ?? game.minutes, 0)}</td>
-        <td class="num">${appearanceValue(game.historyRating ?? null, game.detailedRating ?? game.rating, 1)}</td>
+        <td class="num">${appearanceValue(game.historyMinutes, game.detailedMinutes ?? game.minutes)}</td>
+        <td class="num">${appearanceValue(game.historyRating, game.detailedRating ?? game.rating)}</td>
         <td>${[game.hasMatchStats && "MatchStats", game.hasCareerFile && temporalText("saveFile"),
             game.hasOfficialDelta && temporalText("snapshotDelta")].filter(Boolean).join(" · ") || temporalText("noData")}</td></tr>`);
     return `<p class="chart-note">${temporalText("metricsHelp")}</p>${blocks || `<p class="muted">${temporalText("missingIndividual")}</p>`}

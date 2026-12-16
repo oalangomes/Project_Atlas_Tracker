@@ -61,14 +61,23 @@ def _completed_fixtures(conn: sqlite3.Connection, career_id: int, season_indices
     if not season_indices:
         return []
     marks = ",".join("?" for _ in season_indices)
+    # Rank every in-scope observation of candidate fixtures: filtering the final
+    # flags before ranking would resurrect matches later corrected or unlinked.
     return conn.execute(
-        f"""WITH observed AS (
+        f"""WITH scoped_snapshots AS (
+               SELECT id,managed_team_ea_id,season_index,import_sequence FROM snapshots
+               WHERE career_id=? AND season_index IN ({marks}) AND import_sequence<=?
+           ), managed_candidates AS (
+               SELECT DISTINCT fo.fixture_id FROM fixture_observations fo
+               JOIN scoped_snapshots s ON s.id=fo.snapshot_id
+               WHERE fo.managed_team_involved=1
+           ), observed AS (
                SELECT fo.*,f.home_team_ea_id,f.away_team_ea_id,s.managed_team_ea_id,
                       s.season_index,s.import_sequence,s.id observation_snapshot_id,
                       ROW_NUMBER() OVER (PARTITION BY f.id ORDER BY s.import_sequence DESC,s.id DESC) rn
                FROM fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
-               JOIN snapshots s ON s.id=fo.snapshot_id
-               WHERE s.career_id=? AND s.season_index IN ({marks}) AND s.import_sequence<=?
+               JOIN scoped_snapshots s ON s.id=fo.snapshot_id
+               WHERE f.id IN (SELECT fixture_id FROM managed_candidates)
            ) SELECT * FROM observed WHERE rn=1 AND is_completed=1 AND managed_team_involved=1
            ORDER BY season_index,date,import_sequence,fixture_id""",
         (career_id, *season_indices, as_of_sequence),

@@ -102,10 +102,10 @@ def _registry_valid(raw: Any) -> bool:
     return bool(isinstance(raw, dict) and isinstance(raw.get("workspaces"), list) and raw.get("workspaces"))
 
 
-def _safe_workspace_data_dir(record: dict[str, Any]) -> Path:
+def _safe_workspace_data_dir(record: dict[str, Any], *, base: Path | None = None) -> Path:
     workspace_id = str(record.get("id") or "")
     raw = str(record.get("dataDir") or ".")
-    base = app_data_dir().resolve()
+    base = (base if base is not None else app_data_dir()).resolve()
     if workspace_id == "main" and raw == ".":
         return base
     if not workspace_id.startswith("ws_"):

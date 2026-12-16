@@ -19,6 +19,7 @@ definitions without reading career data or generating model states.
 
 - Serializes Atlas-internal SQLite writers so snapshot imports, MatchStats and media background work no longer race for the single SQLite writer slot.
 - Career reset now holds the same writer guard for the complete reset/restore operation.
+- Reset checks disk capacity before starting and preserves raw sources outside the configured export folders; local copies can still be archived. See [recovery validation and limits](docs/plano-evolucao-2026-11-10/governanca-e-validacao.md#recuperação-operacional--ops-02--03122026).
 - A transient `database is locked` / `database is busy` during snapshot import is retried instead of moving a valid snapshot to `failed`.
 - Snapshot packages that v1.2.5 moved to `failed` solely because of a SQLite lock are automatically returned to `ready` and retried.
 
@@ -190,11 +191,18 @@ You normally do not need to configure an export path. Tracker performs a complet
 
 ### `FC26_AutoCapture_v1.1.1.lua` — recommended
 
+The filename is retained for existing installations. The distributed monitor is
+**1.1.10**, with Snapshot **1.1.1** and MatchStats **1.1.2** embedded. The standalone
+Snapshot is **1.1.1** and standalone MatchStats **1.1.1**, also with their historical
+filenames retained. Use the [exporter inventory and update guide](docs/exporter-operations.md)
+to compare installed bytes and metadata without executing Lua. File equality and
+historical logs do not prove which version is currently loaded in the game.
+
 Run it once in the loaded Manager Career Hub **before entering a match**. It creates a full startup snapshot and arms detailed MatchStats capture. On return to the Hub after a normally played match, AutoCapture publishes a small result receipt using the completed fixture already observed by the monitor and rearms MatchStats for the next game. Keep Atlas open so its watcher can pair the receipt and MatchStats automatically using the exact fixture key, capture ID, career fingerprint and score. The result and detailed stats appear on the live match screens when both artifacts have been verified.
 
 Check `auto_capture_monitor.csv` for `hub_result_ready` and `matchstats_armed` with `reason=post_match_hub_rearm`. If a receipt cannot be verified, the MatchStats package remains pending until a paired full snapshot provides a confirmed fixture. Standalone exports without an ID still use roster and score evidence.
 
-A Hub receipt updates match results and details. Other career data keeps the date of the last full snapshot. Run AutoCapture again in the stable Hub or use `FC26_Snapshot_v1.1.0.lua` when you want a full career refresh. The original snapshot remains immutable, and the next full snapshot with the same confirmed result takes over as the source.
+A Hub receipt updates match results and details. Other career data keeps the date of the last full snapshot. Use `FC26_Snapshot_v1.1.0.lua` in the stable Hub for a full career refresh. Rerunning the same active AutoCapture version without a newly completed match may reuse the monitor without creating another snapshot; verify `snapshot_created` after a rerun. The original snapshot remains immutable, and the next full snapshot with the same confirmed result takes over as the source.
 
 Starting AutoCapture near the end of a match can miss the match-start and final-candidate events. A later career snapshot can still contain the score, player ratings, and minutes, but it cannot reconstruct the detailed MatchStats package for that match.
 
@@ -248,9 +256,15 @@ Snapshot data is stored locally under `%LOCALAPPDATA%\ProjectAtlasTracker`. Impo
 
 FC26 does not currently expose reliable market values and wages for every player through this export route. Values calculated by Tracker are explicitly marked as estimates and never written back to FC26.
 
+On an opponent's club profile, each player's weekly wage comes from the selected snapshot's contract when available, or from the same Atlas weekly estimate used on the player profile. When performance data is pending, Atlas uses the captured base rating and club context for the estimate. The club and player profiles show these weekly amounts in full euros so the squad wages can be reconciled with the payroll. The weekly payroll sums the available squad wages and is unavailable when none are known. The managed club profile totals the imported weekly wages.
+
+Competition details compare captured club squads by weekly payroll, average base OVR, average age and total estimated player market value. The cards at the top show averages per club. Payroll and market value use clubs with full coverage of their captured squad for the competition averages. The ranking shows partial totals with their coverage so unavailable player values stay visible as gaps. Domestic leagues use the captured club registry when confirmed by observed participants. Cups and playoffs use the clubs identified in the selected snapshot. National selections and free-agent pools are excluded.
+
 ## September 2026 FC26 update
 
 Tracker resolves competitions by stable names and reference data when FC26 changes runtime object IDs. In the supplied post-update snapshot, Bundesliga object IDs `1016` and `1019` correctly map to league/media IDs `19` and `20`. They are shown as separate league competitions with the correct Bundesliga and 2. Bundesliga logos.
+
+With a selected snapshot, competition identity uses that observation and the existing reference crosswalk; missing observations do not borrow names or static IDs from another cut or career. Manual media mappings retain precedence. Display reads recompute automatic mappings without writing them; the explicit rebuild action still persists automatic maps. [Context, checks and limits](docs/atlas-read-performance.md#perf-04--identidade-das-competições-no-contexto-selecionado--04122026).
 
 ## Troubleshooting
 

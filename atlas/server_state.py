@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ from .match_diary import MatchDiaryService
 from .financial import FinancialService, PROFILE_FILE
 from .finance_core import FinanceCoreService
 from .player_finance import PlayerFinanceService
-from .player_dynamics import PlayerDynamicsService
+from .player_dynamics import MODEL_ID as DYNAMICS_MODEL_ID, PlayerDynamicsService
 from .club_names import ClubNameService
 from .commercial import CommercialService
 from .settings import SettingsService
@@ -23,7 +24,7 @@ from .watcher import HotFolderWatcher
 from .match_stats_importer import MatchStatsImporter
 from .workspaces import WorkspaceManager
 from .career_reset import CareerResetService
-from .llm_credentials import load_config
+from .llm_credentials import initialize_storage
 from .save_playstyles_report import SavePlayStylesReader
 
 @dataclass
@@ -47,15 +48,13 @@ class AppState:
     workspaces: WorkspaceManager | None = None
     career_reset: CareerResetService | None = None
     save_playstyles_reader: SavePlayStylesReader | None = None
+    authority_lab: Path | None = None
 
     def __post_init__(self) -> None:
         if self.save_playstyles_reader is None:
             self.save_playstyles_reader = SavePlayStylesReader()
-        with self.database.connect() as conn:
-            conn.execute(
-                "CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)"
-            )
-            load_config(conn)
+        with getattr(self.database, "write_guard", nullcontext)(), self.database.connect() as conn:
+            initialize_storage(conn)
         if self.reference is None:
             self.reference = ReferenceImporter(self.database)
             self.reference.ensure_builtin()
@@ -109,6 +108,13 @@ class AppState:
                 if p.is_dir() and (p / "READY").is_file()
             )
         workspace = workspace_record()
+        authority_details = {}
+        attached = getattr(self.database, "generation", None)
+        if attached is not None:
+            published = self.database.registry.current()
+            authority_details = {"storageAuthority": {"attachedEpoch": attached.epoch,
+                                 "publishedEpoch": published.epoch, "format": attached.format,
+                                 "restartRequired": attached != published}}
         return {
             "version": __version__,
             "workspace": {**workspace, "isSandbox": str(workspace.get("kind")) in {"sandbox", "branch"}, "currentWorkspaceId": current_workspace_id()},
@@ -119,15 +125,16 @@ class AppState:
             "snapshotCount": snapshot_count,
             "failedImportCount": failed_count,
             "readyCount": ready_count,
-            "watcherActive": True,
+            "watcherActive": not authority_details.get("storageAuthority", {}).get("restartRequired", False),
             "lastScanAt": self.watcher.last_scan_at,
             "lastImportAt": newest,
             "media": self.media.status(),
             "reference": self.reference.status(),
             "financial": self.financial.status(),
             "playerFinance": {"model": "atlas-player-finance-v4", "mode": "atlas_primary"},
-            "playerDynamics": {"model": "atlas-dynamic-performance-v12"},
+            "playerDynamics": {"model": DYNAMICS_MODEL_ID},
             "commercial": self.commercial.status(),
             "matchStats": self.match_stats.status(),
             "settings": self.settings.get(),
+            **authority_details,
         }

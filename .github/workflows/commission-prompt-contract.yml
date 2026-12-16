@@ -31,6 +31,11 @@ jobs:
       - name: Compile analytical code and tests
         run: python -m compileall -q atlas scripts tests run.py
       - name: Unit and regression tests — Atlas
+        # Keep temporary paths canonical, including on Windows runners that set TEMP to an 8.3 alias.
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
         run: python -B -m unittest discover -s tests -v
       - name: Validate patch
         run: git diff --check HEAD^ HEAD

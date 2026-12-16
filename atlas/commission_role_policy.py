@@ -403,12 +403,20 @@ def player_role(context: dict[str, Any]) -> dict[str, Any] | None:
     return result
 
 
-def prompt_evidence(context: dict[str, Any]) -> dict[str, Any]:
+def prompt_evidence(context: dict[str, Any], *, automatic_collective: bool = False) -> dict[str, Any]:
     """Shrink irrelevant *model input* while keeping the original facts intact.
 
     The validator and cache still use the complete original source. Cited fact IDs
     remain unchanged. No fact is manufactured and no chronological scope expands.
     """
+    if automatic_collective:
+        # The collective request already has team totals and comparisons. Raw
+        # participant details are used for rendering and can dwarf the prompt,
+        # causing the local runner to truncate the score and its context.
+        excluded = {"match_players", "pre_match_player_context", "match_evidence"}
+        projected = {key: value for key, value in context.items() if key not in {"facts", "_report_player_rows"}}
+        projected["facts"] = [fact for fact in context["facts"] if fact["id"] not in excluded]
+        return projected
     projected = copy.deepcopy(context)
     role = projected.get("role_analysis") or player_role(context)
     if not role or role["role"] == "unknown":

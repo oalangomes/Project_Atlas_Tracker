@@ -4,6 +4,7 @@ from typing import Any
 
 from .finance_core import utc_now
 from .server_utils import as_int
+from .derived_state import invalidate_club_world
 
 
 NAME_PAIRS = (
@@ -52,14 +53,21 @@ class ClubNameService:
 
     def list(self, career_id: int) -> dict[str, Any]:
         with self.database.connect() as conn:
-            latest = conn.execute(
-                "SELECT id FROM snapshots WHERE career_id=? ORDER BY import_sequence DESC LIMIT 1",
-                (career_id,),
-            ).fetchone()
+            # Administration must retain a club observed earlier in the career,
+            # even when a later export no longer contains it. Rank compact keys
+            # before fetching the latest available name for each club.
             teams = conn.execute(
-                "SELECT ea_team_id,team_name,league_name FROM team_states WHERE snapshot_id=? ORDER BY team_name",
-                (latest["id"],),
-            ).fetchall() if latest else []
+                """WITH ranked AS (
+                       SELECT t.snapshot_id,t.ea_team_id,
+                              ROW_NUMBER() OVER (PARTITION BY t.ea_team_id ORDER BY s.import_sequence DESC) rn
+                       FROM team_states t JOIN snapshots s ON s.id=t.snapshot_id
+                       WHERE s.career_id=?
+                   )
+                   SELECT t.ea_team_id,t.team_name,t.league_name FROM ranked r JOIN team_states t
+                     ON t.snapshot_id=r.snapshot_id AND t.ea_team_id=r.ea_team_id
+                   WHERE r.rn=1 ORDER BY t.team_name""",
+                (career_id,),
+            ).fetchall()
             overrides = {
                 int(row["ea_team_id"]): dict(row)
                 for row in conn.execute("SELECT * FROM team_name_overrides WHERE career_id=?", (career_id,)).fetchall()
@@ -93,17 +101,27 @@ class ClubNameService:
                 (career_id, team_id),
             ).fetchone():
                 raise ValueError("Club not found.")
+            previous = conn.execute(
+                'SELECT display_name FROM team_name_overrides WHERE career_id=? AND ea_team_id=?',
+                (career_id, team_id),
+            ).fetchone()
             conn.execute(
                 "INSERT INTO team_name_overrides(career_id,ea_team_id,display_name,note,created_at,updated_at) "
                 "VALUES(?,?,?,?,?,?) ON CONFLICT(career_id,ea_team_id) DO UPDATE SET "
                 "display_name=excluded.display_name,note=excluded.note,updated_at=excluded.updated_at",
                 (career_id, team_id, display_name, note, now, now),
             )
+            if previous is None or previous['display_name'] != display_name:
+                # Aliases are a current input to the world's alphabetical tie
+                # break, including historical cuts. Notes do not affect it.
+                invalidate_club_world(conn, career_id, team_id)
         return {"ok": True, "eaTeamId": team_id, "displayName": display_name, "applied": True}
 
     def delete(self, career_id: int, team_id: int) -> dict[str, Any]:
         with self.database.transaction() as conn:
-            conn.execute("DELETE FROM team_name_overrides WHERE career_id=? AND ea_team_id=?", (career_id, team_id))
+            deleted = conn.execute("DELETE FROM team_name_overrides WHERE career_id=? AND ea_team_id=?", (career_id, team_id))
+            if deleted.rowcount:
+                invalidate_club_world(conn, career_id, team_id)
         return {"ok": True, "eaTeamId": team_id}
 
     def apply_payload(self, payload: Any, career_id: int | None) -> Any:

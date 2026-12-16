@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 
 from atlas import comparison_metrics, defense_context, goalkeeper_metrics, match_stats
 from atlas.commission import STAT_FIELDS, analyze_players
+from atlas.db import SCHEMA_SQL
 from atlas.indicator_catalog import indicator_catalog
 from atlas.monthly_reports import ROLE_FIELDS, _role, _monthly_player
 from atlas.player_attribute_reports import VALUE_KEYS, _comparison
@@ -31,8 +32,10 @@ class IndicatorCatalogTests(unittest.TestCase):
 
     def test_complete_metadata_unique_ids_and_existing_sources(self):
         self.assertEqual(len(self.rows), len(self.by_id))
-        schema = (ROOT / "atlas/db.py").read_text(encoding="utf-8")
-        tables = set(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", schema))
+        schema = sqlite3.connect(':memory:')
+        self.addCleanup(schema.close)
+        schema.executescript(SCHEMA_SQL)
+        tables = {row[0] for row in schema.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         symbols_by_file = {}
         for source in self.catalog["sources"].values():
             self.assertTrue(set(source["tables"]).issubset(tables), source)
@@ -58,6 +61,24 @@ class IndicatorCatalogTests(unittest.TestCase):
             if consumer["frontend"]:
                 text = (ROOT / consumer["frontend"]).read_text(encoding="utf-8")
                 self.assertIn("function " + consumer["presentation"] + "(", text, name)
+
+    def test_captured_and_world_leader_contracts_match_separate_consumers(self):
+        from tests.test_competition_standings import CompetitionStandingsApiTests
+        fixture=CompetitionStandingsApiTests();fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        report=fixture.api._competition(30,9000)
+        captured=[row for row in self.rows if row['family']=='competition-leaders']
+        self.assertEqual({row['field'] for row in captured},
+                         {'topScorers','topAssists','topRatings','ratingMinimumAppearances'})
+        self.assertTrue({row['field'] for row in captured}.issubset(report))
+        self.assertEqual(report['ratingMinimumAppearances'],3)
+        for row in captured:
+            self.assertEqual((row['source'],row['origin'],row['consumers']),('snapshot','derived',['competition']))
+            self.assertNotIn('modelId',row)
+        self.assertIn('season_stat_states',self.catalog['sources']['snapshot']['tables'])
+        world=[row for row in self.rows if row['source']=='world' and row['field']=='ratingMinimumAppearances']
+        self.assertEqual(len(world),1)
+        self.assertEqual((world[0]['unit'],world[0]['consumers']),('rated appearances',['world']))
 
     def test_catalogue_covers_real_aggregate_outputs_and_report_fields(self):
         sample = {key: 1 for key in match_stats._SUM_FIELDS}

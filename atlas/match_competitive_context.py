@@ -5,6 +5,7 @@ import json
 from typing import Any
 
 from .team_strength import live_squad_strength
+from .competition_population import captured_league_population
 
 
 def _prior_league_table(conn: Any, career_id: int, snapshot_id: int, snapshot_date: str,
@@ -14,9 +15,10 @@ def _prior_league_table(conn: Any, career_id: int, snapshot_id: int, snapshot_da
         "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('fixtures','fixture_observations')")}
     if present != {"fixtures", "fixture_observations"}:
         return {}
-    team_ids = {int(row[0]) for row in conn.execute(
-        "SELECT ea_team_id FROM team_states WHERE snapshot_id=? AND league_ea_id=?",
-        (snapshot_id, league_id))}
+    population = captured_league_population(conn, snapshot_id, league_id)
+    if population['status'] != 'available':
+        return {}
+    team_ids = set(population['teamIds'])
     if len(team_ids) < 4:
         return {}
     rows = [dict(row) for row in conn.execute(
@@ -26,11 +28,12 @@ def _prior_league_table(conn: Any, career_id: int, snapshot_id: int, snapshot_da
            WHERE fo.snapshot_id=? AND f.career_id=? AND fo.competition_name=?
              AND fo.date<=? AND fo.is_completed=1""",
         (snapshot_id, career_id, league_name, snapshot_date))]
-    rows = [row for row in rows if row["home_team_ea_id"] in team_ids
-            and row["away_team_ea_id"] in team_ids
-            and row["home_score"] is not None and row["away_score"] is not None]
+    if any(row['home_team_ea_id'] not in team_ids or row['away_team_ea_id'] not in team_ids for row in rows):
+        return {}
     from .server_utils import aggregate_standings
-    table = aggregate_standings(rows)
+    table = aggregate_standings(rows, participant_population=population)
+    if any(row.get('position_status') == 'partial_results' for row in table):
+        return {}
     if len(table) != len(team_ids) or not table:
         return {}
     played = [int(row["played"]) for row in table]
@@ -40,7 +43,7 @@ def _prior_league_table(conn: Any, career_id: int, snapshot_id: int, snapshot_da
     # not a verified league tie-breaker. Do not publish a tied club's rank.
     keys = [(row["points"], row["goal_difference"], row["goals_for"]) for row in table]
     return {int(row["team_id"]): {
-        "position": int(row["position"]) if keys.count(keys[index]) == 1 else None,
+        "position": int(row["position"]) if row["position"] is not None and keys.count(keys[index]) == 1 else None,
         "points": int(row["points"]), "matches_played": int(row["played"]),
         "team_count": len(table), "tie_break_unresolved": keys.count(keys[index]) > 1,
     } for index, row in enumerate(table)}

@@ -51,7 +51,7 @@ class DashboardQueryMixin:
                                THEN SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN average_rating*appearances ELSE 0 END)
                                   / SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN appearances ELSE 0 END)
                           END average_rating
-                   FROM season_stat_states
+                   FROM current_season_stat_states
                    WHERE snapshot_id=? AND represented_team_ea_id=?
                    GROUP BY player_ea_id,display_name
                    ORDER BY goals DESC,assists DESC,appearances DESC LIMIT 8""",
@@ -196,7 +196,7 @@ class DashboardQueryMixin:
                                  THEN SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN average_rating*appearances ELSE 0 END)
                                     / SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN appearances ELSE 0 END)
                             END average_rating
-                     FROM season_stat_states WHERE snapshot_id=?
+                     FROM current_season_stat_states WHERE snapshot_id=?
                      GROUP BY snapshot_id,player_ea_id,represented_team_ea_id
                    ) stats ON stats.snapshot_id=p.snapshot_id AND stats.player_ea_id=p.ea_player_id AND stats.represented_team_ea_id=p.team_ea_id
                    LEFT JOIN contract_states c ON c.snapshot_id=p.snapshot_id AND c.player_ea_id=p.ea_player_id
@@ -236,18 +236,20 @@ class DashboardQueryMixin:
                     conn, snap, player_context, roster=roster_context, contract=contract_context,
                     team_state=team if item["team_ea_id"] == snap["managed_team_ea_id"] else None,
                 )
-                atlas_finance = finance_by_player[int(item["ea_player_id"])]
-                financial["market_value"] = {
-                    "value": atlas_finance["market"].get("value"),
-                    "available": True,
-                    "source": "atlas_player_finance",
-                    "label": "Atlas market value · independent model based on performance, league, club, age, potential and contract",
-                }
+                atlas_finance = finance_by_player.get(int(item["ea_player_id"]))
+                if atlas_finance:
+                    financial["market_value"] = {
+                        "value": atlas_finance["market"].get("value"),
+                        "available": True,
+                        "source": "atlas_player_finance",
+                        "label": "Atlas market value · independent model based on performance, league, club, age, potential and contract",
+                    }
+                    dynamic = atlas_finance.get("dynamic") or {}
+                    item["dynamic_overall"] = dynamic.get("dynamicOverall")
+                    item["dynamic_delta"] = dynamic.get("delta")
                 item["financial"] = financial
                 item["player_finance"] = atlas_finance
-                item["dynamic_overall"] = (atlas_finance.get("dynamic") or {}).get("dynamicOverall")
-                item["dynamic_delta"] = (atlas_finance.get("dynamic") or {}).get("delta")
-                item["market_value"] = atlas_finance["market"].get("value")
+                item["market_value"] = financial["market_value"].get("value")
                 item["weekly_wage"] = financial["weekly_wage"].get("value")
                 item["wage_label"] = financial["weekly_wage"].get("label")
                 players.append(item)

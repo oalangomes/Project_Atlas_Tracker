@@ -5,7 +5,7 @@ import sqlite3
 import unittest
 from unittest.mock import patch
 
-from atlas.rotation_analysis import rotation_continuity
+from atlas.rotation_analysis import _completed_fixtures, rotation_continuity
 
 
 class RotationContinuityTests(unittest.TestCase):
@@ -49,6 +49,80 @@ class RotationContinuityTests(unittest.TestCase):
             for index, stats in ((own_index, own), (1 - own_index, opponent)):
                 self.conn.execute("INSERT INTO match_team_detailed_stats VALUES(?,?,?)",
                                   (export_id, index, json.dumps(stats)))
+
+    def test_candidate_query_keeps_completion_corrections_before_final_filter(self):
+        self.conn.execute("INSERT INTO fixture_observations VALUES(3,20,1,0,'2025-08-02','League','Own','Rival A',NULL,NULL,'{}')")
+        self.assertEqual([row['fixture_id'] for row in _completed_fixtures(self.conn,1,[1],2)], [20])
+        self.assertEqual([row['fixture_id'] for row in _completed_fixtures(self.conn,1,[1],3)], [30])
+        self.conn.execute("INSERT INTO fixture_observations VALUES(4,20,1,1,'2025-08-02','League','Own','Rival A',2,1,'{}')")
+        restored = _completed_fixtures(self.conn,1,[1],4)
+        self.assertEqual([row['fixture_id'] for row in restored], [20,30,40])
+        self.assertEqual(restored[0]['observation_snapshot_id'],4)
+
+    def test_candidate_query_does_not_resurrect_removed_club_membership(self):
+        self.conn.execute("INSERT INTO fixture_observations VALUES(3,20,0,1,'2025-08-02','League','Own','Rival A',2,1,'{}')")
+        self.assertEqual([row['fixture_id'] for row in _completed_fixtures(self.conn,1,[1],3)], [30])
+        # Sequence ties retain the original snapshot-id tie-break, not insertion order.
+        self.conn.execute("INSERT INTO snapshots VALUES(5,1,1,3,'2025-08-09',100)")
+        self.conn.execute("INSERT INTO fixture_observations VALUES(5,20,1,1,'2025-08-02','League','Own','Rival A',3,1,'{}')")
+        restored = _completed_fixtures(self.conn,1,[1],3)
+        self.assertEqual([row['fixture_id'] for row in restored], [20,30])
+        self.assertEqual(restored[0]['observation_snapshot_id'],5)
+        self.assertEqual(restored[0]['home_score'],3)
+
+    def test_candidate_query_scopes_career_season_and_future_before_ranking(self):
+        self.conn.executescript("""
+            INSERT INTO fixtures VALUES(50,1,100,500);
+            INSERT INTO snapshots VALUES(6,2,1,3,'2025-08-09',100),
+                                        (7,1,2,3,'2026-08-09',100),
+                                        (8,1,1,8,'2025-09-09',100);
+            INSERT INTO fixture_observations VALUES
+                (3,50,0,1,'2025-08-09','Cup','Own','Rival',0,0,'{}'),
+                (6,50,1,1,'2025-08-09','Cup','Other career','Rival',9,0,'{}'),
+                (7,50,1,1,'2026-08-09','Cup','Own','Rival',3,0,'{}'),
+                (8,50,1,1,'2025-09-09','Cup','Own','Rival',5,0,'{}');
+        """)
+        self.assertEqual([row['fixture_id'] for row in _completed_fixtures(self.conn,1,[1],3)], [20,30])
+        all_seasons = _completed_fixtures(self.conn,1,[1,2],3)
+        self.assertEqual([(row['fixture_id'],row['observation_snapshot_id']) for row in all_seasons],
+                         [(20,2),(30,3),(50,7)])
+        self.assertEqual([row['fixture_id'] for row in _completed_fixtures(self.conn,1,[],3)], [])
+
+    def test_comparison_requires_three_distinct_fixtures_in_each_group(self):
+        for table in ('match_player_detailed_stats', 'match_team_detailed_stats', 'match_stat_exports',
+                      'fixture_observations', 'fixtures', 'snapshots'):
+            self.conn.execute(f'DELETE FROM {table}')
+        squads = [list(range(1, 12))] * 4 + [list(range(start, start + 11)) for start in (21, 41, 61)]
+        for sequence, squad in enumerate(squads, 1):
+            day = f'2025-08-{sequence:02}'
+            self.conn.execute('INSERT INTO snapshots VALUES(?,1,1,?,?,100)', (sequence, sequence, day))
+            self.conn.execute('INSERT INTO fixtures VALUES(?,1,100,200)', (sequence,))
+            self.conn.execute('INSERT INTO fixture_observations VALUES(?,?,1,1,?,\'League\',\'Own\',\'Rival\',1,0,\'{}\')',
+                              (sequence, sequence, day))
+            self.conn.execute("INSERT INTO match_stat_exports VALUES(?,1,?,?,'linked','complete_participant_export',100,200)",
+                              (sequence, sequence, sequence))
+            for slot, player in enumerate(squad):
+                self.conn.execute('INSERT INTO match_player_detailed_stats VALUES(?,0,?,?)',
+                                  (sequence, player, json.dumps({'array_index': slot})))
+            own = {'shots': 0, 'npk_expected_goals': 1.5} if sequence == 2 else {'shots': 0}
+            for side, stats in ((0, own), (1, {'shots': 0})):
+                self.conn.execute('INSERT INTO match_team_detailed_stats VALUES(?,?,?)',
+                                  (sequence, side, json.dumps(stats)))
+        with patch('atlas.rotation_analysis.pre_match_competitive_context', return_value={'available': False}), \
+             patch('atlas.rotation_analysis.match_lineup_phases', return_value=None):
+            early = rotation_continuity(self.conn, 1, self.conn.execute('SELECT * FROM snapshots WHERE id=6').fetchone(), [1])
+            final = rotation_continuity(self.conn, 1, self.conn.execute('SELECT * FROM snapshots WHERE id=7').fetchone(), [1])
+        self.assertEqual((early['groups']['continued']['matches'], early['groups']['changed']['matches']), (3, 2))
+        self.assertFalse(early['comparisonEligible'])
+        self.assertEqual(early['comparisonStatus'], 'insufficient_group_sample')
+        self.assertEqual((final['groups']['continued']['fixtureIds'], final['groups']['changed']['fixtureIds']),
+                         ([2, 3, 4], [5, 6, 7]))
+        self.assertTrue(final['comparisonEligible'])
+        self.assertEqual(final['comparisonStatus'], 'descriptive')
+        self.assertEqual(final['groups']['continued']['metrics']['npkXgFor'],
+                         {'average': 1.5, 'coveredMatches': 1, 'groupMatches': 3})
+        self.assertEqual(final['groups']['changed']['metrics']['shotsFor']['average'], 0)
+        self.assertIsNone(final['groups']['changed']['metrics']['npkXgFor']['average'])
 
     def tearDown(self) -> None:
         self.conn.close()

@@ -142,6 +142,30 @@ class ManualDataService:
                    ORDER BY s.start_year,CASE pd.stage WHEN 'season_start' THEN 0 ELSE 1 END,pd.display_name""",
                 (career_id,),
             ).fetchall()]
+            development_seasons = self._editor_seasons(conn, career_id)
+            # Reuse the editor's imported/manual choices without creating an
+            # overlay on read. Keep every legacy manual ID, including duplicate
+            # calendar years that the development picker merges for display.
+            report_seasons = [dict(row) for row in development_seasons]
+            report_ids = {row.get("id") for row in report_seasons}
+            report_seasons.extend({**row, "selection_value": f"manual:{row['id']}",
+                                   "source_label": "Manual season"}
+                                  for row in seasons if row["id"] not in report_ids)
+            report_seasons.sort(key=lambda row: (row["start_year"], row["season_index"], row.get("id") or 0))
+            for row in report_seasons:
+                allowed, reason = self._season_awards_allowed(conn, career_id, row)
+                row.update({"awardsAllowed": allowed, "awardsReason": reason})
+            season_awards = [dict(row) for row in conn.execute(
+                """SELECT a.*,t.from_team_name,t.to_team_name,t.fee,t.currency,
+                          'Manager award' source_label
+                   FROM manual_season_awards a JOIN manual_seasons s ON s.id=a.manual_season_id
+                   LEFT JOIN manual_transactions t ON t.id=a.related_transaction_id
+                   WHERE s.career_id=? ORDER BY a.id""", (career_id,),
+            ).fetchall()]
+            season_reports = [dict(row) for row in conn.execute(
+                """SELECT r.* FROM manual_season_reports r JOIN manual_seasons s ON s.id=r.manual_season_id
+                   WHERE s.career_id=? ORDER BY r.manual_season_id""", (career_id,),
+            ).fetchall()]
             changes = [dict(row) for row in conn.execute(
                 """SELECT * FROM manual_change_log WHERE career_id=?
                    ORDER BY id DESC LIMIT 100""",
@@ -160,6 +184,12 @@ class ManualDataService:
             "transactions": transactions,
             "leagueFinishes": league_finishes,
             "developments": developments,
+            "developmentSeasons": development_seasons,
+            "reportSeasons": report_seasons,
+            "seasonAwards": season_awards,
+            "seasonReports": season_reports,
+            "awardCategories": [{"key": key, "label": label} for key, label in self.AWARD_CATEGORIES.items()]
+                + [{"key": "custom", "label": "Custom award"}],
             "changes": changes,
             "backups": self.database.list_backups(),
             "references": self.references(career_id),
@@ -176,15 +206,19 @@ class ManualDataService:
             if not career:
                 raise ValueError("Career not found.")
             recent_players = [dict(row) for row in conn.execute(
+                # Rank keys using the covering snapshot/player index. Fetch display
+                # fields only for the latest observation, not every historical row.
                 """WITH ranked AS (
-                       SELECT p.ea_player_id,p.display_name,p.primary_position,p.team_name,p.overall,
+                       SELECT p.snapshot_id,p.ea_player_id,
                               ROW_NUMBER() OVER (PARTITION BY p.ea_player_id ORDER BY s.import_sequence DESC) rn
                        FROM player_states p JOIN snapshots s ON s.id=p.snapshot_id
                        WHERE s.career_id=?
                    )
-                   SELECT ea_player_id,display_name,primary_position,team_name,overall
-                   FROM ranked WHERE rn=1
-                   ORDER BY display_name LIMIT 250""",
+                   SELECT p.ea_player_id,p.display_name,p.primary_position,p.team_name,p.overall
+                   FROM ranked r JOIN player_states p
+                     ON p.snapshot_id=r.snapshot_id AND p.ea_player_id=r.ea_player_id
+                   WHERE r.rn=1
+                   ORDER BY p.display_name LIMIT 250""",
                 (career_id,),
             ).fetchall()]
             teams = [dict(row) for row in conn.execute(
@@ -219,19 +253,21 @@ class ManualDataService:
         with self.database.connect() as conn:
             if not conn.execute("SELECT 1 FROM careers WHERE id=?", (career_id,)).fetchone():
                 raise ValueError("Career not found.")
+            # Rank covering keys before reading display fields, as in references().
+            # Filtering names earlier would resurrect a superseded observation.
             rows = conn.execute(
                 """WITH ranked AS (
-                       SELECT p.ea_player_id,p.display_name,p.primary_position,p.team_name,p.overall,
-                              s.import_sequence,
+                       SELECT p.snapshot_id,p.ea_player_id,
                               ROW_NUMBER() OVER (PARTITION BY p.ea_player_id ORDER BY s.import_sequence DESC) rn
                        FROM player_states p JOIN snapshots s ON s.id=p.snapshot_id
                        WHERE s.career_id=?
                    )
-                   SELECT ea_player_id,display_name,primary_position,team_name,overall,'snapshot' source
-                   FROM ranked
-                   WHERE rn=1 AND (display_name LIKE ? COLLATE NOCASE OR CAST(ea_player_id AS TEXT)=?)
-                   ORDER BY CASE WHEN display_name LIKE ? COLLATE NOCASE THEN 0 ELSE 1 END,
-                            display_name COLLATE NOCASE
+                   SELECT p.ea_player_id,p.display_name,p.primary_position,p.team_name,p.overall,'snapshot' source
+                   FROM ranked r JOIN player_states p
+                     ON p.snapshot_id=r.snapshot_id AND p.ea_player_id=r.ea_player_id
+                   WHERE r.rn=1 AND (p.display_name LIKE ? COLLATE NOCASE OR CAST(p.ea_player_id AS TEXT)=?)
+                   ORDER BY CASE WHEN p.display_name LIKE ? COLLATE NOCASE THEN 0 ELSE 1 END,
+                            p.display_name COLLATE NOCASE
                    LIMIT ?""",
                 (career_id, like, text, prefix, limit),
             ).fetchall()
@@ -245,14 +281,18 @@ class ManualDataService:
                          FROM manual_player_stats ps
                          JOIN manual_competitions c ON c.id=ps.manual_competition_id
                          JOIN manual_seasons s ON s.id=c.manual_season_id
-                         WHERE s.career_id=? AND ps.display_name LIKE ? COLLATE NOCASE
+                         WHERE s.career_id=? AND (ps.display_name LIKE ? COLLATE NOCASE OR CAST(ps.player_ea_id AS TEXT)=?)
                          UNION ALL
                          SELECT t.display_name,t.player_ea_id
                          FROM manual_transactions t JOIN manual_seasons s ON s.id=t.manual_season_id
-                         WHERE s.career_id=? AND t.display_name LIKE ? COLLATE NOCASE
+                         WHERE s.career_id=? AND (t.display_name LIKE ? COLLATE NOCASE OR CAST(t.player_ea_id AS TEXT)=?)
+                         UNION ALL
+                         SELECT pd.display_name,pd.player_ea_id
+                         FROM manual_player_development pd JOIN manual_seasons s ON s.id=pd.manual_season_id
+                         WHERE s.career_id=? AND (pd.display_name LIKE ? COLLATE NOCASE OR CAST(pd.player_ea_id AS TEXT)=?)
                        )
                        GROUP BY lower(display_name) ORDER BY display_name COLLATE NOCASE LIMIT ?""",
-                    (career_id, like, career_id, like, remaining),
+                    (career_id, like, text, career_id, like, text, career_id, like, text, remaining),
                 ).fetchall()
                 seen_ids = {row.get("ea_player_id") for row in result if row.get("ea_player_id") is not None}
                 seen_names = {normalized_key(str(row.get("display_name") or "")) for row in result}
@@ -260,66 +300,73 @@ class ManualDataService:
                     item = dict(row)
                     if item.get("player_ea_id") in seen_ids or normalized_key(item["display_name"]) in seen_names:
                         continue
-                    item.update({"primary_position": None, "team_name": None, "overall": None})
+                    item.update({"ea_player_id": item.get("player_ea_id"),
+                                 "primary_position": None, "team_name": None, "overall": None})
                     result.append(item)
         return result[:limit]
+
+    @staticmethod
+    def _editor_seasons(conn: Any, career_id: int) -> list[dict[str, Any]]:
+        """Share imported/manual season choices with historical maintenance."""
+        manual_rows = [dict(row) for row in conn.execute(
+            """SELECT * FROM manual_seasons WHERE career_id=? ORDER BY start_year,season_index,id""",
+            (career_id,),
+        ).fetchall()]
+        snapshot_rows = [dict(row) for row in conn.execute(
+            """SELECT season_index,MIN(career_date) first_date,MAX(career_date) last_date,
+                      MAX(managed_team_ea_id) managed_team_ea_id,MAX(managed_team_name) managed_team_name
+               FROM snapshots WHERE career_id=? GROUP BY season_index ORDER BY first_date,season_index""",
+            (career_id,),
+        ).fetchall()]
+        by_start: dict[int, dict[str, Any]] = {}
+        seasons: list[dict[str, Any]] = []
+        for row in snapshot_rows:
+            first_date = str(row.get("first_date") or "")
+            try:
+                year, month = int(first_date[:4]), int(first_date[5:7])
+                start_year = year if month >= 7 else year - 1
+            except (ValueError, TypeError):
+                start_year = 2000 + int(row.get("season_index") or 0)
+            item = {
+                "id": None,
+                "selection_value": f"snapshot:{int(row['season_index'])}:{start_year}",
+                "season_index": int(row["season_index"]),
+                "label": f"{start_year}/{str(start_year + 1)[-2:]}",
+                "start_year": start_year,
+                "end_year": start_year + 1,
+                "managed_team_ea_id": row.get("managed_team_ea_id"),
+                "managed_team_name": row.get("managed_team_name"),
+                "has_snapshots": True,
+                "has_manual_data": False,
+                "source_label": "Imported season",
+            }
+            by_start[start_year] = item
+            seasons.append(item)
+        for row in manual_rows:
+            start_year = int(row["start_year"])
+            current = by_start.get(start_year)
+            item = current if current is not None else {
+                "season_index": int(row["season_index"]),
+                "has_snapshots": False,
+            }
+            item.update({
+                **row,
+                "selection_value": f"manual:{int(row['id'])}",
+                "has_manual_data": True,
+                "source_label": "Imported + manual" if item.get("has_snapshots") else "Manual season",
+            })
+            if current is None:
+                seasons.append(item)
+            by_start[start_year] = item
+        seasons.sort(key=lambda item: (int(item.get("start_year") or 9999), int(item.get("season_index") or 0)))
+        return seasons
 
     def player_editor(self, career_id: int, player_id: int) -> dict[str, Any]:
         """Return merged imported/manual season choices and existing player rows."""
         with self.database.connect() as conn:
             if not conn.execute("SELECT 1 FROM careers WHERE id=?", (career_id,)).fetchone():
                 raise ValueError("Career not found.")
-            manual_rows = [dict(row) for row in conn.execute(
-                """SELECT * FROM manual_seasons WHERE career_id=? ORDER BY start_year,season_index,id""",
-                (career_id,),
-            ).fetchall()]
-            snapshot_rows = [dict(row) for row in conn.execute(
-                """SELECT season_index,MIN(career_date) first_date,MAX(career_date) last_date,
-                          MAX(managed_team_ea_id) managed_team_ea_id,MAX(managed_team_name) managed_team_name
-                   FROM snapshots WHERE career_id=? GROUP BY season_index ORDER BY first_date,season_index""",
-                (career_id,),
-            ).fetchall()]
-            by_start: dict[int, dict[str, Any]] = {}
-            seasons: list[dict[str, Any]] = []
-            for row in snapshot_rows:
-                first_date = str(row.get("first_date") or "")
-                try:
-                    year, month = int(first_date[:4]), int(first_date[5:7])
-                    start_year = year if month >= 7 else year - 1
-                except (ValueError, TypeError):
-                    start_year = 2000 + int(row.get("season_index") or 0)
-                item = {
-                    "id": None,
-                    "selection_value": f"snapshot:{int(row['season_index'])}:{start_year}",
-                    "season_index": int(row["season_index"]),
-                    "label": f"{start_year}/{str(start_year + 1)[-2:]}",
-                    "start_year": start_year,
-                    "end_year": start_year + 1,
-                    "managed_team_ea_id": row.get("managed_team_ea_id"),
-                    "managed_team_name": row.get("managed_team_name"),
-                    "has_snapshots": True,
-                    "has_manual_data": False,
-                    "source_label": "Imported season",
-                }
-                by_start[start_year] = item
-                seasons.append(item)
-            for row in manual_rows:
-                start_year = int(row["start_year"])
-                current = by_start.get(start_year)
-                item = current if current is not None else {
-                    "season_index": int(row["season_index"]),
-                    "has_snapshots": False,
-                }
-                item.update({
-                    **row,
-                    "selection_value": f"manual:{int(row['id'])}",
-                    "has_manual_data": True,
-                    "source_label": "Imported + manual" if item.get("has_snapshots") else "Manual season",
-                })
-                if current is None:
-                    seasons.append(item)
-                by_start[start_year] = item
-            seasons.sort(key=lambda item: (int(item.get("start_year") or 9999), int(item.get("season_index") or 0)))
+            seasons = self._editor_seasons(conn, career_id)
             competitions = [dict(row) for row in conn.execute(
                 """SELECT c.* FROM manual_competitions c JOIN manual_seasons s ON s.id=c.manual_season_id
                    WHERE s.career_id=? ORDER BY s.season_index,c.sort_order,c.id""",

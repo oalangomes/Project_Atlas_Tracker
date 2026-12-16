@@ -10,13 +10,72 @@ from typing import Any
 
 from .fc26_save_feed import snapshot_save_career_feed
 from .media_utils import competition_name_key, season_start_from_date
+from .player_attributes import nonnegative_integer
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
     competition_format_info, contract_role_label, fixture_group_value, latest_snapshot, parse_fc_date,
     parse_raw, rows_to_dicts, subtract_months, youth_potential_range,
 )
 
+
+def _chronology_date(value: Any) -> str | None:
+    """Accept an actual calendar day without substituting the observation date."""
+    if isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        try:
+            return date.fromisoformat(value).isoformat()
+        except ValueError:
+            pass
+    return None
+
+
 class HistoryQueryMixin:
+    def _compare_squads(self, conn: sqlite3.Connection, career_id: int, old: sqlite3.Row,
+                        new: sqlite3.Row) -> dict[str, Any]:
+        def roster_map(snap: sqlite3.Row) -> dict[int, dict[str, Any]]:
+            rows = conn.execute(
+                """SELECT p.ea_player_id,p.display_name,p.overall,p.potential,p.team_ea_id,p.team_name,
+                          p.primary_position,p.contract_valid_until,r.jersey_number,c.wage,c.duration_months
+                   FROM roster_states r JOIN player_states p
+                     ON p.snapshot_id=r.snapshot_id AND p.ea_player_id=r.player_ea_id
+                   LEFT JOIN contract_states c ON c.snapshot_id=p.snapshot_id AND c.player_ea_id=p.ea_player_id
+                   WHERE r.snapshot_id=? AND r.team_ea_id=?""",
+                (snap["id"], snap["managed_team_ea_id"]),
+            ).fetchall()
+            return {row["ea_player_id"]: dict(row) for row in rows}
+
+        before = roster_map(old)
+        after = roster_map(new)
+        added_ids = sorted(set(after) - set(before), key=lambda pid: after[pid]["display_name"])
+        removed_ids = sorted(set(before) - set(after), key=lambda pid: before[pid]["display_name"])
+        changed = []
+        def observed_delta(before_value: Any, after_value: Any) -> int | float | None:
+            return after_value - before_value if before_value is not None and after_value is not None else None
+
+        for player_id in sorted(set(before) & set(after), key=lambda pid: after[pid]["display_name"]):
+            a, b = before[player_id], after[player_id]
+            delta = {
+                "player_id": player_id,
+                "display_name": b["display_name"],
+                "before": a,
+                "after": b,
+                "overall_delta": observed_delta(a.get("overall"), b.get("overall")),
+                "potential_delta": observed_delta(a.get("potential"), b.get("potential")),
+                "wage_delta": observed_delta(a.get("wage"), b.get("wage")),
+                "delta_source": {"careerId": career_id, "fromSnapshotId": old["id"],
+                                 "toSnapshotId": new["id"], "kind": "imported_snapshot_states"},
+                "changed_fields": [],
+            }
+            for field in ("overall", "potential", "team_ea_id", "primary_position", "jersey_number", "wage", "duration_months", "contract_valid_until"):
+                if a.get(field) != b.get(field):
+                    delta["changed_fields"].append(field)
+            if delta["changed_fields"]:
+                changed.append(delta)
+        return {
+            "addedPlayers": [after[player_id] for player_id in added_ids],
+            "removedPlayers": [before[player_id] for player_id in removed_ids],
+            "changedPlayers": changed,
+        }
+
     def _compare(self, career_id: int, from_id: int, to_id: int) -> dict[str, Any]:
         with self.state.database.connect() as conn:
             old = conn.execute("SELECT * FROM snapshots WHERE id=? AND career_id=?", (from_id, career_id)).fetchone()
@@ -24,45 +83,7 @@ class HistoryQueryMixin:
             if not old or not new:
                 raise ValueError("Snapshots do not belong to the selected career.")
 
-            def roster_map(snap: sqlite3.Row) -> dict[int, dict[str, Any]]:
-                rows = conn.execute(
-                    """SELECT p.ea_player_id,p.display_name,p.overall,p.potential,p.team_ea_id,p.team_name,
-                              p.primary_position,p.contract_valid_until,r.jersey_number,c.wage,c.duration_months
-                       FROM roster_states r JOIN player_states p
-                         ON p.snapshot_id=r.snapshot_id AND p.ea_player_id=r.player_ea_id
-                       LEFT JOIN contract_states c ON c.snapshot_id=p.snapshot_id AND c.player_ea_id=p.ea_player_id
-                       WHERE r.snapshot_id=? AND r.team_ea_id=?""",
-                    (snap["id"], snap["managed_team_ea_id"]),
-                ).fetchall()
-                return {row["ea_player_id"]: dict(row) for row in rows}
-
-            before = roster_map(old)
-            after = roster_map(new)
-            added_ids = sorted(set(after) - set(before), key=lambda pid: after[pid]["display_name"])
-            removed_ids = sorted(set(before) - set(after), key=lambda pid: before[pid]["display_name"])
-            changed = []
-            def observed_delta(before_value: Any, after_value: Any) -> int | float | None:
-                return after_value - before_value if before_value is not None and after_value is not None else None
-
-            for player_id in sorted(set(before) & set(after), key=lambda pid: after[pid]["display_name"]):
-                a, b = before[player_id], after[player_id]
-                delta = {
-                    "player_id": player_id,
-                    "display_name": b["display_name"],
-                    "before": a,
-                    "after": b,
-                    "overall_delta": observed_delta(a.get("overall"), b.get("overall")),
-                    "potential_delta": observed_delta(a.get("potential"), b.get("potential")),
-                    "wage_delta": observed_delta(a.get("wage"), b.get("wage")),
-                    "delta_source": {"careerId": career_id, "fromSnapshotId": from_id,
-                                     "toSnapshotId": to_id, "kind": "imported_snapshot_states"},
-                    "changed_fields": [],
-                }
-                for field in ("overall", "potential", "team_ea_id", "primary_position", "jersey_number", "wage", "duration_months", "contract_valid_until"):
-                    if a.get(field) != b.get(field):
-                        delta["changed_fields"].append(field)
-                if delta["changed_fields"]:
-                    changed.append(delta)
+            squad_changes = self._compare_squads(conn, career_id, old, new)
 
             old_completed = {
                 row["fixture_key"]: row
@@ -131,9 +152,7 @@ class HistoryQueryMixin:
             "from": dict(old),
             "to": dict(new),
             "managedTeamChanged": old["managed_team_ea_id"] != new["managed_team_ea_id"],
-            "addedPlayers": [after[player_id] for player_id in added_ids],
-            "removedPlayers": [before[player_id] for player_id in removed_ids],
-            "changedPlayers": changed,
+            **squad_changes,
             "newResults": new_results,
             "statDeltas": stat_deltas,
             "leagueBefore": clean_raw(league_before),
@@ -141,9 +160,9 @@ class HistoryQueryMixin:
             "newLoans": [loan_after[key] for key in loan_after.keys() - loan_before.keys()],
             "endedLoans": [loan_before[key] for key in loan_before.keys() - loan_after.keys()],
             "summary": {
-                "added_players": len(added_ids),
-                "removed_players": len(removed_ids),
-                "changed_players": len(changed),
+                "added_players": len(squad_changes["addedPlayers"]),
+                "removed_players": len(squad_changes["removedPlayers"]),
+                "changed_players": len(squad_changes["changedPlayers"]),
                 "new_results": len(new_results),
                 "new_loans": len(loan_after.keys() - loan_before.keys()),
                 "ended_loans": len(loan_before.keys() - loan_after.keys()),
@@ -170,17 +189,20 @@ class HistoryQueryMixin:
             events: list[dict[str, Any]] = []
 
             def add(event_type: str, event_date: str | None, title: str, description: str = "", *,
+                    text_key: str, text_values: dict[str, Any],
                     precision: str = "exact", source: str = "snapshot", importance: int = 1,
                     player_id: int | None = None, club_id: int | None = None,
                     competition_id: int | None = None, fixture_id: int | None = None,
                     data: dict[str, Any] | None = None) -> None:
+                known_date = _chronology_date(event_date)
                 events.append({
                     "id": f"{event_type}:{len(events)+1}",
                     "type": event_type,
-                    "date": event_date or selected["career_date"],
+                    "date": known_date,
                     "title": title,
                     "description": description,
-                    "precision": precision,
+                    "presentation": {"key": text_key, "values": text_values},
+                    "precision": precision if known_date is not None else "unknown",
                     "source": source,
                     "importance": importance,
                     "player_id": player_id,
@@ -195,6 +217,8 @@ class HistoryQueryMixin:
                 add(
                     "snapshot", snap["career_date"], "Datenstand erfasst",
                     f"Snapshot {snap['external_snapshot_id']} · Season {int(snap['season_index']) + 1}",
+                    text_key="snapshot", text_values={"snapshot": snap["external_snapshot_id"],
+                                                       "season": int(snap["season_index"]) + 1},
                     precision="snapshot", source="manifest", importance=0,
                     data={"snapshot_id": snap["id"], "import_sequence": snap["import_sequence"]},
                 )
@@ -217,6 +241,8 @@ class HistoryQueryMixin:
                 add(
                     "match", match.get("date"), f"{outcome} gegen {opponent_name or 'unknownen Gegner'}",
                     f"{match.get('competition_name') or 'Competition'} · {own if own is not None else '–'}:{against if against is not None else '–'}",
+                    text_key="match", text_values={"opponent": opponent_name,
+                        "competition": match.get("competition_name"), "goalsFor": own, "goalsAgainst": against},
                     source="fixtures.csv", importance=2 if outcome == "Sieg" else 1,
                     club_id=opponent_id, competition_id=as_int(match.get("competition_object_id")),
                     fixture_id=as_int(match.get("fixture_id")),
@@ -240,6 +266,8 @@ class HistoryQueryMixin:
                 add(
                     "contract", contract_date, f"Contract: {item.get('display_name') or item.get('player_ea_id')}",
                     f"{role} · {item.get('duration_months') or '–'} Monate · {item.get('wage') or '–'} € pro Woche",
+                    text_key="contract", text_values={"player": item.get("display_name") or item.get("player_ea_id"),
+                        "role": raw.get("player_role"), "months": item.get("duration_months"), "wage": item.get("wage")},
                     source="contracts.csv", importance=1, player_id=as_int(item.get("player_ea_id")),
                     data={"role": role, "wage": item.get("wage"), "duration_months": item.get("duration_months")},
                 )
@@ -262,6 +290,8 @@ class HistoryQueryMixin:
                 add(
                     "loan", item.get("loan_end_date"), f"{direction}: {item.get('display_name') or item.get('player_ea_id')}",
                     f"Partnerverein: {other or 'unavailable'}", source="loans.csv", importance=1,
+                    text_key="loan_end", text_values={"player": item.get("display_name") or item.get("player_ea_id"),
+                                                       "incoming": incoming, "club": other},
                     player_id=as_int(item.get("player_ea_id")), club_id=as_int(item.get("parent_team_ea_id" if incoming else "loan_team_ea_id")),
                     data={"incoming": incoming, "loan_to_buy": bool(item.get("is_loan_to_buy"))},
                 )
@@ -270,11 +300,19 @@ class HistoryQueryMixin:
             youth_rows = conn.execute("SELECT * FROM youth_player_states WHERE snapshot_id=?", (selected["id"],)).fetchall()
             for row in youth_rows:
                 item = clean_raw(row) or {}
-                months = as_int(item.get("raw", {}).get("months_in_squad"))
-                estimated = subtract_months(selected["career_date"], months or 0)
+                months = nonnegative_integer(item.get("raw", {}).get("months_in_squad"))
+                # Zero months is recorded evidence; missing months cannot date an intake.
+                estimated = None
+                if months is not None and _chronology_date(selected["career_date"]):
+                    try:
+                        estimated = subtract_months(selected["career_date"], months)
+                    except (ValueError, OverflowError):
+                        pass
                 add(
                     "youth", estimated, f"Jugendspieler erfasst: {item.get('display_name')}",
                     f"{item.get('primary_position') or 'Position unknown'} · OVR {item.get('overall') or '–'} · POT {item.get('potential') or '–'}",
+                    text_key="youth", text_values={"player": item.get("display_name"), "position": item.get("primary_position"),
+                                                    "overall": item.get("overall"), "potential": item.get("potential")},
                     precision="estimated", source="youth_players.csv", importance=1,
                     player_id=as_int(item.get("player_ea_id")), data={"months_in_squad": months},
                 )
@@ -292,26 +330,35 @@ class HistoryQueryMixin:
                 add(
                     "award", selected["career_date"], f"Auszeichnung: {raw.get('display_name') or raw.get('player_id')}",
                     f"Typ {raw.get('award_type_id', '–')} · Anzahl {count}", precision="snapshot",
+                    text_key="award", text_values={"player": raw.get("display_name") or raw.get("player_id"),
+                                                    "awardType": raw.get("award_type_id"), "count": count},
                     source="player_awards.csv", importance=2, player_id=as_int(raw.get("player_id")),
                 )
 
             # Snapshot-to-snapshot changes become derived career events when multiple snapshots exist.
             for previous, current in zip(snapshots, snapshots[1:]):
-                comparison = self._compare(career_id, previous["id"], current["id"])
+                # Timeline consumes squad changes only. Full comparison also reads
+                # results, season totals, standings and worldwide loans for each pair.
+                comparison = self._compare_squads(conn, career_id, previous, current)
                 for player in comparison["addedPlayers"]:
                     add("squad", current["career_date"], f"New to squad: {player.get('display_name')}",
                         f"OVR {player.get('overall') or '–'} · POT {player.get('potential') or '–'}",
+                        text_key="squad_arrival", text_values={"player": player.get("display_name"),
+                            "overall": player.get("overall"), "potential": player.get("potential")},
                         precision="snapshot", source="snapshot comparison", importance=2,
                         player_id=as_int(player.get("ea_player_id")))
                 for player in comparison["removedPlayers"]:
                     add("squad", current["career_date"], f"No longer in squad: {player.get('display_name')}",
                         f"Last known club: {player.get('team_name') or '–'}",
+                        text_key="squad_departure", text_values={"player": player.get("display_name"), "club": player.get("team_name")},
                         precision="snapshot", source="snapshot comparison", importance=1,
                         player_id=as_int(player.get("ea_player_id")))
                 for change in comparison["changedPlayers"]:
                     if abs(as_int(change.get("overall_delta")) or 0) >= 2:
                         add("development", current["career_date"], f"Entwicklung: {change.get('display_name')}",
                             f"OVR {change['before'].get('overall')} → {change['after'].get('overall')}",
+                            text_key="development", text_values={"player": change.get("display_name"),
+                                "before": change['before'].get('overall'), "after": change['after'].get('overall')},
                             precision="snapshot", source="snapshot comparison", importance=1,
                             player_id=as_int(change.get("player_id")), data={"overall_delta": change.get("overall_delta")})
 
@@ -332,6 +379,7 @@ class HistoryQueryMixin:
                 against = as_int(best.get("away_score" if home else "home_score"))
                 add("milestone", best.get("date"), "Biggest win in the current data set",
                     f"{own}:{against} gegen {opponent}", source="derived from fixtures", importance=3,
+                    text_key="biggest_win", text_values={"opponent": opponent, "goalsFor": own, "goalsAgainst": against},
                     club_id=as_int(best.get("away_team_ea_id" if home else "home_team_ea_id")),
                     competition_id=as_int(best.get("competition_object_id")), fixture_id=as_int(best.get("fixture_id")))
 
@@ -342,6 +390,8 @@ class HistoryQueryMixin:
             if best_rating:
                 add("milestone", best_rating["date"], "Best single-match rating in the current data",
                     f"{best_rating['display_name'] or best_rating['player_ea_id']} · Bewertung {best_rating['rating']}",
+                    text_key="best_rating", text_values={"player": best_rating["display_name"] or best_rating["player_ea_id"],
+                                                         "rating": best_rating["rating"]},
                     source="match_ratings.csv", importance=3, player_id=as_int(best_rating["player_ea_id"]))
 
         type_order = {"milestone": 0, "match": 1, "award": 2, "competition_result": 3, "transfer": 4, "contract": 5, "squad": 6, "development": 7, "loan": 8, "season": 9, "youth": 10, "snapshot": 11}
@@ -360,6 +410,7 @@ class HistoryQueryMixin:
                 "estimated": sum(1 for event in events if event["precision"] == "estimated"),
                 "snapshot_based": sum(1 for event in events if event["precision"] == "snapshot"),
                 "manual": sum(1 for event in events if event["precision"] == "manual"),
+                "unknown": sum(1 for event in events if event["precision"] == "unknown"),
                 "by_type": dict(counts),
             },
         }

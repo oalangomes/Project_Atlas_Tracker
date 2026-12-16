@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
+from .automatic_match_reports import automatic_match_reports_enabled
+from .fixture_identity import observed_fixture_metadata
 from .match_stats import reconstruct_match_stats, detailed_match
 from .match_lineups import match_lineup_phases, save_match_formation_estimates
 from .goalkeeper_metrics import fixture_goalkeepers
@@ -175,13 +177,15 @@ class MatchQueryMixin:
             snap = self._snapshot(conn, snapshot_id)
             row = conn.execute(
                 """SELECT fo.*,f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,
-                          f.competition_object_id,f.static_competition_id,f.stadium_ea_id
+                          f.competition_object_id
                    FROM current_fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
                    WHERE fo.snapshot_id=? AND f.id=?""",
                 (snapshot_id, fixture_id),
             ).fetchone()
             if not row:
                 raise ValueError("Match not found in the selected snapshot.")
+            row = dict(row)
+            row.update(observed_fixture_metadata(parse_raw(row.get("raw_json"))))
             pre_match = pre_match_history(conn, snap, row) if not row["is_completed"] else None
             if pre_match is not None and "savedSquad" in pre_match and row["date"] and row["date"] >= snap["career_date"]:
                 squad, selection_context = selection_evidence(conn, snap, row)
@@ -218,7 +222,8 @@ class MatchQueryMixin:
             reconstructed = reconstruct_match_stats(conn, snapshot_id).get(str(row["fixture_key"] or ""), {})
             detailed = detailed_match(conn, fixture_id, career_id=int(snap["career_id"]),
                                       as_of_import_sequence=int(snap["import_sequence"]),
-                                      season_index=int(snap["season_index"])) if row["is_completed"] else None
+                                      season_index=int(snap["season_index"]),
+                                      include_partial_recovery=True) if row["is_completed"] else None
             prior_context = None
             if detailed and row["managed_team_involved"] and snap["managed_team_ea_id"] is not None:
                 from .commission import _prior_match_context
@@ -227,7 +232,8 @@ class MatchQueryMixin:
             save_stat_sources = fixture_save_stat_sources(conn, snap, fixture_id, detailed)
             fallback = save_stat_sources.get("saveShootingDefendingFallback")
             fallback_players = fallback.pop("players") if fallback else {}
-            lineup_phases = match_lineup_phases(conn, detailed, fixture_id) if detailed else None
+            lineup_phases = (match_lineup_phases(conn, detailed, fixture_id)
+                             if detailed and not detailed.get("partialRecovery") else None)
             candidate_row = conn.execute(
                 """SELECT e.* FROM match_stat_exports e JOIN snapshots source ON source.id=e.snapshot_id
                    WHERE e.fixture_id=? AND e.career_id=? AND source.career_id=?
@@ -261,7 +267,7 @@ class MatchQueryMixin:
         self._enrich_fixtures([match_item], season_start, snapshot_id)
         home_identity = self.state.media.team_identity(int(row["home_team_ea_id"]), season_start=season_start) if row["home_team_ea_id"] is not None else None
         away_identity = self.state.media.team_identity(int(row["away_team_ea_id"]), season_start=season_start) if row["away_team_ea_id"] is not None else None
-        stadium_id = as_int(row["stadium_ea_id"]) if "stadium_ea_id" in row.keys() else None
+        stadium_id = row["stadium_ea_id"]
         stadium_source = "fixture"
         stadium = self.state.media.stadium_by_id(stadium_id) if stadium_id is not None else None
         if stadium is None and home_identity and home_identity.get("stadiums"):
@@ -373,6 +379,7 @@ class MatchQueryMixin:
         return {
             "snapshot": dict(snap),
             "coachDiary": diary,
+            "automaticMatchAnalysis": automatic_match_reports_enabled(),
             "priorMatchContext": prior_context,
             "preMatch": pre_match,
             "match": match_item,

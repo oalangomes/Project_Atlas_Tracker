@@ -2,8 +2,9 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
+from atlas.competition_squads import competition_squads
 from atlas.db import Database
 from atlas.finance_core import FinanceCoreService
 from atlas.financial import FinancialService, PROFILE_FILE
@@ -16,10 +17,13 @@ from atlas.world_simulation import MODEL_ID as WORLD_MODEL
 
 
 class SquadFinanceTests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self, *, include_uncontracted=True):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.database = Database(Path(folder.name) / "atlas.sqlite3")
+        player_entities = [(11, "player", "11"), (22, "player", "22"), (33, "player", "33")]
+        if include_uncontracted:
+            player_entities.append((44, "player", "44"))
         with self.database.transaction() as conn:
             conn.execute(
                 "INSERT INTO careers(id,public_id,fingerprint_candidate,display_name,created_at,updated_at) "
@@ -36,37 +40,42 @@ class SquadFinanceTests(unittest.TestCase):
             conn.executemany(
                 """INSERT INTO entities(id,career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id)
                    VALUES(?,1,?,?,1,2)""",
-                [(11, "player", "11"), (22, "player", "22"), (33, "player", "33"),
-                 (100, "team", "100"), (200, "team", "200")],
+                [*player_entities, (100, "team", "100"), (200, "team", "200")],
             )
             for snapshot_id in (1, 2):
                 conn.executemany(
-                    """INSERT INTO team_states(snapshot_id,entity_id,ea_team_id,team_name,league_ea_id,league_name,raw_json)
-                       VALUES(?,?,?,?,?,?,'{}')""",
-                    [(snapshot_id, 100, 100, "Home", 13, "Premier League"),
-                     (snapshot_id, 200, 200, "Away", 19, "Bundesliga")],
+                    """INSERT INTO team_states(snapshot_id,entity_id,ea_team_id,team_name,league_ea_id,league_name,
+                           profitability,raw_json) VALUES(?,?,?,?,?,?,?,'{}')""",
+                    [(snapshot_id, 100, 100, "Home", 13, "Premier League", None),
+                     (snapshot_id, 200, 200, "Away", 19, "Bundesliga", 8 if include_uncontracted else None)],
                 )
+                players = [(snapshot_id, 11, 11, "First", 100, 62), (snapshot_id, 22, 22, "Second", 100, 68),
+                           (snapshot_id, 33, 33, "Third", 200, 75)]
+                managed_slots = [(29, "RES"), (None, None)] if snapshot_id == 1 else [(0, "GK"), (28, "SUB")]
+                roster = [(snapshot_id, 11, 100, 11, 100, 9, *managed_slots[0]),
+                          (snapshot_id, 22, 100, 22, 100, 7, *managed_slots[1]),
+                          (snapshot_id, 33, 200, 33, 200, 5, 25, "ST")]
+                if include_uncontracted:
+                    players.append((snapshot_id, 44, 44, "Uncontracted", 200, 75))
+                    roster.append((snapshot_id, 44, 200, 44, 200, 6, None, None))
                 conn.executemany(
                     """INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,team_ea_id,
                            overall,potential,primary_position,contract_valid_until,raw_json)
                        VALUES(?,?,?,?,?,?,80,'CM','2027-06-30','{"birthdate_raw":"20010305"}')""",
-                    [(snapshot_id, 11, 11, "First", 100, 62), (snapshot_id, 22, 22, "Second", 100, 68),
-                     (snapshot_id, 33, 33, "Third", 200, 75)],
+                    players,
                 )
                 conn.executemany(
                     """INSERT INTO roster_states(snapshot_id,player_entity_id,team_entity_id,player_ea_id,
                            team_ea_id,jersey_number,teamsheet_slot_raw,teamsheet_slot_label,raw_json)
                        VALUES(?,?,?,?,?,?,?,?,'{}')""",
-                    [(snapshot_id, 11, 100, 11, 100, 9, 29, "RES"),
-                     (snapshot_id, 22, 100, 22, 100, 7, None, None),
-                     (snapshot_id, 33, 200, 33, 200, 5, 25, "ST")] if snapshot_id == 1 else
-                    [(snapshot_id, 11, 100, 11, 100, 9, 0, "GK"),
-                     (snapshot_id, 22, 100, 22, 100, 7, 28, "SUB"),
-                     (snapshot_id, 33, 200, 33, 200, 5, 25, "ST")],
+                    roster,
                 )
+                contracts = [(snapshot_id, 11, 100, 1500)]
+                if snapshot_id == 2 or not include_uncontracted:
+                    contracts.append((snapshot_id, 33, 200, 2400))
                 conn.executemany(
                     "INSERT INTO contract_states(snapshot_id,player_ea_id,team_ea_id,wage,raw_json) VALUES(?,?,?,?,'{}')",
-                    [(snapshot_id, 11, 100, 1500), (snapshot_id, 33, 200, 2400)],
+                    contracts,
                 )
                 conn.execute(
                     "INSERT INTO atlas_world_simulation_runs(snapshot_id,model_version,created_at,updated_at) "
@@ -187,6 +196,97 @@ class SquadFinanceTests(unittest.TestCase):
             rival = query._club(2, 200)
         self.assertEqual(ensure.call_count, 2)
         self.assertEqual([player["ea_player_id"] for player in managed["squad"]], [22, 11])
+        self.assertEqual([player["weekly_wage"] for player in managed["squad"]], [None, 1500])
         self.assertEqual(managed["summary"]["wage_total"], 1500)
-        self.assertEqual([player["ea_player_id"] for player in rival["squad"]], [33])
+        self.assertEqual([player["ea_player_id"] for player in rival["squad"]], [33, 44])
         self.assertEqual(rival["squad"][0]["player_finance"]["wage"]["currentObserved"], 2400)
+
+    def test_rival_payroll_sums_contracts_and_the_same_estimates_as_player_profiles(self):
+        rival = self.query()._club(2, 200)
+        players = {player["ea_player_id"]: player for player in rival["squad"]}
+        profile = self.finance.analyze(2, 44)
+        estimate = profile["wage"]["display"]
+        self.assertIsNotNone(profile["legacy"]["weeklyWage"])
+        self.assertNotEqual(profile["legacy"]["weeklyWage"], estimate)
+        self.assertEqual(players[44]["weekly_wage"], estimate)
+        self.assertEqual(players[44]["financial"]["weekly_wage"]["source"], profile["wage"]["operativeSource"])
+        self.assertEqual(players[33]["weekly_wage"], 2400)
+        self.assertEqual(players[33]["financial"]["weekly_wage"]["source"], "snapshot_contract")
+        self.assertEqual(rival["summary"]["wage_total"], estimate + 2400)
+
+    def test_pending_performance_uses_the_same_snapshot_estimate_in_club_and_player_profiles(self):
+        query = self.query()
+        query.state.manual = Mock(player_history=lambda *_: [], player_editor=lambda *_: {}, youth_plans=lambda *_: [])
+        pending = {"state": "recovery_pending", "world": "recovery_pending"}
+        with patch.object(self.finance, "analyze_many", return_value={}), \
+             patch.object(self.finance, "stored_player", return_value=(pending, None)), \
+             patch.object(self.dynamics, "ensure_snapshot", side_effect=AssertionError("must not generate states")):
+            latest = query._club(2, 200)
+            profile = query._player(2, 44, stored_only=True)
+            historical = query._club(1, 200)
+        estimated_wage = latest["squad"][1]["financial"]["weekly_wage"]
+        self.assertEqual(estimated_wage["source"], "atlas_snapshot_wage_estimate")
+        self.assertGreater(estimated_wage["value"], 0)
+        self.assertEqual(profile["financial"]["weekly_wage"], estimated_wage)
+        self.assertEqual(profile["player"]["weekly_wage"], estimated_wage["value"])
+        self.assertIsNone(profile["playerFinance"])
+        self.assertEqual(latest["squad"][0]["weekly_wage"], 2400)
+        self.assertEqual(latest["summary"]["wage_total"], 2400 + estimated_wage["value"])
+        self.assertTrue(all(p["financial"]["weekly_wage"]["source"] == "atlas_snapshot_wage_estimate"
+                            for p in historical["squad"]))
+
+    def test_rival_payroll_is_unavailable_when_neither_source_has_a_wage(self):
+        with patch.object(self.finance, "analyze_many", return_value={}), \
+             patch.object(self.finance, "estimate_weekly_wages_from_snapshot", return_value={}):
+            club = self.query()._club(1, 200)
+        self.assertTrue(all(not p["financial"]["weekly_wage"]["available"] for p in club["squad"]))
+        self.assertIsNone(club["summary"]["wage_total"])
+
+    def test_competition_squad_averages_use_available_players_and_full_financial_totals(self):
+        query = self.query()
+        expected = query._club(2, 200)
+        with self.database.read_only(), self.database.connect() as conn, \
+             patch.object(self.dynamics, "ensure_snapshot", side_effect=AssertionError("must not generate states")):
+            selected = conn.execute("SELECT * FROM snapshots WHERE id=2").fetchone()
+            result = competition_squads(conn, selected, {100: "Home", 200: "Away", 300: "No roster"},
+                                        query.state, registered_league=True)
+        home, away, unknown = (next(row for row in result["clubs"] if row["teamId"] == team_id)
+                               for team_id in (100, 200, 300))
+        self.assertEqual([row["teamId"] for row in result["clubs"]], [200, 100, 300])
+        self.assertEqual(away["weeklyPayroll"], expected["summary"]["wage_total"])
+        self.assertEqual(away["marketValue"], sum(row["market_value"] for row in expected["squad"]))
+        self.assertEqual(away["estimatedWageCount"], 1)
+        self.assertEqual(home["weeklyPayroll"], 1500)
+        self.assertEqual((home["payrollCount"], home["playerCount"]), (1, 2))
+        self.assertIsNone(unknown["weeklyPayroll"])
+        self.assertIsNone(unknown["averageAge"])
+        self.assertEqual(result["averages"]["weeklyPayroll"], {"value": away["weeklyPayroll"], "clubCount": 1})
+        self.assertEqual(result["averages"]["averageOverall"], {"value": 70, "clubCount": 2})
+        self.assertEqual(result["averages"]["averageAge"], {"value": 24, "clubCount": 2})
+
+    def test_world_competition_uses_the_captured_league_registry_for_its_squad_overview(self):
+        query = self.query()
+        table = {"snapshotId": 2, "leagueEaId": 19, "items": [], "notice": "Table pending"}
+        with self.database.read_only(), patch.object(self.dynamics.world, "league_table", return_value=table), \
+             patch.object(self.dynamics, "ensure_snapshot", side_effect=AssertionError("must not generate states")):
+            result = query._world_competition(2, 19)
+        self.assertEqual(result["notice"], "Table pending")
+        self.assertTrue(result["squadOverview"]["registeredLeague"])
+        self.assertEqual([club["teamId"] for club in result["squadOverview"]["clubs"]], [200])
+
+    def test_competition_squads_exclude_national_teams_and_free_agent_pools(self):
+        with self.database.transaction() as conn:
+            for team_id, league in [(500, 78), (600, 2136), (700, 382)]:
+                entity = conn.execute(
+                    """INSERT INTO entities(career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id)
+                       VALUES(1,'team',?,2,2)""", (str(team_id),),
+                ).lastrowid
+                conn.execute(
+                    """INSERT INTO team_states(snapshot_id,entity_id,ea_team_id,team_name,league_ea_id,raw_json)
+                       VALUES(2,?,?,?,?,'{}')""", (entity, team_id, str(team_id), league),
+                )
+        with self.database.read_only(), self.database.connect() as conn:
+            selected = conn.execute("SELECT * FROM snapshots WHERE id=2").fetchone()
+            result = competition_squads(conn, selected, {100: "Home", 500: "National", 600: "Women", 700: "Free"},
+                                        self.query().state, registered_league=False)
+        self.assertEqual([club["teamId"] for club in result["clubs"]], [100])

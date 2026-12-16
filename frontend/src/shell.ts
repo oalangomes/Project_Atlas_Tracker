@@ -85,9 +85,9 @@ async function selectCareer(id: number) {
     clearApiCache();
     Object.assign(state, {
         careerId: id, snapshots: [], snapshotId: null, careerClock: null, history: [], historyIndex: -1,
-        movementSeasonIndex: null, movementEditKind: null, movementEditId: null,
+        movementSeasonIndex: null,
         analysisSeasonIndex: null, recordsSeasonIndex: null,
-        manualSeasonId: null, manualEditKind: null, manualEditId: null,
+        manualSeasonId: null, manualClubNameId: null, manualReportSeasonSelection: "", manualEditKind: null, manualEditId: null,
         clubTab: "overview", competitionListTab: "deeper",
     });
     closeSearch();
@@ -172,6 +172,7 @@ function rememberHistoryEntry(trigger?: HTMLElement) {
         entry.attributeReportContext = attributeReportContext;
     }
     if (entry.route === "results" || entry.route === "schedule") entry.matchCompetition = state.matchCompetition;
+    if (entry.route === "chronology") entry.chronologyFilters = {query: state.chronologyQuery, type: state.chronologyType};
     if (entry.route === "match") {
         entry.performanceTeam = content.querySelector<HTMLElement>("[data-match-performance-team].active")?.dataset.matchPerformanceTeam;
     }
@@ -255,6 +256,10 @@ function goHistory(delta: number) {
         attributeReportContext = e.attributeReportContext ?? null;
     }
     if (e.matchCompetition !== undefined) state.matchCompetition = e.matchCompetition;
+    if (e.route === "chronology") {
+        state.chronologyQuery = e.chronologyFilters?.query ?? "";
+        state.chronologyType = e.chronologyFilters?.type ?? "all";
+    }
     state.route = e.route;
     state.routeData = { ...(e.data || {}) };
     setActiveNav();
@@ -324,6 +329,7 @@ async function render(resetScroll = true, restore?: AtlasHistoryEntry) {
         displayedHistoryEntry = undefined;
         setLoading();
     }
+    const perfRun = beginPerformanceRun();
     const routes: Record<string, (current: () => boolean) => Promise<void>> = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "player-comparison": renderPlayerComparison, "match-center": renderMatchCenter, schedule: current => renderMatchList("schedule", current), results: current => renderMatchList("results", current), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
     try {
         await (routes[route] || renderOverview)(isCurrent);
@@ -335,15 +341,22 @@ async function render(resetScroll = true, restore?: AtlasHistoryEntry) {
         if (displayedHistoryEntry) displayedHistoryEntry.snapshotId = state.snapshotId;
         if (restore) restoreHistoryPosition(restore);
         else focusReportEvidence(state.routeData);
+        // The comparison form is ready before a comparison has been requested.
+        if (route !== "player-comparison") firstPerformanceData(perfRun);
+        finishPerformanceRun(perfRun, route === "player-comparison" ? "controls_ready" : "ready");
     } catch (error) {
         if (isCurrent()) content.innerHTML = errorState("Page could not be loaded", error.message);
+        finishPerformanceRun(perfRun, isCurrent() ? "error" : "superseded", true);
     }
 }
 function renderNoData() { const configured = Boolean(state.status?.snapshotRoot); content.innerHTML = `<div class="content-inner">${pageHead("Welcome to Project Atlas Tracker", "FC26 career statistics and world tracking")}${emptyState(configured ? "No career imported yet" : "Set up the snapshot folder", configured ? "Place a complete export in the ready folder and start a scan." : "Choose the shared root folder used by the LUA exporter and Project Atlas Tracker.", `<button class="button primary" data-action="${configured ? "scan" : "setup"}">${configured ? "Scan now" : "Open setup"}</button>`)}</div>`; applyIcons(content); bindContent(); }
 function renderMatchRows(rows: any, limit: any = Infinity) {
     if (!rows.length)
         return `<div class="muted" style="font-size:11px;padding:12px">No matches available.</div>`;
-    return rows.slice(0, limit).map((m: any) => `<div class="match-card" data-match="${m.fixture_id}"><div class="match-date"><strong>${dateText(m.date)}</strong>${esc(timeText(m.time))}<br><span class="inline-identity">${m.competitionIdentity ? identityLogo(m.competitionIdentity, m.competition_name, "inline-logo") : ""}${competitionLink(m.competition_object_id, m.competition_name)}</span>${m.detailedStatsAvailable ? `<br><span class="status-badge good match-detail-badge">Detailed FC26 data</span>` : ""}</div><div class="match-teams"><div class="match-team"><span class="inline-identity">${identityLogo(m.homeIdentity, m.home_team_name, "match-logo-small")}${clubLink(m.home_team_ea_id, m.home_team_name)}</span><b>${m.is_completed ? num(m.home_score) : ""}</b></div><div class="match-team"><span class="inline-identity">${identityLogo(m.awayIdentity, m.away_team_name, "match-logo-small")}${clubLink(m.away_team_ea_id, m.away_team_name)}</span><b>${m.is_completed ? num(m.away_score) : ""}</b></div></div><div class="score">${m.is_completed ? resultPill(m.managed_team_result) : matchLink(m.fixture_id, "Open")}</div></div>`).join("");
+    return rows.slice(0, limit).map((m: any) => {
+        const result = fixtureResult(m);
+        return `<div class="match-card" data-match="${m.fixture_id}"><div class="match-date"><strong>${dateText(m.date)}</strong>${esc(timeText(m.time))}<br><span class="inline-identity">${m.competitionIdentity ? identityLogo(m.competitionIdentity, m.competition_name, "inline-logo") : ""}${competitionLink(m.competition_object_id, m.competition_name)}</span>${m.detailedStatsAvailable ? `<br><span class="status-badge good match-detail-badge">Detailed FC26 data</span>` : ""}</div><div class="match-teams"><div class="match-team"><span class="inline-identity">${identityLogo(m.homeIdentity, m.home_team_name, "match-logo-small")}${clubLink(m.home_team_ea_id, m.home_team_name)}</span><b>${result.completed ? num(result.home) : ""}</b></div><div class="match-team"><span class="inline-identity">${identityLogo(m.awayIdentity, m.away_team_name, "match-logo-small")}${clubLink(m.away_team_ea_id, m.away_team_name)}</span><b>${result.completed ? num(result.away) : ""}</b></div></div><div class="score">${result.completed ? resultPill(m.managed_team_result) : matchLink(m.fixture_id, "Open")}</div></div>`;
+    }).join("");
 }
 function lineChart(points: any, keys: any = ["overall", "potential"], options: any = {}) {
     if (!points?.length) return '<div class="muted">Not enough data points yet.</div>';

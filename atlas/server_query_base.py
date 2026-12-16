@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
+from .competition_population import captured_league_population
+from .fixture_identity import observed_fixture_metadata
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
     competition_format_info, contract_role_label, fixture_group_value, parse_fc_date,
@@ -146,9 +148,12 @@ class QueryBaseMixin:
                     fixture for fixture in fixtures
                     if as_int(fixture.get("match_group_id")) in phase_groups
                 ]
-            table = aggregate_standings(table_fixtures)
+            population = captured_league_population(conn, snapshot_id, format_info.get('participantLeagueId'))
+            table = aggregate_standings(table_fixtures, participant_population=population)
             row = next((item for item in table if as_int(item.get("team_id")) == int(team_id)), None)
             if row:
+                if row['position'] is None:
+                    return None
                 return {
                     "position": as_int(row.get("position")),
                     "competition_object_id": competition_id,
@@ -209,7 +214,7 @@ class QueryBaseMixin:
             args.extend([team_id, team_id])
         rows = conn.execute(
             f"""SELECT fo.*,f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,
-                       f.competition_object_id,f.static_competition_id,f.stadium_ea_id
+                       f.competition_object_id
                 FROM current_fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
                 WHERE {' AND '.join(clauses)}
                 ORDER BY fo.date,fo.time,fo.fixture_key""",
@@ -219,6 +224,8 @@ class QueryBaseMixin:
         for row in rows:
             item = dict(row)
             raw = parse_raw(item.get("raw_json"))
+            raw = raw if isinstance(raw, dict) else {}
+            item.update(observed_fixture_metadata(raw))
             item["raw"] = raw
             item["match_group_id"] = as_int(raw.get("match_group_id"))
             result.append(item)

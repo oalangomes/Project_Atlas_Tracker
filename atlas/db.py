@@ -2,17 +2,25 @@ from __future__ import annotations
 
 import re
 import sqlite3
+import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from .derived_receipts import HISTORICAL_PENDING_SCHEMA, SCHEMA_SQL as RECEIPT_SCHEMA_SQL
 
 SCHEMA_VERSION = 5
 
 
+class StaleGeneration(RuntimeError):
+    """The process must reopen the published generation before writing again."""
+
+
 class ClosingConnection(sqlite3.Connection):
     """sqlite connection whose context manager also closes the handle."""
+
+    automatic_reports_changed = False
 
     def __exit__(self, exc_type, exc_value, traceback):
         try:
@@ -118,6 +126,8 @@ CREATE TABLE IF NOT EXISTS player_states (
 );
 CREATE INDEX IF NOT EXISTS idx_player_states_team ON player_states(snapshot_id, team_ea_id);
 CREATE INDEX IF NOT EXISTS idx_player_states_name ON player_states(snapshot_id, display_name);
+CREATE INDEX IF NOT EXISTS idx_player_states_assignment
+ON player_states(snapshot_id, ea_player_id, team_ea_id);
 
 CREATE TABLE IF NOT EXISTS team_states (
     snapshot_id INTEGER NOT NULL REFERENCES snapshots(id),
@@ -259,6 +269,33 @@ CREATE TABLE IF NOT EXISTS fixture_observations (
     PRIMARY KEY(snapshot_id, fixture_id)
 );
 CREATE INDEX IF NOT EXISTS idx_fixture_obs_date ON fixture_observations(snapshot_id, date, time);
+-- Keep managed-calendar candidates and completion counts off the large raw rows.
+-- Include the flag in the key for covering reads; pending games must stay indexed
+-- because Hub results and later observations can complete them independently.
+CREATE INDEX IF NOT EXISTS idx_fixture_obs_managed
+ON fixture_observations(snapshot_id, managed_team_involved, is_completed, fixture_id)
+WHERE managed_team_involved=1;
+
+CREATE TABLE IF NOT EXISTS automatic_match_reports (
+    career_id INTEGER NOT NULL REFERENCES careers(id),
+    fixture_id INTEGER NOT NULL REFERENCES fixtures(id),
+    snapshot_id INTEGER NOT NULL REFERENCES snapshots(id) ON DELETE CASCADE,
+    job_id TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(16)))),
+    detail_snapshot_id INTEGER REFERENCES snapshots(id) ON DELETE SET NULL,
+    result_snapshot_id INTEGER REFERENCES snapshots(id) ON DELETE SET NULL,
+    result_model TEXT,
+    result_hash TEXT,
+    result_complete INTEGER NOT NULL DEFAULT 0,
+    limited_result_model TEXT,
+    limited_result_hash TEXT,
+    state TEXT NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','running','ready','failed')),
+    ready_at REAL NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    claim_token TEXT,
+    PRIMARY KEY(career_id,fixture_id)
+);
+CREATE INDEX IF NOT EXISTS idx_automatic_match_reports_due
+ON automatic_match_reports(ready_at) WHERE state='queued';
 
 CREATE TABLE IF NOT EXISTS hub_match_results (
     snapshot_id INTEGER NOT NULL,
@@ -291,6 +328,62 @@ LEFT JOIN hub_match_results hub ON hub.snapshot_id=fo.snapshot_id AND hub.fixtur
       AND (newer.import_sequence>source.import_sequence
            OR (newer.import_sequence=source.import_sequence AND newer.id>source.id))
   );
+
+CREATE TABLE IF NOT EXISTS hub_season_stat_batches (
+    capture_id TEXT PRIMARY KEY REFERENCES hub_match_results(capture_id) ON DELETE CASCADE,
+    content_hash TEXT NOT NULL,
+    rows_json TEXT NOT NULL
+);
+
+CREATE VIEW IF NOT EXISTS current_hub_season_stats AS
+SELECT r.snapshot_id, MAX(r.capture_id) capture_id
+FROM hub_match_results r
+JOIN hub_season_stat_batches b USING (capture_id)
+JOIN snapshots s ON s.id=r.snapshot_id
+WHERE NOT EXISTS (
+    SELECT 1 FROM snapshots newer WHERE newer.career_id=s.career_id
+    AND (newer.import_sequence,newer.id)>(s.import_sequence,s.id)
+)
+GROUP BY r.snapshot_id;
+
+CREATE VIEW IF NOT EXISTS hub_season_stat_rows AS
+SELECT h.snapshot_id, json_extract(j.value,'$.player_ea_id') player_ea_id,
+       s.managed_team_ea_id represented_team_ea_id,
+       COALESCE(p.team_ea_id,s.managed_team_ea_id) current_club_ea_id,
+       json_extract(j.value,'$.competition_object_id') competition_object_id,
+       json_extract(j.value,'$.appearances') appearances,
+       json_extract(j.value,'$.average_rating') average_rating,
+       json_extract(j.value,'$.man_of_the_match') man_of_the_match,
+       json_extract(j.value,'$.goals') goals, json_extract(j.value,'$.assists') assists,
+       json_extract(j.value,'$.yellow_cards') yellow_cards,
+       json_extract(j.value,'$.second_yellow_cards') second_yellow_cards,
+       json_extract(j.value,'$.red_cards') red_cards, json_extract(j.value,'$.saves') saves,
+       json_extract(j.value,'$.goals_conceded') goals_conceded,
+       json_extract(j.value,'$.clean_sheets') clean_sheets,
+       p.display_name, s.managed_team_name represented_team_name,
+       json_extract(j.value,'$.competition_name') competition_name,
+       '{}' raw_json, 'fc26_hub' stats_origin
+FROM current_hub_season_stats h
+JOIN hub_season_stat_batches b USING(capture_id)
+JOIN snapshots s ON s.id=h.snapshot_id
+JOIN json_each(b.rows_json) j
+LEFT JOIN player_states p ON p.snapshot_id=h.snapshot_id
+    AND p.ea_player_id=json_extract(j.value,'$.player_ea_id');
+
+CREATE VIEW IF NOT EXISTS current_season_stat_states AS
+SELECT * FROM hub_season_stat_rows
+UNION ALL
+SELECT ss.snapshot_id, ss.player_ea_id, ss.represented_team_ea_id, ss.current_club_ea_id,
+       ss.competition_object_id, ss.appearances, ss.average_rating, ss.man_of_the_match,
+       ss.goals, ss.assists, ss.yellow_cards, ss.second_yellow_cards, ss.red_cards,
+       ss.saves, ss.goals_conceded, ss.clean_sheets, ss.display_name, ss.represented_team_name,
+       ss.competition_name, ss.raw_json, 'snapshot' stats_origin
+FROM season_stat_states ss
+WHERE NOT EXISTS (
+    SELECT 1 FROM hub_season_stat_rows h WHERE h.snapshot_id=ss.snapshot_id
+    AND h.player_ea_id=ss.player_ea_id AND h.represented_team_ea_id=ss.represented_team_ea_id
+    AND h.competition_object_id=ss.competition_object_id
+);
 
 CREATE TABLE IF NOT EXISTS fc26_save_possession (
     fixture_id INTEGER PRIMARY KEY REFERENCES fixtures(id) ON DELETE CASCADE,
@@ -1357,6 +1450,27 @@ CREATE TABLE IF NOT EXISTS transfer_calendar_settings (
 """
 
 
+SCHEMA_SQL += '\n' + RECEIPT_SCHEMA_SQL + '\n' + HISTORICAL_PENDING_SCHEMA
+
+
+def open_logical_read(path: Path, *, immutable: bool = False, timeout: float = 30.0) -> sqlite3.Connection:
+    """Open either storage representation without granting database writes."""
+    options = "?mode=ro&immutable=1" if immutable else "?mode=ro"
+    conn = sqlite3.connect(path.resolve(strict=True).as_uri() + options, uri=True, timeout=timeout)
+    try:
+        if conn.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone():
+            from scripts.atlas_cycle6_hybrid import _views
+
+            # SQLite permits temporary views in mode=ro. Set query_only after
+            # installing them, so callers cannot write to either schema.
+            _views(conn)
+        conn.execute("PRAGMA query_only=ON")
+        return conn
+    except BaseException:
+        conn.close()
+        raise
+
+
 class Database:
     def __init__(self, path: Path):
         self.path = path
@@ -1368,20 +1482,38 @@ class Database:
         # failure. RLock also lets compound operations (career reset/backup) call
         # normal transactional helpers while holding the same guard.
         self._write_lock = threading.RLock()
+        self.automatic_reports_wake = threading.Event()
+        self._automatic_reports_scan = threading.local()
+        self._read_scope = threading.local()
         self.initialize()
 
-    def connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=30.0, factory=ClosingConnection)
+    def connect(self) -> ClosingConnection:
+        read_only = getattr(self._read_scope, "active", False)
+        target = self.path.resolve().as_uri() + "?mode=ro" if read_only else self.path
+        conn = sqlite3.connect(target, uri=read_only, timeout=30.0, factory=ClosingConnection)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA busy_timeout = 30000")
+        if read_only:
+            conn.execute("PRAGMA query_only=ON")
         return conn
+
+    @contextmanager
+    def read_only(self) -> Iterator[None]:
+        previous = getattr(self._read_scope, "active", False)
+        self._read_scope.active = True
+        try:
+            yield
+        finally:
+            self._read_scope.active = previous
 
     def initialize(self) -> None:
         existing_schema_version = 0
         if self.path.is_file() and self.path.stat().st_size:
             probe = sqlite3.connect(self.path, timeout=30.0)
             try:
+                if probe.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone():
+                    raise ValueError("Open this hybrid generation through its storage authority.")
                 table = probe.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_meta'"
                 ).fetchone()
@@ -1557,6 +1689,8 @@ class Database:
                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
                 (str(SCHEMA_VERSION),),
             )
+            from .derived_legacy_review import initialize_legacy_review
+            initialize_legacy_review(conn)
 
     def backup_dir(self) -> Path:
         path = self.path.parent / "backups"
@@ -1618,20 +1752,17 @@ class Database:
         with self.write_guard():
             safe_label = re.sub(r"[^a-zA-Z0-9_-]+", "_", label.strip()) or "manual"
             stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-            target = self.backup_dir() / f"atlas_core_{stamp}_{safe_label}.sqlite3"
-            suffix = 1
-            while target.exists():
-                target = self.backup_dir() / f"atlas_core_{stamp}_{safe_label}_{suffix}.sqlite3"
-                suffix += 1
-            source = sqlite3.connect(self.path, timeout=30.0)
-            destination = sqlite3.connect(target)
+            with tempfile.NamedTemporaryFile(dir=self.backup_dir(), prefix=f"atlas_core_{stamp}_{safe_label}_",
+                                             suffix=".partial", delete=False) as pending:
+                partial = Path(pending.name)
+            target = partial.with_suffix(".sqlite3")
             try:
-                source.execute("PRAGMA busy_timeout = 30000")
-                destination.execute("PRAGMA busy_timeout = 30000")
-                source.backup(destination)
+                with closing(sqlite3.connect(self.path, timeout=30.0)) as source, \
+                     closing(sqlite3.connect(partial, timeout=30.0)) as destination:
+                    source.backup(destination)
+                partial.replace(target)
             finally:
-                destination.close()
-                source.close()
+                partial.unlink(missing_ok=True)
             return target
 
     def list_backups(self) -> list[dict[str, object]]:
@@ -1656,7 +1787,23 @@ class Database:
             yield
 
     @contextmanager
-    def transaction(self) -> Iterator[sqlite3.Connection]:
+    def defer_automatic_reports_wake(self) -> Iterator[None]:
+        """Group commits from one scan until its save enrichment has finished."""
+        scan = self._automatic_reports_scan
+        if hasattr(scan, "changed"):
+            yield
+            return
+        scan.changed = False
+        try:
+            yield
+        finally:
+            changed = scan.changed
+            del scan.changed
+            if changed:
+                self.automatic_reports_wake.set()
+
+    @contextmanager
+    def transaction(self) -> Iterator[ClosingConnection]:
         # BEGIN IMMEDIATE intentionally claims the SQLite writer slot up front.
         # The Python guard avoids needless contention between Atlas background
         # services before SQLite itself has to arbitrate the write.
@@ -1671,3 +1818,8 @@ class Database:
                 raise
             finally:
                 conn.close()
+        if conn.automatic_reports_changed:
+            if hasattr(self._automatic_reports_scan, "changed"):
+                self._automatic_reports_scan.changed = True
+            else:
+                self.automatic_reports_wake.set()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import base64
 import json
 import sqlite3
 import tempfile
@@ -118,6 +119,28 @@ class LlmCredentialsTests(unittest.TestCase):
         self.assertTrue(public["configured"]["gemini"])
         self.assertEqual(public["key_hints"]["gemini"], "••••")
         self.assertNotIn("abc", json.dumps(public))
+
+    @unittest.skipUnless(protection_available(), "Windows user protection unavailable")
+    def test_corrupted_native_blob_is_locked_without_affecting_the_other_provider(self) -> None:
+        keys = {"gemini":"synthetic-native-integrity-8142", "groq":"synthetic-native-intact-3295"}
+        self._request("POST", {"keys":keys})
+        stored = json.loads(self._stored())
+        intact = stored["keys"]["groq"]
+        # Keep valid base64 so this exercises native unprotection failure,
+        # rather than only the decoder's malformed-input path.
+        blob = bytearray(base64.b64decode(stored["keys"]["gemini"].removeprefix("dpapi:")))
+        blob[-1] ^= 1
+        stored["keys"]["gemini"] = "dpapi:" + base64.b64encode(blob).decode("ascii")
+        with self.db.connect() as conn:
+            conn.execute("UPDATE app_settings SET value=? WHERE key='llm_config'",(json.dumps(stored),))
+        response = self._request("GET")
+        self.assertTrue(response["locked"]["gemini"])
+        self.assertFalse(response["configured"]["gemini"])
+        self.assertTrue(response["configured"]["groq"])
+        self.assertFalse(response["locked"]["groq"])
+        self.assertEqual(json.loads(self._stored())["keys"]["groq"],intact)
+        for key in keys.values():
+            self.assertNotIn(key,json.dumps(response))
 
     @unittest.skipUnless(protection_available(), "Windows user protection unavailable")
     def test_cloud_and_backup_require_separate_consent(self) -> None:

@@ -4,7 +4,6 @@ import json
 import mimetypes
 import os
 import re
-import sqlite3
 import subprocess
 import threading
 import time
@@ -12,17 +11,20 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from datetime import datetime, timezone
-from contextlib import closing
+from contextlib import closing, nullcontext
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .server_queries import QueryApiMixin
+from .server_query_management import loan_event_summary, transfer_event_summary
 from .server_state import AppState
 from .media_utils import season_start_from_date
 from .server_utils import as_int, career_clock, input_bool, latest_snapshot, parse_raw, rows_to_dicts
 from .llm_credentials import public_config, update_config
 from .paths import write_snapshot_root, log_dir
+from .derived_receipts import HistoricalRecoveryPending
+from .db import StaleGeneration, open_logical_read
 
 
 class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
@@ -64,6 +66,11 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             if parsed.path.startswith("/api/"):
                 try:
                     self._api_get(parsed.path, parse_qs(parsed.query))
+                except HistoricalRecoveryPending as exc:
+                    self._json({"error": str(exc), "status": "recovery_pending", "snapshotId": exc.snapshot_id},
+                               HTTPStatus.CONFLICT)
+                except StaleGeneration as exc:
+                    self._json({"error": str(exc), "status": "stale_generation"}, HTTPStatus.CONFLICT)
                 except ValueError as exc:
                     self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.NOT_FOUND)
                 except Exception as exc:  # pragma: no cover - defensive boundary
@@ -82,6 +89,11 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         try:
             try:
                 self._api_post(parsed.path, self._read_json())
+            except HistoricalRecoveryPending as exc:
+                self._json({"error": str(exc), "status": "recovery_pending", "snapshotId": exc.snapshot_id},
+                           HTTPStatus.CONFLICT)
+            except StaleGeneration as exc:
+                self._json({"error": str(exc), "status": "stale_generation"}, HTTPStatus.CONFLICT)
             except Exception as exc:
                 self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.BAD_REQUEST)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -107,8 +119,11 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             self._json(self.state.settings.get())
             return
         if path == "/api/llm/config":
-            with self.state.database.connect() as conn:
-                response = public_config(conn)
+            # This GET may migrate legacy keys. It must not write into the old
+            # live database while a reset is preparing its replacement copy.
+            with getattr(self.state.database, "write_guard", nullcontext)():
+                with self.state.database.connect() as conn:
+                    response = public_config(conn)
             self._json(response)
             return
         if path == "/api/media/status":
@@ -136,6 +151,17 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             from .commission import ollama_models
             self._json(ollama_models())
             return
+        match = re.fullmatch(r"/api/careers/(\d+)/commission/automatic-matches/(\d+)", path)
+        if match:
+            from .automatic_match_reports import automatic_match_status
+            snapshot_id = as_int((query.get("snapshot_id") or [None])[0])
+            if snapshot_id is None:
+                raise ValueError("Snapshot ID is missing.")
+            known = str((query.get("known") or [""])[0])
+            with self.state.database.connect() as conn:
+                response = automatic_match_status(conn, int(match.group(1)), int(match.group(2)), snapshot_id, known)
+            self._json(response)
+            return
         match = re.fullmatch(r"/api/careers/(\d+)/commission/report-cache", path)
         if match:
             career_id = int(match.group(1))
@@ -148,12 +174,27 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 raise ValueError("Snapshot ID is missing.")
             from .commission import get_cached_commission_report
             with self.state.database.connect() as conn:
-                self._json(get_cached_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id, model))
+                pending = None
+                if mode == "match" and fixture_id is not None and model is None:
+                    from .automatic_match_reports import pending_automatic_match_job
+                    pending = pending_automatic_match_job(conn, career_id, fixture_id, snapshot_id)
+                response = ({**pending, "state": pending["status"], "cached": False} if pending else
+                            get_cached_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id, model))
+            self._json(response)
             return
         match = re.fullmatch(r"/api/careers/(\d+)/commission/report-jobs/([a-f0-9]{32})", path)
         if match:
+            career_id, job_id = int(match.group(1)), match.group(2)
+            snapshot_id = as_int((query.get("snapshot_id") or [None])[0])
+            if snapshot_id is not None:
+                from .automatic_match_reports import automatic_match_job
+                with self.state.database.connect() as conn:
+                    job = automatic_match_job(conn, career_id, job_id, snapshot_id)
+                if job is not None:
+                    self._json(job)
+                    return
             from .commission import get_commission_report_job
-            self._json(get_commission_report_job(int(match.group(1)), match.group(2)))
+            self._json(get_commission_report_job(career_id, job_id))
             return
         match = re.fullmatch(r"/api/careers/(\d+)/commission/retroactive-report-jobs/([a-f0-9]{32})", path)
         if match:
@@ -303,8 +344,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             language = (query.get("language") or ["pt-BR"])[0]
             if output_format not in {"json", "markdown"} or language not in {"pt-BR", "en-GB", "es-ES"}:
                 raise ValueError("Unsupported attribute report format or language")
-            database_uri = Path(self.state.database.path).resolve(strict=True).as_uri() + "?mode=ro"
-            with closing(sqlite3.connect(database_uri, uri=True)) as conn:
+            with closing(open_logical_read(self.state.database.path)) as conn:
                 conn.execute("BEGIN")
                 report = build_attribute_report(
                     conn, int(match.group(1)), int(raw_season), int(raw_snapshot),
@@ -336,8 +376,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 raise ValueError("Semester must be 1 or 2.")
             from .monthly_reports import build_season_report
             from .semester_report import build_semester_report
-            database_uri = Path(self.state.database.path).resolve(strict=True).as_uri() + "?mode=ro"
-            with closing(sqlite3.connect(database_uri, uri=True)) as conn:
+            with closing(open_logical_read(self.state.database.path)) as conn:
                 season_report = build_season_report(conn, int(match.group(1)), int(raw_season), int(raw_snapshot))
             self._json(build_semester_report(season_report, semester))
             return
@@ -365,8 +404,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             output_format = (query.get("format") or ["json"])[0]
             if output_format not in {"json", "markdown"}:
                 raise ValueError("Unsupported sporting report format.")
-            database_uri = Path(self.state.database.path).resolve(strict=True).as_uri() + "?mode=ro"
-            with closing(sqlite3.connect(database_uri, uri=True)) as conn:
+            with closing(open_logical_read(self.state.database.path)) as conn:
                 conn.execute("BEGIN")
                 report = build_season_report(conn, int(match.group(1)), season_index, snapshot_id)
             if start_month is not None and end_month is not None:
@@ -431,14 +469,24 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 if not latest:
                     raise ValueError("Commission analysis requires at least one snapshot.")
                 snapshot_id = int(latest["id"])
-            from .commission import get_commission
-            with self.state.database.connect() as conn:
-                self._json(get_commission(conn, career_id, snapshot_id))
+            from .commission import get_commission_for_database
+            self._json(get_commission_for_database(self.state.database, career_id, snapshot_id))
             return
 
         match = re.fullmatch(r"/api/snapshots/(\d+)/dashboard", path)
         if match:
             self._json(self._dashboard(int(match.group(1))))
+            return
+        match = re.fullmatch(r"/api/careers/(\d+)/capture-diagnostics", path)
+        if match:
+            if set(query) != {"snapshot_id"} or len(query["snapshot_id"]) != 1:
+                raise ValueError("Capture diagnostics requires exactly one explicit snapshot_id")
+            raw_snapshot = query["snapshot_id"][0]
+            if not re.fullmatch(r"[0-9]+", raw_snapshot) or not 0 < int(raw_snapshot) <= 9223372036854775807:
+                raise ValueError("Capture diagnostics requires a positive snapshot_id")
+            from .capture_diagnostics import capture_diagnostics
+            with closing(open_logical_read(self.state.database.path)) as conn:
+                self._json(capture_diagnostics(conn, int(match.group(1)), int(raw_snapshot)))
             return
         match = re.fullmatch(r"/api/careers/(\d+)/coverage-audit", path)
         if match:
@@ -451,7 +499,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             if not 0 < snapshot_id <= 9223372036854775807:
                 raise ValueError("Coverage audit requires a positive snapshot_id")
             from .coverage_audit import audit_career_coverage
-            with closing(sqlite3.connect(self.state.database.path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            with closing(open_logical_read(self.state.database.path)) as conn:
                 self._json(audit_career_coverage(conn, int(match.group(1)), snapshot_id), apply_presentation=False)
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/coverage", path)
@@ -477,6 +525,8 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         if match:
             from .player_comparison import compare_players, comparison_options
             with self.state.database.connect() as conn:
+                if not conn.in_transaction:
+                    conn.execute("BEGIN")
                 snap = self._snapshot(conn, int(match.group(1)))
                 if "first" not in query and "second" not in query:
                     result = comparison_options(conn, snap)
@@ -494,7 +544,13 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/players/(\d+)", path)
         if match:
-            self._json(self._player(int(match.group(1)), int(match.group(2))))
+            snapshot_id, player_id = int(match.group(1)), int(match.group(2))
+            if query.get("derived") == ["stored"]:
+                with self.state.database.read_only():
+                    result = self._player(snapshot_id, player_id, stored_only=True)
+                self._json(result)
+            else:
+                self._json(self._player(snapshot_id, player_id))
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/clubs/(\d+)/squad", path)
         if match:
@@ -511,7 +567,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/world-leagues/(\d+)", path)
         if match:
-            self._json(self.state.player_dynamics.world.league_table(int(match.group(1)), int(match.group(2))))
+            self._json(self._world_competition(int(match.group(1)), int(match.group(2))))
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/competitions/(\d+)", path)
         if match:
@@ -559,6 +615,11 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         self._json({"error": f"API endpoint not found: {self.command} {path}"}, 404)
 
     def _api_post(self, path: str, payload: dict[str, Any]) -> None:
+        authority_lab = getattr(self.state, "authority_lab", None)
+        authority = getattr(self.state.database, "generation", None)
+        fixed_workspace = path.startswith("/api/workspaces/") and not path.startswith("/api/workspaces/binding/")
+        if authority_lab is not None and (fixed_workspace or path.startswith("/api/config/")):
+            raise ValueError("The authority laboratory uses a fixed workspace and hot folder.")
         match = re.fullmatch(r"/api/careers/(\d+)/matches/(\d+)/diary/(save|invalidate)", path)
         if match:
             career_id, fixture_id = int(match.group(1)), int(match.group(2))
@@ -567,8 +628,9 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                        else self.state.diary.invalidate(career_id, fixture_id, payload))
             return
         if path == "/api/llm/config":
-            with self.state.database.connect() as conn:
-                response = update_config(conn, payload)
+            with getattr(self.state.database, "write_guard", nullcontext)():
+                with self.state.database.connect() as conn:
+                    response = update_config(conn, payload)
             self._json(response)
             return
         match = re.fullmatch(r"/api/careers/(\d+)/finance/(setup|journal/post|journal/reverse|commitments/save|commitments/settle|recurring/save|recurring/run|budgets/adjust|forecasts/save|unresolved/resolve|periods/close|revenue/config|revenue/post|revenue/post-due|revenue/ignore|revenue/override)", path)
@@ -685,6 +747,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         if match:
             career_id = int(match.group(1))
             linked = self.state.match_stats.link_export(career_id, payload)
+            self.state.watcher.match_changed()
             self._json(linked)
             return
 
@@ -743,7 +806,10 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             model = str(payload.get("model") or "").strip() or None
             from .commission import get_ai_analysis
             with self.state.database.connect() as conn:
-                self._json(get_ai_analysis(conn, career_id, snapshot_id, model))
+                conn.execute("PRAGMA query_only=ON")
+                conn.execute("BEGIN")
+                result = get_ai_analysis(conn, career_id, snapshot_id, model)
+            self._json(result)
             return
 
         match = re.fullmatch(r"/api/careers/(\d+)/commission/report", path)
@@ -758,10 +824,10 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             model = str(payload.get("model") or "").strip() or None
             force_refresh = input_bool(payload.get("force_refresh") or payload.get("forceRefresh"), "Force new Ollama analysis", default=False)
             clarifications = payload.get("clarifications")
-            from .commission import get_commission_report
-            with self.state.database.connect() as conn:
-                self._json(get_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
-                                                  model, force_refresh, clarifications=clarifications))
+            from .commission import get_commission_report_for_database
+            self._json(get_commission_report_for_database(self.state.database, career_id, snapshot_id, mode,
+                                                         fixture_id, player_ea_id, model, force_refresh,
+                                                         clarifications=clarifications))
             return
 
         match = re.fullmatch(r"/api/careers/(\d+)/commission/match-analysis-jobs", path)
@@ -798,22 +864,29 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             model = str(payload.get("model") or "").strip() or None
             force_refresh = input_bool(payload.get("force_refresh") or payload.get("forceRefresh"), "Force new Ollama analysis", default=False)
             clarifications = payload.get("clarifications")
-            from .commission import (get_commission_report, start_commission_report_job,
+            from .commission import (get_commission_report_for_database, start_commission_report_job,
                                      _briefing_facts, _report_source_hash)
             dedupe_key = None
+            database = self.state.database
+            if mode == "match" and fixture_id is not None and not clarifications and model is None:
+                from .automatic_match_reports import pending_automatic_match_job
+                with database.connect() as conn:
+                    pending = pending_automatic_match_job(conn, career_id, fixture_id, snapshot_id)
+                if pending:
+                    self._json(pending)
+                    return
             # Any repeated click for the same evidence must reuse the job that is already
             # queued or running; otherwise every click adds another report to the queue
             # and the newest request appears to hang forever behind duplicates.
             if not force_refresh and not clarifications:
-                with self.state.database.connect() as conn:
+                with database.connect() as conn:
                     context, _, scope = _briefing_facts(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id)
                 source_hash = _report_source_hash(context, career_id, mode, scope)
                 dedupe_key = f"auto:{career_id}:{mode}:{scope}:{source_hash}"
 
             def work() -> dict[str, Any]:
-                with self.state.database.connect() as conn:
-                    return get_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
-                                                 model, force_refresh, clarifications=clarifications)
+                return get_commission_report_for_database(database, career_id, snapshot_id, mode, fixture_id, player_ea_id,
+                                                         model, force_refresh, clarifications=clarifications)
 
             self._json(start_commission_report_job(career_id, work, dedupe_key))
             return
@@ -943,12 +1016,14 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             self._json(self.state.workspaces.clone_current(str(payload.get("name") or "")), HTTPStatus.CREATED)
             return
         if path == "/api/workspaces/binding/approve":
-            workspace = self.state.workspaces.approve_pending_binding(str(payload.get("workspaceId") or ""))
+            with self.state.database.write_guard() if authority is not None else nullcontext():
+                workspace = self.state.workspaces.approve_pending_binding(str(payload.get("workspaceId") or ""))
             results = self.state.watcher.scan_once()
             self._json({"workspace": workspace, "imports": [result.__dict__ for result in results]})
             return
         if path == "/api/workspaces/binding/cancel":
-            self._json(self.state.workspaces.cancel_pending_binding(str(payload.get("workspaceId") or "")))
+            with self.state.database.write_guard() if authority is not None else nullcontext():
+                self._json(self.state.workspaces.cancel_pending_binding(str(payload.get("workspaceId") or "")))
             return
         if path == "/api/workspaces/archive":
             self._json(self.state.workspaces.set_archived(str(payload.get("workspaceId") or ""), bool(payload.get("archived", True))))
@@ -973,14 +1048,16 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             raw = str(payload.get("path") or "").strip()
             if not raw:
                 raise ValueError("No folder path was provided.")
-            root = write_snapshot_root(raw)
+            with self.state.database.write_guard() if authority is not None else nullcontext():
+                root = write_snapshot_root(raw)
             self.state.watcher.trigger()
             self._json({"ok": True, "path": str(root)})
             return
         if path == "/api/config/pick-folder":
             selected = self._pick_folder()
             if selected:
-                root = write_snapshot_root(selected)
+                with self.state.database.write_guard() if authority is not None else nullcontext():
+                    root = write_snapshot_root(selected)
                 self.state.watcher.trigger()
                 self._json({"ok": True, "path": str(root)})
             else:
@@ -1077,6 +1154,10 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
 
     def _presentation_payload(self, payload: Any) -> Any:
+        movement = re.fullmatch(r"/api/snapshots/\d+/(loans|transfers)", urlparse(self.path).path)
+        source_summary = None
+        if movement and isinstance(payload, dict) and isinstance(payload.get("summary"), dict):
+            source_summary = dict(payload.get("sourceSummary", payload["summary"]))
         career_id = None
         career_match = re.search(r"/api/careers/(\d+)", self.path)
         if career_match:
@@ -1095,7 +1176,17 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             query = parse_qs(urlparse(self.path).query)
             snapshot_id = as_int((query.get("snapshot_id") or query.get("snapshotId") or [None])[0])
         payload = self.state.club_names.apply_payload(payload, career_id)
-        return self.state.settings.apply_payload(payload, career_id=career_id, snapshot_id=snapshot_id)
+        payload = self.state.settings.apply_payload(payload, career_id=career_id, snapshot_id=snapshot_id)
+        if source_summary is not None:
+            # Filtering mutates lists in place. Keep source counts separate from
+            # the presentation counts; visibility never changes imported facts.
+            if movement.group(1) == "loans":
+                payload["summary"] = loan_event_summary(payload)
+            else:
+                payload["summary"] = transfer_event_summary(payload, source_summary["hasComparisonBasis"])
+            payload["sourceSummary"] = source_summary
+            payload["summaryScope"] = "visible_records"
+        return payload
 
     def _json(self, payload: Any, status: int | HTTPStatus = 200, *, apply_presentation: bool = True) -> None:
         if apply_presentation:

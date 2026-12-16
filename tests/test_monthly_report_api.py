@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from atlas.monthly_report_api import compact_report, markdown_download, report_period
+from atlas.monthly_report_markdown import _individual_stats_lines
 from atlas.server_http import ApiHandler
 
 
@@ -32,6 +33,23 @@ def sample_report():
 
 
 class MonthlyReportApiTests(unittest.TestCase):
+    def test_goalkeeper_markdown_explains_global_and_context_samples_without_changing_zero(self):
+        empty = {"values": {}}
+        stats = {"appearances": 3, "matchStats": empty, "careerFile": empty, "officialDeltas": empty,
+                 "goalkeeperContext": {"sample": {"appearances": 2, "saveRate": 1, "savesPer90": 2,
+                                                   "goalsConceded": 2, "goalsPrevented": 0},
+                    "saveRatePct": 0, "savesPer90": 0, "goalsConcededPer90": 1,
+                    "goalsPrevented": None, "goalsPreventedPer90": None}}
+        text = '\n'.join(_individual_stats_lines(stats))
+        self.assertIn('Cobertura sobre 3 atuações no período; 2 têm registros', text)
+        self.assertIn('| Defesas / chutes do rival no alvo | 0% | 1/3 |', text)
+        self.assertIn('| Defesas por 90 | 0 | 2/3 |', text)
+        self.assertNotIn('| xGA − GA |', text)
+        del stats['goalkeeperContext']['sample']['appearances']
+        legacy = '\n'.join(_individual_stats_lines(stats))
+        self.assertNotIn('Cobertura sobre', legacy)
+        self.assertIn('| Defesas / chutes do rival no alvo | 0% | 1/3 |', legacy)
+
     def test_projection_keeps_null_and_omits_raw_details(self):
         result = compact_report(sample_report())
         match = result["months"][0]["matches"][0]

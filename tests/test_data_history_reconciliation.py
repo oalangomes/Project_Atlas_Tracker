@@ -51,6 +51,59 @@ class HistoryReconciliationTests(unittest.TestCase):
                         (sid,"League-One" if sid==2 else "League One",2 if sid==2 else 9 if sid==4 else 0))
             conn.execute("INSERT INTO loan_states(snapshot_id,player_ea_id,parent_team_ea_id,loan_team_ea_id,loan_end_date,raw_json) VALUES(3,7,10,20,'2026-06-30','{}')")
 
+    def test_manual_reference_lookup_preserves_latest_departed_and_other_career_rules(self):
+        with self.db.transaction() as conn:
+            # A departed player remains searchable; latest is chronological, not
+            # MAX(snapshot_id). The same EA ID in another career stays separate.
+            conn.execute("INSERT INTO entities(id,career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id) VALUES(8,1,'player','8',1,3)")
+            for sid, name, team in ((1,'Old name',10),(3,'Departed name',20)):
+                conn.execute("""INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,
+                    team_ea_id,team_name,overall,potential,primary_position,raw_json)
+                    VALUES(?,8,8,?,?,'Club',60,80,'ST','{}')""", (sid,name,team))
+            conn.execute("""INSERT INTO snapshots(id,career_id,external_snapshot_id,schema_version,season_index,
+                import_sequence,career_date,career_date_sort,managed_team_ea_id,managed_team_name,
+                exported_at_utc,content_hash,import_status,source_path,imported_at)
+                VALUES(20,1,'earlier-id-test','1',0,0,'2025-05-01',0,10,'Club','','earlier','valid','',''),
+                      (21,2,'other-career','1',0,1,'2027-01-01',0,99,'Other','','other','valid','','')""")
+            conn.execute("INSERT INTO entities(id,career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id) VALUES(18,2,'player','8',21,21)")
+            conn.execute("""INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,
+                team_ea_id,team_name,overall,potential,primary_position,raw_json)
+                VALUES(20,8,8,'Earlier despite larger ID',10,'Club',50,80,'ST','{}'),
+                      (21,18,8,'Wrong career',99,'Other',90,99,'GK','{}')""")
+            conn.executemany("INSERT INTO entities(id,career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id) VALUES(?,1,'player',?,1,6)",
+                             [(i,str(i)) for i in range(100,400)])
+            conn.executemany("""INSERT INTO player_states(snapshot_id,entity_id,ea_player_id,display_name,
+                team_ea_id,team_name,overall,potential,primary_position,raw_json)
+                VALUES(?,?,?, ?,10,'Club',60,80,'ST','{}')""",
+                [(sid,i,i,f'{"A earlier" if sid==1 else "Z current"} {i:03}')
+                 for i in range(100,400) for sid in (1,6)])
+            expected = [dict(row) for row in conn.execute("""WITH ranked AS (
+                SELECT p.ea_player_id,p.display_name,p.primary_position,p.team_name,p.overall,
+                       ROW_NUMBER() OVER (PARTITION BY p.ea_player_id ORDER BY s.import_sequence DESC) rn
+                FROM player_states p JOIN snapshots s ON s.id=p.snapshot_id WHERE s.career_id=1)
+                SELECT ea_player_id,display_name,primary_position,team_name,overall FROM ranked WHERE rn=1
+                ORDER BY display_name LIMIT 250""")]
+        actual = self.api.state.manual.references(1)['players']
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(actual),250)
+        self.assertEqual([row['display_name'] for row in actual[:2]], ['Alex','Departed name'])
+        self.assertTrue(all(row['display_name'].startswith('Z current') for row in actual[2:]))
+        self.assertEqual(actual[1]['overall'],60)
+        # Searching must filter names only after picking the latest observation.
+        # Ranking compact keys must preserve this behavior and full-career scope.
+        with self.db.connect() as conn:
+            for query, limit in [('Departed',40),('Old name',40),('Wrong career',40),
+                                 ('current',7),('100',40),('Z current 10',80)]:
+                expected_search = [dict(row) for row in conn.execute("""WITH ranked AS (
+                    SELECT p.ea_player_id,p.display_name,p.primary_position,p.team_name,p.overall,
+                           ROW_NUMBER() OVER (PARTITION BY p.ea_player_id ORDER BY s.import_sequence DESC) rn
+                    FROM player_states p JOIN snapshots s ON s.id=p.snapshot_id WHERE s.career_id=1)
+                    SELECT ea_player_id,display_name,primary_position,team_name,overall,'snapshot' source
+                    FROM ranked WHERE rn=1 AND (display_name LIKE ? COLLATE NOCASE OR CAST(ea_player_id AS TEXT)=?)
+                    ORDER BY CASE WHEN display_name LIKE ? COLLATE NOCASE THEN 0 ELSE 1 END,display_name COLLATE NOCASE LIMIT ?""",
+                    (f'%{query}%',query,f'{query}%',limit))]
+                self.assertEqual(self.api.state.manual.search_players(1,query,limit),expected_search)
+
     def test_profile_cutoff_excludes_later_same_day_movement_and_season(self):
         current = self.api._player(4,7)
         self.assertEqual([row["snapshot_id"] for row in current["history"]], [1,2,3,4])
@@ -60,6 +113,20 @@ class HistoryReconciliationTests(unittest.TestCase):
         future = self.api._player(5,7)
         self.assertEqual([row["event_type"] for row in future["careerPath"]["movements"]], ["loan","transfer"])
         self.assertIsNone(future["careerPath"]["movements"][-1]["fee"])
+
+    def test_profile_roster_and_history_are_stable_across_index_plans(self):
+        with self.db.transaction() as conn:
+            conn.execute("""INSERT INTO entities(id,career_id,entity_type,ea_id,first_seen_snapshot_id,last_seen_snapshot_id)
+                            VALUES(30,1,'team','30',4,4)""")
+            conn.execute("""INSERT INTO roster_states(snapshot_id,team_ea_id,player_ea_id,player_entity_id,
+                            team_entity_id,jersey_number,raw_json) VALUES(4,30,7,1,30,17,'{}')""")
+        original = self.api._player(4, 7)
+        with self.db.transaction() as conn:
+            conn.execute("CREATE INDEX profile_roster_probe ON roster_states(snapshot_id, player_ea_id, team_ea_id DESC)")
+        indexed = self.api._player(4, 7)
+        self.assertEqual(indexed, original)
+        self.assertEqual(indexed["roster"]["team_ea_id"], 10)
+        self.assertEqual([r["jersey_number"] for r in indexed["history"] if r["snapshot_id"] == 4], [None, 17])
 
     def test_promotion_loan_return_and_aliases_keep_one_person_and_season_baselines(self):
         with self.db.connect() as conn:

@@ -10,7 +10,7 @@ import math
 from collections import Counter, defaultdict
 from typing import Any
 
-from .positions import trusted_position_source
+from .positions import TRUSTED_POSITION_SOURCES, trusted_actual_position, trusted_position_source
 
 
 MODEL_ID = "atlas-goalkeeper-context-v1"
@@ -138,7 +138,8 @@ def fixture_goalkeepers(teams: list[dict[str, Any]], players: list[dict[str, Any
             "interpretationLimit": "Conventional opponent xG measures chance quality, not post-shot xG or individual goalkeeper responsibility."}
 
 
-def contexts_for_exports(conn: Any, export_ids: list[int]) -> dict[int, dict[str, Any]]:
+def contexts_for_exports(conn: Any, export_ids: list[int], *,
+                         as_of_import_sequence: int | None = None) -> dict[int, dict[str, Any]]:
     """Load all teammate and opponent facts in bounded batches, without N+1 queries."""
     result: dict[int, dict[str, Any]] = {}
     for start in range(0, len(export_ids), 400):
@@ -170,13 +171,33 @@ def contexts_for_exports(conn: Any, export_ids: list[int]) -> dict[int, dict[str
                 "playerEaId": int(row["player_ea_id"]), "teamIndex": int(row["team_index"]),
                 "primaryPosition": row["primary_position"], "stats": stats,
             })
+        observed: dict[int, dict[int, dict[str, Any]]] = defaultdict(dict)
+        sources = tuple(sorted(TRUSTED_POSITION_SOURCES))
+        for row in conn.execute(
+            f"""SELECT e.id export_id,p.player_ea_id,p.actual_position,p.actual_position_source
+                  FROM match_stat_exports e JOIN snapshots captured ON captured.id=e.snapshot_id
+                  JOIN fixtures f ON f.id=e.fixture_id AND f.career_id=e.career_id
+                  JOIN player_match_performances p ON p.fixture_key=f.fixture_key
+                  JOIN snapshots observation ON observation.id=p.snapshot_id
+                 WHERE e.id IN ({marks}) AND observation.career_id=e.career_id
+                   AND observation.season_index=captured.season_index
+                   AND observation.import_sequence<=COALESCE(?,captured.import_sequence)
+                   AND p.actual_position_source IN (?,?)
+                 ORDER BY observation.import_sequence DESC,observation.id DESC""",
+            (*ids, as_of_import_sequence, *sources),
+        ):
+            position = trusted_actual_position(row["actual_position"], row["actual_position_source"])
+            if position:
+                observed[int(row["export_id"])].setdefault(int(row["player_ea_id"]),
+                    {"position": position, "source": row["actual_position_source"]})
         for export_id in ids:
             team_rows = sorted(teams.get(export_id, []), key=lambda item: item["teamIndex"])
             if len(team_rows) == 2:
                 from .match_stats import _add_team_expected_goals_from_opponent_penalty
                 _add_team_expected_goals_from_opponent_penalty(team_rows[0]["stats"], team_rows[1]["stats"])
                 _add_team_expected_goals_from_opponent_penalty(team_rows[1]["stats"], team_rows[0]["stats"])
-            result[export_id] = fixture_goalkeepers(team_rows, players.get(export_id, []))
+            result[export_id] = fixture_goalkeepers(team_rows, players.get(export_id, []),
+                                                   observed_positions=observed.get(export_id))
     return result
 
 

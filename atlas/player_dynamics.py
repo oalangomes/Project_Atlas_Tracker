@@ -10,16 +10,23 @@ from datetime import date
 from typing import Any
 
 from .tracker_context import development_capabilities
-from .match_stats import reconstruct_match_stats
+from .match_stats import linked_match_exports, reconstruct_match_stats
 from .media_utils import season_start_from_date
 from .server_utils import age_on_date, as_int, parse_raw
-from .team_strength import live_squad_strength
+from .team_strength import live_squad_strength, squad_rank_key
 from .world_simulation import WorldSimulationService
 from .player_identity import compatible_player_record, player_identities
+from .derived_state import previous_dynamic_snapshot
+from .derived_receipts import historical_recovery_pending, require_current_history
+from .derived_legacy_review import legacy_dependency_pending, legacy_evidence, require_legacy_generation
 
-MODEL_ID = "atlas-dynamic-performance-v12"
+MODEL_ID = "atlas-dynamic-performance-v13"  # v12 could blend exports imported after the snapshot.
 NOISE_SEED_ID = "atlas-dynamic-performance-v3"  # preserve established career trajectories
 IDENTITY_VERSION = "recycled-player-estimates-v1"
+
+
+class _GenerationInputsChanged(RuntimeError):
+    """An external writer changed a dependency before the writer slot was held."""
 
 
 def _clamp(value: float, low: float, high: float) -> float:
@@ -148,9 +155,15 @@ class PlayerDynamicsService:
     match history.
     """
 
-    def __init__(self, database):
+    def __init__(self, database, *, explicit_recovery=False):
         self.database = database
-        self.world = WorldSimulationService(database)
+        self._explicit_recovery = explicit_recovery
+        self.world = WorldSimulationService(database, explicit_recovery=explicit_recovery)
+
+    def _require_generation(self, conn, snapshot_id):
+        require_current_history(conn, snapshot_id)
+        if not self._explicit_recovery:
+            require_legacy_generation(conn, snapshot_id, 'dynamics', self.world.cache_context(read_only=True))
 
     @staticmethod
     def _aggregate_stats(conn: sqlite3.Connection, snapshot_id: int) -> dict[int, dict[str, Any]]:
@@ -411,7 +424,11 @@ class PlayerDynamicsService:
 
     @staticmethod
     def _detailed_match_evidence(conn: sqlite3.Connection, career_id: int, season_index: int,
-                                 *, identities: dict | None = None) -> dict[int, dict[str, Any]]:
+                                 *, as_of_import_sequence: int,
+                                 identities: dict | None = None) -> dict[int, dict[str, Any]]:
+        exports = linked_match_exports(conn, career_id, season_index, as_of_import_sequence)
+        if not exports:
+            return {}
         rows = conn.execute(
             """SELECT mpds.player_ea_id,mse.fixture_id,mse.snapshot_id,fo.date,
                       mpds.minutes_played,mpds.game_rating,mpds.stats_json
@@ -419,8 +436,8 @@ class PlayerDynamicsService:
                JOIN match_stat_exports mse ON mse.id=mpds.export_id
                JOIN snapshots s ON s.id=mse.snapshot_id
                LEFT JOIN fixture_observations fo ON fo.snapshot_id=mse.snapshot_id AND fo.fixture_id=mse.fixture_id
-               WHERE mse.career_id=? AND s.season_index=? AND mse.superseded_by_export_id IS NULL""",
-            (career_id, season_index),
+               WHERE mse.id IN (SELECT value FROM json_each(?))""",
+            (json.dumps([int(export["id"]) for export in exports.values()]),),
         ).fetchall()
         grouped: dict[int, dict[str, Any]] = {}
         for row in rows:
@@ -627,9 +644,21 @@ class PlayerDynamicsService:
                 or (raw.get("identity") or {}).get("key") != reused[pid].key}
 
     def ensure_snapshot(self, snapshot_id: int, *, recalculate_ids: Iterable[int] | None = None) -> None:
+        # Materialize once: a retry must not exhaust a caller's ID generator.
+        requested = None if recalculate_ids is None else set(int(pid) for pid in recalculate_ids)
+        for attempt in range(3):
+            try:
+                return self._ensure_snapshot_attempt(snapshot_id, recalculate_ids=requested)
+            except _GenerationInputsChanged as exc:
+                if attempt == 2:
+                    raise RuntimeError('Inputs changed repeatedly before dynamic generation. Try again.') from exc
+
+    def _ensure_snapshot_attempt(self, snapshot_id: int, *, recalculate_ids: Iterable[int] | None = None) -> None:
         requested = None if recalculate_ids is None else set(int(pid) for pid in recalculate_ids)
         if requested == set():
             return
+        with self.database.connect() as probe:
+            self._require_generation(probe, snapshot_id)
         # An explicit identity repair reuses existing contextual inputs. It must
         # not regenerate world leagues or unrelated player simulations.
         if requested is None:
@@ -638,6 +667,7 @@ class PlayerDynamicsService:
         # not depend on which profile the user opened first.
         previous_id = None
         with self.database.connect() as probe:
+            self._require_generation(probe, snapshot_id)
             current = probe.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             if not current:
                 raise ValueError("Snapshot not found.")
@@ -654,12 +684,7 @@ class PlayerDynamicsService:
                 targets = requested if requested is not None else pending
             else:
                 targets = requested
-            current_season = season_start_from_date(str(current["career_date"] or ""))
-            candidates = probe.execute(
-                "SELECT id,career_date FROM snapshots WHERE career_id=? AND import_sequence<? ORDER BY import_sequence DESC",
-                (current["career_id"], current["import_sequence"]),
-            ).fetchall()
-            previous = next((row for row in candidates if season_start_from_date(str(row["career_date"] or "")) == current_season), None)
+            previous = previous_dynamic_snapshot(probe, current)
             previous_id = int(previous["id"]) if previous else None
         if previous_id is not None:
             if targets is None:
@@ -675,9 +700,25 @@ class PlayerDynamicsService:
                     self.ensure_snapshot(previous_id, recalculate_ids=previous_pending)
 
         with self.database.transaction() as conn:
+            self._require_generation(conn, snapshot_id)
             snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             if not snapshot:
                 raise ValueError("Snapshot not found.")
+            # BEGIN IMMEDIATE now excludes other writers. Reconcile the inputs
+            # selected by the earlier read before any state can be published.
+            parent = previous_dynamic_snapshot(conn, snapshot)
+            if (int(parent['id']) if parent else None) != previous_id:
+                raise _GenerationInputsChanged('The canonical predecessor changed')
+            if previous_id is not None:
+                require_current_history(conn, previous_id)
+            generation_context = None
+            if requested is None:
+                generation_context = self.world.cache_context()
+                world = conn.execute('SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?',
+                                     (snapshot_id,)).fetchone()
+                if world is None or world['model_version'] != generation_context[0]:
+                    raise _GenerationInputsChanged('World inputs changed')
+            identities = self._academy_identities(conn, snapshot)
             existing = conn.execute(
                 "SELECT COUNT(*) FROM player_dynamic_states WHERE snapshot_id=? AND model_version=?",
                 (snapshot_id, MODEL_ID),
@@ -688,6 +729,31 @@ class PlayerDynamicsService:
                 if requested is None and not pending:
                     return
                 targets = requested if requested is not None else pending
+            else:
+                # A concurrent invalidation may have removed the whole cache
+                # after the probe selected a few identity repairs.
+                targets = requested
+
+            if targets is None and previous_id is not None:
+                previous = conn.execute('SELECT * FROM snapshots WHERE id=?', (previous_id,)).fetchone()
+                previous_players = conn.execute('SELECT COUNT(*) FROM player_states WHERE snapshot_id=?',
+                                                (previous_id,)).fetchone()[0]
+                previous_ready = conn.execute('SELECT COUNT(*) FROM player_dynamic_states WHERE snapshot_id=? AND model_version=?',
+                                              (previous_id, MODEL_ID)).fetchone()[0]
+                previous_identities = self._academy_identities(conn, previous)
+                if (previous_ready != previous_players or
+                        self._pending_identity_estimates(conn, previous_id, previous_identities)):
+                    raise _GenerationInputsChanged('Predecessor needs generation')
+
+            from .derived_receipts import receipt_storage_available, persist_generation_receipt, invalidate_generation_receipts
+            from .derived_inputs import derived_input_fingerprints
+            from .derived_state import dependent_dynamic_cuts
+            receipt_inputs = None
+            if targets is None and receipt_storage_available(conn):
+                receipt_inputs = derived_input_fingerprints(conn, snapshot_id, cache_context=generation_context)
+            elif targets is not None:
+                # A partial repair never certifies the untouched remainder or descendants.
+                invalidate_generation_receipts(conn, dependent_dynamic_cuts(conn, [snapshot_id]), kind='dynamics')
 
             players = [dict(row) for row in conn.execute("SELECT * FROM player_states WHERE snapshot_id=?", (snapshot_id,)).fetchall()]
             rosters = {int(row["player_ea_id"]): dict(row) for row in conn.execute("SELECT * FROM roster_states WHERE snapshot_id=?", (snapshot_id,)).fetchall()}
@@ -705,7 +771,7 @@ class PlayerDynamicsService:
                     squads[int(player["team_ea_id"])].append(player)
             ranks: dict[int, tuple[int, int]] = {}
             for squad in squads.values():
-                ordered = sorted(squad, key=lambda item: (-(as_int(item.get("overall")) or 0), str(item.get("display_name") or "")))
+                ordered = sorted(squad, key=squad_rank_key)
                 for index, item in enumerate(ordered, 1):
                     ranks[int(item["ea_player_id"])] = (index, len(ordered))
 
@@ -744,6 +810,7 @@ class PlayerDynamicsService:
                 previous_morale_scores = {}
 
             now = str(snapshot["imported_at"] or "")
+            encode_payload = getattr(self.database, "encode_dynamic_payload", str)
             snapshot_key = str(snapshot["external_snapshot_id"] or snapshot_id)
             capabilities = development_capabilities(conn, int(snapshot["career_id"]))
             managed_team_id = as_int(snapshot["managed_team_ea_id"])
@@ -756,6 +823,7 @@ class PlayerDynamicsService:
             managed_match_rows = self._managed_match_rows(conn, snapshot_id, reconstructed)
             detailed_evidence = self._detailed_match_evidence(
                 conn, int(snapshot["career_id"]), int(snapshot["season_index"]),
+                as_of_import_sequence=int(snapshot["import_sequence"]),
                 identities=identities,
             )
             target_teams = {as_int(p.get("team_ea_id")) for p in players
@@ -1045,14 +1113,18 @@ class PlayerDynamicsService:
                         "average_rating": None,
                     }
                 conn.execute(
-                    "INSERT INTO player_dynamic_states(career_id,snapshot_id,player_ea_id,base_overall,potential,dynamic_overall,dynamic_delta,form_score,morale_score,fitness_score,performance_source,confidence,stats_json,breakdown_json,model_version,created_at,updated_at) "
+                    "INSERT INTO main.player_dynamic_states(career_id,snapshot_id,player_ea_id,base_overall,potential,dynamic_overall,dynamic_delta,form_score,morale_score,fitness_score,performance_source,confidence,stats_json,breakdown_json,model_version,created_at,updated_at) "
                     "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_id,player_ea_id) DO UPDATE SET "
                     "base_overall=excluded.base_overall,potential=excluded.potential,dynamic_overall=excluded.dynamic_overall,dynamic_delta=excluded.dynamic_delta,form_score=excluded.form_score,morale_score=excluded.morale_score,fitness_score=excluded.fitness_score,performance_source=excluded.performance_source,confidence=excluded.confidence,stats_json=excluded.stats_json,breakdown_json=excluded.breakdown_json,model_version=excluded.model_version,updated_at=excluded.updated_at",
                     (snapshot["career_id"], snapshot_id, player_id, overall, potential, dynamic_exact, delta,
                      round(form_score, 2), round(morale_score, 2), round(fitness_score, 2), performance_source,
-                     round(confidence, 3), json.dumps(stored_stats, ensure_ascii=False), json.dumps(breakdown, ensure_ascii=False),
+                     round(confidence, 3), encode_payload(json.dumps(stored_stats, ensure_ascii=False)),
+                     encode_payload(json.dumps(breakdown, ensure_ascii=False)),
                      MODEL_ID, now, now),
                 )
+
+            if receipt_inputs is not None:
+                persist_generation_receipt(conn, snapshot_id, 'dynamics', receipt_inputs)
 
     def analyze(self, snapshot_id: int, player_id: int) -> dict[str, Any]:
         return self.analyze_many(snapshot_id, (player_id,))[player_id]
@@ -1061,18 +1133,60 @@ class PlayerDynamicsService:
         ids = tuple(dict.fromkeys(player_ids))
         if not ids:
             return {}
+        with self.database.connect() as conn:
+            self._require_generation(conn, snapshot_id)
         self.ensure_snapshot(snapshot_id)
         with self.database.connect() as conn:
-            rows = conn.execute(
-                "SELECT ds.*,p.display_name,p.primary_position,p.team_ea_id,p.team_name,t.league_ea_id,t.league_name "
-                "FROM player_dynamic_states ds JOIN player_states p ON p.snapshot_id=ds.snapshot_id AND p.ea_player_id=ds.player_ea_id "
-                "LEFT JOIN team_states t ON t.snapshot_id=p.snapshot_id AND t.ea_team_id=p.team_ea_id "
-                "WHERE ds.snapshot_id=? AND ds.player_ea_id IN (SELECT value FROM json_each(?))",
-                (snapshot_id, json.dumps(ids)),
-            ).fetchall()
+            conn.execute("BEGIN")
+            self._require_generation(conn, snapshot_id)
+            rows = self._analysis_rows(conn, snapshot_id, ids)
         if len(rows) != len(ids):
             raise ValueError("Dynamic performance value could not be calculated.")
         return {int(row["player_ea_id"]): self._analysis_payload(row) for row in rows}
+
+    @staticmethod
+    def _analysis_rows(conn, snapshot_id, ids):
+        return conn.execute(
+            "SELECT ds.*,p.display_name,p.primary_position,p.team_ea_id,p.team_name,t.league_ea_id,t.league_name "
+            "FROM player_dynamic_states ds JOIN player_states p ON p.snapshot_id=ds.snapshot_id AND p.ea_player_id=ds.player_ea_id "
+            "LEFT JOIN team_states t ON t.snapshot_id=p.snapshot_id AND t.ea_team_id=p.team_ea_id "
+            "WHERE ds.snapshot_id=? AND ds.player_ea_id IN (SELECT value FROM json_each(?))",
+            (snapshot_id, json.dumps(ids)),
+        ).fetchall()
+
+    def stored_player(self, conn, snapshot_id: int, player_id: int):
+        """Read the committed model state for one player without starting generation."""
+        if historical_recovery_pending(conn, snapshot_id):
+            return {"state": "recovery_pending", "world": "recovery_pending",
+                    "requiredModel": MODEL_ID, "storedModel": None}, None
+        world = conn.execute("SELECT model_version FROM atlas_world_simulation_runs WHERE snapshot_id=?",
+                             (snapshot_id,)).fetchone()
+        context = self.world.cache_context(read_only=True)
+        expected_world, _ = context
+        evidence = legacy_evidence(conn, snapshot_id, 'dynamics', context)
+        world_evidence = legacy_evidence(conn, snapshot_id, 'world', context)
+        if evidence in (None, 'verified') and legacy_dependency_pending(conn, snapshot_id, context):
+            evidence = 'dependencies_unverified'
+        world_state = "missing" if not world else "ready" if world["model_version"] == expected_world else "stale"
+        if world_evidence not in (None, 'verified'):
+            world_state = "recovery_pending"
+        rows = self._analysis_rows(conn, snapshot_id, (player_id,))
+        observed = rows[0]["model_version"] if rows else None
+        if evidence not in (None, 'verified') or world_state == "recovery_pending":
+            state = "recovery_pending"
+        elif not rows:
+            state = "missing"
+        elif observed != MODEL_ID:
+            state = "incompatible"
+        elif world_state != "ready":
+            state = "stale"
+        else:
+            state = "ready"
+        status = {"state": state, "world": world_state, "requiredModel": MODEL_ID, "storedModel": observed}
+        if evidence is not None or world_evidence is not None:
+            status.update(evidence=evidence, worldEvidence=world_evidence)
+        return status, (
+            self._analysis_payload(rows[0]) if state == "ready" else None)
 
     @staticmethod
     def _analysis_payload(row: sqlite3.Row) -> dict[str, Any]:
@@ -1110,6 +1224,8 @@ class PlayerDynamicsService:
         }
 
     def scouting_board(self, snapshot_id: int, *, source: str = "all", position: str = "all", sort: str = "delta_desc", query: str = "", limit: int = 300) -> dict[str, Any]:
+        with self.database.connect() as conn:
+            self._require_generation(conn, snapshot_id)
         self.ensure_snapshot(snapshot_id)
         source = source if source in {"all", "observed", "hybrid", "simulated"} else "all"
         position = position if position in {"all", "goalkeeper", "defence", "midfield", "attack"} else "all"
@@ -1120,31 +1236,68 @@ class PlayerDynamicsService:
             "dynamic_desc": "ds.dynamic_overall DESC,ds.dynamic_delta DESC,p.display_name",
         }[sort]
         query_key = str(query or "").strip().casefold()
+        selected: list[tuple[dict, dict, str]] = []
+        counts = {"observed": 0, "hybrid": 0, "simulated": 0}
+        limit = max(1, min(limit, 1000))
+        player_columns = []
+        if position != "all":
+            player_columns.append("p.primary_position")
+        if query_key:
+            player_columns.extend(("p.team_name", "t.league_name"))
+        filter_columns = "".join("," + column for column in player_columns)
+        league_join = ("LEFT JOIN team_states t ON t.snapshot_id=p.snapshot_id AND t.ea_team_id=p.team_ea_id "
+                       if query_key else "")
+        filtered = source != "all" or bool(player_columns)
         with self.database.connect() as conn:
+            conn.execute("BEGIN")
+            self._require_generation(conn, snapshot_id)
             snapshot = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
             rows = conn.execute(
-                "SELECT ds.*,p.display_name,p.primary_position,p.team_ea_id,p.team_name,p.overall,p.potential,p.raw_json player_raw_json,t.league_ea_id,t.league_name "
+                "SELECT ds.player_ea_id,ds.performance_source,ds.dynamic_overall,ds.dynamic_delta,ds.form_score,"
+                f"ds.morale_score,ds.fitness_score,ds.confidence,p.display_name{filter_columns} "
                 "FROM player_dynamic_states ds JOIN player_states p ON p.snapshot_id=ds.snapshot_id AND p.ea_player_id=ds.player_ea_id "
-                "LEFT JOIN team_states t ON t.snapshot_id=p.snapshot_id AND t.ea_team_id=p.team_ea_id "
+                + league_join +
                 f"WHERE ds.snapshot_id=? ORDER BY {order_sql}",
                 (snapshot_id,),
-            ).fetchall()
+            )
+            while len(selected) < limit:
+                batch = rows.fetchmany(256 if filtered else min(256, limit - len(selected)))
+                if not batch:
+                    break
+                ids = json.dumps([row["player_ea_id"] for row in batch])
+                stats_by_id = dict(conn.execute(
+                    "SELECT player_ea_id,stats_json FROM player_dynamic_states WHERE snapshot_id=? "
+                    "AND player_ea_id IN (SELECT value FROM json_each(?))", (snapshot_id, ids),
+                ).fetchall())
+                for row in batch:
+                    item = dict(row)
+                    stats = json.loads(stats_by_id[item["player_ea_id"]] or "{}")
+                    coverage = str(stats.get("coverage") or item["performance_source"])
+                    counts[coverage] = counts.get(coverage, 0) + 1
+                    if source != "all" and coverage != source:
+                        continue
+                    if position != "all" and position_group(item["primary_position"]) != position:
+                        continue
+                    if query_key and query_key not in f"{item['display_name']} {item['team_name']} {item['league_name']}".casefold():
+                        continue
+                    selected.append((item, stats, coverage))
+                    if len(selected) == limit:
+                        break
+            rows.close()
+            payloads = {row["player_ea_id"]: dict(row) for row in conn.execute(
+                "SELECT ds.player_ea_id,ds.breakdown_json,p.raw_json,p.primary_position,p.team_ea_id,"
+                "p.team_name,p.overall,p.potential,t.league_ea_id,t.league_name FROM player_dynamic_states ds "
+                "JOIN player_states p ON p.snapshot_id=ds.snapshot_id AND p.ea_player_id=ds.player_ea_id "
+                "LEFT JOIN team_states t ON t.snapshot_id=p.snapshot_id AND t.ea_team_id=p.team_ea_id "
+                "WHERE ds.snapshot_id=? AND ds.player_ea_id IN (SELECT value FROM json_each(?))",
+                (snapshot_id, json.dumps([item["player_ea_id"] for item, *_ in selected])),
+            )}
         items: list[dict[str, Any]] = []
-        counts = {"observed": 0, "hybrid": 0, "simulated": 0}
-        for row in rows:
-            item = dict(row)
-            player_raw = parse_raw(item.pop("player_raw_json", None))
-            stats = json.loads(item.pop("stats_json") or "{}")
-            coverage = str(stats.get("coverage") or item["performance_source"])
-            counts[coverage] = counts.get(coverage, 0) + 1
-            group = position_group(item.get("primary_position"))
-            if source != "all" and coverage != source:
-                continue
-            if position != "all" and group != position:
-                continue
-            if query_key and query_key not in f"{item.get('display_name','')} {item.get('team_name','')} {item.get('league_name','')}".casefold():
-                continue
-            breakdown = json.loads(item.pop("breakdown_json") or "{}")
+        for item, stats, coverage in selected:
+            item.update(payloads[item["player_ea_id"]])
+            player_raw = parse_raw(item["raw_json"])
+            breakdown = json.loads(item["breakdown_json"] or "{}")
+            group = position_group(item["primary_position"])
             items.append({
                 "playerEaId": item["player_ea_id"], "displayName": item["display_name"],
                 "position": item["primary_position"], "positionGroup": group,
@@ -1170,8 +1323,6 @@ class PlayerDynamicsService:
                 "slumpPenalty": breakdown.get("slumpPenalty") or 0,
                 "simulatedMomentum": breakdown.get("simulatedMomentum") or 0,
             })
-            if len(items) >= max(1, min(limit, 1000)):
-                break
         return {
             "snapshot": dict(snapshot) if snapshot else None,
             "modelId": MODEL_ID,

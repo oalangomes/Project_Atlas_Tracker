@@ -20,6 +20,7 @@ Write-AtlasLog ("Mode: {0}" -f $Mode)
 Write-AtlasLog ("Program folder: {0}" -f $AppDir)
 
 $candidates = @(
+    @{ Exe = (Join-Path $AppDir ".venv\Scripts\python.exe"); Args = @() },
     @{ Exe = "py"; Args = @("-3.14") },
     @{ Exe = "py"; Args = @("-3.13") },
     @{ Exe = "py"; Args = @("-3.12") },
@@ -62,7 +63,11 @@ if (-not $DependenciesReady -and $Mode -eq "dependencies") {
     $PipStdout = Join-Path $LogDir ("atlas_pip_{0}.out.log" -f $Session)
     $PipStderr = Join-Path $LogDir ("atlas_pip_{0}.err.log" -f $Session)
     try {
-        $PipArguments = @("-m", "pip", "install", "--user", "--disable-pip-version-check", "--only-binary=:all:", "--progress-bar", "off", "-r", "`"$Requirements`"")
+        # pip --user is invalid inside a venv; keep the legacy target otherwise.
+        $IsVenv = (& $ActualPython -c "import sys; print(sys.prefix != sys.base_prefix)").Trim() -eq "True"
+        $PipArguments = @("-m", "pip", "install")
+        if (-not $IsVenv) { $PipArguments += "--user" }
+        $PipArguments += @("--disable-pip-version-check", "--only-binary=:all:", "--progress-bar", "off", "-r", "`"$Requirements`"")
         $PipProcess = Start-Process -FilePath $ActualPython -ArgumentList $PipArguments -NoNewWindow -Wait -PassThru -RedirectStandardOutput $PipStdout -RedirectStandardError $PipStderr
         foreach ($line in @(Get-Content -Path $PipStdout -ErrorAction SilentlyContinue)) { Write-AtlasLog $line }
         foreach ($line in @(Get-Content -Path $PipStderr -ErrorAction SilentlyContinue)) { Write-AtlasLog ("pip: {0}" -f $line) }

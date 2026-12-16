@@ -2,15 +2,20 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from .db import Database
 from .paths import read_snapshot_root
+from .raw_package_usage import RawPackageUsage, package_candidates
+from .manifest import SnapshotValidator
+from .match_stats_importer import MatchStatsImporter, matchstats_content_hash, PARTICIPANTS_FILE, TEAMS_FILE, SUMMARY_FILE
 
 
 def utc_now() -> str:
@@ -41,6 +46,8 @@ class CareerResetService:
 
     def _reset_to_snapshot_locked(self, career_id: int, snapshot_id: int, *, delete_raw_files: bool = False) -> dict[str, Any]:
         with self.database.connect() as conn:
+            if conn.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone():
+                raise ValueError("Reconcile the hybrid generation to A before reset.")
             target = conn.execute(
                 "SELECT * FROM snapshots WHERE id=? AND career_id=?",
                 (snapshot_id, career_id),
@@ -48,6 +55,17 @@ class CareerResetService:
             career = conn.execute("SELECT * FROM careers WHERE id=?", (career_id,)).fetchone()
             if not target or not career:
                 raise ValueError("The selected snapshot does not belong to this career.")
+            # Backup + temporary copy + restore WAL can coexist. Use logical
+            # pages so committed growth still in WAL is included in the estimate.
+            database_bytes = conn.execute("PRAGMA page_count").fetchone()[0] * conn.execute("PRAGMA page_size").fetchone()[0]
+            required_free = database_bytes * 3 + max(1024 ** 3, database_bytes // 10)
+            available_free = shutil.disk_usage(self.database.path.parent).free
+            if available_free < required_free:
+                raise RuntimeError(
+                    "Not enough free disk space to reset safely. "
+                    f"Estimated requirement: {required_free:,} bytes; available: {available_free:,} bytes. "
+                    "No backup, database replacement or raw-file changes were started."
+                )
             later = conn.execute(
                 "SELECT * FROM snapshots WHERE career_id=? AND import_sequence>? ORDER BY import_sequence",
                 (career_id, int(target["import_sequence"])),
@@ -108,7 +126,13 @@ class CareerResetService:
                 ).fetchone()
                 if not current or int(current[0]) != snapshot_id:
                     raise RuntimeError("Reset validation failed: the selected snapshot is not the latest retained state.")
+                queued_reports = conn.execute(
+                    "SELECT 1 FROM automatic_match_reports WHERE career_id=? AND state='queued' LIMIT 1",
+                    (career_id,),
+                ).fetchone()
             self._copy_database(temp_path, self.database.path)
+            if queued_reports:
+                self.database.automatic_reports_wake.set()
         finally:
             # Temp cleanup must never mask a reset that already completed.
             # Windows Defender/indexers can briefly retain handles even after
@@ -231,6 +255,25 @@ class CareerResetService:
                 tables = [row[0] for row in conn.execute(
                     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
                 ).fetchall()]
+                if {'technical_commission_replay_runs', 'technical_commission_replay_tasks'} <= set(tables):
+                    # A later run can own historical tasks at retained snapshots.
+                    # Foreign keys are disabled on this private reset copy, so
+                    # remove its children explicitly before the generic pass.
+                    conn.execute(f"""DELETE FROM technical_commission_replay_tasks WHERE job_id IN (
+                        SELECT job_id FROM technical_commission_replay_runs WHERE snapshot_id IN ({marks}))""",
+                        later_snapshot_ids)
+                if "automatic_match_reports" in tables:
+                    # Foreign keys are off on the private copy. Keep a retained
+                    # limited report when only its later upgrade was rolled back.
+                    conn.execute(f"""UPDATE automatic_match_reports
+                                     SET result_snapshot_id=CASE WHEN limited_result_hash IS NOT NULL THEN snapshot_id END,
+                                     result_model=limited_result_model,result_hash=limited_result_hash,result_complete=0,
+                                     state=CASE WHEN limited_result_hash IS NULL THEN 'queued' ELSE 'ready' END,
+                                     claim_token=NULL, attempts=0
+                                     WHERE result_snapshot_id IN ({marks})""", later_snapshot_ids)
+                    conn.execute(f"""UPDATE automatic_match_reports SET detail_snapshot_id=NULL,
+                                     state=CASE WHEN result_snapshot_id IS NULL THEN 'queued' ELSE 'ready' END,
+                                     claim_token=NULL, attempts=0 WHERE detail_snapshot_id IN ({marks})""", later_snapshot_ids)
                 for table in tables:
                     if table in {"snapshots", "match_stat_exports"}:
                         continue
@@ -361,6 +404,49 @@ class CareerResetService:
             if missing:
                 conn.executemany("DELETE FROM entities WHERE id=?", missing)
 
+    @staticmethod
+    def _raw_identity_error(kind: str, row: dict[str, Any], source: Path) -> str | None:
+        """A name/root match cannot authorize removal of different captured bytes."""
+        expected = str(row.get('content_hash') or '')
+        if not re.fullmatch(r'[a-fA-F0-9]{64}', expected):
+            return 'imported content hash unavailable'
+        try:
+            if kind == 'Snapshots':
+                manifest_path = source / 'manifest.json'
+                if not manifest_path.resolve().is_relative_to(source):
+                    return 'manifest points outside package'
+                manifest = json.loads(manifest_path.read_text(encoding='utf-8-sig'))
+                if not isinstance(manifest, dict):
+                    return 'snapshot manifest is not an object'
+                external_id = str(row.get('external_snapshot_id') or '')
+                if not external_id or manifest.get('snapshotId') != external_id:
+                    return 'snapshot ID differs from imported package'
+                files = manifest.get('files')
+                if not isinstance(files, list) or not files:
+                    return 'snapshot file list unavailable'
+                entries = {}
+                for item in files:
+                    name = item.get('name') if isinstance(item, dict) else None
+                    if (not isinstance(name, str) or not name or '/' in name or '\\' in name
+                            or name in ('.', '..') or Path(name).name != name
+                            or not (source / name).resolve().is_relative_to(source) or name in entries):
+                        return 'unsafe or ambiguous snapshot file list'
+                    entries[name] = item
+                if not any((source / name).is_file() and name not in {'manifest.json','manifest.csv','export_log.txt'} for name in entries):
+                    return 'snapshot payload unavailable'
+                actual = SnapshotValidator._content_hash(source, entries)
+            elif kind == 'MatchStats':
+                if source.is_dir():
+                    for name in (PARTICIPANTS_FILE, TEAMS_FILE, SUMMARY_FILE):
+                        if not (source / name).resolve().is_relative_to(source):
+                            return 'MatchStats file points outside package'
+                actual = matchstats_content_hash(MatchStatsImporter._read_files(source))
+            else:
+                return 'content verification unavailable for this package family'
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, zipfile.BadZipFile):
+            return 'package identity could not be read'
+        return None if actual == expected.lower() else 'package content differs from imported hash'
+
     def _handle_raw_files(
         self,
         *,
@@ -390,22 +476,46 @@ class CareerResetService:
         for row in removed_pulses:
             items.append(("TransferPulses", row, shared_root))
 
+        usage = RawPackageUsage(self.database.path, snapshot_root, items)
         seen: set[Path] = set()
         for kind, row, root in items:
             raw = str(row.get("source_path") or "").strip()
             if not raw:
                 continue
-            name = Path(raw).name
-            candidates = [Path(raw), root / "ready" / name, root / "imported" / name]
-            if kind == "Snapshots":
-                candidates.append(root / "imported" / str(career_id) / name)
-            source = next((candidate for candidate in candidates if candidate.exists()), None)
+            candidates = package_candidates(kind, raw, root, career_id)
+            # Clones keep the original source_path in immutable snapshot rows.
+            # Never move/delete that original when resetting a separately
+            # configured export tree; prefer a local copy when one exists.
+            allowed_root = root.resolve()
+            source = None
+            outside = set()
+            checked: set[Path] = set()
+            for candidate in candidates:
+                try:
+                    resolved = candidate.resolve(strict=True)
+                except (OSError, RuntimeError):
+                    continue
+                if resolved == allowed_root or not resolved.is_relative_to(allowed_root):
+                    if resolved not in outside:
+                        reason = "export root itself" if resolved == allowed_root else "source outside configured export folder"
+                        warnings.append(f"Preserved {kind} {reason}: {resolved}")
+                        outside.add(resolved)
+                    continue
+                if resolved in checked:
+                    continue
+                checked.add(resolved)
+                identity_error = self._raw_identity_error(kind, row, resolved)
+                if identity_error:
+                    warnings.append(f"Preserved {kind} {identity_error}: {resolved}")
+                    continue
+                usage_error = usage.preservation_reason(kind, row, resolved)
+                if usage_error:
+                    warnings.append(f"Preserved {kind} {usage_error}: {resolved}")
+                    continue
+                source = resolved
+                break
             if source is None:
                 continue
-            try:
-                source = source.resolve()
-            except OSError:
-                pass
             if source in seen:
                 continue
             seen.add(source)

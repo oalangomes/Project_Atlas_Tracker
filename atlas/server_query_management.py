@@ -10,12 +10,38 @@ from statistics import median
 from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
-from .player_identity import compatible_player_record, player_identities
+from .player_identity import player_identities
+from .youth_trajectory import professional_appearances
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
     competition_format_info, contract_role_label, fixture_group_value, parse_fc_date,
     parse_raw, player_age_data, rows_to_dicts, subtract_months,
 )
+
+def loan_event_summary(payload: dict[str, Any]) -> dict[str, Any]:
+    items = payload["all"]
+    return {
+        "incoming": len(payload["incoming"]), "outgoing": len(payload["outgoing"]),
+        "global": len(items),
+        "manual": sum(item.get("source") == "manual" for item in items),
+        "imported": sum(item.get("source") == "snapshot" for item in items),
+    }
+
+
+def transfer_event_summary(payload: dict[str, Any], has_comparison_basis: bool) -> dict[str, Any]:
+    events, own = payload["all"], payload["own"]
+    return {
+        "own": len(own),
+        "incoming": sum(item["direction"] == "Incoming" for item in own),
+        "outgoing": sum(item["direction"] == "Outgoing" for item in own),
+        "global": len(events),
+        "manual": sum(item.get("source") == "manual" for item in events),
+        "observed": sum("presigned" in str(item.get("source")) for item in events),
+        "hasComparisonBasis": has_comparison_basis,
+        "knownFees": sum(item.get("fee") is not None for item in own),
+        "unknownFees": sum(item.get("fee") is None for item in own),
+    }
+
 
 class ManagementQueryMixin:
     def _contracts(self, snapshot_id: int) -> dict[str, Any]:
@@ -39,7 +65,7 @@ class ManagementQueryMixin:
                                THEN SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN average_rating*appearances ELSE 0 END)
                                   / SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN appearances ELSE 0 END)
                           END average_rating
-                   FROM season_stat_states WHERE snapshot_id=? AND represented_team_ea_id=? GROUP BY player_ea_id""",
+                   FROM current_season_stat_states WHERE snapshot_id=? AND represented_team_ea_id=? GROUP BY player_ea_id""",
                 (snapshot_id, snap["managed_team_ea_id"]),
             ).fetchall()
             stats_by_player = {int(row["player_ea_id"]): dict(row) for row in stat_rows}
@@ -162,17 +188,24 @@ class ManagementQueryMixin:
             items = self._season_loan_events(conn, int(snap["career_id"]), selected_index,
                                             as_of_sequence=snap["import_sequence"])
         managed_team_id = as_int(option.get("managed_team_ea_id"))
+        identities = self.state.media.team_brief_many({team_id for item in items
+            for key in ("parent_team_ea_id", "loan_team_ea_id")
+            if (team_id := as_int(item.get(key))) is not None})
+        media = self.state.media.player_media_many({player_id for item in items
+            if (player_id := as_int(item.get("ea_player_id") or item.get("player_ea_id"))) is not None})
         for item in items:
             parent_id = as_int(item.get("parent_team_ea_id"))
             loan_id = as_int(item.get("loan_team_ea_id"))
-            item["parentIdentity"] = self.state.media.team_brief(parent_id) if parent_id is not None else None
-            item["loanIdentity"] = self.state.media.team_brief(loan_id) if loan_id is not None else None
+            item["parentIdentity"] = identities.get(parent_id)
+            item["loanIdentity"] = identities.get(loan_id)
+            player_id = as_int(item.get("ea_player_id") or item.get("player_ea_id"))
+            if player_id is not None:
+                item["media"] = media[player_id]
             item["direction"] = (
                 "Loan in" if managed_team_id is not None and loan_id == managed_team_id
                 else "Loan out" if managed_team_id is not None and parent_id == managed_team_id
                 else "Global"
             )
-        items = self._enrich_players(items)
         incoming = [item for item in items if item.get("direction") == "Loan in"]
         outgoing = [item for item in items if item.get("direction") == "Loan out"]
         return {
@@ -183,13 +216,7 @@ class ManagementQueryMixin:
             "incoming": incoming,
             "outgoing": outgoing,
             "all": items,
-            "summary": {
-                "incoming": len(incoming),
-                "outgoing": len(outgoing),
-                "global": len(items),
-                "manual": sum(item.get("source") == "manual" for item in items),
-                "imported": sum(item.get("source") == "snapshot" for item in items),
-            },
+            "summary": loan_event_summary({"all": items, "incoming": incoming, "outgoing": outgoing}),
         }
 
     def _transfers(self, snapshot_id: int, season_index: int | None = None) -> dict[str, Any]:
@@ -203,12 +230,17 @@ class ManagementQueryMixin:
                 (selected["career_id"], selected_index, selected["import_sequence"]),
             ).fetchone()[0]
         managed_team_id = as_int(option.get("managed_team_ea_id"))
+        identities = self.state.media.team_brief_many({team_id for item in events
+            for key in ("from_team_ea_id", "to_team_ea_id")
+            if (team_id := as_int(item.get(key))) is not None})
+        media = self.state.media.player_media_many({player_id for item in events
+            if (player_id := as_int(item.get("player_ea_id"))) is not None})
         for item in events:
             from_id = as_int(item.get("from_team_ea_id"))
             to_id = as_int(item.get("to_team_ea_id"))
-            item["media"] = self.state.media.player_media(int(item["player_ea_id"])) if as_int(item.get("player_ea_id")) is not None else None
-            item["fromIdentity"] = self.state.media.team_brief(from_id) if from_id is not None else None
-            item["toIdentity"] = self.state.media.team_brief(to_id) if to_id is not None else None
+            item["media"] = media.get(as_int(item.get("player_ea_id")))
+            item["fromIdentity"] = identities.get(from_id)
+            item["toIdentity"] = identities.get(to_id)
             item["direction"] = (
                 "Incoming" if managed_team_id is not None and to_id == managed_team_id
                 else "Outgoing" if managed_team_id is not None and from_id == managed_team_id
@@ -222,17 +254,7 @@ class ManagementQueryMixin:
             "seasonOptions": options,
             "own": own,
             "all": events,
-            "summary": {
-                "own": len(own),
-                "incoming": sum(1 for item in own if item["direction"] == "Incoming"),
-                "outgoing": sum(1 for item in own if item["direction"] == "Outgoing"),
-                "global": len(events),
-                "manual": sum(item.get("source") == "manual" for item in events),
-                "observed": sum("presigned" in str(item.get("source")) for item in events),
-                "hasComparisonBasis": int(snapshot_count or 0) >= 1,
-                "knownFees": sum(item.get("fee") is not None for item in own),
-                "unknownFees": sum(item.get("fee") is None for item in own),
-            },
+            "summary": transfer_event_summary({"all": events, "own": own}, int(snapshot_count or 0) >= 1),
             "note": "Transfer history combines snapshot differences, observed agreements and manual records. Unknown fees remain blank.",
         }
 
@@ -259,8 +281,9 @@ class ManagementQueryMixin:
                      and identity.includes(plan["basis_snapshot_id"])]
             plans_by_player = {int(plan["player_ea_id"]): plan for plan in plans}
             history: dict[int, list[dict[str, Any]]] = {}
-            first_professional = {}
             current_players = {row["player_ea_id"]: row for row in rows}
+            appearances = professional_appearances(conn, snap, current_players, identities)
+            first_professional = {player_id: matches[0] for player_id, matches in appearances.items()}
             if rows:
                 ids = list(dict.fromkeys(int(row["player_ea_id"]) for row in rows))
                 placeholders = ",".join("?" for _ in ids)
@@ -277,22 +300,6 @@ class ManagementQueryMixin:
                     if (identity.includes(observation["snapshot_id"]) and len(points) < 2
                             and all(p["career_date"] != observation["career_date"] for p in points)):
                         points.append(dict(observation))
-                for appearance in conn.execute(
-                    f"""SELECT p.player_ea_id,p.display_name,f.id fixture_id,fo.date,fo.home_team_name,fo.away_team_name
-                           FROM player_match_performances p
-                           JOIN fixtures f ON f.career_id=? AND f.fixture_key=p.fixture_key
-                           JOIN fixture_observations fo ON fo.snapshot_id=p.snapshot_id AND fo.fixture_id=f.id
-                          WHERE p.snapshot_id=? AND fo.date<>'' AND fo.date<=?
-                            AND fo.is_completed=1 AND fo.managed_team_involved=1 AND p.minutes_played>0
-                            AND CAST(json_extract(p.raw_json,'$.managed_team_id') AS INTEGER) IN (f.home_team_ea_id,f.away_team_ea_id)
-                            AND p.player_ea_id IN ({placeholders})
-                          ORDER BY fo.date,f.id""",
-                    (snap["career_id"], snapshot_id, snap["career_date"], *ids),
-                ):
-                    identity = identities[appearance["player_ea_id"]]
-                    if (compatible_player_record(appearance, current_players[appearance["player_ea_id"]])
-                            and (not identity.reused or appearance["date"] >= identity.start_date)):
-                        first_professional.setdefault(appearance["player_ea_id"], dict(appearance))
             items = []
             for row in rows:
                 source = dict(row)
@@ -330,7 +337,10 @@ class ManagementQueryMixin:
                 item["market_value"] = financial["market_value"].get("value")
                 item["weekly_wage"] = financial["weekly_wage"].get("value")
                 item["wage_label"] = financial["weekly_wage"].get("label")
-                item["professional_roster_observed"] = source.get("roster_player_ea_id") is not None
+                item["roster_observed"] = source.get("roster_player_ea_id") is not None
+                # roster_states includes academy registrations. Every row in this
+                # list is explicitly present in the selected youth export.
+                item["professional_roster_observed"] = False
                 item["youthPlan"] = plans_by_player.get(int(item["player_ea_id"]))
                 items.append(item)
         return {

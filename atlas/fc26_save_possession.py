@@ -166,7 +166,7 @@ class SavePossessionImporter:
             Path(local_app_data) / "EA SPORTS FC 26" / "settings" if local_app_data else None
         )
         self._files: dict[Path, tuple[tuple[int, int, int, bool, bool], SavedMatchPossession | None]] = {}
-        self._last_scan: tuple[tuple[int, int], frozenset[SavedMatchPossession],
+        self._last_scan: tuple[tuple, frozenset[SavedMatchPossession],
                                frozenset[tuple[SavedMatchPossession, int]]] | None = None
 
     def scan_once(self) -> int:
@@ -204,13 +204,16 @@ class SavePossessionImporter:
         if not matches:
             return 0
         with self.database.connect() as conn:
-            snapshot_revision = tuple(conn.execute("SELECT COUNT(*),COALESCE(MAX(id),0) FROM snapshots").fetchone())
-        scan = (snapshot_revision, matches, frozenset(career_times.items()))
+            revision = self._link_revision(conn)
+        scan = (revision, matches, frozenset(career_times.items()))
         if scan == self._last_scan:
             return 0
 
         saved: set[int] = set()
         with self.database.transaction() as conn:
+            # The writer guard may have waited for reset/reconciliation. Keep
+            # both the proof and the revision from this transaction, not an old read.
+            scan = (self._link_revision(conn), matches, frozenset(career_times.items()))
             candidates: dict[int, list[tuple[int, SavedMatchPossession]]] = {}
             feeds: dict[int, list[tuple[str, int, int, SavedCareerFeed]]] = {}
             setups: dict[int, list[tuple[int, int, SavedCareerSetup]]] = {}
@@ -287,7 +290,12 @@ class SavePossessionImporter:
                     participation_imported = persist_save_participation(conn, fixture_id, anchor["snapshot_id"], state)
                 if inserted or enriched or individual_imported or comparison_imported or participation_imported:
                     saved.add(fixture_id)
+                observed_date = conn.execute("SELECT career_date FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()[0]
                 for source in anchored_sources:
+                    if source.match_date > observed_date:
+                        # A Hub receipt admits fixture facts, not a new career
+                        # snapshot. Do not backdate tactics or career feed into it.
+                        continue
                     if source.career_feed:
                         feeds.setdefault(anchor["career_id"], []).append(
                             (source.match_date, career_times[source], fixture_id, source.career_feed))
@@ -315,7 +323,27 @@ class SavePossessionImporter:
         return len(saved)
 
     @staticmethod
+    def _link_revision(conn: sqlite3.Connection) -> tuple:
+        return (
+            tuple(tuple(row) for row in conn.execute(
+                "SELECT id,career_id,import_sequence,season_index,managed_team_ea_id FROM snapshots ORDER BY id")),
+            tuple(tuple(row) for row in conn.execute(
+                "SELECT snapshot_id,fixture_id,capture_id,home_score,away_score FROM hub_match_results ORDER BY snapshot_id,fixture_id")),
+            tuple(tuple(row) for row in conn.execute(
+                "SELECT id,content_hash,career_id,fixture_id,snapshot_id,linkage_status,export_status,"
+                "pipeline_capture_id,team0_ea_id,team1_ea_id,superseded_by_export_id FROM match_stat_exports ORDER BY id")),
+        )
+
+    @staticmethod
     def _linked_observation(conn: sqlite3.Connection, match: SavedMatchPossession) -> tuple[int, int] | None:
+        candidates = {row[0] for row in conn.execute(
+            """SELECT DISTINCT f.id FROM fixtures f JOIN fixture_observations fo ON fo.fixture_id=f.id
+               JOIN snapshots s ON s.id=fo.snapshot_id AND s.career_id=f.career_id
+               WHERE fo.date=? AND f.home_team_ea_id=? AND f.away_team_ea_id=?
+                 AND fo.managed_team_involved=1 AND s.managed_team_ea_id IN (?,?)""",
+            (match.match_date,match.home_id,match.away_id,match.home_id,match.away_id))}
+        if len(candidates) != 1:
+            return None
         rows = conn.execute(
             """SELECT s.id snapshot_id,s.managed_team_ea_id,fo.fixture_id,fo.fixture_key
                FROM snapshots s JOIN fixture_observations fo ON fo.snapshot_id=s.id
@@ -327,7 +355,27 @@ class SavePossessionImporter:
             (match.match_date, match.home_id, match.away_id, match.home_score, match.away_score,
              match.home_id, match.away_id),
         ).fetchall()
-        if len({row["fixture_id"] for row in rows}) != 1:
+        hubs = conn.execute(
+            """SELECT s.id snapshot_id,s.managed_team_ea_id,fo.fixture_id,fo.fixture_key,e.id export_id
+               FROM hub_match_results h JOIN current_fixture_observations fo
+                 ON fo.snapshot_id=h.snapshot_id AND fo.fixture_id=h.fixture_id AND fo.result_source='fc26_hub'
+               JOIN snapshots s ON s.id=fo.snapshot_id
+               JOIN fixtures f ON f.id=fo.fixture_id AND f.career_id=s.career_id
+               JOIN match_stat_exports e ON e.pipeline_capture_id=h.capture_id
+                 AND e.career_id=s.career_id AND e.fixture_id=f.id AND e.snapshot_id=s.id
+                 AND e.linkage_status='linked' AND e.superseded_by_export_id IS NULL
+                 AND e.export_status IN ('complete_participant_export','participant_export_complete_with_unresolved_nonparticipant')
+               WHERE fo.date=? AND f.home_team_ea_id=? AND f.away_team_ea_id=?
+                 AND h.home_score=? AND h.away_score=? AND fo.managed_team_involved=1
+                 AND s.managed_team_ea_id IN (?,?)
+                 AND (EXISTS(SELECT 1 FROM match_team_detailed_stats t WHERE t.export_id=e.id AND t.team_ea_id=f.home_team_ea_id)
+                  AND EXISTS(SELECT 1 FROM match_team_detailed_stats t WHERE t.export_id=e.id AND t.team_ea_id=f.away_team_ea_id))
+                 AND NOT (EXISTS(SELECT 1 FROM fixture_observations raw WHERE raw.snapshot_id=s.id AND raw.fixture_id=f.id
+                          AND raw.is_completed=1 AND (raw.home_score<>h.home_score OR raw.away_score<>h.away_score)))
+               ORDER BY s.import_sequence,s.id,e.id""",
+            (match.match_date,match.home_id,match.away_id,match.home_score,match.away_score,match.home_id,match.away_id),
+        ).fetchall()
+        if len({row["fixture_id"] for row in [*rows,*hubs]}) != 1:
             return None
         for row in rows:
             observed = match.home_players if row["managed_team_ea_id"] == match.home_id else match.away_players
@@ -339,6 +387,19 @@ class SavePossessionImporter:
             # mxif includes unused substitutes, while ratings list appearances.
             if len(participants) >= 11 and participants <= observed:
                 return row["fixture_id"], row["snapshot_id"]
+        for row in hubs:
+            valid = True
+            for team, observed in ((match.home_id,match.home_players),(match.away_id,match.away_players)):
+                participants = [r[0] for r in conn.execute(
+                    """SELECT p.player_ea_id FROM match_player_detailed_stats p
+                       JOIN match_team_detailed_stats t ON t.export_id=p.export_id AND t.team_index=p.team_index
+                       WHERE p.export_id=? AND t.team_ea_id=? AND p.minutes_played>0""", (row["export_id"],team))]
+                minimum = 11 if team == row["managed_team_ea_id"] else 7
+                if len(set(participants)) != len(participants) or len(participants)<minimum or not set(participants)<=observed:
+                    valid = False
+                    break
+            if valid:
+                return row["fixture_id"],row["snapshot_id"]
         return None
 
 

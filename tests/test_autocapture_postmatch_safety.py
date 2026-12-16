@@ -15,20 +15,21 @@ class AutoCapturePostMatchSafetyTests(unittest.TestCase):
         cls.matchstats = MATCHSTATS.read_text(encoding="utf-8")
         cls.snapshot = SNAPSHOT.read_text(encoding="utf-8")
 
-    def test_postmatch_rearms_at_hub_without_sync_snapshot(self):
+    def test_matchstats_handoff_rearms_after_finalization(self):
         source = self.autocapture
-        self.assertIn("local VERSION = \"1.1.10\"", source)
+        self.assertIn("local VERSION = \"1.1.17\"", source)
         self.assertNotIn("post_match_export_suppressed", source)
         self.assertIn("auto_capture_state.post_match_candidate_finalized = true", source)
         self.assertIn("reason == 'entered_career_hub_after_match'", source)
         self.assertIn("auto_capture_state.on_match_stats_hub_finish()", source)
         self.assertIn("state.on_match_stats_hub_finish = function()", source)
-        self.assertIn("if event_id ~= HUB_ENTERED then return end", source)
+        self.assertIn("elseif event_id == HUB_ENTERED then", source)
         self.assertIn('ensure_match_stats_armed("post_match_hub_rearm")', source)
         self.assertIn("existing._rerun_count > (tonumber(existing.last_snapshot_count) or -1)", source)
         self.assertIn('existing.export_now("hub_rerun_after_completed_match")', source)
-        self.assertIn("state.last_count - (tonumber(state.last_snapshot_count) or 0) == 1", source)
-        self.assertIn("paired_capture_id = state.last_completed_capture_id", source)
+        self.assertIn("paired_capture_id = pending and pending.capture_id", source)
+        self.assertIn("finalized_before_hub_at = publish_ok", source)
+        self.assertIn("and reason:find('^final_candidate_event_') and os.time()", source)
         self.assertLess(
             source.rindex('arm_match_stats("auto_monitor_startup")'),
             source.rindex('AddEventHandler("post__CareerModeEvent", FC26ExportAutoCapture_PostCareerModeEvent)'),
@@ -43,20 +44,24 @@ class AutoCapturePostMatchSafetyTests(unittest.TestCase):
         self.assertLess(wrapper, embedded_snapshot)
         self.assertIn("return native_read_short(addr)", source[binding:embedded_snapshot])
 
-        start = source.index("local function check_for_new_completed_match(event_id)")
+        start = source.index("local function finish_hub_update()")
         end = source.index("function FC26ExportAutoCapture_PostCareerModeEvent", start)
         callback = source[start:end]
         self.assertNotIn('run_export(', callback)
         result_start = source.index("local function publish_hub_result")
         hub_end = source.index("state.on_match_stats_hub_finish", result_start)
         hub = source[result_start:hub_end]
-        self.assertNotIn('run_export(', hub)
+        immediate = hub[hub.index('state.rearm_after_hub = function'):]
+        self.assertNotIn('run_export(', immediate)
+        self.assertIn('pcall(process_pending_snapshot, event_id)', source)
         self.assertIn('publish_hub_result(count, signature)', hub)
         self.assertIn('count ~= state.last_hub_count + 1 or #added ~= 1', hub)
         self.assertIn('os.rename(path .. ".partial", path)', hub)
         self.assertIn('state.last_completed_capture_id', hub)
-        self.assertIn('state.rearm_after_hub(count, signature, "completed_count_increased")', callback)
-        self.assertIn('defer_post_match_snapshot(count, signature, "completed_count_increased")', callback)
+        self.assertIn('state.rearm_after_hub(count, signature, "completed_match_hub")', callback)
+        outer = source[end:source.index("-- Register MatchStats first", end)]
+        self.assertNotIn("completed_state(", outer)
+        self.assertNotIn("request_atlas_service", outer)
 
     def test_both_matchstats_copies_detach_at_final_candidate(self):
         stop_block = (

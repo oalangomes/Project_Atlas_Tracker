@@ -13,10 +13,11 @@ import urllib.request
 import uuid
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass
 from threading import Lock
-from typing import Any
+from typing import Any, Callable
 
 from .commission_prompt_policy import (FORMATION_SLOTS, build_system_prompt, claim_signature, compatible_formations,
                                        is_generic_claim, report_focus, report_subject)
@@ -36,7 +37,7 @@ MIN_USABLE_MINUTES = 300
 MIN_USABLE_GAMES = 3
 RELIABLE_MINUTES = 450
 RELIABLE_GAMES = 5
-METRIC_VERSION = 5
+METRIC_VERSION = 6
 REPORT_VERSION = 37
 MATCH_PLAYER_REPORT_CONTRACT = 9
 MATCH_CONTEXT_REPORT_CONTRACT = 1
@@ -383,8 +384,13 @@ def _sum_stats(rows: list[dict[str, Any]]) -> dict[str, Any]:
         out[dest] = round(out[source] * 90 / mins, 2) if mins and out.get(source) is not None else None
     out["minutes"] = mins
     out["appearances"] = len(rows)
-    out["pass_accuracy_pct"] = round(out["passes_completed"] * 100 / out["passes"], 1) if out.get("passes") else None
-    out["shot_accuracy_pct"] = round(out["shots_on_target"] * 100 / out["shots"], 1) if out.get("shots") else None
+    # Reuse MatchStats' complete-component gate: marginal totals from different
+    # appearances cannot support a rate, even when both sums happen to exist.
+    from .match_stats import _recalculate_rates
+    rates = {**out, "metricCoverage": dict(counts), "matches": len(rows)}
+    _recalculate_rates(rates)
+    out["pass_accuracy_pct"] = rates["pass_accuracy_pct_derived"]
+    out["shot_accuracy_pct"] = rates["shot_accuracy_pct"]
     out["average_rating"] = round(sum(float(r["rating"]) for r in rows if r.get("rating") is not None) / len([r for r in rows if r.get("rating") is not None]), 2) if any(r.get("rating") is not None for r in rows) else None
     out["valid_games"] = valid_games
     out["sample"] = assess_sample(mins, valid_games)
@@ -882,20 +888,46 @@ def _ensure_cache(conn: Any) -> None:
         PRIMARY KEY(career_id, snapshot_id, metric_version))""")
 
 
-def get_commission(conn: Any, career_id: int, snapshot_id: int) -> dict[str, Any]:
-    _ensure_cache(conn)
+def _commission_metric_source_hash(players: list[dict], performances: list[dict],
+                                     detailed: list[dict], coverage: dict) -> str:
+    return hashlib.sha256(json.dumps({"players": players, "performances": performances,
+        "detailed": detailed, "coverage": coverage}, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _store_commission_metrics(conn: Any, career_id: int, snapshot_id: int,
+                              source_hash: str, payload: dict[str, Any]) -> None:
+    conn.execute("""INSERT INTO technical_commission_cache(career_id,snapshot_id,metric_version,source_hash,payload_json)
+        VALUES(?,?,?,?,?) ON CONFLICT(career_id,snapshot_id,metric_version) DO UPDATE SET source_hash=excluded.source_hash,
+        payload_json=excluded.payload_json,generated_at=CURRENT_TIMESTAMP
+        WHERE technical_commission_cache.source_hash<>excluded.source_hash""",
+        (career_id, snapshot_id, METRIC_VERSION, source_hash, json.dumps(payload, ensure_ascii=False, sort_keys=True)))
+
+
+def _commission_metrics(conn: Any, career_id: int, snapshot_id: int, *, persist: bool) -> tuple:
+    if persist:
+        _ensure_cache(conn)
     snapshot, players, performances, detailed, coverage = _read_data(conn, career_id, snapshot_id)
-    source_hash = hashlib.sha256(json.dumps({"players": players, "performances": performances, "detailed": detailed, "coverage": coverage}, sort_keys=True, default=str).encode()).hexdigest()
+    source_hash = _commission_metric_source_hash(players, performances, detailed, coverage)
+    exists = persist or conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='technical_commission_cache'").fetchone()
     cached = conn.execute("SELECT source_hash,payload_json FROM technical_commission_cache WHERE career_id=? AND snapshot_id=? AND metric_version=?",
-                          (career_id, snapshot_id, METRIC_VERSION)).fetchone()
+                          (career_id, snapshot_id, METRIC_VERSION)).fetchone() if exists else None
     if cached and cached["source_hash"] == source_hash:
         payload = json.loads(cached["payload_json"])
     else:
         payload = analyze_players(players, performances, detailed, coverage)
-        conn.execute("""INSERT INTO technical_commission_cache(career_id,snapshot_id,metric_version,source_hash,payload_json)
-            VALUES(?,?,?,?,?) ON CONFLICT(career_id,snapshot_id,metric_version) DO UPDATE SET source_hash=excluded.source_hash,
-            payload_json=excluded.payload_json,generated_at=CURRENT_TIMESTAMP""",
-            (career_id, snapshot_id, METRIC_VERSION, source_hash, json.dumps(payload, ensure_ascii=False, sort_keys=True)))
+        if persist:
+            _store_commission_metrics(conn, career_id, snapshot_id, source_hash, payload)
+    return snapshot, payload, source_hash
+
+
+def get_commission(conn: Any, career_id: int, snapshot_id: int, *, _persist: bool = True) -> dict[str, Any]:
+    """Connection-owned callers coordinate writes; fact readers opt out of persistence."""
+    snapshot, payload, _ = _commission_metrics(conn, career_id, snapshot_id, persist=_persist)
+    return _commission_payload(conn, career_id, snapshot_id, snapshot, payload)
+
+
+def _commission_payload(conn: Any, career_id: int, snapshot_id: int,
+                         snapshot: Any, payload: dict[str, Any]) -> dict[str, Any]:
     payload.update({"career_id": career_id, "snapshot_id": snapshot_id, "season_index": int(snapshot["season_index"]),
                     "career_date": snapshot["career_date"], "managed_team_name": snapshot["managed_team_name"],
                     "managed_completed_fixture_count": int(snapshot["managed_completed_fixture_count"] or 0)})
@@ -974,13 +1006,39 @@ def get_commission(conn: Any, career_id: int, snapshot_id: int) -> dict[str, Any
     return payload
 
 
-def ollama_models(timeout: float = 2.0) -> dict[str, Any]:
-    base = os.environ.get("ATLAS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+def get_commission_for_database(database: Any, career_id: int, snapshot_id: int) -> dict[str, Any]:
+    """Read a coherent cut outside the writer guard; reconcile its metric cache before publishing."""
+    with database.connect() as conn:
+        conn.execute("PRAGMA query_only=ON")
+        conn.execute("BEGIN")
+        identity = _report_snapshot_identity(conn, career_id, snapshot_id)
+        snapshot, metrics, source_hash = _commission_metrics(conn, career_id, snapshot_id, persist=False)
+        result = _commission_payload(conn, career_id, snapshot_id, snapshot, deepcopy(metrics))
+    # Close the old read transaction before waiting for a reset to replace the file.
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
+        if _report_snapshot_identity(conn, career_id, snapshot_id) != identity:
+            raise ValueError("Commission snapshot changed. Refresh the selected cut.")
+        _, players, performances, detailed, coverage = _read_data(conn, career_id, snapshot_id)
+        if _commission_metric_source_hash(players, performances, detailed, coverage) != source_hash:
+            raise ValueError("Commission metrics changed. Refresh the selected cut.")
+        _ensure_cache(conn)
+        _store_commission_metrics(conn, career_id, snapshot_id, source_hash, metrics)
+    return result
+
+
+def ollama_models(timeout: float = 2.0, *, base_url: str | None = None,
+                  local_only: bool = False) -> dict[str, Any]:
+    base = (base_url or os.environ.get("ATLAS_OLLAMA_URL", "http://127.0.0.1:11434")).rstrip("/")
     request = urllib.request.Request(base + "/api/tags", headers={"Accept": "application/json"})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             models = json.loads(response.read().decode("utf-8"))
-        return {"available": True, "models": [m.get("name") for m in models.get("models", []) if m.get("name")]}
+        return {"available": True, "models": [
+            m["name"] for m in models.get("models", []) if m.get("name") and (
+                not local_only or (int(m.get("size") or 0) > 0 and not m.get("remote_host") and not m.get("remote_model")
+                                   and not m["name"].lower().endswith((":cloud", "-cloud")))
+            )
+        ]}
     except (OSError, ValueError, urllib.error.URLError) as exc:
         return {"available": False, "models": [], "message": f"Ollama offline ou indisponível: {exc.__class__.__name__}"}
 
@@ -1089,7 +1147,7 @@ class _FixtureBriefing:
 
 
 def _prepare_fixture_briefing(
-    conn: Any, snapshot: sqlite3.Row, fixture_id: int, *, completed_match: bool,
+    conn: Any, snapshot: sqlite3.Row, fixture_id: int, *, completed_match: bool, confirmed_matchstats: bool = False,
 ) -> _FixtureBriefing:
     career_id = int(snapshot["career_id"])
     snapshot_id = int(snapshot["id"])
@@ -1100,7 +1158,7 @@ def _prepare_fixture_briefing(
         if value is not None:
             facts.append({"id": key, "label": label, "value": value, "source": source})
 
-    observation_source = "fixture_observations" if completed_match else fixture_calendar_source(conn)
+    observation_source = fixture_calendar_source(conn)
     row = conn.execute(
         f"""SELECT fo.*,f.fixture_key,f.home_team_ea_id,f.away_team_ea_id,f.competition_object_id
              FROM {observation_source} fo JOIN fixtures f ON f.id=fo.fixture_id
@@ -1128,7 +1186,8 @@ def _prepare_fixture_briefing(
         match["score"] = [row["home_score"], row["away_score"]]
         match["managed_score"] = row["home_score"] if managed_is_home else row["away_score"]
         match["opponent_score"] = row["away_score"] if managed_is_home else row["home_score"]
-    fact("match", "Fixture", match, "Atlas fixture calendar")
+    hub_result = "result_source" in row.keys() and row["result_source"] == "fc26_hub"
+    fact("match", "Fixture", match, "Verified FC26 Hub result" if hub_result else "Atlas fixture calendar")
     if row["date"] and opponent_id > 0:
         from .match_competitive_context import pre_match_competitive_context
         competitive = pre_match_competitive_context(
@@ -1167,26 +1226,21 @@ def _prepare_fixture_briefing(
     detailed = None
     observed_positions: dict[int, tuple[str, str]] = {}
     if completed_match:
-        export = conn.execute(
-            """SELECT e.id FROM match_stat_exports e JOIN snapshots source_snapshot ON source_snapshot.id=e.snapshot_id
-                 WHERE e.fixture_id=? AND e.career_id=? AND source_snapshot.season_index=?
-                 AND source_snapshot.import_sequence<=?
-                 AND e.linkage_status='linked' AND e.export_status IN
-                     ('complete_participant_export','participant_export_complete_with_unresolved_nonparticipant')
-                 AND (e.superseded_by_export_id IS NULL OR EXISTS (
-                     SELECT 1 FROM match_stat_exports successor
-                     JOIN snapshots successor_snapshot ON successor_snapshot.id=successor.snapshot_id
-                     WHERE successor.id=e.superseded_by_export_id
-                       AND successor_snapshot.import_sequence>?))
-                 ORDER BY source_snapshot.import_sequence DESC,e.id DESC LIMIT 1""",
-            (fixture_id, career_id, int(snapshot["season_index"]), int(snapshot["import_sequence"]),
-             int(snapshot["import_sequence"])),
-        ).fetchone()
+        from .match_stats import detailed_match, linked_match_export
+
+        export_scope = {"career_id": career_id, "season_index": int(snapshot["season_index"]),
+                        "as_of_import_sequence": int(snapshot["import_sequence"]), "confirmed_only": confirmed_matchstats}
+        if hub_result:
+            receipt = conn.execute("SELECT capture_id FROM hub_match_results WHERE snapshot_id=? AND fixture_id=?",
+                                   (snapshot_id, fixture_id)).fetchone()
+            if receipt is None:
+                raise ValueError("The verified Hub receipt is unavailable.")
+            export_scope.update(confirmed_only=False, hub_capture_id=receipt["capture_id"])
+        export = linked_match_export(conn, int(fixture_id), **export_scope)
+        if hub_result and (not export or export["snapshot_id"] != snapshot_id):
+            raise ValueError("A Hub report requires the complete MatchStats export from the same capture.")
         if export:
-            from .match_stats import detailed_match
-            detailed = detailed_match(conn, int(fixture_id), career_id=career_id,
-                                      as_of_import_sequence=int(snapshot["import_sequence"]),
-                                      season_index=int(snapshot["season_index"]))
+            detailed = detailed_match(conn, int(fixture_id), **export_scope)
             if not detailed or int(detailed.get("exportId") or -1) != int(export["id"]):
                 raise ValueError("The selected MatchStats export changed while the report context was being assembled.")
             teams = detailed.get("teams") or []
@@ -1227,7 +1281,8 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
                     fixture_id: int | None, player_ea_id: int | None,
                     language_override: str | None = None,
                     clarifications: list[dict[str, str]] | None = None, *,
-                    prepared_fixture: _FixtureBriefing | None = None) -> tuple[dict[str, Any], list[str], str]:
+                    prepared_fixture: _FixtureBriefing | None = None,
+                    confirmed_matchstats: bool = False) -> tuple[dict[str, Any], list[str], str]:
     """Assemble small, career-scoped fact packs for dynamic local reports."""
     if prepared_fixture is not None:
         snapshot = prepared_fixture.snapshot
@@ -1250,7 +1305,7 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
         if fixture_id is None:
             raise ValueError("Select a match from the current career calendar.")
         briefing = prepared_fixture or _prepare_fixture_briefing(
-            conn, snapshot, fixture_id, completed_match=mode != "next_match",
+            conn, snapshot, fixture_id, completed_match=mode != "next_match", confirmed_matchstats=confirmed_matchstats,
         )
         row = briefing.fixture
         facts.extend(deepcopy(briefing.facts) if prepared_fixture is not None else briefing.facts)
@@ -1367,11 +1422,12 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
             scope = f"fixture:{fixture_id}"
     elif mode == "youth_development":
         from .player_identity import player_identities
+        from .youth_trajectory import professional_appearances
 
         if player_ea_id is None:
             raise ValueError("Select a player from the youth list.")
         youth = conn.execute(
-            """SELECT y.snapshot_id,y.player_ea_id,y.display_name,y.overall,y.potential,y.primary_position,
+            """SELECT y.snapshot_id,y.player_ea_id,y.display_name,y.overall,y.potential,y.primary_position,y.raw_json,
                       s.career_date,s.season_index,s.import_sequence
                  FROM youth_player_states y JOIN snapshots s ON s.id=y.snapshot_id
                 WHERE s.career_id=? AND y.player_ea_id=? AND s.import_sequence<=?
@@ -1400,7 +1456,9 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
             """SELECT p.primary_position,p.overall,p.potential,r.jersey_number
                  FROM roster_states r LEFT JOIN player_states p
                    ON p.snapshot_id=r.snapshot_id AND p.ea_player_id=r.player_ea_id
-                WHERE r.snapshot_id=? AND r.team_ea_id=? AND r.player_ea_id=?""",
+                WHERE r.snapshot_id=? AND r.team_ea_id=? AND r.player_ea_id=?
+                  AND NOT EXISTS (SELECT 1 FROM youth_player_states y
+                                  WHERE y.snapshot_id=r.snapshot_id AND y.player_ea_id=r.player_ea_id)""",
             (snapshot_id, team_id, int(player_ea_id)),
         ).fetchone()
         stats = conn.execute(
@@ -1412,11 +1470,9 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
                  FROM season_stat_states WHERE snapshot_id=? AND player_ea_id=? AND represented_team_ea_id=?""",
             (snapshot_id, int(player_ea_id), team_id),
         ).fetchone()
-        observed_rows = conn.execute(
-            """SELECT actual_position,actual_position_source,date FROM player_match_performances
-                 WHERE snapshot_id=? AND player_ea_id=? ORDER BY date DESC,artificial_key DESC LIMIT 10""",
-            (snapshot_id, int(player_ea_id)),
-        ).fetchall()
+        appearances = professional_appearances(conn, snapshot, {int(player_ea_id): current},
+                                               {int(player_ea_id): identity}).get(int(player_ea_id), [])
+        observed_rows = list(reversed(appearances))[:10]
         observed = [{"position": trusted_actual_position(row["actual_position"], row["actual_position_source"]),
                      "source": row["actual_position_source"], "date": row["date"]}
                     for row in observed_rows
@@ -1426,9 +1482,10 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
             "registered_professional_position": roster["primary_position"] if roster else None,
             "professional_overall": roster["overall"] if roster else None,
             "professional_potential": roster["potential"] if roster else None,
+            "first_captured_professional_appearance": appearances[0] if appearances else None,
             "season_statistics": dict(stats) if stats else None,
             "trusted_observed_positions": observed,
-        }, "selected snapshot professional roster, cumulative statistics and trusted FC position exports when available")
+        }, "selected snapshot senior roster excluding academy registrations; professional cumulative statistics and linked match history with positive minutes when available")
         fact("academy_data_limitations", "Academy coverage boundary", {
             "youth_5v5_match_statistics": "unavailable", "youth_11v11_match_statistics": "unavailable",
             "youth_minutes": "unavailable", "automatic_position_change": "not supported",
@@ -1476,7 +1533,7 @@ def _briefing_facts(conn: Any, career_id: int, snapshot_id: int, mode: str,
                         if str(item.get("date") or "") < checkpoint_date or int(item.get("fixture_id") or -1) == int(fixture_id)]
             deterministic = analyze_players(players, performances, detailed, coverage)
         else:
-            deterministic = get_commission(conn, career_id, snapshot_id)
+            deterministic = get_commission(conn, career_id, snapshot_id, _persist=False)
         player = next((item for item in deterministic.get("players", []) if int(item["player_ea_id"]) == int(player_ea_id)), None)
         if not player:
             raise ValueError("Selected player is not in the current professional squad.")
@@ -2445,7 +2502,7 @@ def _deterministic_match_player_report(context: dict[str, Any],
     report["summary"]["model_generated"] = False
     return {
         "available": True, "fallback": False, "cached": False,
-        "model": "Atlas · fatos determinísticos", "mode": "match_player",
+        "model": "Atlas · fatos determinísticos", "provider": "atlas", "mode": "match_player",
         "scope_key": scope, "report": report,
         "fact_catalog": context.get("facts", []), "coach_context_received": False,
         "source_hash": source_hash, "report_version": REPORT_VERSION,
@@ -2505,8 +2562,14 @@ def _claim_has_structural_conflict(context: dict[str, Any], mode: str, text: str
         return True
     unsupported_metric_claims = (
         ("possession share", ("possession share", "possession percentage", "posse de bola", "porcentagem de posse", "posesión del balón")),
-        ("pressing", ("high press", "pressing intensity", "pressure situations", "in pressure situations", "situações de pressão", "em situações de pressão", "situaciones de presión", "pressão alta", "intensidade de pressão", "presión alta")),
-        ("line height", ("defensive line height", "line height", "altura da linha", "linha defensiva alta", "altura de la línea")),
+        ("pressing", ("high press", "pressing intensity", "collective pressing", "team pressing",
+                      "pressure situations", "situações de pressão", "situaciones de presión", "pressão alta",
+                      "pressão coletiva", "intensidade de pressão", "presión alta", "presión colectiva")),
+        ("line height", ("defensive line height", "line height", "high defensive line", "low defensive line",
+                         "altura da linha", "linha defensiva alta", "linha defensiva baixa", "altura de la línea",
+                         "línea defensiva alta", "línea defensiva baja")),
+        ("defensive posture", ("active defensive posture", "passive defensive posture", "postura defensiva ativa",
+                               "postura defensiva passiva", "postura defensiva activa", "postura defensiva pasiva")),
         ("injury or availability", ("injury", "injured", "lesão", "lesões", "lesionado", "suspensão", "suspended", "availability", "disponibilidade", "disponible", "condição física", "carga física", "workload", "physical condition", "fitness")),
         ("starting XI", ("starting xi", "starting eleven", "titularidade", "titular", "equipe inicial", "alineación titular")),
     )
@@ -3876,7 +3939,7 @@ def _provider_failover_note(primary: str, used: str, model: str, language: str =
     return templates.get(language, templates["pt-BR"]).format(p=primary_label, u=used_label, m=model)
 
 
-def _report_cache_eligible(payload_json: Any, coach_requested: bool) -> bool:
+def _report_cache_eligible(payload_json: Any, coach_requested: bool, *, expected_mode: str | None = None) -> bool:
     """Only reuse reports produced by the current report contract."""
     try:
         value = json.loads(payload_json)
@@ -3884,7 +3947,18 @@ def _report_cache_eligible(payload_json: Any, coach_requested: bool) -> bool:
         return False
     if not isinstance(value, dict):
         return False
-    facts = value.get("fact_catalog") or []
+    mode = value.get("mode")
+    if not isinstance(mode, str) or mode not in PLAYER_REPORT_MODES | {"match", "match_player", "next_match", "team_identity"}:
+        return False
+    if expected_mode is not None and mode != expected_mode:
+        return False
+    facts = value.get("fact_catalog")
+    if not isinstance(facts, list) or not facts or not all(
+            isinstance(fact, dict) and isinstance(fact.get("id"), str)
+            and fact["id"].strip() and "value" in fact for fact in facts):
+        return False
+    if len({fact["id"] for fact in facts}) != len(facts):
+        return False
     if any(isinstance(fact, dict) and fact.get("id") == "coach_diary" for fact in facts):
         return False
     if not coach_requested and (value.get("coach_context_received") or any(
@@ -3898,9 +3972,7 @@ def _report_cache_eligible(payload_json: Any, coach_requested: bool) -> bool:
     # Stored claims can outlive a validation-policy fix within the same report
     # version. Recheck their original evidence before reuse; never rewrite the
     # cached payload or ask a model merely to read a report.
-    if not isinstance(facts, list) or not all(isinstance(fact, dict) and "id" in fact for fact in facts):
-        return False
-    report = value.get("report") or {}
+    report = value.get("report")
     if not isinstance(report, dict):
         return False
     match = next((fact.get("value") for fact in facts if fact["id"] == "match"), {}) or {}
@@ -3909,11 +3981,22 @@ def _report_cache_eligible(payload_json: Any, coach_requested: bool) -> bool:
     valid_ids = {str(fact["id"]) for fact in facts}
     claims = [("summary", report.get("summary"))]
     for section in ("observations", "recommendations", "strengths", "development_areas", "training_suggestions"):
-        claims.extend((section, item) for item in report.get(section) or [])
+        items = report.get(section)
+        if items is not None and not isinstance(items, list):
+            return False
+        claims.extend((section, item) for item in items or [])
     for section, item in claims:
-        if not isinstance(item, dict) or item.get("model_generated") is False:
+        if not isinstance(item, dict) or not isinstance(item.get("text"), str) or not item["text"].strip():
+            return False
+        if item.get("model_generated") is False:
             continue
-        if not _validate_report_item(context, str(value.get("mode") or ""), item, valid_ids, section):
+        try:
+            eligible = _validate_report_item(context, mode, item, valid_ids, section)
+        except (TypeError, ValueError, AttributeError, KeyError):
+            # Legacy nested facts may not satisfy the current validator's data
+            # contract. Ignore that entry and keep looking; never repair it on read.
+            return False
+        if not eligible:
             return False
     return True
 
@@ -3939,7 +4022,7 @@ def _cached_report_row(conn: Any, career_id: int, snapshot_id: int, mode: str, s
         params.append(source_hash)
     sql += " ORDER BY generated_at DESC, snapshot_id DESC, rowid DESC"
     for row in conn.execute(sql, tuple(params)):
-        if _report_cache_eligible(row["payload_json"], ":coach:" in scope):
+        if _report_cache_eligible(row["payload_json"], ":coach:" in scope, expected_mode=mode):
             return row
     return None
 
@@ -3955,7 +4038,7 @@ def _ensure_report_cache(conn: Any) -> None:
 def get_cached_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
                                  fixture_id: int | None = None, player_ea_id: int | None = None,
                                  model: str | None = None, language: str | None = None) -> dict[str, Any]:
-    """Read a persisted report without contacting Ollama; exact facts can reuse prior snapshots."""
+    """Read a persisted report without contacting a provider; exact facts can reuse prior snapshots."""
     context, _, scope = _briefing_facts(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id, language)
     _, selected, _ = resolve_report_model(conn, model)
     exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='technical_commission_report_cache'").fetchone()
@@ -4034,37 +4117,148 @@ def _with_report_player_statistics(conn: Any, context: dict[str, Any], result: d
     return {**result, "player_statistics": players}
 
 
-def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
-                          fixture_id: int | None = None, player_ea_id: int | None = None,
-                          model: str | None = None, force_refresh: bool = False,
-                          language: str | None = None,
-                          clarifications: list[dict[str, str]] | None = None) -> dict[str, Any]:
-    """Generate a cited, cached report with the configured LLM provider."""
+@dataclass(frozen=True, repr=False)
+class _ReportPreparation:
+    context: dict[str, Any]
+    fact_ids: list[str]
+    scope: str
+    provider: str
+    model: str
+    api_key: str
+    source_hash: str
+    cached: Any
+    ollama_url: str | None = None
+
+
+def _prepare_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
+                               fixture_id: int | None, player_ea_id: int | None,
+                               model: str | None, language: str | None,
+                               clarifications: list[dict[str, str]] | None, *,
+                               confirmed_matchstats: bool = False, local_model: str | None = None) -> _ReportPreparation:
+    evidence_options = {"confirmed_matchstats": True} if confirmed_matchstats else {}
     context, fact_ids, scope = _briefing_facts(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
-                                                 language, clarifications)
+                                            language, clarifications, **evidence_options)
     clarifications = _normalize_report_clarifications(clarifications)
     if clarifications:
         suffix = hashlib.sha256(json.dumps(clarifications, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
         scope = f"{scope}:coach:{suffix}"
-    provider, selected, api_key = resolve_report_model(conn, model)
+    provider, selected, api_key = ("ollama", local_model, "") if local_model else resolve_report_model(conn, model)
     _ensure_report_cache(conn)
     source_hash = _report_source_hash(context, career_id, mode, scope)
+    cached = _cached_report_row(conn, career_id, snapshot_id, mode, scope, source_hash)
+    return _ReportPreparation(deepcopy(context), fact_ids, scope, provider, selected, api_key, source_hash, cached,
+                              "http://127.0.0.1:11434" if local_model else None)
 
-    def unavailable(message: str) -> dict[str, Any]:
+
+def _store_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
+                             prepared: _ReportPreparation, result: dict[str, Any]) -> dict[str, Any]:
+    refreshed = "" if result.get("cached") else ",generated_at=CURRENT_TIMESTAMP"
+    conn.execute(f"""INSERT INTO technical_commission_report_cache(career_id,snapshot_id,mode,scope_key,model,source_hash,payload_json)
+        VALUES(?,?,?,?,?,?,?) ON CONFLICT(career_id,snapshot_id,mode,scope_key,model) DO UPDATE SET
+        source_hash=excluded.source_hash,payload_json=excluded.payload_json{refreshed}""",
+        (career_id, snapshot_id, mode, prepared.scope, result["model"], prepared.source_hash,
+         json.dumps(result, ensure_ascii=False, sort_keys=True)))
+    return _with_report_player_statistics(conn, prepared.context, result)
+
+
+def _report_snapshot_identity(conn: Any, career_id: int, snapshot_id: int) -> tuple:
+    row = conn.execute("""SELECT external_snapshot_id,content_hash,import_sequence,season_index,career_date_sort,managed_team_ea_id
+                          FROM snapshots WHERE id=? AND career_id=?""", (snapshot_id, career_id)).fetchone()
+    if row is None:
+        raise ValueError("Snapshot not found for this career.")
+    return tuple(row)
+
+
+def get_commission_report_for_database(database: Any, career_id: int, snapshot_id: int, mode: str,
+                                       fixture_id: int | None = None, player_ea_id: int | None = None,
+                                       model: str | None = None, force_refresh: bool = False,
+                                       language: str | None = None,
+                                       clarifications: list[dict[str, str]] | None = None, *,
+                                       _replay_scope: tuple[str, dict] | None = None,
+                                       _publish: Callable[[Any, dict[str, Any]], bool] | None = None,
+                                       _local_model: str | None = None) -> dict[str, Any]:
+    """Prepare and publish under the writer guard; generate on a read-only connection."""
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
+        if _replay_scope is not None and not _replay_scope_exists(conn, career_id, *_replay_scope):
+            raise _ReplayScopeRemoved()
+        identity = _report_snapshot_identity(conn, career_id, snapshot_id)
+        prepared = _prepare_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
+                                             model, language, clarifications, confirmed_matchstats=_publish is not None,
+                                             local_model=_local_model)
+    failure = None
+    result: dict[str, Any] = {}
+    with database.connect() as conn:
+        conn.execute("PRAGMA query_only=ON")
+        try:
+            result = get_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
+                                           model, force_refresh, language, clarifications,
+                                           _prepared=prepared, _persist=False)
+        except Exception as exc:
+            failure = exc
+
+    def changed():
+        messages = {
+            "pt-BR": "Os dados do relatório mudaram durante a geração. Solicite uma nova análise.",
+            "en-GB": "Report data changed during generation. Request a new analysis.",
+            "es-ES": "Los datos del informe cambiaron durante la generación. Solicite un nuevo análisis.",
+        }
+        return {"available": False, "cached": False, "fallback": False, "state": "stale", "reason": "source_changed",
+                "source_hash": prepared.source_hash,
+                "message": messages.get(prepared.context.get("language"), messages["pt-BR"])}
+
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
+        if _replay_scope is not None and not _replay_scope_exists(conn, career_id, *_replay_scope):
+            raise _ReplayScopeRemoved()
+        try:
+            if _report_snapshot_identity(conn, career_id, snapshot_id) != identity:
+                return changed()
+            current = _prepare_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
+                                                model, language, clarifications, confirmed_matchstats=_publish is not None,
+                                                local_model=_local_model)
+        except ValueError:
+            return changed()
+        if current.scope != prepared.scope or current.source_hash != prepared.source_hash:
+            return changed()
+        if failure is not None:
+            raise failure
+        if not result.get("available"):
+            return result
+        if _publish is not None and not _publish(conn, result):
+            return changed()
+        return _store_commission_report(conn, career_id, snapshot_id, mode, current, result)
+
+
+def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str,
+                          fixture_id: int | None = None, player_ea_id: int | None = None,
+                          model: str | None = None, force_refresh: bool = False,
+                          language: str | None = None,
+                          clarifications: list[dict[str, str]] | None = None, *,
+                          _prepared: _ReportPreparation | None = None, _persist: bool = True) -> dict[str, Any]:
+    """Generate a cited, cached report with the configured LLM provider."""
+    prepared = _prepared or _prepare_commission_report(conn, career_id, snapshot_id, mode, fixture_id, player_ea_id,
+                                                     model, language, clarifications)
+    context, fact_ids, scope = prepared.context, prepared.fact_ids, prepared.scope
+    provider, selected, api_key = prepared.provider, prepared.model, prepared.api_key
+    source_hash = prepared.source_hash
+    clarifications = _normalize_report_clarifications(clarifications)
+
+    def unavailable(message: str, reason: str = "") -> dict[str, Any]:
         summary = (_deterministic_match_player_summary(context) if mode == "match_player"
                    else _deterministic_report_summary(context))
         result = {"available": False, "fallback": True, "cached": False, "message": message,
                   "context": {key: value for key, value in context.items() if key != "_report_player_rows"}}
+        if reason:
+            result.update(reason=reason, model=selected, provider=provider, source_hash=source_hash)
         if summary:
             result["deterministic"] = _with_report_player_statistics(conn, context, {
-                "available": True, "fallback": True, "mode": mode, "scope_key": scope,
+                "available": True, "fallback": True, "provider": "atlas", "mode": mode, "scope_key": scope,
                 "report": {"summary": {**summary, "kind": "fact", "model_generated": False}},
                 "fact_catalog": context["facts"], "coverage": _report_coverage(context),
                 "provider_note": message,
             })
         return result
 
-    cached = _cached_report_row(conn, career_id, snapshot_id, mode, scope, source_hash)
+    cached = prepared.cached
     if cached and not force_refresh:
         value = json.loads(cached["payload_json"])
         value["cached"] = True
@@ -4073,19 +4267,17 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
         # relabel cached analysis or duplicate it under the new provider's namespace.
         cached_model = str(value.get("model") or cached["model"] or selected)
         value["model"] = cached_model
-        conn.execute("""INSERT INTO technical_commission_report_cache(career_id,snapshot_id,mode,scope_key,model,source_hash,payload_json)
-             VALUES(?,?,?,?,?,?,?) ON CONFLICT(career_id,snapshot_id,mode,scope_key,model) DO UPDATE SET
-             source_hash=excluded.source_hash,payload_json=excluded.payload_json""",
-            (career_id, snapshot_id, mode, scope, cached_model, source_hash,
-             json.dumps(value, ensure_ascii=False, sort_keys=True)))
-        return _with_report_player_statistics(conn, context, value)
+        return _store_commission_report(conn, career_id, snapshot_id, mode, prepared, value) if _persist else value
     if mode == "next_match" and not context.get("allowed_formations"):
         return {"available": False, "fallback": True, "cached": False,
                 "message": "O elenco deste corte não preenche onze vagas em uma formação suportada."}
     if provider == "ollama":
-        tags = ollama_models(timeout=2.0)
-        if not tags.get("available") or selected not in tags.get("models", []):
-            return unavailable("Ollama indisponível ou modelo não instalado.")
+        tags = (ollama_models(timeout=2.0, base_url=prepared.ollama_url, local_only=True)
+                if prepared.ollama_url else ollama_models(timeout=2.0))
+        if not tags.get("available"):
+            return unavailable("Ollama indisponível.", "provider_unavailable")
+        if selected not in tags.get("models", []):
+            return unavailable("Modelo não instalado no Ollama.", "model_not_installed")
     elif not api_key:
         if not read_llm_config(conn)["cloud_consent"]:
             return unavailable("Envio para provedores cloud desativado em Configurações.")
@@ -4197,7 +4389,7 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                        "required": ["summary", "observations", "recommendations", "strengths", "development_areas", "training_suggestions", "formation", "information_requests"]}
     if mode == "match_player":
         _apply_match_player_fact_contract(response_schema, claim_schema)
-    projected = prompt_evidence(context)
+    projected = prompt_evidence(context, automatic_collective=bool(prepared.ollama_url and mode == "match"))
     if mode == "next_match":
         projected["lineup_slots"] = {shape: FORMATION_SLOTS[shape] for shape in allowed_shapes}
     prompt_text = json.dumps(projected, ensure_ascii=False, sort_keys=True)
@@ -4209,13 +4401,15 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                     "messages": [{"role": "system", "content": system},
                                  {"role": "user", "content": prompt_text}],
                     "keep_alive": "10m", "options": {"temperature": 0.2, "num_predict": 1200 if mode == "match_player" else 4600}}
-            base = os.environ.get("ATLAS_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+            base = (prepared.ollama_url or os.environ.get("ATLAS_OLLAMA_URL", "http://127.0.0.1:11434")).rstrip("/")
             req = urllib.request.Request(base + "/api/chat", data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
                                          headers={"Content-Type": "application/json"}, method="POST")
             with _OLLAMA_REPORT_LOCK:
                 with urllib.request.urlopen(req, timeout=timeout) as response:
                     raw = json.loads(response.read().decode("utf-8"))
-            report = json.loads(raw.get("message", {}).get("content", "{}"))
+            message = raw.get("message") if isinstance(raw, dict) else None
+            content = message.get("content") if isinstance(message, dict) else None
+            report = json.loads(content) if isinstance(content, str) and content else None
         else:
             primary_provider = provider
             report, used_provider, used_model = _cloud_report_with_failover(
@@ -4226,7 +4420,13 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
             if used_provider != primary_provider:
                 failover_note = _provider_failover_note(primary_provider, used_provider, used_model, language)
         if not isinstance(report, dict):
-            raise ValueError("schema inválido")
+            return unavailable("A resposta do provedor não contém um objeto de relatório.", "invalid_response")
+        if prepared.ollama_url and (
+            not isinstance(report.get("summary"), dict)
+            or not isinstance(report.get("observations"), list)
+            or not isinstance(report.get("recommendations"), list)
+        ):
+            return unavailable("A resposta do Ollama não contém as seções do relatório.", "invalid_response")
         requests = []
         raw_requests = report.get("information_requests") if isinstance(report.get("information_requests"), list) else []
         for request in raw_requests[:2]:
@@ -4306,6 +4506,8 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                                 "limitations": str(item.get("limitations") or "")[:500],
                                 "fact_refs": item["fact_refs"]})
             report[key] = cleaned
+        if prepared.ollama_url and not (summary_valid or report["observations"] or report["recommendations"]):
+            return unavailable("Nenhuma afirmação da resposta passou pela validação.", "validation_failed")
         if mode not in (PLAYER_REPORT_MODES | {"match_player"}):
             for key in ("strengths", "development_areas", "training_suggestions"):
                 report[key] = []
@@ -4374,7 +4576,9 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                       "rejected_claim_details": rejected_details[:100],
                       "accepted_score_bindings": accepted_score_bindings[:100],
                       "interpretation_quality": "not independently scored"}
-        result = {"available": True, "fallback": False, "cached": False, "model": selected,
+        # This is the responder after any authorized failover, not the current setting.
+        # Legacy payloads keep their missing provider rather than guessing from a model name.
+        result = {"available": True, "fallback": False, "cached": False, "model": selected, "provider": provider,
                   "mode": mode, "scope_key": scope, "report": report, "fact_catalog": context["facts"],
                   "coach_context_received": bool(clarifications),
                   "source_hash": source_hash, "report_version": REPORT_VERSION,
@@ -4382,17 +4586,30 @@ def get_commission_report(conn: Any, career_id: int, snapshot_id: int, mode: str
                   "review_required": rejected_claims > 0}
         if failover_note:
             result["provider_note"] = failover_note
-        conn.execute("""INSERT INTO technical_commission_report_cache(career_id,snapshot_id,mode,scope_key,model,source_hash,payload_json)
-            VALUES(?,?,?,?,?,?,?) ON CONFLICT(career_id,snapshot_id,mode,scope_key,model) DO UPDATE SET
-            source_hash=excluded.source_hash,payload_json=excluded.payload_json,generated_at=CURRENT_TIMESTAMP""",
-            (career_id, snapshot_id, mode, scope, selected, source_hash,
-             json.dumps(result, ensure_ascii=False, sort_keys=True)))
-        return _with_report_player_statistics(conn, context, result)
+        return _store_commission_report(conn, career_id, snapshot_id, mode, prepared, result) if _persist else result
     except (OSError, ValueError, KeyError, TypeError, urllib.error.URLError, TimeoutError) as exc:
+        reason = "generation_failed"
+        if provider == "ollama":
+            if isinstance(exc, urllib.error.HTTPError):
+                if exc.code == 404:
+                    reason = "model_not_installed"
+                elif exc.code in (400, 401, 403, 422):
+                    reason = "provider_configuration"
+                elif exc.code in (429, 502, 503, 504):
+                    reason = "provider_unavailable"
+            elif isinstance(exc, TimeoutError) or (
+                isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError)
+            ):
+                reason = "inference_timeout"
+            elif isinstance(exc, OSError):
+                reason = "provider_unavailable"
+            elif isinstance(exc, (json.JSONDecodeError, UnicodeError)):
+                reason = "invalid_response"
         detail = ("falha do provedor ou prazo esgotado" if provider in CLOUD_DEFAULT_MODELS
                   else str(exc).replace("\n", " ")[:160])
         provider_label = {"gemini": "Gemini", "groq": "Groq"}.get(provider, "Ollama")
-        return {**unavailable(f"Análise {provider_label} não concluída ({exc.__class__.__name__}: {detail})."),
+        return {**unavailable(f"Análise {provider_label} não concluída ({exc.__class__.__name__}: {detail}).",
+                              reason),
                 "model": selected, "source_hash": source_hash, "report_version": REPORT_VERSION}
 
 
@@ -4446,7 +4663,7 @@ def queue_auto_commission_reports(database: Any, career_id: int, fixture_id: int
     if not isinstance(database, Database):
         raise TypeError("Automatic commission reports require the active Atlas Database.")
     to_schedule: list[tuple[str, int | None, int | None, str]] = []
-    with database.connect() as conn:
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
         _ensure_report_cache(conn)
         conn.execute("BEGIN")
         if snapshot_id is None:
@@ -4496,9 +4713,8 @@ def queue_auto_commission_reports(database: Any, career_id: int, fixture_id: int
         # The worker reads fresh facts after queueing, so later eligible imports
         # committed in the meantime still participate in cache validation.
         def work(mode=mode, report_fixture=report_fixture, player_id=player_id):
-            with database.connect() as report_conn:
-                return get_commission_report(report_conn, career_id, int(snapshot_id), mode,
-                                             fixture_id=report_fixture, player_ea_id=player_id, model=selected_model)
+            return get_commission_report_for_database(database, career_id, int(snapshot_id), mode,
+                                                      fixture_id=report_fixture, player_ea_id=player_id, model=selected_model)
 
         job = start_commission_report_job(career_id, work, dedupe)
         job.update({"mode": mode, "player_ea_id": str(player_id or "")})
@@ -4706,23 +4922,25 @@ def _run_retroactive_commission_reports_guarded(database: Any, career_id: int, j
         run_retroactive_commission_reports(database, career_id, job_id, language, model)
     except Exception as exc:
         detail = f"{exc.__class__.__name__}: {str(exc)[:240]}"
-        with database.connect() as conn:
-            row = conn.execute("SELECT errors_json FROM technical_commission_replay_runs WHERE job_id=?",
-                               (job_id,)).fetchone()
+        with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
+            row = conn.execute("SELECT errors_json FROM technical_commission_replay_runs WHERE job_id=? AND career_id=?",
+                               (job_id, career_id)).fetchone()
             if not row:
                 return
             errors = json.loads(row["errors_json"] or "[]")
             errors.append({"stage": "worker", "message": detail})
             conn.execute("""UPDATE technical_commission_replay_runs
                            SET status='failed',current_task=NULL,errors_json=?,updated_at=CURRENT_TIMESTAMP
-                           WHERE job_id=?""", (json.dumps(errors, ensure_ascii=False), job_id))
+                           WHERE job_id=? AND career_id=?""", (json.dumps(errors, ensure_ascii=False), job_id, career_id))
 
 
 def start_retroactive_commission_reports(database: Any, career_id: int, season_index: int,
                                          model: str, language: str, backup_path: str = "") -> dict[str, str]:
     """Persist an ordered run and its tasks before scheduling local model work."""
     job_id = uuid.uuid4().hex
-    with database.connect() as conn:
+    # Acquire before opening the connection and retain through its commit/close.
+    # A reset must not replace the database after accepting this persisted job.
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
         _ensure_replay_schema(conn)
         resumable = _find_resumable_replay(conn, career_id, season_index, model)
         if resumable:
@@ -4778,10 +4996,70 @@ def start_retroactive_commission_reports(database: Any, career_id: int, season_i
     return {"job_id": job_id, "status": "queued", "deduplicated": str(deduplicated).lower()}
 
 
+class _ReplayScopeRemoved(Exception):
+    pass
+
+
+def _replay_scope_exists(conn: Any, career_id: int, job_id: str, task: dict | None = None) -> bool:
+    tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table' "
+                                           "AND name IN ('technical_commission_replay_runs','technical_commission_replay_tasks')")}
+    if len(tables) != 2 or not conn.execute("SELECT 1 FROM technical_commission_replay_runs WHERE job_id=? AND career_id=?",
+                                           (job_id, career_id)).fetchone():
+        return False
+    if task is not None:
+        fields = ('snapshot_id', 'import_sequence', 'fixture_id', 'mode', 'player_ea_id')
+        row = conn.execute("SELECT snapshot_id,import_sequence,fixture_id,mode,player_ea_id "
+                           "FROM technical_commission_replay_tasks WHERE job_id=? AND sequence=?",
+                           (job_id, task['sequence'])).fetchone()
+        if row is None or tuple(row) != tuple(task[field] for field in fields):
+            return False
+    return True
+
+
+@contextmanager
+def _replay_write_connection(database: Any, career_id: int, job_id: str, task: dict | None = None):
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
+        if not _replay_scope_exists(conn, career_id, job_id, task):
+            raise _ReplayScopeRemoved()
+        yield conn
+
+
+def _replay_result_current(conn: Any, career_id: int, task: dict, result: dict,
+                           fixture_id: int | None, player_id: int | None, language: str | None) -> bool:
+    try:
+        context, _, scope = _briefing_facts(conn, career_id, int(task['snapshot_id']), task['mode'],
+                                            fixture_id, player_id, language)
+    except ValueError:
+        return False
+    return _report_source_hash(context, career_id, task['mode'], scope) == result.get('source_hash')
+
+
+def _pause_replay_source_change(conn: Any, job_id: str, task: dict, message: str) -> None:
+    conn.execute("""UPDATE technical_commission_replay_tasks SET status='pending',attempts=0,
+                    started_at=NULL,completed_at=NULL,error=? WHERE job_id=? AND sequence=?""",
+                 (message, job_id, task['sequence']))
+    conn.execute("UPDATE technical_commission_replay_runs SET status='paused',current_task=NULL,"
+                 "updated_at=CURRENT_TIMESTAMP WHERE job_id=?", (job_id,))
+
+
 def run_retroactive_commission_reports(database: Any, career_id: int, job_id: str,
                                        language: str | None = None, model: str | None = None) -> None:
+    try:
+        _run_retroactive_commission_report_steps(database, career_id, job_id, language, model)
+    except _ReplayScopeRemoved:
+        # Reset can intentionally remove a queued scope. Never recreate it or
+        # count its old in-flight result as completed in a different scope.
+        with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
+            if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='technical_commission_replay_runs'").fetchone():
+                return
+            conn.execute("UPDATE technical_commission_replay_runs SET status='paused',current_task=NULL,"
+                         "updated_at=CURRENT_TIMESTAMP WHERE job_id=? AND career_id=?", (job_id, career_id))
+
+
+def _run_retroactive_commission_report_steps(database: Any, career_id: int, job_id: str,
+                                       language: str | None = None, model: str | None = None) -> None:
     """Resume one persisted chronological queue; each task is committed before advancing."""
-    with database.connect() as conn:
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
         provider, selected_model, _ = resolve_report_model(conn, model)
         _ensure_replay_schema(conn)
         run = conn.execute("SELECT * FROM technical_commission_replay_runs WHERE job_id=? AND career_id=?",
@@ -4799,7 +5077,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
             (job_id,),
         ).fetchall()
     if task_rows and provider == "ollama" and not ollama_models(timeout=3.0).get("available"):
-        with database.connect() as conn:
+        with _replay_write_connection(database, career_id, job_id) as conn:
             conn.execute("UPDATE technical_commission_replay_runs SET status='paused_offline',current_task=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?",
                          (job_id,))
         return
@@ -4808,7 +5086,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
         fixture_arg = int(task["fixture_id"]) if task["mode"] in {"match", "match_player"} or task["stage"] in {"team_checkpoint", "player_checkpoint"} else None
         player_arg = int(task["player_ea_id"]) if task["player_ea_id"] is not None else None
         try:
-            with database.connect() as conn:
+            with _replay_write_connection(database, career_id, job_id, task) as conn:
                 conn.execute("UPDATE technical_commission_replay_runs SET current_task=?,updated_at=CURRENT_TIMESTAMP WHERE job_id=?",
                              (task["label"], job_id))
                 cached = get_cached_commission_report(conn, career_id, int(task["snapshot_id"]), task["mode"],
@@ -4820,7 +5098,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
             # A single historical player checkpoint may no longer have a
             # professional-squad row. Record it and continue the chronological queue.
             message = f"{exc.__class__.__name__}: {str(exc)[:240]}"
-            with database.connect() as conn:
+            with _replay_write_connection(database, career_id, job_id, task) as conn:
                 conn.execute("""UPDATE technical_commission_replay_tasks
                                SET status='skipped_missing_data',error=?,completed_at=CURRENT_TIMESTAMP
                                WHERE job_id=? AND sequence=?""", (message, job_id, task["sequence"]))
@@ -4830,7 +5108,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
             continue
         except Exception as exc:
             message = f"{exc.__class__.__name__}: {str(exc)[:240]}"
-            with database.connect() as conn:
+            with _replay_write_connection(database, career_id, job_id, task) as conn:
                 row = conn.execute("SELECT errors_json FROM technical_commission_replay_runs WHERE job_id=?",
                                    (job_id,)).fetchone()
                 errors = json.loads(row["errors_json"] or "[]") if row else []
@@ -4848,20 +5126,29 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
             result = None
             message = "Report unavailable"
             for attempt in range(int(task.get("attempts") or 0) + 1, 3):
-                with database.connect() as conn:
+                with _replay_write_connection(database, career_id, job_id, task) as conn:
                     conn.execute("""UPDATE technical_commission_replay_tasks SET status='running',attempts=?,
                                       started_at=COALESCE(started_at,CURRENT_TIMESTAMP),error=NULL WHERE job_id=? AND sequence=?""",
                                  (attempt, job_id, task["sequence"]))
-                    try:
-                        result = get_commission_report(conn, career_id, int(task["snapshot_id"]), task["mode"],
-                            fixture_arg, player_arg, selected_model, language=language, force_refresh=False)
-                    except Exception as exc:
-                        result = {"available": False, "message": f"{exc.__class__.__name__}: {str(exc)[:180]}"}
+                try:
+                    result = get_commission_report_for_database(database, career_id, int(task["snapshot_id"]), task["mode"],
+                        fixture_arg, player_arg, selected_model, language=language, force_refresh=False,
+                        _replay_scope=(job_id, task))
+                except _ReplayScopeRemoved:
+                    raise
+                except Exception as exc:
+                    result = {"available": False, "message": f"{exc.__class__.__name__}: {str(exc)[:180]}"}
+                if result and result.get("reason") == "source_changed":
+                    with _replay_write_connection(database, career_id, job_id, task) as conn:
+                        _pause_replay_source_change(conn, job_id, task, result["message"])
+                    return
                 if result and result.get("available"):
                     break
                 message = str((result or {}).get("message") or "Report unavailable")[:300]
+                with _replay_write_connection(database, career_id, job_id, task):
+                    pass
                 if not ollama_models(timeout=2.0).get("available"):
-                    with database.connect() as conn:
+                    with _replay_write_connection(database, career_id, job_id, task) as conn:
                         conn.execute("UPDATE technical_commission_replay_tasks SET status='pending',error=? WHERE job_id=? AND sequence=?",
                                      (message, job_id, task["sequence"]))
                         conn.execute("UPDATE technical_commission_replay_runs SET status='paused_offline',current_task=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?",
@@ -4869,7 +5156,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
                     return
             if not result or not result.get("available"):
                 errors = []
-                with database.connect() as conn:
+                with _replay_write_connection(database, career_id, job_id, task) as conn:
                     conn.execute("UPDATE technical_commission_replay_tasks SET status='failed',error=?,completed_at=CURRENT_TIMESTAMP WHERE job_id=? AND sequence=?",
                                  (message, job_id, task["sequence"]))
                     row = conn.execute("SELECT errors_json FROM technical_commission_replay_runs WHERE job_id=?", (job_id,)).fetchone()
@@ -4880,7 +5167,10 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
                                       completed_tasks=completed_tasks+1,current_task=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?""",
                                  (json.dumps(errors, ensure_ascii=False), job_id))
                 continue
-        with database.connect() as conn:
+        with _replay_write_connection(database, career_id, job_id, task) as conn:
+            if not _replay_result_current(conn, career_id, task, result, fixture_arg, player_arg, language):
+                _pause_replay_source_change(conn, job_id, task, "Report source changed before queue publication.")
+                return
             status = "reused" if was_cached or result.get("cached") else "completed"
             conn.execute("""UPDATE technical_commission_replay_tasks SET status=?,source_hash=?,report_json=?,
                               completed_at=CURRENT_TIMESTAMP,error=NULL WHERE job_id=? AND sequence=?""",
@@ -4890,7 +5180,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
                               generated=generated+?,reused=reused+?,review_required=review_required+?,
                               current_task=NULL,updated_at=CURRENT_TIMESTAMP WHERE job_id=?""",
                          (int(status == "completed"), int(status == "reused"), int(bool(result.get("review_required"))), job_id))
-    with database.connect() as conn:
+    with _replay_write_connection(database, career_id, job_id) as conn:
         counts = {str(row["status"]): int(row["amount"]) for row in conn.execute(
             "SELECT status,COUNT(*) amount FROM technical_commission_replay_tasks WHERE job_id=? GROUP BY status",
             (job_id,)).fetchall()}
@@ -4903,7 +5193,7 @@ def run_retroactive_commission_reports(database: Any, career_id: int, job_id: st
 
 
 def get_retroactive_commission_report_job(database: Any, career_id: int, job_id: str) -> dict[str, Any]:
-    with database.connect() as conn:
+    with getattr(database, "write_guard", nullcontext)(), database.connect() as conn:
         _ensure_replay_schema(conn)
         result = _replay_progress(conn, job_id)
     if not result or int(result.get("career_id") or -1) != int(career_id):

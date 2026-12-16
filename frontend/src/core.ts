@@ -35,8 +35,6 @@ interface AtlasState {
     loanScope: string;
     transferScope: string;
     movementSeasonIndex: number | null;
-    movementEditKind: "transfer" | "loan" | null;
-    movementEditId: number | null;
     analysisSeasonIndex: number | null;
     recordsSeasonIndex: number | null;
     seasonReportTab: string;
@@ -47,6 +45,8 @@ interface AtlasState {
     mediaStatus: string;
     mediaSources: JsonRecord[] | null;
     manualSeasonId: number | null;
+    manualClubNameId: number | null;
+    manualReportSeasonSelection: string;
     manualTab: string;
     manualEditKind: string | null;
     manualEditId: number | null;
@@ -64,10 +64,10 @@ const state: AtlasState = {
     competitionQuery: "", matchCompetition: "all",
     compareFrom: null, compareTo: null,
     competitionTab: "results", chronologyType: "all", chronologyQuery: "", loanScope: "club", transferScope: "club",
-    movementSeasonIndex: null, movementEditKind: null, movementEditId: null,
+    movementSeasonIndex: null,
     analysisSeasonIndex: null, recordsSeasonIndex: null, seasonReportTab: "temporal", analysisTab: "overview", clubTab: "overview", competitionListTab: "deeper",
     mediaType: "all", mediaStatus: "all", mediaSources: null,
-    manualSeasonId: null, manualTab: "competitions", manualEditKind: null, manualEditId: null, manualDraftCompetitionId: null, manualQuickEntry: false,
+    manualSeasonId: null, manualClubNameId: null, manualReportSeasonSelection: "", manualTab: "competitions", manualEditKind: null, manualEditId: null, manualDraftCompetitionId: null, manualQuickEntry: false,
     pendingLiveRender: false,
     llmProvider: "ollama",
 };
@@ -126,17 +126,18 @@ function applyIcons(root: ParentNode = document): void {
 }
 const ATLAS_TEXT: Record<string, Record<string, string>> = {
   "pt-BR": {
-        careerHistoryValue: "Histórico da carreira", readingTimeout: "A análise continua em segundo plano. Consulte-a novamente mais tarde.", playerOverview: "Resumo", lastAppearance: "Última atuação registrada", minutesPlayed: "Minutos", matchRating: "Nota", matchPosition: "Posição na partida", unidentifiedTeam: "Equipe não identificada", matchReading: "Leitura da partida", dataSummary: "Resumo pelos dados do jogo", commissionReading: "Comissão técnica", filteredClaims: "O Atlas filtrou afirmações sem suporte nas fontes.", refreshReading: "Atualizar análise", readingPending: "Preparando análise…", readingFailed: "Análise indisponível.", readAppearance: "Analisar esta atuação", readMatch: "Analisar esta partida", readPlayer: "Analisar este jogador",navOverview:"Visão geral",navChronology:"Linha do tempo",navManual:"Dados históricos",navMatches:"Central de partidas",navSchedule:"Calendário",navResults:"Resultados",navCompetitions:"Competições",navSquad:"Elenco",navContracts:"Contratos",navTransfers:"Transferências",navLoans:"Empréstimos",navYouth:"Base FC26",navCommission:"Comissão técnica",navAnalysis:"Análises",navRecords:"Recordes",navSeasonReport:"Relatórios",navCompare:"Comparar snapshots",navSnapshots:"Snapshots",navImports:"Importações",navMedia:"Biblioteca de mídia",navSetup:"Configurações",crumbOverview:"Visão geral",crumbCommission:"Comissão técnica",crumbAnalysis:"Análises",crumbMatches:"Partidas",crumbMatch:"Partida",crumbSquad:"Elenco",crumbPlayer:"Perfil do jogador",crumbSetup:"Configurações",setupLanguage:"Idioma do Atlas",setupLanguageHelp:"Define o idioma da interface principal e das análises da Comissão Técnica.",saveLanguage:"Salvar idioma",languageSaved:"Idioma do Atlas atualizado.",commissionNote:"Nota da comissão",claimFact:"Fato observado",claimInference:"Inferência baseada em evidências",claimHypothesis:"Hipótese esportiva",claimLimit:"Limite da evidência",claimsFiltered:"Afirmações filtradas",interpretationNotScored:"Qualidade interpretativa não avaliada independentemente",reportOnDemand:"Análises sob demanda",generateReport:"Gerar análise",retroTitle:"Analisar histórico da carreira",retroHelp:"Gera relatórios da temporada selecionada em ordem cronológica. Atualiza partidas, jogadores e avaliações acumuladas; retoma após interrupções e sinaliza dados ausentes.",retroStart:"Gerar análises históricas",retroResume:"Retomar análises históricas",retroWorking:"Processando análises históricas",retroPaused:"Pausado: Ollama indisponível. O progresso foi salvo; clique em retomar.",retroFailed:"Concluído com falhas ou dados ausentes",retroDone:"Análises históricas concluídas",retroBackup:"Backup criado antes da geração"},
+        careerHistoryValue: "Histórico da carreira", readingTimeout: "A análise continua em segundo plano. Consulte-a novamente mais tarde.", playerOverview: "Resumo", lastAppearance: "Última atuação registrada", minutesPlayed: "Minutos", matchRating: "Nota", matchPosition: "Posição na partida", unidentifiedTeam: "Equipe não identificada", matchReading: "Leitura da partida", dataSummary: "Resumo pelos dados do jogo", commissionReading: "Comissão técnica", filteredClaims: "O Atlas filtrou afirmações sem suporte nas fontes.", refreshReading: "Atualizar análise", readingPending: "Preparando análise…", readingFailed: "Análise indisponível.", readAppearance: "Analisar esta atuação", readMatch: "Analisar esta partida", readPlayer: "Analisar este jogador",navOverview:"Visão geral",navChronology:"Linha do tempo",navManual:"Dados históricos",navMatches:"Central de partidas",navSchedule:"Calendário",navResults:"Resultados",navCompetitions:"Competições",navSquad:"Elenco",navContracts:"Contratos",navTransfers:"Transferências",navLoans:"Empréstimos",navYouth:"Base FC26",navCommission:"Comissão técnica",navAnalysis:"Análises",navRecords:"Recordes",navSeasonReport:"Relatórios",navCompare:"Comparar snapshots",navSnapshots:"Snapshots",navImports:"Importações",navMedia:"Biblioteca de mídia",navSetup:"Configurações",crumbOverview:"Visão geral",crumbCommission:"Comissão técnica",crumbAnalysis:"Análises",crumbMatches:"Partidas",crumbMatch:"Partida",crumbSquad:"Elenco",crumbPlayer:"Perfil do jogador",crumbSetup:"Configurações",setupLanguage:"Idioma do Atlas",setupLanguageHelp:"Define o idioma da interface principal e das análises da Comissão Técnica.",saveLanguage:"Salvar idioma",languageSaved:"Idioma do Atlas atualizado.",commissionNote:"Nota da comissão",claimFact:"Fato observado",claimInference:"Inferência baseada em evidências",claimHypothesis:"Hipótese esportiva",claimLimit:"Limite da evidência",claimsFiltered:"Afirmações filtradas",interpretationNotScored:"Qualidade interpretativa não avaliada independentemente",reportOnDemand:"Análises sob demanda",generateReport:"Gerar análise",retroTitle:"Analisar histórico da carreira",retroHelp:"Gera relatórios da temporada selecionada em ordem cronológica. Atualiza partidas, jogadores e avaliações acumuladas; retoma após interrupções e sinaliza dados ausentes.",retroStart:"Gerar análises históricas",retroResume:"Retomar análises históricas",retroWorking:"Processando análises históricas",retroPaused:"Pausado: provedor indisponível. O progresso foi salvo; clique em retomar.",retroFailed:"Concluído com falhas ou dados ausentes",retroDone:"Análises históricas concluídas",retroBackup:"Backup criado antes da geração"},
   "en-GB": {
-        careerHistoryValue: "Career record", readingTimeout: "The analysis continues in the background. Check again later.", playerOverview: "Overview", lastAppearance: "Last recorded appearance", minutesPlayed: "Minutes", matchRating: "Rating", matchPosition: "Match position", unidentifiedTeam: "Unidentified team", matchReading: "Match reading", dataSummary: "Summary from recorded data", commissionReading: "Technical commission", filteredClaims: "Atlas filtered claims unsupported by the evidence.", refreshReading: "Refresh analysis", readingPending: "Preparing analysis…", readingFailed: "Analysis unavailable.", readAppearance: "Analyze this appearance", readMatch: "Analyze this match", readPlayer: "Analyze this player",navOverview:"Overview",navChronology:"Career timeline",navManual:"Historical data",navMatches:"Match Centre",navSchedule:"Schedule",navResults:"Results",navCompetitions:"Competitions",navSquad:"Squad",navContracts:"Contracts",navTransfers:"Transfer history",navLoans:"Loans",navYouth:"FC26 youth",navCommission:"Technical commission",navAnalysis:"Analysis",navRecords:"Records",navSeasonReport:"Reports",navCompare:"Snapshot comparison",navSnapshots:"Snapshots",navImports:"Imports",navMedia:"Media library",navSetup:"Settings",crumbOverview:"Overview",crumbCommission:"Technical commission",crumbAnalysis:"Analysis",crumbMatches:"Matches",crumbMatch:"Match",crumbSquad:"Squad",crumbPlayer:"Player profile",crumbSetup:"Settings",setupLanguage:"Atlas language",setupLanguageHelp:"Sets the main interface and Technical Commission analysis language.",saveLanguage:"Save language",languageSaved:"Atlas language updated.",commissionNote:"Commission note",claimFact:"Observed fact",claimInference:"Evidence-based inference",claimHypothesis:"Sports hypothesis",claimLimit:"Evidence limitation",claimsFiltered:"Claims filtered",interpretationNotScored:"Interpretation quality not independently scored",reportOnDemand:"On-demand analysis",generateReport:"Generate analysis",retroTitle:"Analyse career history",retroHelp:"Generate reports for the selected season in chronological order. Update match, player and accumulated assessments; resume after interruptions and flag missing data.",retroStart:"Generate historical reports",retroResume:"Resume historical reports",retroWorking:"Processing historical reports",retroPaused:"Paused: Ollama is unavailable. Progress is saved; select resume to continue.",retroFailed:"Completed with failures or missing data",retroDone:"Historical reports complete",retroBackup:"Backup created before generation"},
+        careerHistoryValue: "Career record", readingTimeout: "The analysis continues in the background. Check again later.", playerOverview: "Overview", lastAppearance: "Last recorded appearance", minutesPlayed: "Minutes", matchRating: "Rating", matchPosition: "Match position", unidentifiedTeam: "Unidentified team", matchReading: "Match reading", dataSummary: "Summary from recorded data", commissionReading: "Technical commission", filteredClaims: "Atlas filtered claims unsupported by the evidence.", refreshReading: "Refresh analysis", readingPending: "Preparing analysis…", readingFailed: "Analysis unavailable.", readAppearance: "Analyze this appearance", readMatch: "Analyze this match", readPlayer: "Analyze this player",navOverview:"Overview",navChronology:"Career timeline",navManual:"Historical data",navMatches:"Match Centre",navSchedule:"Schedule",navResults:"Results",navCompetitions:"Competitions",navSquad:"Squad",navContracts:"Contracts",navTransfers:"Transfer history",navLoans:"Loans",navYouth:"FC26 youth",navCommission:"Technical commission",navAnalysis:"Analysis",navRecords:"Records",navSeasonReport:"Reports",navCompare:"Snapshot comparison",navSnapshots:"Snapshots",navImports:"Imports",navMedia:"Media library",navSetup:"Settings",crumbOverview:"Overview",crumbCommission:"Technical commission",crumbAnalysis:"Analysis",crumbMatches:"Matches",crumbMatch:"Match",crumbSquad:"Squad",crumbPlayer:"Player profile",crumbSetup:"Settings",setupLanguage:"Atlas language",setupLanguageHelp:"Sets the main interface and Technical Commission analysis language.",saveLanguage:"Save language",languageSaved:"Atlas language updated.",commissionNote:"Commission note",claimFact:"Observed fact",claimInference:"Evidence-based inference",claimHypothesis:"Sports hypothesis",claimLimit:"Evidence limitation",claimsFiltered:"Claims filtered",interpretationNotScored:"Interpretation quality not independently scored",reportOnDemand:"On-demand analysis",generateReport:"Generate analysis",retroTitle:"Analyse career history",retroHelp:"Generate reports for the selected season in chronological order. Update match, player and accumulated assessments; resume after interruptions and flag missing data.",retroStart:"Generate historical reports",retroResume:"Resume historical reports",retroWorking:"Processing historical reports",retroPaused:"Paused: the provider is unavailable. Progress is saved; select resume to continue.",retroFailed:"Completed with failures or missing data",retroDone:"Historical reports complete",retroBackup:"Backup created before generation"},
   "es-ES": {
-        careerHistoryValue: "Historial de carrera", readingTimeout: "El análisis continúa en segundo plano. Consúltalo más tarde.", playerOverview: "Resumen", lastAppearance: "Última actuación registrada", minutesPlayed: "Minutos", matchRating: "Nota", matchPosition: "Posición en el partido", unidentifiedTeam: "Equipo sin identificar", matchReading: "Lectura del partido", dataSummary: "Resumen según los datos del juego", commissionReading: "Comisión técnica", filteredClaims: "Atlas filtró afirmaciones sin respaldo en los datos.", refreshReading: "Actualizar análisis", readingPending: "Preparando análisis…", readingFailed: "Análisis no disponible.", readAppearance: "Analizar esta actuación", readMatch: "Analizar este partido", readPlayer: "Analizar este jugador",navOverview:"Resumen",navChronology:"Cronología",navManual:"Datos históricos",navMatches:"Centro de partidos",navSchedule:"Calendário",navResults:"Resultados",navCompetitions:"Competiciones",navSquad:"Plantilla",navContracts:"Contratos",navTransfers:"Historial de traspasos",navLoans:"Cesiones",navYouth:"Cantera FC26",navCommission:"Comisión técnica",navAnalysis:"Análisis",navRecords:"Récords",navSeasonReport:"Informes",navCompare:"Comparar snapshots",navSnapshots:"Snapshots",navImports:"Importaciones",navMedia:"Biblioteca multimedia",navSetup:"Ajustes",crumbOverview:"Resumen",crumbCommission:"Comisión técnica",crumbAnalysis:"Análise",crumbMatches:"Partidos",crumbMatch:"Partido",crumbSquad:"Plantilla",crumbPlayer:"Perfil del jugador",crumbSetup:"Ajustes",setupLanguage:"Idioma de Atlas",setupLanguageHelp:"Define el idioma de la interfaz principal y de los análisis de la Comisión Técnica.",saveLanguage:"Guardar idioma",languageSaved:"Idioma de Atlas actualizado.",commissionNote:"Nota de la comisión",claimFact:"Hecho observado",claimInference:"Inferencia basada en evidencias",claimHypothesis:"Hipótesis deportiva",claimLimit:"Límite de la evidencia",claimsFiltered:"Afirmaciones filtradas",interpretationNotScored:"Calidad interpretativa no evaluada de forma independiente",reportOnDemand:"Análisis bajo demanda",generateReport:"Generar análisis",retroTitle:"Analizar el historial de la carrera",retroHelp:"Genera informes para la temporada seleccionada em ordem cronológica. Actualiza partidos, jugadores y valoraciones acumuladas; reanuda después de interrupciones y señala datos ausentes.",retroStart:"Generar informes históricos",retroResume:"Reanudar informes históricos",retroWorking:"Procesando informes históricos",retroPaused:"Pausado: Ollama no está disponible. El progreso está guardado; pulse reanudar.",retroFailed:"Terminado con fallos o datos ausentes",retroDone:"Informes históricos terminados",retroBackup:"Copia de seguridad creada antes de gen..."},
+        careerHistoryValue: "Historial de carrera", readingTimeout: "El análisis continúa en segundo plano. Consúltalo más tarde.", playerOverview: "Resumen", lastAppearance: "Última actuación registrada", minutesPlayed: "Minutos", matchRating: "Nota", matchPosition: "Posición en el partido", unidentifiedTeam: "Equipo sin identificar", matchReading: "Lectura del partido", dataSummary: "Resumen según los datos del juego", commissionReading: "Comisión técnica", filteredClaims: "Atlas filtró afirmaciones sin respaldo en los datos.", refreshReading: "Actualizar análisis", readingPending: "Preparando análisis…", readingFailed: "Análisis no disponible.", readAppearance: "Analizar esta actuación", readMatch: "Analizar este partido", readPlayer: "Analizar este jugador",navOverview:"Resumen",navChronology:"Cronología",navManual:"Datos históricos",navMatches:"Centro de partidos",navSchedule:"Calendário",navResults:"Resultados",navCompetitions:"Competiciones",navSquad:"Plantilla",navContracts:"Contratos",navTransfers:"Historial de traspasos",navLoans:"Cesiones",navYouth:"Cantera FC26",navCommission:"Comisión técnica",navAnalysis:"Análisis",navRecords:"Récords",navSeasonReport:"Informes",navCompare:"Comparar snapshots",navSnapshots:"Snapshots",navImports:"Importaciones",navMedia:"Biblioteca multimedia",navSetup:"Ajustes",crumbOverview:"Resumen",crumbCommission:"Comisión técnica",crumbAnalysis:"Análise",crumbMatches:"Partidos",crumbMatch:"Partido",crumbSquad:"Plantilla",crumbPlayer:"Perfil del jugador",crumbSetup:"Ajustes",setupLanguage:"Idioma de Atlas",setupLanguageHelp:"Define el idioma de la interfaz principal y de los análisis de la Comisión Técnica.",saveLanguage:"Guardar idioma",languageSaved:"Idioma de Atlas actualizado.",commissionNote:"Nota de la comisión",claimFact:"Hecho observado",claimInference:"Inferencia basada en evidencias",claimHypothesis:"Hipótesis deportiva",claimLimit:"Límite de la evidencia",claimsFiltered:"Afirmaciones filtradas",interpretationNotScored:"Calidad interpretativa no evaluada de forma independiente",reportOnDemand:"Análisis bajo demanda",generateReport:"Generar análisis",retroTitle:"Analizar el historial de la carrera",retroHelp:"Genera informes para la temporada seleccionada em ordem cronológica. Actualiza partidos, jugadores y valoraciones acumuladas; reanuda después de interrupciones y señala datos ausentes.",retroStart:"Generar informes históricos",retroResume:"Reanudar informes históricos",retroWorking:"Procesando informes históricos",retroPaused:"Pausado: el proveedor no está disponible. El progreso está guardado; pulse reanudar.",retroFailed:"Terminado con fallos o datos ausentes",retroDone:"Informes históricos terminados",retroBackup:"Copia de seguridad creada antes de gen..."},
 }
 Object.assign(ATLAS_TEXT["pt-BR"],{moreContextTitle:"A comissão pediu mais contexto",moreContextHelp:"Responda apenas o que souber. Sua resposta será enviada separada das estatísticas importadas.",yourContext:"Sua resposta",sendContext:"Enviar contexto à comissão",contextSent:"Contexto enviado ao Ollama; atualizando a análise…"});
 Object.assign(ATLAS_TEXT["en-GB"],{moreContextTitle:"The commission needs more context",moreContextHelp:"Answer only what you know. Your response is sent separately from imported statistics.",yourContext:"Your answer",sendContext:"Send context to the commission",contextSent:"Context sent to Ollama; refreshing the analysis…"});
 Object.assign(ATLAS_TEXT["es-ES"],{moreContextTitle:"La comisión necesita más contexto",moreContextHelp:"Responde solo lo que sepas. Tu respuesta se envía por separado de las estatísticas importadas.",yourContext:"Tu respuesta",sendContext:"Enviar contexto a la comisión",contextSent:"Contexto enviado a Ollama; atualizando el análisis…"});
 function atlasLanguage(): string { const selected=String(state.status?.settings?.language||"pt-BR");return ATLAS_TEXT[selected]?selected:"pt-BR"; }
 Object.assign(ATLAS_TEXT["pt-BR"], {
+    loanSummaryScope: "Totais de entrada/saída do clube; totais por origem do histórico global visível neste corte.",
     menuHome: "Início", menuMatches: "Partidas", menuSquad: "Elenco", menuPerformance: "Desempenho", menuSeason: "Temporada",
     menuData: "Dados", menuHistory: "Histórico", menuAcademy: "Base", menuMovements: "Movimentações",
     menuCommission: "Comissão técnica", menuComparePlayers: "Comparar jogadores", menuToggle: "Menu", navSchedule: "Agenda",
@@ -148,6 +149,7 @@ Object.assign(ATLAS_TEXT["pt-BR"], {
     playerSeasonStats: "Estatísticas da temporada", playerContractHistory: "Contrato e histórico",
 });
 Object.assign(ATLAS_TEXT["en-GB"], {
+    loanSummaryScope: "Incoming/outgoing totals cover your club; source totals cover the visible global history at this cutoff.",
     menuHome: "Home", menuMatches: "Matches", menuSquad: "Squad", menuPerformance: "Performance", menuSeason: "Season",
     menuData: "Data", menuHistory: "History", menuAcademy: "Academy", menuMovements: "Transfers",
     menuCommission: "Technical staff", menuComparePlayers: "Compare players", menuToggle: "Menu",
@@ -159,6 +161,7 @@ Object.assign(ATLAS_TEXT["en-GB"], {
     playerSeasonStats: "Season statistics", playerContractHistory: "Contract and history",
 });
 Object.assign(ATLAS_TEXT["es-ES"], {
+    loanSummaryScope: "Totales de entradas/salidas del club; totales por origen del historial global visible en este corte.",
     menuHome: "Inicio", menuMatches: "Partidos", menuSquad: "Plantilla", menuPerformance: "Rendimiento", menuSeason: "Temporada",
     menuData: "Datos", menuHistory: "Historial", menuAcademy: "Cantera", menuMovements: "Traspasos",
     menuCommission: "Cuerpo técnico", menuComparePlayers: "Comparar jugadores", menuToggle: "Menú",
@@ -234,6 +237,37 @@ function dateText(value: any) {
     const d = new Date(`${value}T12:00:00`);
     return Number.isNaN(d.getTime()) ? esc(value) : new Intl.DateTimeFormat(atlasLanguage()).format(d);
 }
+function calendarDate(value: any): Date | null {
+    // Career dates are calendar days, never operational instants or local-zone guesses.
+    return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        ? timestampDate(`${value}T12:00:00Z`) : null;
+}
+function timestampDate(value: any): Date | null {
+    const raw = String(value ?? "").trim();
+    // Operational instants need an explicit offset. Career dates and unknown
+    // timezone strings must not silently become instants in the browser zone.
+    const parts = raw.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/);
+    if (!parts) return null;
+    const [year, month, day, hour, minute, second] = parts.slice(1, 7).map(Number);
+    const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+    const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if (year < 1 || month < 1 || month > 12 || day < 1 || day > days[month - 1]
+        || hour > 23 || minute > 59 || second > 59) return null;
+    const parsed = new Date(raw);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+function dateTimeText(value: any): string {
+    const raw = String(value ?? "").trim(), date = timestampDate(raw);
+    if (!date) return raw ? esc(raw) : "–";
+    return new Intl.DateTimeFormat(atlasLanguage(), {year: "numeric", month: "2-digit", day: "2-digit",
+        hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZoneName: "short"}).format(date);
+}
+function dateTimeCell(value: any): string {
+    const raw = String(value ?? "").trim(), date = timestampDate(raw);
+    // Numeric sort keys keep chronological order after translating the display.
+    return date ? `<td data-sort="${date.getTime()}"><time datetime="${esc(raw)}" title="${esc(raw)}">${dateTimeText(raw)}</time></td>`
+        : `<td>${dateTimeText(raw)}</td>`;
+}
 function timeText(v: any) { return v ? String(v).slice(0, 5) : ""; }
 function initials(value: any) { const p = String(value || "AT").trim().split(/\s+/).filter(Boolean); return p.length > 1 ? `${p[0]?.[0] || ""}${p.at(-1)?.[0] || ""}`.toUpperCase() : (p[0] || "AT").slice(0, 2).toUpperCase(); }
 const positionAliases: Record<string, string> = {
@@ -284,6 +318,26 @@ function positionOrder(value: any, explicitId: any = null) {
 function overallClass(v: any) { const n = Number(v); return n >= 75 ? "overall-high" : n >= 68 ? "overall-mid" : "overall-low"; }
 function resultCode(v: any) { const s = String(v || "").toUpperCase(); return s.startsWith("W") ? "W" : s.startsWith("D") ? "D" : s.startsWith("L") ? "L" : "–"; }
 function resultPill(v: any) { const c = resultCode(v); return `<span class="result-pill ${c}">${c}</span>`; }
+function fixtureScoreValue(value: any): number | null {
+    // API scores are numbers; older payloads may contain decimal integer strings.
+    // Reject coercions (empty strings, booleans, fractions) before formatting.
+    if (typeof value === "string") {
+        if (!/^[+-]?\d+(?:\.0*)?$/.test(value.trim())) return null;
+    } else if (typeof value !== "number") return null;
+    const number = Number(value);
+    return Number.isSafeInteger(number) && number >= 0 ? number : null;
+}
+function fixtureResult(fixture: any) {
+    const completed = [1, true, "1"].includes(fixture?.is_completed);
+    const pending = [0, false, "0"].includes(fixture?.is_completed);
+    const home = completed ? fixtureScoreValue(fixture?.home_score) : null;
+    const away = completed ? fixtureScoreValue(fixture?.away_score) : null;
+    return {completed, pending, home, away, validScore: home != null && away != null};
+}
+function fixtureScoreText(fixture: any, separator = " : ", pending = "–"): string {
+    const result = fixtureResult(fixture);
+    return result.completed ? `${num(result.home)}${separator}${num(result.away)}` : pending;
+}
 function boolText(v: any) { return Number(v) === 1 ? "Yes" : Number(v) === 0 ? "No" : "–"; }
 function entityMark(name: any, kind: any = "club") { return `<span class="entity-mark ${kind}">${esc(initials(name))}</span>`; }
 function mediaImg(asset: any, alt: any, cls: any = "media-image", thumb: any = true) {
@@ -433,19 +487,38 @@ function cacheableApiPath(path: string, options?: RequestInit): boolean {
 async function api<T = JsonRecord>(path: string, options?: RequestInit): Promise<T> {
     const cacheable = cacheableApiPath(path, options);
     const cached = cacheable ? apiCache.get(path) : null;
-    if (cached && Date.now() - cached.time < 300000) return cached.value;
+    if (cached && Date.now() - cached.time < 300000) {
+        const measured = performanceCollector()?.request(path, "memory");
+        if (!measured) return cached.value;
+        try { const value = await cached.value; measured(); return value; }
+        catch (error) { measured(undefined, undefined, true); throw error; }
+    }
     // These views can change under the same snapshot ID. Share only an in-flight read.
     const sharePending = !options && (
         /^\/api\/careers\/\d+\/(?:analysis(?:\/rotation)?|commission\/report-cache)\?/.test(path)
         || /^\/api\/snapshots\/\d+\/squad(?:\?view=roster)?$/.test(path)
     );
     const pending = sharePending ? pendingApiReads.get(path) : undefined;
-    if (pending) return pending;
+    if (pending) {
+        const measured = performanceCollector()?.request(path, "inflight");
+        if (!measured) return pending;
+        try { const value = await pending; measured(); return value; }
+        catch (error) { measured(undefined, undefined, true); throw error; }
+    }
     const request = (async () => {
-        const r = await fetch(path, { headers: { "Content-Type": "application/json", ...(options?.headers || {}) }, ...options });
-        const p = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(p.error || `HTTP ${r.status}`);
-        return p;
+        const measured = String(options?.method || "GET").toUpperCase() === "GET"
+            ? performanceCollector()?.request(path, "network") : undefined;
+        let status: number | undefined, bytes: number | undefined, failed = false;
+        try {
+            const r = await fetch(path, { headers: { "Content-Type": "application/json", ...(options?.headers || {}) }, ...options });
+            status = r.status;
+            const length = r.headers?.get("Content-Length");
+            if (length !== null && length !== undefined) bytes = Number(length);
+            const p = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(p.error || `HTTP ${r.status}`);
+            return p;
+        } catch (error) { failed = true; throw error; }
+        finally { measured?.(status, bytes, failed); }
     })();
     if (cacheable) apiCache.set(path, { time: Date.now(), value: request });
     if (sharePending) pendingApiReads.set(path, request);

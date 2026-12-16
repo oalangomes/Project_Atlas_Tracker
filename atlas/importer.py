@@ -13,8 +13,11 @@ from typing import Any, Iterable
 
 from .db import Database
 from .paths import current_workspace_id, database_path as active_workspace_database_path, load_workspace_registry, save_workspace_registry
-from .manifest import SnapshotValidationError, SnapshotValidator, ValidatedSnapshot
+from .manifest import SnapshotValidationError, SnapshotValidator, ValidatedSnapshot, validate_fixture_identity
 from .career_identity import CareerIdentityGuard
+from .derived_state import invalidate_player_dynamics
+from .derived_receipts import record_resequenced_generations
+from .automatic_match_reports import record_completed_matches
 
 
 def utc_now() -> str:
@@ -59,9 +62,10 @@ class ImportResult:
 
 
 class SnapshotImporter:
-    def __init__(self, database: Database, validator: SnapshotValidator):
+    def __init__(self, database: Database, validator: SnapshotValidator, *, profile_database: Path | None = None):
         self.database = database
         self.validator = validator
+        self.profile_database = profile_database or database.path
 
     def validate_many(self, folders: Iterable[Path]) -> list[ValidatedSnapshot]:
         validated: list[ValidatedSnapshot] = []
@@ -168,7 +172,7 @@ class SnapshotImporter:
             self._event("info", "duplicate_snapshot", f"Snapshot skipped: {external_id}", external_id)
             return ImportResult("duplicate", external_id, duplicate["career_id"], duplicate["id"], "Already imported.", destination)
 
-        active_profile = Path(self.database.path).resolve() == active_workspace_database_path().resolve()
+        active_profile = Path(self.profile_database).resolve() == active_workspace_database_path().resolve()
         if active_profile:
             decision = CareerIdentityGuard.inspect_snapshot(item.manifest["career"])
             if decision.state == "approval_required":
@@ -181,9 +185,11 @@ class SnapshotImporter:
                 self._insert_import_files(conn, snapshot_db_id, item)
                 self._insert_snapshot_metadata(conn, snapshot_db_id, item.path)
                 entity_cache: dict[tuple[str, str], int] = {}
-                self._import_core_files(conn, career_id, snapshot_db_id, item.path, entity_cache)
+                players = self._import_core_files(conn, career_id, snapshot_db_id, item.path, entity_cache)
                 self._import_optional_files(conn, career_id, snapshot_db_id, item.path, entity_cache)
+                self._persist_player_states(conn, career_id, snapshot_db_id, players)
                 self._resequence(conn, career_id)
+                record_completed_matches(conn, career_id, snapshot_db_id)
             if active_profile:
                 CareerIdentityGuard.finalize_after_commit(item.manifest["career"])
             destination = self._move_imported(item.path, root, career_id) if move_after and root else None
@@ -227,7 +233,7 @@ class SnapshotImporter:
     def _resolve_career(self, conn: sqlite3.Connection, item: ValidatedSnapshot) -> int:
         data = item.manifest["career"]
         fingerprint = str(data["fingerprintCandidate"])
-        active_profile = Path(self.database.path).resolve() == active_workspace_database_path().resolve()
+        active_profile = Path(self.profile_database).resolve() == active_workspace_database_path().resolve()
         existing = None
         if active_profile:
             rows = conn.execute("SELECT * FROM careers ORDER BY id LIMIT 2").fetchall()
@@ -323,7 +329,7 @@ class SnapshotImporter:
         cache[key] = entity_id
         return entity_id
 
-    def _import_core_files(self, conn: sqlite3.Connection, career_id: int, snapshot_id: int, folder: Path, cache: dict[tuple[str, str], int]) -> None:
+    def _import_core_files(self, conn: sqlite3.Connection, career_id: int, snapshot_id: int, folder: Path, cache: dict[tuple[str, str], int]) -> list[tuple]:
         teams = []
         for r in read_csv_rows(folder / "teams.csv"):
             team_id = as_int(r.get("team_id"))
@@ -355,8 +361,6 @@ class SnapshotImporter:
                 raise SnapshotValidationError("Player without a valid ID or name in players.csv", code="invalid_player")
             entity = self._entity(conn, career_id, snapshot_id, "player", player_id, cache)
             players.append((snapshot_id, entity, player_id, name, as_int(r.get("team_id")), r.get("team_name"), as_int(r.get("overall")), as_int(r.get("potential")), r.get("primary_position"), as_int(r.get("nationality_id")), r.get("contract_valid_until"), as_int(r.get("height")), as_int(r.get("weight")), as_int(r.get("preferred_foot_id")), compact_json(r)))
-        conn.executemany("INSERT INTO player_states VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", players)
-
         rosters = []
         for r in read_csv_rows(folder / "rosters.csv"):
             player_id, team_id = as_int(r.get("player_id")), as_int(r.get("team_id"))
@@ -366,6 +370,10 @@ class SnapshotImporter:
             te = self._entity(conn, career_id, snapshot_id, "team", team_id, cache)
             rosters.append((snapshot_id, pe, te, player_id, team_id, as_int(r.get("jersey_number")), as_int(r.get("teamsheet_slot_raw")), r.get("teamsheet_slot_label"), r.get("primary_position"), as_int(r.get("form")), as_int(r.get("injury")), compact_json(r)))
         conn.executemany("INSERT INTO roster_states VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", rosters)
+        return players
+
+    def _persist_player_states(self, conn, career_id, snapshot_id, players):
+        conn.executemany("INSERT INTO player_states VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", players)
 
     def _import_optional_files(self, conn: sqlite3.Connection, career_id: int, snapshot_id: int, folder: Path, cache: dict[tuple[str, str], int]) -> None:
         self._import_leagues(conn, career_id, snapshot_id, folder, cache)
@@ -460,9 +468,13 @@ class SnapshotImporter:
         path=folder/"fixtures.csv"
         if not path.exists(): return
         observations=[]
-        for r in read_csv_rows(path):
+        for row_number, r in enumerate(read_csv_rows(path), start=2):
             key=r.get("fixture_key")
             if not key: continue
+            identity = validate_fixture_identity(r, row_number)
+            if identity is None:
+                identity = {field: as_int(r.get(field)) for field in
+                            ('competition_object_id', 'home_team_id', 'away_team_id')}
             conn.execute(
                 """INSERT INTO fixtures(
                        career_id,fixture_key,competition_object_id,static_competition_id,stadium_ea_id,
@@ -475,8 +487,8 @@ class SnapshotImporter:
                        home_team_ea_id=COALESCE(excluded.home_team_ea_id,fixtures.home_team_ea_id),
                        away_team_ea_id=COALESCE(excluded.away_team_ea_id,fixtures.away_team_ea_id)""",
                 (
-                    career_id,key,as_int(r.get("competition_object_id")),as_int(r.get("competition_id")),
-                    as_int(r.get("stadium_id")),as_int(r.get("home_team_id")),as_int(r.get("away_team_id")),
+                    career_id,key,identity['competition_object_id'],as_int(r.get("competition_id")),
+                    as_int(r.get("stadium_id")),identity['home_team_id'],identity['away_team_id'],
                 ),
             )
             fixture_id=conn.execute("SELECT id FROM fixtures WHERE career_id=? AND fixture_key=?",(career_id,key)).fetchone()["id"]
@@ -546,16 +558,31 @@ class SnapshotImporter:
         conn.executemany("INSERT INTO competition_progress_states VALUES(?,?,?,?,?,?,?,?)",values)
 
     @staticmethod
-    def _resequence(conn: sqlite3.Connection, career_id: int) -> None:
-        rows=conn.execute("""SELECT id,season_index,career_date_sort,managed_completed_fixture_count,
-          global_completed_fixture_count,exported_at_utc,external_snapshot_id FROM snapshots
+    def _chronological_snapshots(conn: sqlite3.Connection, career_id: int):
+        return conn.execute("""SELECT id,season_index,career_date_sort,managed_completed_fixture_count,import_sequence,
+          same_day_sequence,
+          global_completed_fixture_count,exported_at_utc,external_snapshot_id,content_hash FROM snapshots
           WHERE career_id=? ORDER BY season_index,career_date_sort,managed_completed_fixture_count,
           global_completed_fixture_count,exported_at_utc,external_snapshot_id""",(career_id,)).fetchall()
-        same_day: dict[tuple[int,int],int]={}
-        for seq,row in enumerate(rows, start=1):
-            key=(row["season_index"],row["career_date_sort"])
-            same_day[key]=same_day.get(key,0)+1
-            conn.execute("UPDATE snapshots SET import_sequence=?,same_day_sequence=? WHERE id=?",(seq,same_day[key],row["id"]))
+
+    @staticmethod
+    def _resequence(conn: sqlite3.Connection, career_id: int) -> None:
+        rows = SnapshotImporter._chronological_snapshots(conn, career_id)
+        same_day: dict[tuple[int, int], int] = {}
+        changes, historical = [], []
+        for seq, row in enumerate(rows, start=1):
+            key = row["season_index"], row["career_date_sort"]
+            day_seq = same_day[key] = same_day.get(key, 0) + 1
+            if (seq, day_seq) != (row["import_sequence"], row["same_day_sequence"]):
+                changes.append((seq, day_seq, row["id"]))
+                if row["import_sequence"] is not None:
+                    historical.append(row["id"])
+        # The original cut row is part of the signed world input. Record its
+        # prior order before changing it, while still in the import transaction.
+        record_resequenced_generations(conn, historical)
+        conn.executemany("UPDATE snapshots SET import_sequence=?,same_day_sequence=? WHERE id=?", changes)
+        if changes:
+            invalidate_player_dynamics(conn, [row["id"] for row in rows[changes[0][0] - 1:]])
         SnapshotImporter._rebuild_entity_lifetimes(conn, career_id)
 
     @staticmethod

@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import json
 from collections import defaultdict
+from contextlib import closing
+from datetime import date
 import re
+import sqlite3
 import unicodedata
 from typing import Any, Iterable
 
 from .media_utils import competition_crosswalk_name_key, season_start_from_date
 from .positions import broad_position_group
 from .server_utils import age_on_date, as_int, parse_raw, rows_to_dicts
-from .match_stats import detailed_analysis
+from .match_stats import ManagedFixtureScope, detailed_analysis, managed_fixture_scope
 from .fc26_save_possession import season_save_possession
 from .metric_evidence import possession_summary, saved_possession_pct
 from .rotation_analysis import rotation_continuity
@@ -204,13 +208,83 @@ class AnalysisQueryMixin:
         player_filter = "AND old.ea_player_id=?" if player_id is not None else ""
         player_args = (player_id,) if player_id is not None else ()
         events: list[dict[str, Any]] = []
+        previous_teams: dict[int, int | None] | None = None
+        assignment_table = 'player_states'
+        covering_assignments = False
+        if team_id is None and player_id is None:
+            index_name = 'idx_player_states_assignment'
+            if conn.execute("SELECT 1 FROM main.sqlite_schema WHERE name='hybrid_writes'").fetchone():
+                # The projected H player view has no physical rowid. The three
+                # assignment columns live unmodified in the observations table.
+                assignment_table, index_name = 'observations', 'player_assignment'
+            assignment_index = next((row for row in conn.execute(f'PRAGMA index_list({assignment_table})')
+                                     if row[1] == index_name), None)
+            covering_assignments = bool(assignment_index is not None and not assignment_index[4] and tuple(
+                row[2] for row in conn.execute(f'PRAGMA index_info({index_name})')
+            ) == ('snapshot_id', 'ea_player_id', 'team_ea_id'))
+
+        def team_assignments(snapshot_id: int) -> dict[int, int | None]:
+            cursor = conn.cursor()
+            cursor.row_factory = None
+            try:
+                if covering_assignments:
+                    # Both arrays share one covering scan and therefore the same
+                    # row order. Preserve integer IDs/nulls without crossing Python
+                    # once per player; never encode IDs as JSON object keys.
+                    try:
+                        player_ids, team_ids = cursor.execute(
+                            'SELECT json_group_array(ea_player_id),json_group_array(team_ea_id) '
+                            f'FROM {assignment_table} WHERE snapshot_id=?', (snapshot_id,),
+                        ).fetchone()
+                    except sqlite3.OperationalError as exc:
+                        if 'JSON cannot hold BLOB values' not in str(exc):
+                            raise
+                        # Retain the previous native read if legacy SQLite values
+                        # (for example BLOBs) cannot be represented by JSON.
+                        return dict(cursor.execute(
+                            f'SELECT ea_player_id,team_ea_id FROM {assignment_table} WHERE snapshot_id=?', (snapshot_id,),
+                        ))
+                    return dict(zip(json.loads(player_ids), json.loads(team_ids)))
+                # Legacy stores remain read-only compatible without this index.
+                # Pair the two existing covering scans by local rowid, never cursor order.
+                # Aggregate integer IDs to avoid millions of row crossings on this path.
+                row_ids, player_ids = cursor.execute(
+                    'SELECT json_group_array(rowid),json_group_array(ea_player_id) '
+                    f'FROM {assignment_table} WHERE snapshot_id=?', (snapshot_id,),
+                ).fetchone()
+                players_by_row = dict(zip(json.loads(row_ids), json.loads(player_ids)))
+                assignments = {}
+                for team_id, row_ids in cursor.execute(
+                    f'SELECT team_ea_id,json_group_array(rowid) FROM {assignment_table} '
+                    'WHERE snapshot_id=? GROUP BY team_ea_id', (snapshot_id,),
+                ):
+                    assignments.update(dict.fromkeys(map(players_by_row.__getitem__, json.loads(row_ids)), team_id))
+                return assignments
+            finally:
+                cursor.close()
+
         for before, after in zip(ordered, ordered[1:]):
             # Return only movements from SQLite. Most player rows have large
             # raw JSON and represent the same club in consecutive snapshots.
             candidates = ""
             source = "player_states old"
             args: tuple[Any, ...] = ()
-            if team_id is not None:
+            if team_id is None and player_id is None:
+                # Global history needs every player, but only changed assignments need
+                # large identity records. Each compact snapshot map is read once here;
+                # it is never shared across requests, seasons or visibility settings.
+                old_teams = previous_teams if previous_teams is not None else team_assignments(before["id"])
+                previous_teams = team_assignments(after["id"])
+                changed_ids = [identifier for identifier, team in previous_teams.items()
+                               if team is not None and old_teams.get(identifier) is not None
+                               and old_teams[identifier] != team]
+                if not changed_ids:
+                    continue
+                # JSON supplies IDs without a parameter limit or a persistent index.
+                # Keep the original loan and identity guards below for these candidates.
+                source = "json_each(?) changed CROSS JOIN player_states old ON old.ea_player_id=changed.value"
+                args = (json.dumps(changed_ids),)
+            elif team_id is not None:
                 candidates = """WITH candidates AS (
                     SELECT ea_player_id FROM player_states WHERE snapshot_id=? AND team_ea_id=?
                     UNION
@@ -409,53 +483,77 @@ class AnalysisQueryMixin:
         if player_id is not None:
             filters.append("l.player_ea_id=?")
             args.append(player_id)
-        rows = conn.execute(
-            f"""SELECT l.*,s.id source_snapshot_id,s.career_date,s.import_sequence,
-                      p.display_name,p.overall,p.primary_position,p.raw_json player_raw,
-                      parent.team_name parent_team_name,loan.team_name loan_team_name
-               FROM loan_states l JOIN snapshots s ON s.id=l.snapshot_id
-               LEFT JOIN player_states p ON p.snapshot_id=l.snapshot_id AND p.ea_player_id=l.player_ea_id
-               LEFT JOIN team_states parent ON parent.snapshot_id=l.snapshot_id AND parent.ea_team_id=l.parent_team_ea_id
-               LEFT JOIN team_states loan ON loan.snapshot_id=l.snapshot_id AND loan.ea_team_id=l.loan_team_ea_id
-               WHERE {' AND '.join(filters)}
-               ORDER BY s.import_sequence""",
-            args,
-        ).fetchall()
         observed: dict[tuple[int, int, int], dict[str, Any]] = {}
-        for row in rows:
-            item = dict(row)
-            key = (int(item["player_ea_id"]), int(item["parent_team_ea_id"]), int(item["loan_team_ea_id"]))
-            event = observed.get(key)
-            if event is None:
-                raw = parse_raw(item.get("player_raw"))
-                event = {
-                    "eventKey": f"loan:{season_index}:{key[0]}:{key[1]}:{key[2]}",
-                    "date": item.get("career_date"),
-                    "first_observed_date": item.get("career_date"),
-                    "last_observed_date": item.get("career_date"),
-                    "season_index": season_index,
-                    "sourceSnapshotId": item.get("source_snapshot_id"),
-                    "player_ea_id": key[0],
-                    "display_name": item.get("display_name") or f"Player {key[0]}",
-                    "overall": item.get("overall"),
-                    "primary_position": item.get("primary_position"),
-                    "primary_position_id": as_int(raw.get("primary_position_id")),
-                    "parent_team_ea_id": key[1],
-                    "parent_team_name": item.get("parent_team_name") or f"Team {key[1]}",
-                    "loan_team_ea_id": key[2],
-                    "loan_team_name": item.get("loan_team_name") or f"Team {key[2]}",
-                    "loan_end_date": item.get("loan_end_date"),
-                    "is_loan_to_buy": item.get("is_loan_to_buy"),
-                    "fee": None,
-                    "source": "snapshot",
-                    "source_label": "Imported",
-                    "event_status": "Observed",
-                }
-                observed[key] = event
-            else:
-                event["last_observed_date"] = item.get("career_date")
-                if item.get("loan_end_date"):
-                    event["loan_end_date"] = item.get("loan_end_date")
+        # Consolidate the scalar stream without allocating a Row and a dict for
+        # every repeated observation. Metadata still uses the caller's factory
+        # below, and only the existing first-observation groups are enriched.
+        with closing(conn.cursor()) as cursor:
+            cursor.row_factory = None
+            rows = cursor.execute(
+                f"""SELECT l.player_ea_id,l.parent_team_ea_id,l.loan_team_ea_id,
+                          l.loan_end_date,l.is_loan_to_buy,s.id source_snapshot_id,s.career_date
+                   FROM loan_states l JOIN snapshots s ON s.id=l.snapshot_id
+                   WHERE {' AND '.join(filters)}
+                   ORDER BY s.import_sequence""",
+                args,
+            )
+            for player, parent, loan, end_date, to_buy, source_snapshot, career_date in rows:
+                key = (int(player), int(parent), int(loan))
+                event = observed.get(key)
+                if event is None:
+                    event = {
+                        "eventKey": f"loan:{season_index}:{key[0]}:{key[1]}:{key[2]}",
+                        "date": career_date,
+                        "first_observed_date": career_date,
+                        "last_observed_date": career_date,
+                        "season_index": season_index,
+                        "sourceSnapshotId": source_snapshot,
+                        "player_ea_id": key[0],
+                        "parent_team_ea_id": key[1],
+                        "loan_team_ea_id": key[2],
+                        "loan_end_date": end_date,
+                        "is_loan_to_buy": to_buy,
+                        "fee": None,
+                        "source": "snapshot",
+                        "source_label": "Imported",
+                        "event_status": "Observed",
+                    }
+                    observed[key] = event
+                else:
+                    event["last_observed_date"] = career_date
+                    if end_date:
+                        event["loan_end_date"] = end_date
+        if observed:
+            # Only the first observation supplies identity and club metadata. Later
+            # observations update dates above; joining their large player JSON would
+            # repeatedly read data that the historical contract deliberately ignores.
+            first_observations = [[event["sourceSnapshotId"], *key] for key, event in observed.items()]
+            metadata = conn.execute(
+                """SELECT json_extract(first.value,'$[1]') player_ea_id,
+                          json_extract(first.value,'$[2]') parent_team_ea_id,
+                          json_extract(first.value,'$[3]') loan_team_ea_id,
+                          p.display_name,p.overall,p.primary_position,p.raw_json player_raw,
+                          parent.team_name parent_team_name,loan.team_name loan_team_name
+                   FROM json_each(?) first
+                   LEFT JOIN player_states p ON p.snapshot_id=json_extract(first.value,'$[0]')
+                     AND p.ea_player_id=json_extract(first.value,'$[1]')
+                   LEFT JOIN team_states parent ON parent.snapshot_id=json_extract(first.value,'$[0]')
+                     AND parent.ea_team_id=json_extract(first.value,'$[2]')
+                   LEFT JOIN team_states loan ON loan.snapshot_id=json_extract(first.value,'$[0]')
+                     AND loan.ea_team_id=json_extract(first.value,'$[3]')""",
+                (json.dumps(first_observations),),
+            )
+            for row in metadata:
+                key = (int(row["player_ea_id"]), int(row["parent_team_ea_id"]), int(row["loan_team_ea_id"]))
+                event = observed[key]
+                event.update({
+                    "display_name": row["display_name"] or f"Player {key[0]}",
+                    "overall": row["overall"],
+                    "primary_position": row["primary_position"],
+                    "primary_position_id": as_int(parse_raw(row["player_raw"]).get("primary_position_id")),
+                    "parent_team_name": row["parent_team_name"] or f"Team {key[1]}",
+                    "loan_team_name": row["loan_team_name"] or f"Team {key[2]}",
+                })
         events = list(observed.values())
         manual_loans = self._manual_transaction_events(conn, career_id, season_index, "loan") if include_manual else []
         for item in manual_loans:
@@ -966,9 +1064,50 @@ class AnalysisQueryMixin:
             "snapshotId": latest["id"] if latest is not None else None,
         }
 
+    def _analysis_fixture_rows(
+        self, conn: Any, career_id: int, season_indices: Iterable[int], as_of_sequence: int,
+        *, fixture_scope: ManagedFixtureScope | None = None,
+    ) -> list[Any]:
+        clause, values = self._indices_clause(season_indices)
+        if not values:
+            return []
+        candidates = """SELECT DISTINCT fo.fixture_id FROM fixture_observations fo
+                   JOIN scoped_snapshots s ON s.id=fo.snapshot_id
+                   WHERE fo.managed_team_involved=1"""
+        candidate_args: tuple = ()
+        if fixture_scope is not None and fixture_scope.matches(career_id, values, as_of_sequence):
+            candidates = "SELECT value fixture_id FROM json_each(?)"
+            candidate_args = (json.dumps(fixture_scope.fixture_ids),)
+        # Candidate IDs reduce the calendar window; rank every observation
+        # of those IDs before applying final completion and club flags.
+        return conn.execute(
+            f"""WITH scoped_snapshots AS (
+                   SELECT id,managed_team_ea_id,season_index,import_sequence FROM snapshots
+                   WHERE career_id=? AND season_index IN ({clause}) AND import_sequence<=?
+               ), managed_candidates AS (
+                   {candidates}
+               ), ranked AS (
+                   SELECT fo.rowid observation_rowid,
+                          ROW_NUMBER() OVER (PARTITION BY fo.fixture_id ORDER BY s.import_sequence DESC) rn
+                   FROM fixture_observations fo
+                   JOIN scoped_snapshots s ON s.id=fo.snapshot_id
+                   JOIN fixtures f ON f.id=fo.fixture_id
+                   WHERE fo.fixture_id IN (SELECT fixture_id FROM managed_candidates)
+               ), selected AS (
+                   SELECT fo.*,f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,
+                          s.managed_team_ea_id,s.season_index,s.import_sequence,ranked.rn
+                   FROM ranked JOIN fixture_observations fo ON fo.rowid=ranked.observation_rowid
+                   JOIN fixtures f ON f.id=fo.fixture_id
+                   JOIN scoped_snapshots s ON s.id=fo.snapshot_id
+                   WHERE ranked.rn=1 AND fo.is_completed=1 AND fo.managed_team_involved=1
+               ) SELECT * FROM selected""",
+            (career_id, *values, as_of_sequence, *candidate_args),
+        ).fetchall()
+
     def _season_comparison(
         self, conn: Any, career_id: int, options: list[dict[str, Any]], league_history: list[dict[str, Any]],
         movements_by_season: dict[int, tuple[list[dict[str, Any]], list[dict[str, Any]]]],
+        *, fixture_rows_by_scope: dict[tuple[int, int, int], list[Any]] | None = None,
     ) -> list[dict[str, Any]]:
         history_by_index = {int(item["season_index"]): item for item in league_history}
         result: list[dict[str, Any]] = []
@@ -980,17 +1119,9 @@ class AnalysisQueryMixin:
                 (career_id, index, sequence),
             ).fetchall()
             latest = season_snapshots[-1] if season_snapshots else None
-            match_rows = conn.execute(
-                """WITH ranked AS (
-                       SELECT fo.*,f.home_team_ea_id,f.away_team_ea_id,s.managed_team_ea_id,s.import_sequence,
-                              ROW_NUMBER() OVER (PARTITION BY fo.fixture_id ORDER BY s.import_sequence DESC) rn
-                       FROM fixture_observations fo
-                       JOIN snapshots s ON s.id=fo.snapshot_id
-                       JOIN fixtures f ON f.id=fo.fixture_id
-                       WHERE s.career_id=? AND s.season_index=? AND s.import_sequence<=?
-                   ) SELECT * FROM ranked WHERE rn=1 AND is_completed=1 AND managed_team_involved=1""",
-                (career_id, index, sequence),
-            ).fetchall()
+            scope = (career_id, index, sequence)
+            match_rows = (fixture_rows_by_scope[scope] if fixture_rows_by_scope is not None and scope in fixture_rows_by_scope
+                          else self._analysis_fixture_rows(conn, career_id, [index], sequence))
             wins = draws = losses = goals_for = goals_against = 0
             for row in match_rows:
                 code = str(row["managed_team_result"] or "")
@@ -1256,54 +1387,79 @@ class AnalysisQueryMixin:
         for row in matches:
             managed_id = as_int(row.get("managed_team_ea_id"))
             home_id = as_int(row.get("home_team_ea_id"))
+            away_id = as_int(row.get("away_team_ea_id"))
             is_home = managed_id is not None and home_id == managed_id
-            scored = (as_int(row.get("home_score")) or 0) if is_home else (as_int(row.get("away_score")) or 0)
-            conceded = (as_int(row.get("away_score")) or 0) if is_home else (as_int(row.get("home_score")) or 0)
+            home_score, away_score = as_int(row.get("home_score")), as_int(row.get("away_score"))
+            eligible = (managed_id is not None and home_id is not None and away_id is not None
+                        and home_id != away_id and managed_id in (home_id,away_id)
+                        and (as_int(row.get("fixture_id")) or 0) > 0
+                        and home_score is not None and away_score is not None
+                        and home_score >= 0 and away_score >= 0)
+            scored = home_score if is_home else away_score
+            conceded = away_score if is_home else home_score
             opponent = row.get("away_team_name") if is_home else row.get("home_team_name")
-            enriched_matches.append({**row, "scored": scored, "conceded": conceded, "difference": scored-conceded, "opponent": opponent})
-        if enriched_matches:
+            enriched_matches.append({**row, "scored": scored, "conceded": conceded,
+                                     "difference": scored-conceded if eligible else None,
+                                     "score_eligible": eligible, "opponent": opponent})
+        scored_matches = [row for row in enriched_matches if row["score_eligible"]]
+        def has_date(row: dict[str, Any]) -> bool:
+            try:
+                date.fromisoformat(str(row.get("date") or ""))
+                return True
+            except ValueError:
+                return False
+        undated = sum(not has_date(row) for row in enriched_matches)
+        if scored_matches:
             def match_item(label: str, row: dict[str, Any], value: str) -> dict[str, Any]:
                 return {
                     "label": label, "value": value, "value_type": "text", "fixture_id": row.get("fixture_id"),
                     "opponent": row.get("opponent"), "date": row.get("date"),
                     "competition_name": row.get("competition_name"),
+                    "observation_snapshot_id": row.get("snapshot_id"),
                 }
-            wins = [row for row in enriched_matches if row["difference"] > 0]
-            defeats = [row for row in enriched_matches if row["difference"] < 0]
+            wins = [row for row in scored_matches if row["difference"] > 0]
+            defeats = [row for row in scored_matches if row["difference"] < 0]
             if wins:
                 row = max(wins, key=lambda item: (item["difference"], item["scored"]))
                 match_records.append(match_item("Biggest win", row, f"{row['scored']}:{row['conceded']}"))
             if defeats:
                 row = min(defeats, key=lambda item: (item["difference"], -item["conceded"]))
                 match_records.append(match_item("Biggest defeat", row, f"{row['scored']}:{row['conceded']}"))
-            row = max(enriched_matches, key=lambda item: (item["scored"] + item["conceded"], item["scored"]))
+            row = max(scored_matches, key=lambda item: (item["scored"] + item["conceded"], item["scored"]))
             match_records.append(match_item("Highest-scoring match", row, f"{row['scored']}:{row['conceded']}"))
 
-            def longest_streak(predicate: Any) -> tuple[int, dict[str, Any] | None, dict[str, Any] | None]:
+            def longest_streak(predicate: Any) -> list[dict[str, Any]]:
                 best = current = 0
-                best_start = best_end = current_start = None
-                for row in enriched_matches:
-                    if predicate(row):
+                best_start = current_start = 0
+                for index, row in enumerate(enriched_matches):
+                    # Keep unknown scores in the chronology as breaks. Removing
+                    # them would stitch two independently observed runs together.
+                    if row["score_eligible"] and predicate(row):
                         if current == 0:
-                            current_start = row
+                            current_start = index
                         current += 1
                         if current > best:
-                            best, best_start, best_end = current, current_start, row
+                            best, best_start = current, current_start
                     else:
                         current = 0
-                        current_start = None
-                return best, best_start, best_end
+                return enriched_matches[best_start:best_start+best]
             for label, predicate in (
                 ("Longest winning streak", lambda row: row["difference"] > 0),
                 ("Longest unbeaten streak", lambda row: row["difference"] >= 0),
                 ("Longest clean-sheet streak", lambda row: row["conceded"] == 0),
             ):
-                count, streak_start, streak_end = longest_streak(predicate)
-                if count:
+                # An undated game could fall anywhere inside a purported run.
+                # Do not assign a chronological record while that is unknown.
+                run = longest_streak(predicate) if not undated else []
+                if run:
                     streak_records.append({
-                        "label": label, "value": count,
-                        "start_date": streak_start.get("date") if streak_start else None,
-                        "end_date": streak_end.get("date") if streak_end else None,
+                        "label": label, "value": len(run),
+                        "start_date": run[0].get("date"), "end_date": run[-1].get("date"),
+                        "fixtures": [{"fixture_id": item["fixture_id"],
+                                      "observation_snapshot_id": item.get("snapshot_id"),
+                                      "date": item["date"], "opponent": item.get("opponent"),
+                                      "competition_name": item.get("competition_name"),
+                                      "score": f"{item['scored']}:{item['conceded']}"} for item in run],
                     })
 
         own_transfers = [item for item in transfers if item.get("direction") in {"Incoming", "Outgoing"}]
@@ -1334,8 +1490,15 @@ class AnalysisQueryMixin:
         ]
         if unknown_fees:
             notes.append(f"{unknown_fees} transfer(s) with unknown fees are excluded from expenses, income and balance.")
+        excluded_scores = len(matches) - len(scored_matches)
+        if excluded_scores:
+            notes.append(f"{excluded_scores} fixture(s) lack a verified score or managed-club link; they do not establish match records and interrupt streaks.")
+        if undated:
+            notes.append(f"{undated} fixture(s) have no recorded date; chronological streak records are unavailable.")
         return {
             "periodLabel": period_label,
+            "scoreCoverage": {"observedFixtures": len(matches), "eligibleScoreFixtures": len(scored_matches),
+                              "excludedFixtures": excluded_scores, "undatedFixtures": undated},
             "playerRecords": player_records,
             "positionRecords": position_records,
             "matchRecords": match_records,
@@ -1401,8 +1564,14 @@ class AnalysisQueryMixin:
                 "selectedSeasonIndex": -1 if requested_season == -1 else selected_indices[0],
                 "selectedSeasonLabel": selected_label,
             }
+            # Reuse candidates, not latest-result rows: coverage intentionally
+            # counts any eligible observation even when a later result is corrected.
+            fixture_scope = managed_fixture_scope(
+                conn, career_id, selected_indices, as_of_import_sequence=sequence,
+            ) if view in {None, "overview", "season-report"} and int(latest["import_sequence"]) == sequence else None
             match_intelligence = detailed_analysis(
                 conn, career_id, selected_indices, managed_team_id, as_of_import_sequence=int(latest["import_sequence"]),
+                **({"fixture_scope": fixture_scope} if fixture_scope is not None else {}),
             ) if view != "records" else None
             defense = defense_context(
                 conn, career_id, selected_indices, managed_team_id, as_of_import_sequence=int(latest["import_sequence"]),
@@ -1425,18 +1594,7 @@ class AnalysisQueryMixin:
                 return {**scope, "matchIntelligence": match_intelligence,
                         "seasonComparison": self._season_comparison(conn, career_id, options, league_history, {})}
 
-            match_rows = conn.execute(
-                f"""WITH ranked AS (
-                       SELECT fo.*,f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,s.managed_team_ea_id,
-                              s.season_index,s.import_sequence,
-                              ROW_NUMBER() OVER (PARTITION BY fo.fixture_id ORDER BY s.import_sequence DESC) rn
-                       FROM fixture_observations fo
-                       JOIN snapshots s ON s.id=fo.snapshot_id
-                       JOIN fixtures f ON f.id=fo.fixture_id
-                       WHERE s.career_id=? AND s.season_index IN ({clause}) AND s.import_sequence<=?
-                   ) SELECT * FROM ranked WHERE rn=1 AND is_completed=1 AND managed_team_involved=1""",
-                (career_id, *values, sequence),
-            ).fetchall() if values else []
+            match_rows = self._analysis_fixture_rows(conn, career_id, selected_indices, sequence, fixture_scope=fixture_scope)
             if view in {None, "season-report"}:
                 possession = season_save_possession(conn, snapshot, selected_indices)
                 scope["possessionShare"] = possession_summary(
@@ -1591,7 +1749,13 @@ class AnalysisQueryMixin:
             deep_squad = self._deep_squad_analysis(conn, career_id, snapshots, selected_options) if view != "overview" else {}
             all_performance = deep_squad.pop("_allPerformance", [])
             records = self._record_catalog(list(match_rows), all_performance, all_transfers, selected_label) if view != "overview" else {}
-            season_comparison = self._season_comparison(conn, career_id, options, league_history, movements_by_season) if view is None else []
+            # A multi-season union ranks each fixture across seasons. Its rows
+            # cannot replace the independently ranked sample of each season.
+            fixture_rows_by_scope = {(career_id, selected_indices[0], sequence): match_rows} if len(selected_indices) == 1 else {}
+            season_comparison = self._season_comparison(
+                conn, career_id, options, league_history, movements_by_season,
+                fixture_rows_by_scope=fixture_rows_by_scope,
+            ) if view is None else []
 
             unknown_fees = sum(event.get("fee") is None for event in all_transfers if event.get("direction") != "Global")
             quality_items = [

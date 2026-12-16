@@ -70,6 +70,12 @@ def load_config(conn: Any, *, migrate: bool = True) -> tuple[dict[str, Any], boo
     return config, False
 
 
+def initialize_storage(conn: Any) -> None:
+    """The credential startup step shared by AppState and native validation."""
+    conn.execute("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)")
+    load_config(conn)
+
+
 def public_config(conn: Any) -> dict[str, Any]:
     config, migration_pending = load_config(conn)
     raw = config.get("keys") if isinstance(config.get("keys"), dict) else {}

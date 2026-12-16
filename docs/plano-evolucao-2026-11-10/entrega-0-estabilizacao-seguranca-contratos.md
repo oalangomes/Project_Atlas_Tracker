@@ -59,6 +59,92 @@ Segundo a análise estática, `GET /api/llm/config` expõe `**config`, incluindo
 
 **Reversão:** desativar cloud e manter recursos locais se necessário; não restaurar endpoints que devolvam segredos nem backups legíveis de credenciais. Documentar compatibilidade da migração e eventual necessidade de reconfigurar a chave.
 
+## SEG-01 — integração HTTP/DPAPI nativa isolada · 07/12/2026
+
+### Armazenamento protegido e rotação sob controle do operador · 09/12/2026
+
+1. Rever o inventário sanitizado do [Ciclo 4](../atlas-cycle4-benchmarks.md#ext-01-e-seg-01) e identificar o responsável pela conta do provedor. A ocorrência com formato de chave em `.env` deixa validade e titularidade indeterminadas.
+2. Manter as credenciais operacionais na tela de configuração do Atlas, que grava o slot com DPAPI vinculada à conta Windows em uso. Revisar ACL e backups de arquivos legados pelo caminho e pelos metadados. Evitar copiar valores para tickets, logs, linha de comando e contas Windows diferentes.
+3. Se o operador decidir rotacionar, emitir a substituta na conta do provedor e salvá-la pelo mecanismo protegido do Atlas. Conferir, na mesma conta Windows, apenas o status sanitizado da configuração, a persistência após reabertura e a identificação do provedor. Qualquer verificação funcional externa precisa de autorização própria.
+4. O operador revoga a chave anterior pelo provedor quando tiver confirmado a troca e as dependências. Tratar cópias legadas conforme a retenção autorizada e registrar apenas status, paths e resultado. A auditoria em segunda conta Windows continua pendente.
+
+Na operação do Ciclo 9, confirme primeiro a carreira ativa e o caminho do banco em
+**System status**. Na mesma sessão Windows que executa o Atlas, a seção **AI Analysis
+Engine** mostra o provedor selecionado e os slots configurados. O leitor da Comissão
+resolve as credenciais de `llm_config` no banco da carreira, pelo armazenamento
+DPAPI. Para identificar consumidores do `.env` legado, rastreie launchers, serviços
+e scripts externos pelo nome da configuração e pelo caminho do arquivo. Registre o
+consumidor e a origem, sem valores nem capturas de campos de senha.
+
+Para trocar uma chave, o operador salva a substituta no slot do provedor, reabre
+a configuração com a mesma conta Windows e confirma os estados de configuração e
+desbloqueio. Se houver autorização para uma validação externa, use uma análise
+controlada e confira o provedor que efetivamente respondeu, pois o fallback pode
+mascarar a falha do slot escolhido. Após a confirmação de todos os consumidores, o
+operador revoga a anterior e autoriza a retirada da configuração legada. Reabra os
+consumidores que usavam o arquivo e registre somente os resultados. Na segunda
+conta Windows autorizada, use uma fixture com credencial sintética e confira o
+estado bloqueado com o mesmo banco descartável. [Armazenamento protegido](../../atlas/llm_credentials.py)
+· [Teste nativo de referência](../../tests/test_native_credentials_http.py).
+
+A etapa de armazenamento de credenciais do arranque está em
+`llm_credentials.initialize_storage`, reutilizada pelo AppState e pelo ensaio
+nativo. Preserva a sequência existente: criar `app_settings` quando necessário
+e executar a migração por usuário. O banco principal sozinho não criava essa
+tabela; não se acrescentou outro armazenamento ou algoritmo de proteção.
+
+O ensaio Windows usa um banco descartável com schema do Atlas, os serviços de
+configuração/apresentação e o servidor HTTP reais, com **duas chaves sintéticas**.
+Somente os caminhos de configurações/logs são direcionados à fixture; a proteção
+DPAPI não é substituída. O provedor selecionado permanece local, sem consentimento
+cloud e sem chamadas a provedor. Configurações, chaves e backups da instalação
+real não são lidos nem modificados.
+
+Foram exercitados:
+
+- migração no arranque de uma chave sintética legada e GET repetido, com linha
+  ativa protegida e estável, sem devolver plaintext ou blob DPAPI;
+- gravação de outra chave por POST, com contenção SQLite real para produzir uma
+  requisição lenta; query/body de credencial não aparecem no log de performance;
+- quatro respostas HTTP, inclusive erro 400 com valor sensível sintético em campo
+  inválido, sem exposição do valor completo e com `Cache-Control: no-store`;
+- término do servidor/workers e recarga das duas credenciais em **outro processo**
+  do mesmo usuário, comparando somente hashes em memória/argumentos de controle;
+- alteração de um byte de blob DPAPI mantendo base64 válido: o leitor público
+  marca a chave como bloqueada, enquanto a credencial do outro provedor permanece
+  disponível. Isso é falha de decifração nativa, **não** troca de conta Windows.
+
+Candidata: **751 testes Windows**, **751 Linux com oito skips**, catálogo/matriz
+consistentes. Duas regressões novas; os oito skips Linux incluem os dois cenários
+novos exclusivos de DPAPI. O ensaio nativo separado executou os dois casos sem
+skip e salvou somente indicadores de resultado. No arquivo principal descartável,
+não foram encontrados os bytes da chave legada ao final; essa observação não
+certifica saneamento de páginas antigas, WAL ou backups e não é um inventário
+da instalação real.
+
+Artefatos privados em `artifacts/seg01-native-http-2026-12-07/`: candidata, testes,
+`exercise-native.py` e `native-verification.json`, sem valores de chaves. Não houve
+novo provedor, jogo, navegador ou reinício do Atlas em uso. **SEG-01 permanece
+em homologação**: faltam UI nativa, instalação/conta adicional, troca real de
+usuário e inventário das exposições históricas sem imprimir/apagar segredos.
+SEG-02 conserva autenticação, consentimento e contrato reais dos provedores.
+
+Em 08/12, duas fixtures DPAPI na conta local validaram a migração de um
+marcador sintético. O marcador estava presente antes e ficou ausente tanto
+no SQLite serializado em memória quanto na cópia da API de backup, com
+`secure_delete` em 0 e em 1. Os cenários de WAL em disco, segunda conta,
+instalação e vestígios históricos continuam abertos.
+
+No Ciclo 2, uma leitura imutável classificou dois slots configurados DPAPI na
+instalação ativa. O inventário verificou 283 logs e quatro backups pequenos
+para assinaturas ASCII de chaves dos provedores configuráveis, sem encontrar
+candidatos nesse recorte. Os quatro backups não continham a tabela de settings.
+O teste nativo de HTTP repetiu migração e uma gravação lenta sob contenção com
+valores sintéticos. Respostas e log permaneceram sanitizados. O relatório
+local contém somente contagens em `artifacts/atlas-cycle2-2026-12-08/credential-inventory.json`.
+Páginas antigas do arquivo principal, outros formatos de credenciais, WAL
+histórico e outra conta Windows ainda precisam de verificação.
+
 ## AT-002 — Corte temporal das posições
 
 ### Diagnóstico a confirmar

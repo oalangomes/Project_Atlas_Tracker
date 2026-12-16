@@ -482,3 +482,363 @@ Miloš Stepanović 1 jogo e 0 gols. O teste controlado do Hub em um torneio
 5x5 também observou que `TcEm` permaneceu igual antes e depois da partida.
 O leitor de tática ignora contadores que versões anteriores possam ter
 gravado no mesmo registro. [Teste do torneio no Hub](https://github.com/oalangomes/ea-fc-sheffield-hub/blob/325481c596e05cca5cee15049012a216af16618d/docs/fc26-youth-5x5-reverse-checkpoint-2026-08-22.md#embedded-db-changes)
+
+## Diagnóstico de capturas — EXT-02
+
+`GET /api/careers/{career_id}/capture-diagnostics?snapshot_id={id}` explica a
+cobertura dos dados já importados. Exige exatamente um corte positivo da
+carreira indicada. Abre o banco em `mode=ro`; o produtor
+`atlas/capture_diagnostics.py` usa um savepoint de leitura consistente, preserva
+a transação e o `row_factory` do consumidor e não reconcilia nem importa dados.
+
+O contrato separa dois universos:
+
+- **Partidas no corte:** reutiliza `snapshot_fixture_evidence`, com as regras
+  existentes de carreira, temporada, sequência e supersessão. Expõe estado,
+  motivo, origem do detalhe e indicadores disponíveis com valor, unidade e fonte
+  por campo, inclusive quando vêm do save sem MatchStats elegível. Placar de
+  `fixture_observations` e contagens dos registros de minutos/notas em
+  `player_match_performances` continuam identificados por snapshot, mesmo sem
+  MatchStats utilizável. Zero de placar não vira ausência. Essas contagens não
+  são titularidade, minutos acumulados nem uma média de notas.
+- **Operação atual:** até 100 exports da carreira selecionada ou ainda sem
+  carreira no workspace, priorizando os sem vínculo, e 50 falhas recentes de
+  importação do workspace. Expõe status, captura, substituto, origem, contagens
+  de linhas e elegibilidade no corte. Tem `asOfSnapshot=false`: não é histórico
+  esportivo. Um export substituído atualmente pode continuar sendo o elegível
+  de um corte anterior. Pacote sem carreira não é atribuído por proximidade.
+
+Arquivos rejeitados pela validação de participantes completos continuam nos
+eventos de erro. O diagnóstico não transforma seu conteúdo em MatchStats
+completo, nem inventa números a partir de arquivos inválidos. O subconjunto
+confirmado no snapshot permanece consultável. A reconciliação automática e a
+revarredura usam o importador existente; não há novo vínculo manual.
+
+Regressões com schema real cobrem ausência/parcialidade/zero, sucessor futuro,
+carreira errada, conexão somente leitura, transação do chamador, limites e
+prioridade de pacote antigo sem vínculo. O fluxo existente de importação foi
+ampliado com conferências antes/depois de chegar o snapshot: reexport semântico,
+revarredura idempotente e vínculo posterior não contaminam o corte anterior.
+
+Consulta na cópia consistente da carreira ARGILA, corte 127, em 03/12/2026:
+69 partidas (63 completas, uma parcial e cinco ausentes), 69 exports na lista
+operacional (quatro sem carreira e um substituído) e uma falha registrada.
+Tempo pontual: 0,531 s, sem controle de cache e sem alegação de benchmark.
+Artefato local: `artifacts/perf01-2026-12-03/isolated/capture-diagnostics-127.json`.
+A abertura normal das telas não dispara o diagnóstico; a interface o consulta
+por ação explícita em Importações, com exportação JSON do mesmo corte.
+
+Na validação integrada de 03/12, passaram 377 testes Windows, 371 Linux com seis
+skips esperados e 46 testes frontend. Build TypeScript e paridade aprovados. As
+quatro regressões de interface cobrem PT/EN/ES, zero/ausência, consulta sob demanda,
+download, repetição após falha e descarte de resposta de outro corte ou rota.
+A inspeção real em navegador integrado abriu Dados → Importações na cópia
+isolada, confirmou o corte 127 e acionou Diagnosticar capturas. Conferiu os
+estados 63/1/0/5, os quatro pacotes sem carreira, pendência/ambiguidade e o
+export 43 substituído pelo 44. A separação entre operação atual e histórico
+ficou explícita. A tabela preservou Rotherham (1–1, oito registros), Stevenage
+(1–3, quatro) e Huddersfield (4–0, seis), apesar da ausência de MatchStats.
+Luton em 12/04/2026 manteve 5–0 e 16 registros com detalhe parcial. Os rótulos
+finais dizem “com minutos/com nota” para essas contagens e “Situação atual”
+para o status operacional. Não houve erro no console.
+
+O botão Baixar diagnóstico JSON produziu `atlas-capturas-1-snapshot-127.json`,
+871.009 bytes, com schema v1 e carreira/corte conferidos. Evidência local:
+`artifacts/perf01-2026-12-03/isolated/capture-diagnostics-browser-127.json`.
+Duas revarreduras sem arquivos novos na cópia mantiveram os 69 exports e seus
+vínculos, sem notificações novas. A suíte integrada protege também chegada
+posterior de snapshot e reexport semântico.
+
+O Atlas normal foi encerrado graciosamente e iniciado pelo mesmo lançador
+`run.py --desktop --workspace ws_f5151a33099c`. PID 32856, API em 8765, watcher
+ativo e 126 snapshots; o diagnóstico real confirmou as mesmas 69 partidas.
+Hashes do registro de workspaces, configurações globais e caminho do exportador
+permaneceram iguais. Log e resultado em `artifacts/perf01-2026-12-03/`.
+Isso encerra EXT-02 no recorte descrito, sem produzir os exports ausentes, alterar
+regras de vínculo ou encerrar os cenários nativos de EXT-01/03 e DAD-02.
+
+
+## Inventário de gestão — EXT-04 · 04/12/2026
+
+O produtor [management_inventory](../../atlas/management_inventory.py) e a CLI
+[inventory_management.py](../../scripts/inventory_management.py) conferem a
+persistência de um corte sem importar saves, inicializar o banco ou gerar
+modelos. O resultado JSON `atlas-management-inventory-v1` tem carreira, snapshot,
+data, temporada, sequência, estado e origem por bloco, campos/unidades e lacunas.
+O Markdown é outra representação desse mesmo resultado.
+
+```powershell
+python scripts/inventory_management.py --database CAMINHO_DO_BANCO --career-id 1 --snapshot-id 127 --output artifacts/gestao.json --markdown artifacts/gestao.md
+# Opcional: repetir --save CAMINHO_DO_SAVE para anexar layouts sem vínculo temporal.
+```
+
+O banco abre em `mode=ro` e `query_only=ON`; a leitura usa um savepoint e conserva
+a transação e a fábrica de linhas do chamador, inclusive em erro. O snapshot
+precisa pertencer à carreira. A ferramenta protege banco, WAL/SHM/journal e
+saves contra sobrescrita por JSON/Markdown, inclusive por aliases existentes.
+Verifica tamanho, mtime e identidade do arquivo durante a leitura de cada save.
+Arquivos de até 64 MiB são lidos; layouts inválidos/ambíguos recebem estado
+explícito, sem publicar campos parciais ou converter valores.
+
+### Fontes normalizadas e unidades comprovadas
+
+| Bloco | Campos/identidade | Unidade e regra de corte |
+| --- | --- | --- |
+| Lesões | `roster_states.player_ea_id`, `team_ea_id`, `injury` | IDs EA observados e **código bruto**; somente o clube gerenciado no snapshot exato. Distribuição conserva null, zero e outros códigos. Não produz diagnóstico, início, duração ou previsão de retorno; código zero não comprova disponibilidade física completa. |
+| Academia | `youth_player_states.player_ea_id`, `overall`, `potential` | ID EA e ratings importados no snapshot exato. `registeredRows` conta registros do cadastro exportado, que pode incluir promovidos; não é o total de jovens ainda na academia. Não mede partidas juvenis nem prova identidade histórica. Reutilizar [identidade](../player-identity.md) e [FUT-03](p09-base-transicao.md) para trajetória e fase. |
+| Tática | `tactics[].name`, `presets[].name`, `players[].playerId`, `players[].position` | Textos, ID EA e posição da vaga **gravada**. Reutiliza `snapshot_save_career_setup` no snapshot exato; não busca um preset antigo quando o corte não tem registro e não afirma execução em partida. |
+| Feed | `records[].category`, `key`, `count` | Categoria, chave de conteúdo e ocorrências. Reutiliza `snapshot_save_career_feed`, com último registro elegível por carreira/sequência/ID e sua data de observação explícita. Não é texto de notícia, data do evento ou interlocutor. |
+| Histórico do técnico | Sem família normalizada importada | `not_imported`; não inferir histórico a partir de nomes de clube, fixtures ou resultados do Atlas. |
+| Pré-contratos | Sem família normalizada importada | `not_imported`; contrato atual e `precontract_months` da configuração Atlas não comprovam uma contratação futura no jogo. |
+
+Estados: `available` para os leitores existentes, `partial` para códigos de
+lesão, `observed_registration` para cadastro da base, `not_imported` para as
+famílias sem normalização, `no_rows` quando não há linhas e `missing_schema`
+quando falta a tabela. Ausência de linhas não é comprovação de estado vazio
+no jogo. Payload persistido inválido fica `invalid_persisted_payload`, não
+silenciosamente ausente. O catálogo esportivo DAD-01 mantém suas próprias
+483 definições; este inventário não adiciona indicadores ou consumidores à API.
+
+### Layouts brutos: IDs conhecidos, significados ainda não calibrados
+
+A descoberta reutiliza o diretório limitado de `fc26_save_career_setup` e os
+nomes operacionais do catálogo do Hub, revisão
+`325481c596e05cca5cee15049012a216af16618d`, consultado na cópia local. Os nomes
+herdados são pistas para investigação. Não comprovam o significado dos campos
+FC26: `fvtG` é chamado de `career_playerlastgrowth`, e não prova por si uma
+família de lesões; `TcEm` já coincidiu com contadores profissionais.
+
+Cada save anexado conserva nome e SHA-256, com **`snapshotId=null` e
+`temporalBinding=unverified`**. Não é associado ao corte por mtime, clube ou
+última partida. Para cada campo o relatório registra ID, tipo, bit inicial e
+largura, mas **`meaning`, `unit` e `identityTransform` ficam null**. Não aplica
+`+1`/`-1`, época de data, moeda, salário semanal ou duração a valores desconhecidos.
+Tabelas presentes com zero registros ficam `empty_table`, diferentes de
+`missing_table`; com registros válidos, `layout_only`. Layout não vira fato
+histórico, mesmo quando o save tem uma partida conhecida.
+
+Nos sete saves indicados em `EA SPORTS FC 26/settings`, os layouts das cinco
+tabelas foram estáveis. São **62 campos** no total; a lista de IDs abaixo é
+mecânica e todas as unidades/transformações continuam não mapeadas:
+
+| Tabela | IDs dos campos |
+| --- | --- |
+| `fvtG` | moUA, mrDQ, MyTm, ykFq, jZjq |
+| `zgrE` | HBwC, jpwC, vSuE, EBvI, cxMK, vojK, tyaM, npBO, NouO, uQOP, zjtP, aQrQ, XBwS, edBU, BOIU, NJUU, FHUc, JMld, mCXg, XjNj, EwYk, Yyym, JkVn, zhaq, aiyv, IoBz, VnHz |
+| `gllz` | aebA, gtzA, AmgE, AinI, kroL, bmPU, MnnZ, gkLa, dcdd, TzCf, eaff, Synf, mCXg, nrPh, Jhti, pSzm, EpLn, KhTp, ykFq, Ijhr, bptr, SHDu |
+| `IOmq` | SLEA, vYeO, Ihti, ykFq, Otjv |
+| `TcEm` | MERA, nVWT, ykFq |
+
+No arquivo mais recente, os registros declarados foram 21.471 em `fvtG`, dois
+em `zgrE`, zero em `gllz`, 16 em `IOmq` e sete em `TcEm`. Entre os sete arquivos,
+`gllz` variou de zero a 65 e `TcEm` de zero a oito; tabelas vazias foram observadas
+realmente, sem afirmar ausência universal de pré-contratos ou jogos juvenis.
+
+### Aceite observado e lacunas restantes
+
+Cópia consistente já existente de 22,26 GB, carreira 1; nenhuma nova cópia do
+banco ou reimportação foi necessária:
+
+| Corte | Linhas do elenco gerenciado / código observado | Cadastro juvenil importado | Tática | Feed elegível |
+| --- | --- | --- | --- | --- |
+| 7 | 28 / zero em todas | 8 | Sem registro exato | Sem registro |
+| 119 | 32 / zero em todas | 14 | Duas escalações, dez presets no próprio corte | 135 ocorrências, 86 chaves; observado no 119 |
+| 127 | 33 / zero em todas | 16 | Sem registro exato | 121 ocorrências, 67 chaves; observado no 126, em 01/05/2026 |
+
+A candidata reproduziu os três JSONs integrais e os Markdown, com os sete
+layouts anexados ao último relatório. Sete novas regressões cobrem isolamento
+de carreira/corte/clube, null/zero, feed anterior sem tática emprestada, transação
+e fábrica de linhas, payload inválido, layout truncado/ambíguo, tabela vazia,
+limites de campo e proteção dos arquivos de entrada. Passaram **494 testes
+Windows** e **488 Linux com seis skips esperados**. Os sete saves conservaram
+SHA/tamanho/mtime; tamanho/mtime do banco e as 1.695 entradas do cache da Comissão
+na cópia também permaneceram iguais. Sem novas chamadas IA, geração de modelos,
+interface ou ciclo nativo no jogo alegados.
+
+Artefatos privados: `artifacts/ext04-2026-12-04/`, com `candidate-cut-{7,119,127}.json`
+e `.md`, descoberta de layouts, preservação, validação real e logs. O inventário
+é utilizável; **EXT-04 continua como pesquisa condicionada** para semântica,
+IDs, unidades e estados dos campos novos. Precisam ser comprovados diagnóstico
+e datas de lesão, identidade/datas do técnico, jogador/destino/datas/moeda e
+estado dos pré-contratos, além da fonte real de resultados da academia. Não
+publicar esses significados em produto nem ativar inferências pela presença de
+um cabeçalho. DAD-02 mantém os cinco pares reais faltantes e não bloqueia este
+inventário.
+
+
+## Conferência por campo entre save e MatchStats — EXT-03 · 04/12/2026
+
+A CLI [audit_save_fields.py](../../scripts/audit_save_fields.py) usa
+[save_field_parity](../../atlas/save_field_parity.py) para gerar JSON
+`atlas-save-field-parity-v1` e Markdown com valores, unidades, cobertura,
+diferenças e motivos por campo. O relatório é de auditoria, sem substituir
+as fontes esportivas da aplicação.
+
+```powershell
+python scripts/audit_save_fields.py --database CAMINHO_DO_BANCO --career-id 1 --snapshot-id 14 --save CAMINHO_DO_SAVE --output artifacts/paridade.json --markdown artifacts/paridade.md
+# Repetir --save para outros arquivos da mesma conferência.
+```
+
+O banco é explícito: carreira ID 1 no histórico Sheffield não é a carreira
+ID 1 do workspace Plymouth. A saída registra o caminho do banco; o snapshot
+precisa pertencer à carreira. Um save é vinculado somente quando uma única
+fixture concluída observada no corte coincide em data, mandante, visitante e
+placar. O export passa por `detailed_match`, com carreira, temporada, sequência
+e supersessão avaliadas no corte. IDs de snapshot fora da ordem cronológica
+não modificam essa regra.
+
+São reutilizados `read_saved_match`, `decode_save_possession`, os coletores
+opcionais de passes/finalizações/defesa e `read_saved_participation`. Os
+argumentos explícitos do decoder valem apenas para os valores em memória desta
+auditoria. **Não são ativadas** `ATLAS_SAVE_PASSING_COMPARISON`,
+`ATLAS_SAVE_SHOOTING_DEFENDING_COMPARISON` ou
+`ATLAS_SAVE_SHOOTING_DEFENDING_FALLBACK`; seus estados efetivos no processo da
+CLI ficam registrados. Nenhum importador, varredura, provedor ou modelo é
+executado. Os indicadores normais e a fórmula de xG permanecem intactos.
+
+### Universo e comparação
+
+| Grupo | Campo e cobertura |
+| --- | --- |
+| Passes | Dez campos declarados por equipe/jogador: passes, completos, taxa, interceptados, impedimentos, passes-chave, cruzamentos tentados/completos, taxa e enfiadas completas incluindo pelo alto. Reutiliza limites, somas e taxas dos produtores existentes; campo rejeitado não vira zero. |
+| Finalizações/defesa | Seis campos por equipe e oito por jogador, reutilizando os cinco campos de fallback e os extras da auditoria. Não significa que o fallback tenha sido ativado. |
+| Participação | Estado direto do MFLP, minutos internos, posição gravada e entrada. Não calcula diferenças de acumulados para inventar titularidade, gols ou aparições. Saltos e resets dos totais de titularidade não alteram o resultado. |
+
+A identidade do jogador usa ID EA e **lado observado no export**, não clube
+cadastral nem índice zero como sinônimo de mandante. IDs duplicados, equipes
+incompatíveis, menos de onze participantes por lado ou participante do export
+sem correspondência no lado do save impedem publicar a comparação.
+Somente participantes do MatchStats elegível recebem linhas individuais de
+passes/finalizações/defesa. Slots adicionais do MXIF ficam em
+`unconfirmedSaveSlotIds`, sem virar atuações. O conjunto MFLP é conferido
+separadamente: diferenças de participantes ficam explícitas, com a união dos
+IDs e ausências por fonte. O relatório não deduz pares de substituição.
+
+Estados por campo: `equal`, `different`, `missing_save`, `missing_matchstats`,
+`missing_both` e `invalid_value`. Zero permanece valor. Não finitos ficam
+explicitamente inválidos, com origem identificada e JSON serializável, sem
+serem promovidos a ausência normal. A diferença numérica usa os valores
+fornecidos pelos produtores; para percentuais, a unidade é **pontos
+percentuais**, conservando o arredondamento já feito em cada produtor.
+
+Os minutos internos do MFLP não são declarados equivalentes ao relógio do
+MatchStats: `comparableDefinition=false`, estado `not_comparable` e motivo
+`different_clock_basis`, mantendo ambos os valores e a diferença numérica.
+Função e posição gravada ficam `no_counterpart`; posição cadastral não é
+substituto de posição de atuação. Entrada não se aplica a titulares
+(`not_applicable`). Se o MFLP não for válido ou não corresponder ao clube
+selecionado, sua ausência/inconsistência permanece explícita. `save_only`
+registra valores coletivos sem export elegível; não prova paridade individual.
+
+### Resultado real, distinto da abrangência das regressões
+
+No banco histórico de 2.243.694.592 bytes, carreira 1/corte 14 em 01/10/2025,
+**Sheffield United–Crystal Palace**, fixture **1593**, export **6**, foi o
+único par elegível entre os sete saves disponíveis. Arquivo:
+`CmMgrC20261111145411197`; MXIF
+`f101af61a36d7ef87a886c7cc675f546ad3176e15a1be7ee9889d958ef1316bf`.
+
+| Grupo e recorte | Valores iguais | Indisponíveis nos dois lados |
+| --- | --- | --- |
+| Passes, duas equipes | 19 | 1 |
+| Passes, 24 participantes | 213 | 27 |
+| Finalizações/defesa, duas equipes | 12 | 0 |
+| Finalizações/defesa, 24 participantes | 192 | 0 |
+
+São **436 valores iguais**, sem divergência nos contadores comparáveis, e
+**28 taxas indisponíveis**: 22 de cruzamentos e seis de passes. Não foram
+preenchidas com zero. Dezesseis slots do save não foram confirmados como
+participantes pelo export. A participação contém onze atletas do Sheffield:
+todos com **90 minutos internos no save e 96 no MatchStats**, diferença
+numérica −6 sem equivalência de relógio estabelecida. Há onze linhas
+`not_comparable`, 22 `no_counterpart` e onze `not_applicable`, totalizando
+508 linhas no relatório, sem apresentar 508 comparações equivalentes.
+
+Dos outros seis saves, quatro não têm fixture correspondente nesse corte e
+dois não passam pela identidade estrutural de partida. O controle negativo
+na cópia Plymouth, carreira 1/corte 127, não associou nenhum dos sete arquivos,
+mesmo com o mesmo número de carreira. As três flags estavam desativadas no
+processo da conferência; os arquivos de save conservaram SHA/tamanho/mtime,
+e ambos os bancos conservaram tamanho/mtime. Nenhuma nova cópia de banco,
+reimportação ou alteração do workspace ativo foi necessária.
+
+Nove regressões novas cobrem campo divergente, fonte de um só lado, zero,
+taxa indefinida, valores inválidos, troca dos índices das equipes/mando,
+identidades, corte/supersessão/temporada, fixture ambígua, transação, saltos e
+reset de acumulados ignorados, trocas simultâneas sem par inventado e CLI
+JSON/Markdown com proteção das entradas. A regressão preexistente de
+participação continua verificando minutos, conjunto completo e pares
+ambíguos. Passaram **503 testes Windows** e **497 Linux com seis skips
+esperados**, na candidata isolada. A candidata reproduziu integralmente o
+JSON real e seu Markdown. Casos sintéticos não são novos pares reais.
+
+Artefatos privados em `artifacts/ext03-2026-12-04/`: relatórios da candidata
+histórica e do controle Plymouth, preservação, descoberta e logs das baterias.
+**EXT-03 continua em homologação** para outros pares reais, mando fora,
+substituições e limites de layout, além de eventual normalização comprovada
+dos relógios. As conferências anteriores de Wycombe continuam históricas;
+não foram reexecutadas nem somadas como nova amostra. DAD-02 mantém suas
+cinco células faltantes: nenhuma equivalência de xG é estabelecida aqui.
+
+## EXT-05 — inventário do contrato de snapshot e fontes do save · 07/12/2026
+
+O [contrato ativo v1.2.0](../../schemas/FC26_CareerTracker_Snapshot_Contract_v1.2.0.json)
+e o `SnapshotValidator` foram confrontados com os leitores `fc26_save_*`
+existentes. Este é um inventário da implementação: não houve nova extração de
+save, criação de pacote, ingestão ou homologação de substituição do Lua.
+
+O mínimo estrutural contém **quatro arquivos obrigatórios e 25 colunas de
+cabeçalho**. Esse número não mede cobertura semântica nem quantidade de valores
+de negócio recuperados. Nenhum dos leitores revisados produz integralmente um
+desses quatro arquivos como snapshot independente.
+
+| Arquivo obrigatório | Colunas | Aproveitamento existente | Lacuna para produzir o arquivo completo |
+| --- | --- | --- | --- |
+| `career_metadata.csv` | 2: `key`, `value` | A estrutura chave/valor já tem contrato. O vínculo atual dos complementos usa carreira/corte previamente importados. | Decodificação independente dos valores que identificam a carreira, temporada e data atual; escrever dois cabeçalhos não fornece esses valores. |
+| `players.csv` | 9 | `fc26_save_playstyles` lê `player_id` pelo campo `ykFq`, máscaras de traits e, quando presentes, nascimento/nacionalidade. | `display_name`, `team_id`, `overall`, `potential`, `primary_position_id`, `primary_position`, `player_join_team_date_raw` e `player_join_team_date` não são fornecidos como linha completa por esse leitor. Traits e identidade parcial não comprovam os atributos atuais. |
+| `teams.csv` | 7 | `fc26_save_career_setup` confirma um `team_id` gerenciado, condicionado às equipes da fixture. | Estado global de clubes: `team_name`, `league_id`, `domestic_prestige`, `international_prestige`, `profitability` e `club_worth`, além da população completa de IDs. |
+| `rosters.csv` | 7 | Os presets gravados fornecem IDs de jogadores do XI e o clube gerenciado; complementam `player_id`/`team_id` nesse escopo. | Relações globais, `jersey_number`, `teamsheet_slot_raw`, `teamsheet_slot_label`, `primary_position_id` e `primary_position` no contrato do elenco. A posição da vaga tática não deve preencher posição natural nem ser tomada como slot do elenco exportado. |
+
+O manifest exige `schemaVersion`, `snapshotId`, `status`, `career` e `ordering`.
+A identidade temporal precisa de `career.fingerprintCandidate`, `seasonIndex`,
+`careerDate` e `careerDateSort`; a ordenação exige temporada/data, contagens de
+fixtures concluídas gerenciadas/globais, `exportedAtUtc` e `snapshotId`. A data
+atual da carreira e a temporada não podem ser deduzidas do último jogo ou do
+mtime do save. O instante da exportação pode ser gerado pelo extrator, mas não
+substitui a data da carreira. Os leitores revisados ainda não estabelecem esse
+conjunto de forma independente do snapshot Lua.
+
+Além do mínimo obrigatório, o contrato espera cinco arquivos de funcionalidades:
+`fixtures.csv`, `managed_team_matches.csv`, `season_stats.csv`,
+`match_ratings.csv` e `managed_team_match_players.csv`. MXIF/MHAM e os leitores
+de participação, posse e comparação recuperam complementos de uma partida;
+isso não produz calendário global nem acumulados de temporada por competição.
+Contratos/salários/prazos, empréstimos e academia também integram o aceite de
+EXT-05, embora seus arquivos sejam opcionais no validador estrutural. Fontes
+normalizadas já importadas no Atlas podem servir de controle, mas não de
+produtor independente do save. Reutilizar o [inventário EXT-04](#inventário-de-gestão--ext-04--04122026)
+para os layouts de gestão ainda sem semântica comprovada.
+
+O próximo incremento depende da calibração dos campos de identidade temporal
+e das tabelas de jogadores, clubes e vínculos. Reutilizar `_career_tables`,
+leitores delimitados, máscaras/IDs e conferências já existentes; não criar um
+segundo parser para os blocos conhecidos. Só materializar famílias cuja
+identidade, significado, unidade e população estejam comprovados, sem preencher
+ausências com zero, copiar valores do banco para simular a fonte ou reduzir a
+versão do contrato. A aprovação estrutural de um pacote não constitui paridade funcional.
+
+O gate de liberação permanece: ingestão genuína em base isolada e comparação
+do mesmo recorte entre fontes, cobrindo identidade, calendário, elenco,
+contratos, empréstimos, base e temporada por competição, em carreiras e
+temporadas distintas. [EXT-03](#conferência-por-campo-entre-save-e-matchstats--ext-03--04122026)
+mantém seus próprios pares reais e limites; MatchStats continua complementar.
+Nenhuma flag de fonte ou caminho de importação foi alterado nesta etapa.
+
+Conferência documental: lista e contagem das colunas confrontadas com o JSON
+do contrato e campos do manifest com o validador; leitores existentes revisados
+por responsabilidade. Inventário privado em
+`artifacts/ext05-contract-inventory-2026-12-07/contract-inventory.json`, identificado
+como inventário de implementação, com `ingestionExecuted=false` e
+`replacementReleased=false`. **EXT-05 continua como pesquisa condicionada**:
+o inventário obrigatório foi concluído, a decodificação completa e sua paridade
+ainda não foram demonstradas.

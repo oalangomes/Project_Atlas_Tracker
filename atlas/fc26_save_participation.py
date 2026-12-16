@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from struct import unpack_from
@@ -18,7 +18,10 @@ SOURCE = "fc26_save_mflp"
 _HEADER_SIZE = 26
 _RECORD_SIZE = 90
 _TRAILER_SIZE = 4
-_ROLES = {0: "starter_finished", 8: "starter_substituted", 16: "substitute_entered"}
+_ALTERNATE_EXIT_STATUS = 12
+_EXIT_STATUSES = {8, _ALTERNATE_EXIT_STATUS}
+_ROLES = {0: "starter_finished", 8: "starter_substituted",
+          _ALTERNATE_EXIT_STATUS: "starter_substituted", 16: "substitute_entered"}
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,17 @@ def read_saved_participation(data: bytes, match: SavedMatch) -> SavedParticipati
         players[player_id] = PlayerParticipation(player_id, status, entry, minutes, position)
     if sum(player.status != 16 for player in players.values()) != 11:
         return None
+    # Wrexham–Plymouth recorded a starter with status 12. Accept the role
+    # only when the save independently identifies a unique incoming player
+    # at the same position and internal minute.
+    alternate_exits = [player for player in players.values() if player.status == _ALTERNATE_EXIT_STATUS]
+    if alternate_exits:
+        exits = Counter((p.position_code, p.minutes) for p in players.values() if p.status in _EXIT_STATUSES)
+        entries = Counter((p.position_code, p.entry_minute) for p in players.values() if p.status == 16)
+        for player in alternate_exits:
+            key = (player.position_code, player.minutes)
+            if player.position_code not in POSITION_BY_ID or exits[key] != 1 or entries[key] != 1:
+                return None
     return SavedParticipation(team_id, tuple(players[key] for key in sorted(players)),
                               hashlib.sha256(memoryview(data)[start:end]).hexdigest())
 
@@ -89,6 +103,30 @@ def persist_save_participation(conn: sqlite3.Connection, fixture_id: int, snapsh
         (fixture_id, snapshot_id, state.team_id),
     ).fetchall()
     by_id = {row["player_ea_id"]: row for row in rows}
+    if not rows:
+        # Hub-only fixtures have no post-match career rating history yet.
+        # Use the captured participant set, but never equate MatchStats' match
+        # clock with MFLP's internal minutes. Roles/minutes remain save facts.
+        exports = conn.execute(
+            """SELECT e.id FROM match_stat_exports e JOIN hub_match_results h
+                 ON h.capture_id=e.pipeline_capture_id AND h.fixture_id=e.fixture_id AND h.snapshot_id=e.snapshot_id
+               JOIN current_fixture_observations f ON f.snapshot_id=h.snapshot_id AND f.fixture_id=h.fixture_id
+                 AND f.result_source='fc26_hub'
+               JOIN snapshots s ON s.id=e.snapshot_id AND s.career_id=e.career_id
+               WHERE e.fixture_id=? AND e.snapshot_id=? AND s.managed_team_ea_id=?
+                 AND e.linkage_status='linked' AND e.superseded_by_export_id IS NULL
+                 AND e.export_status IN ('complete_participant_export','participant_export_complete_with_unresolved_nonparticipant')""",
+            (fixture_id,snapshot_id,state.team_id)).fetchall()
+        if len(exports) != 1:
+            return 0
+        ids = [row[0] for row in conn.execute(
+            """SELECT p.player_ea_id FROM match_player_detailed_stats p
+               JOIN match_team_detailed_stats t ON t.export_id=p.export_id AND t.team_index=p.team_index
+               WHERE p.export_id=? AND t.team_ea_id=? AND p.minutes_played>0""",(exports[0][0],state.team_id))]
+        if len(set(ids)) != len(ids) or set(ids) != {p.player_id for p in state.players}:
+            return 0
+        by_id = {p.player_id:{'minutes_played':p.minutes,'actual_position_source':None} for p in state.players}
+        rows = list(by_id.values())
     # A record in the roster is insufficient. Match the entire participant set
     # and their internal minutes against the linked fixture observation.
     if len(rows) != len(by_id) or set(by_id) != {p.player_id for p in state.players}:
@@ -113,7 +151,7 @@ def persist_save_participation(conn: sqlite3.Connection, fixture_id: int, snapsh
             "entryMinuteInternal": player.entry_minute if player.status == 16 else None,
         }
         if player.position_code in POSITION_BY_ID:
-            if player.status == 8:
+            if player.status in _EXIT_STATUSES:
                 outgoing[(player.position_code, player.minutes)].append(player.player_id)
             elif player.status == 16:
                 incoming[(player.position_code, player.entry_minute)].append(player.player_id)

@@ -1,0 +1,1490 @@
+{
+  "runtime": {
+    "pid": 30256,
+    "port": 8765,
+    "executable": "C:/Python312/python.exe",
+    "entrypoint": "run.py from the operational Atlas checkout",
+    "workspaceSelectedByLauncherArgument": false,
+    "workspace": "ws_f5151a33099c",
+    "careerId": 1,
+    "advertisedVersion": "1.2.7",
+    "snapshotId": 149,
+    "protectionCommitLocal": "0ffb323",
+    "buildIsolationCommitLocal": "3862ba0",
+    "remoteCommitVerified": "1e739bff44a7c52f5917c5e1ee0eaaecdc2b8714"
+  },
+  "http": {
+    "collectedAt": "2026-12-11T14:53:17.178315-03:00",
+    "routes": {
+      "status": {
+        "status": 200,
+        "headerSeconds": 0.042,
+        "totalSeconds": 0.042,
+        "bytes": 3256,
+        "version": "1.2.7",
+        "snapshotCount": 148,
+        "watcherActive": true,
+        "lastScanAt": 1797011596.0464072,
+        "lastImportAt": "2026-12-11T15:58:26Z",
+        "workspace": "ws_f5151a33099c",
+        "matchStats": {
+          "exports": 83,
+          "linked": 79,
+          "pending": 4,
+          "pairedCaptures": 81
+        }
+      },
+      "bundle": {
+        "status": 200,
+        "headerSeconds": 0.002,
+        "totalSeconds": 0.003,
+        "bytes": 703595,
+        "sha256": "a3b7e932c0f7c057474379e31d2b1d433d8eb7f8be9864c72b434c477b4f4627"
+      },
+      "commission": {
+        "status": 200,
+        "headerSeconds": 0.769,
+        "totalSeconds": 0.769,
+        "bytes": 87615,
+        "state": "ready",
+        "complete": true,
+        "resultAvailable": true
+      },
+      "roster_140": {
+        "status": 200,
+        "headerSeconds": 0.684,
+        "totalSeconds": 0.684,
+        "bytes": 27605,
+        "players": 31
+      },
+      "profile_140": {
+        "status": 200,
+        "headerSeconds": 5.873,
+        "totalSeconds": 5.874,
+        "bytes": 1367527,
+        "derived": {
+          "state": "recovery_pending",
+          "world": "recovery_pending",
+          "requiredModel": "atlas-dynamic-performance-v13",
+          "storedModel": "atlas-dynamic-performance-v13",
+          "evidence": "not_audited",
+          "worldEvidence": "not_audited",
+          "seasonStats": "available"
+        },
+        "market": false,
+        "overall": 71,
+        "potential": 72,
+        "seasonRows": 7,
+        "error": null
+      },
+      "compare_140": {
+        "status": 200,
+        "headerSeconds": 0.533,
+        "totalSeconds": 0.533,
+        "bytes": 87650,
+        "finance": [
+          {
+            "marketValue": false,
+            "weeklyWage": true,
+            "wageSource": true,
+            "reason": true
+          },
+          {
+            "marketValue": false,
+            "weeklyWage": true,
+            "wageSource": true,
+            "reason": true
+          }
+        ],
+        "error": null
+      },
+      "profile_141": {
+        "status": 200,
+        "headerSeconds": 6.133,
+        "totalSeconds": 6.134,
+        "bytes": 1375348,
+        "derived": {
+          "state": "recovery_pending",
+          "world": "recovery_pending",
+          "requiredModel": "atlas-dynamic-performance-v13",
+          "storedModel": "atlas-dynamic-performance-v13",
+          "evidence": "not_audited",
+          "worldEvidence": "not_audited",
+          "seasonStats": "available"
+        },
+        "market": false,
+        "overall": 71,
+        "potential": 72,
+        "seasonRows": 7,
+        "error": null
+      },
+      "compare_141": {
+        "status": 200,
+        "headerSeconds": 0.523,
+        "totalSeconds": 0.523,
+        "bytes": 87650,
+        "finance": [
+          {
+            "marketValue": false,
+            "weeklyWage": true,
+            "wageSource": true,
+            "reason": true
+          },
+          {
+            "marketValue": false,
+            "weeklyWage": true,
+            "wageSource": true,
+            "reason": true
+          }
+        ],
+        "error": null
+      },
+      "profile_149": {
+        "status": 200,
+        "headerSeconds": 6.545,
+        "totalSeconds": 6.55,
+        "bytes": 1453185,
+        "derived": {
+          "state": "recovery_pending",
+          "world": "missing",
+          "requiredModel": "atlas-dynamic-performance-v13",
+          "storedModel": null,
+          "evidence": "dependencies_unverified",
+          "worldEvidence": null,
+          "seasonStats": "available"
+        },
+        "market": false,
+        "overall": 71,
+        "potential": 72,
+        "seasonRows": 7,
+        "error": null
+      },
+      "compare_149": {
+        "status": 200,
+        "headerSeconds": 0.555,
+        "totalSeconds": 0.556,
+        "bytes": 98267,
+        "finance": [
+          {
+            "marketValue": false,
+            "weeklyWage": true,
+            "wageSource": true,
+            "reason": true
+          },
+          {
+            "marketValue": false,
+            "weeklyWage": true,
+            "wageSource": true,
+            "reason": true
+          }
+        ],
+        "error": null
+      },
+      "status_after": {
+        "status": 200,
+        "headerSeconds": 0.038,
+        "totalSeconds": 0.038,
+        "bytes": 3256,
+        "version": "1.2.7",
+        "snapshotCount": 148,
+        "watcherActive": true,
+        "lastScanAt": 1797011618.4023306,
+        "lastImportAt": "2026-12-11T15:58:26Z",
+        "workspace": "ws_f5151a33099c",
+        "matchStats": {
+          "exports": 83,
+          "linked": 79,
+          "pending": 4,
+          "pairedCaptures": 81
+        }
+      },
+      "bundle_after": {
+        "status": 200,
+        "headerSeconds": 0.002,
+        "totalSeconds": 0.002,
+        "bytes": 703595,
+        "sha256": "a3b7e932c0f7c057474379e31d2b1d433d8eb7f8be9864c72b434c477b4f4627"
+      }
+    }
+  },
+  "bundleIsolation": {
+    "staticSha256": "a3b7e932c0f7c057474379e31d2b1d433d8eb7f8be9864c72b434c477b4f4627",
+    "rawTscCandidateSha256": "a3b7e932c0f7c057474379e31d2b1d433d8eb7f8be9864c72b434c477b4f4627",
+    "beforeServedSha256": "a3b7e932c0f7c057474379e31d2b1d433d8eb7f8be9864c72b434c477b4f4627",
+    "afterServedSha256": "a3b7e932c0f7c057474379e31d2b1d433d8eb7f8be9864c72b434c477b4f4627",
+    "staticWriteTimestampUnchanged": true,
+    "staticHashUnchanged": true
+  },
+  "consumers": {
+    "scope": {
+      "128": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0057
+      },
+      "129": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0024
+      },
+      "130": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0035
+      },
+      "131": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0032
+      },
+      "132": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.003
+      },
+      "133": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0032
+      },
+      "134": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0029
+      },
+      "135": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0039
+      },
+      "136": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0031
+      },
+      "137": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0033
+      },
+      "138": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0033
+      },
+      "139": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0035
+      },
+      "143": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.004
+      },
+      "140": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0044
+      },
+      "141": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0048
+      },
+      "142": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0041
+      },
+      "144": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0035
+      },
+      "145": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0034
+      },
+      "146": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0034
+      },
+      "147": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0034
+      },
+      "148": {
+        "profileState": "recovery_pending",
+        "world": "recovery_pending",
+        "evidence": "not_audited",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0033
+      },
+      "149": {
+        "profileState": "recovery_pending",
+        "world": "missing",
+        "evidence": "dependencies_unverified",
+        "estimate": false,
+        "scouting": "recovery_pending",
+        "seconds": 0.0075
+      }
+    },
+    "http": {
+      "profile_default_140": {
+        "error": "timed out"
+      },
+      "financial_roster_140": {
+        "status": 200,
+        "headerSeconds": 1.207,
+        "totalSeconds": 1.208,
+        "bytes": 60072,
+        "players": 31,
+        "dynamicsMarkets": 0,
+        "displayMarketSources": [
+          "unavailable"
+        ]
+      },
+      "financial_roster_149": {
+        "status": 200,
+        "headerSeconds": 1.05,
+        "totalSeconds": 1.051,
+        "bytes": 55128,
+        "players": 31,
+        "dynamicsMarkets": 0,
+        "displayMarketSources": [
+          "unavailable"
+        ]
+      },
+      "finance_ledger": {
+        "status": 200,
+        "headerSeconds": 0.668,
+        "totalSeconds": 0.668,
+        "bytes": 1188,
+        "topLevelFields": [
+          "configured",
+          "liquiditySuggestions",
+          "policyOptions",
+          "seasonOptions"
+        ]
+      },
+      "capture_149": {
+        "status": 200,
+        "headerSeconds": 0.621,
+        "totalSeconds": 0.623,
+        "bytes": 253419,
+        "topLevelFields": [
+          "careerDate",
+          "careerId",
+          "evidenceStates",
+          "fixtureCount",
+          "fixtures",
+          "importSequence",
+          "limitations",
+          "operational",
+          "snapshotId",
+          "version"
+        ]
+      }
+    },
+    "sourceCheckpointUnchanged": true,
+    "before": {
+      "receipts": {
+        "sha256": "ff11265df08719f9ea8c38fc160c495b2ecab57e9699963fe68674196843f766",
+        "rows": 40,
+        "columns": [
+          "snapshot_id",
+          "kind",
+          "career_id",
+          "model_version",
+          "receipt_version",
+          "input_version",
+          "receipt_sha256",
+          "payload_json",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "matchStats": {
+        "sha256": "f6fddf5f0a6a4363a8ac3e9092841ac82e6c0de1f6c5d1100144562870f7b4df",
+        "rows": 2377,
+        "columns": [
+          "export_id",
+          "player_ea_id",
+          "team_index",
+          "minutes_played",
+          "game_rating",
+          "man_of_the_match",
+          "npk_expected_goals",
+          "expected_assists",
+          "stats_json"
+        ]
+      },
+      "hub": {
+        "sha256": "29dd3b38f7058df37a1ffcb4b3ed65b13f8a97582bac2d2cf1a74aab95b3d2f8",
+        "rows": 24,
+        "columns": [
+          "snapshot_id",
+          "fixture_id",
+          "capture_id",
+          "home_score",
+          "away_score",
+          "home_penalties",
+          "away_penalties",
+          "managed_team_result"
+        ]
+      },
+      "accumulated_cut149": {
+        "sha256": "51f8ab1b8f0fe93fc85ba2c696d95ee808d864dd7341cc9f3ebcb79d7647c867",
+        "rows": 8220,
+        "columns": [
+          "snapshot_id",
+          "player_ea_id",
+          "represented_team_ea_id",
+          "current_club_ea_id",
+          "competition_object_id",
+          "appearances",
+          "average_rating",
+          "man_of_the_match",
+          "goals",
+          "assists",
+          "yellow_cards",
+          "second_yellow_cards",
+          "red_cards",
+          "saves",
+          "goals_conceded",
+          "clean_sheets",
+          "display_name",
+          "represented_team_name",
+          "competition_name",
+          "raw_json"
+        ]
+      },
+      "commission": {
+        "sha256": "325b077141b30e27dbc872a696039653ab5b63dffdd20c27c357a9f4398eebdc",
+        "rows": 1,
+        "columns": [
+          "count(*)"
+        ]
+      }
+    },
+    "after": {
+      "receipts": {
+        "sha256": "ff11265df08719f9ea8c38fc160c495b2ecab57e9699963fe68674196843f766",
+        "rows": 40,
+        "columns": [
+          "snapshot_id",
+          "kind",
+          "career_id",
+          "model_version",
+          "receipt_version",
+          "input_version",
+          "receipt_sha256",
+          "payload_json",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "matchStats": {
+        "sha256": "f6fddf5f0a6a4363a8ac3e9092841ac82e6c0de1f6c5d1100144562870f7b4df",
+        "rows": 2377,
+        "columns": [
+          "export_id",
+          "player_ea_id",
+          "team_index",
+          "minutes_played",
+          "game_rating",
+          "man_of_the_match",
+          "npk_expected_goals",
+          "expected_assists",
+          "stats_json"
+        ]
+      },
+      "hub": {
+        "sha256": "29dd3b38f7058df37a1ffcb4b3ed65b13f8a97582bac2d2cf1a74aab95b3d2f8",
+        "rows": 24,
+        "columns": [
+          "snapshot_id",
+          "fixture_id",
+          "capture_id",
+          "home_score",
+          "away_score",
+          "home_penalties",
+          "away_penalties",
+          "managed_team_result"
+        ]
+      },
+      "accumulated_cut149": {
+        "sha256": "51f8ab1b8f0fe93fc85ba2c696d95ee808d864dd7341cc9f3ebcb79d7647c867",
+        "rows": 8220,
+        "columns": [
+          "snapshot_id",
+          "player_ea_id",
+          "represented_team_ea_id",
+          "current_club_ea_id",
+          "competition_object_id",
+          "appearances",
+          "average_rating",
+          "man_of_the_match",
+          "goals",
+          "assists",
+          "yellow_cards",
+          "second_yellow_cards",
+          "red_cards",
+          "saves",
+          "goals_conceded",
+          "clean_sheets",
+          "display_name",
+          "represented_team_name",
+          "competition_name",
+          "raw_json"
+        ]
+      },
+      "commission": {
+        "sha256": "325b077141b30e27dbc872a696039653ab5b63dffdd20c27c357a9f4398eebdc",
+        "rows": 1,
+        "columns": [
+          "count(*)"
+        ]
+      }
+    },
+    "observationsAndReceiptsUnchanged": true
+  },
+  "queues": {
+    "readySnapshots": 0,
+    "watcherActive": true,
+    "automaticReports": {
+      "ready": 7
+    },
+    "replay": [
+      {
+        "status": "queued",
+        "count": 1,
+        "latestUpdate": "2026-11-07 03:08:24"
+      },
+      {
+        "status": "running",
+        "count": 2,
+        "latestUpdate": "2026-11-05 20:14:23"
+      }
+    ]
+  },
+  "defaultProfileRetry": {
+    "status": 200,
+    "seconds": 5.297,
+    "headerSeconds": 5.286,
+    "bytes": 857654,
+    "proof": {
+      "state": "recovery_pending",
+      "world": "recovery_pending",
+      "requiredModel": "atlas-dynamic-performance-v13",
+      "storedModel": "atlas-dynamic-performance-v13",
+      "evidence": "not_audited",
+      "worldEvidence": "not_audited",
+      "seasonStats": "available"
+    },
+    "officialSeasonRows": 7,
+    "market": false
+  },
+  "profiling": {
+    "C": {
+      "guardAndStoredFinanceSeconds": 0.0046,
+      "profileSecondsInstrumented": 4.6024,
+      "presentationAndSerializationSeconds": 0.4257,
+      "state": "recovery_pending",
+      "bytes": 857654,
+      "topSelfTime": [
+        {
+          "function": "<method 'execute' of 'sqlite3.Connection' objects>",
+          "file": "~",
+          "calls": 711,
+          "selfSeconds": 4.289
+        },
+        {
+          "function": "raw_decode",
+          "file": "decoder.py",
+          "calls": 3984,
+          "selfSeconds": 0.046
+        },
+        {
+          "function": "<method 'fetchall' of 'sqlite3.Cursor' objects>",
+          "file": "~",
+          "calls": 73,
+          "selfSeconds": 0.029
+        },
+        {
+          "function": "contexts_for_exports",
+          "file": "goalkeeper_metrics.py",
+          "calls": 1,
+          "selfSeconds": 0.026
+        },
+        {
+          "function": "_threshold_pairs",
+          "file": "financial.py",
+          "calls": 987,
+          "selfSeconds": 0.022
+        },
+        {
+          "function": "<method 'get' of 'dict' objects>",
+          "file": "~",
+          "calls": 93202,
+          "selfSeconds": 0.016
+        },
+        {
+          "function": "<method 'close' of 'sqlite3.Connection' objects>",
+          "file": "~",
+          "calls": 66,
+          "selfSeconds": 0.013
+        },
+        {
+          "function": "aggregate_detailed_stats",
+          "file": "match_stats.py",
+          "calls": 16,
+          "selfSeconds": 0.013
+        },
+        {
+          "function": "loose_lookup",
+          "file": "financial.py",
+          "calls": 168,
+          "selfSeconds": 0.009
+        },
+        {
+          "function": "player_identities",
+          "file": "player_identity.py",
+          "calls": 1,
+          "selfSeconds": 0.009
+        },
+        {
+          "function": "<built-in method _sqlite3.connect>",
+          "file": "~",
+          "calls": 66,
+          "selfSeconds": 0.008
+        },
+        {
+          "function": "_attribute_average",
+          "file": "server_query_entities.py",
+          "calls": 2459,
+          "selfSeconds": 0.007
+        }
+      ]
+    },
+    "D": {
+      "guardAndStoredFinanceSeconds": 0.0246,
+      "profileSecondsInstrumented": 4.5109,
+      "presentationAndSerializationSeconds": 0.4327,
+      "state": "ready",
+      "bytes": 863701,
+      "topSelfTime": [
+        {
+          "function": "<method 'execute' of 'sqlite3.Connection' objects>",
+          "file": "~",
+          "calls": 721,
+          "selfSeconds": 4.107
+        },
+        {
+          "function": "<method 'fetchall' of 'sqlite3.Cursor' objects>",
+          "file": "~",
+          "calls": 76,
+          "selfSeconds": 0.116
+        },
+        {
+          "function": "raw_decode",
+          "file": "decoder.py",
+          "calls": 3991,
+          "selfSeconds": 0.046
+        },
+        {
+          "function": "contexts_for_exports",
+          "file": "goalkeeper_metrics.py",
+          "calls": 1,
+          "selfSeconds": 0.026
+        },
+        {
+          "function": "_threshold_pairs",
+          "file": "financial.py",
+          "calls": 994,
+          "selfSeconds": 0.022
+        },
+        {
+          "function": "<method 'get' of 'dict' objects>",
+          "file": "~",
+          "calls": 93710,
+          "selfSeconds": 0.016
+        },
+        {
+          "function": "aggregate_detailed_stats",
+          "file": "match_stats.py",
+          "calls": 16,
+          "selfSeconds": 0.013
+        },
+        {
+          "function": "<method 'close' of 'sqlite3.Connection' objects>",
+          "file": "~",
+          "calls": 66,
+          "selfSeconds": 0.011
+        },
+        {
+          "function": "loose_lookup",
+          "file": "financial.py",
+          "calls": 168,
+          "selfSeconds": 0.01
+        },
+        {
+          "function": "<built-in method _sqlite3.connect>",
+          "file": "~",
+          "calls": 66,
+          "selfSeconds": 0.008
+        },
+        {
+          "function": "_analyze_many",
+          "file": "player_finance.py",
+          "calls": 1,
+          "selfSeconds": 0.007
+        },
+        {
+          "function": "_attribute_average",
+          "file": "server_query_entities.py",
+          "calls": 2459,
+          "selfSeconds": 0.007
+        }
+      ],
+      "http": {
+        "status": 200,
+        "headerSeconds": 70.747,
+        "totalSeconds": 70.748,
+        "bytes": 863701,
+        "derived": {
+          "state": "ready",
+          "world": "ready",
+          "requiredModel": "atlas-dynamic-performance-v13",
+          "storedModel": "atlas-dynamic-performance-v13",
+          "evidence": "verified",
+          "worldEvidence": "verified",
+          "seasonStats": "available"
+        },
+        "isolatedListenerStartupSeconds": 0.0064
+      }
+    }
+  },
+  "preflight": {
+    "collectedAt": "2026-12-11T14:54:37.564039-03:00",
+    "cut": 149,
+    "importSequence": 148,
+    "careerDate": "2026-10-17",
+    "sourceBytes": 26068594688,
+    "freeBytes": {
+      "C": 51741491200,
+      "D": 56993230848,
+      "F": 61468299264
+    },
+    "requirements": {
+      "work": 54744048844,
+      "undo": 28675454156,
+      "newBenchBeforeCopy": 80812643532,
+      "independentBackupLogicalBytes": 26068594688
+    },
+    "capacityHeadroom": {
+      "operationalWorkC": -3002557644,
+      "retainedBenchWorkD": 2249182004,
+      "undoF": 32792845108,
+      "newBenchD": -23819412684,
+      "newBackupDAlongsideUndoF": 30924636160
+    },
+    "separateDevices": true,
+    "review": {
+      "operational": {
+        "revision": "-1",
+        "coverage": [
+          [
+            "dynamics",
+            null,
+            147
+          ],
+          [
+            "world",
+            null,
+            147
+          ]
+        ],
+        "pending": 0
+      },
+      "bench": {
+        "revision": "5",
+        "coverage": [
+          [
+            "dynamics",
+            "missing",
+            126
+          ],
+          [
+            "dynamics",
+            "verified",
+            21
+          ],
+          [
+            "world",
+            "missing",
+            126
+          ],
+          [
+            "world",
+            "verified",
+            21
+          ]
+        ],
+        "pending": 0
+      }
+    },
+    "prefix": {
+      "cuts": 147,
+      "identityAndTemporalOrderMatch": true
+    },
+    "protectedCountsOperationalAndBench": {
+      "match_stat_exports": [
+        84,
+        84
+      ],
+      "match_player_detailed_stats": [
+        2377,
+        2377
+      ],
+      "hub_match_results": [
+        24,
+        24
+      ],
+      "hub_season_stat_batches": [
+        6,
+        6
+      ],
+      "season_stat_states": [
+        1059772,
+        1051552
+      ],
+      "technical_commission_report_cache": [
+        1718,
+        1717
+      ]
+    },
+    "package": {
+      "folder": "snapshot_20261211_125806_5254f602",
+      "id": "20261211T155806Z-42ca50185254f602",
+      "sha256": "c3c40bd7cefd2e6e668a8bb9cc4eb7faf50f7d9a7203a50a07d8aa10c30bf864",
+      "matchesOperational": true,
+      "status": "degraded"
+    }
+  },
+  "plan": {
+    "planSha256": "f658436ee6c424fcff5ba24ed8764be619b97df12183d0e88b73445d3bad6cb9",
+    "settingsPayloadSha256": "7ed7d95d10c4648e96d19b0d633116285009747b2dc7dd7dc956d50ec427efe4",
+    "generation": {
+      "world": [
+        128,
+        129,
+        140,
+        141,
+        149
+      ],
+      "dynamics": [
+        128,
+        129,
+        130,
+        131,
+        132,
+        133,
+        134,
+        135,
+        136,
+        137,
+        138,
+        139,
+        143,
+        140,
+        141,
+        142,
+        144,
+        145,
+        146,
+        147,
+        148,
+        149
+      ]
+    },
+    "replacementScope": {
+      "world": [
+        128,
+        129,
+        140,
+        141,
+        149
+      ],
+      "dynamics": [
+        128,
+        129,
+        130,
+        131,
+        132,
+        133,
+        134,
+        135,
+        136,
+        137,
+        138,
+        139,
+        143,
+        140,
+        141,
+        142,
+        144,
+        145,
+        146,
+        147,
+        148,
+        149
+      ]
+    },
+    "storedRowsToBackUp": {
+      "atlas_league_simulations": 2412,
+      "atlas_simulated_player_stats": 60575,
+      "atlas_world_simulation_runs": 4,
+      "player_dynamic_states": 450891
+    },
+    "storedReceiptsToBackUp": {
+      "world": 3,
+      "dynamics": 20
+    },
+    "outsideStoredCuts": 0,
+    "models": {
+      "world": "atlas-world-simulation-v6",
+      "dynamics": "atlas-dynamic-performance-v13"
+    },
+    "inputVersion": "atlas-derived-inputs-v4",
+    "collectedAt": "2026-12-11T14:58:20.681676-03:00",
+    "elapsedSeconds": 166.76,
+    "deltaAfter148": {
+      "world": [
+        149
+      ],
+      "dynamics": [
+        149
+      ]
+    },
+    "source": {
+      "path": "artifacts/argila-operational-closeout-2026-12-11/current-plan.json",
+      "sha256": "f95715b685135a7bbb01cc16b5b827fb80c02b8faafc3e93675c1d8a3e67ea90"
+    }
+  },
+  "historicalThrough148": {
+    "results": {
+      "applied": {
+        "applied": true,
+        "archiveStatus": "committed",
+        "snapshotId": 148,
+        "planSha256": "55374d0515e626a7cb67a56e7c3f048dc1544cd06517ccd758c5c908d08a3c89",
+        "receiptStatus": "verified",
+        "checkedNodes": 42,
+        "elapsedSeconds": 1296.296000000002,
+        "outsideStoredCutsInvalidated": 0
+      },
+      "restored": {
+        "status": "restored",
+        "restored": true,
+        "archiveStatus": "restored",
+        "snapshotId": 148,
+        "elapsedSeconds": 3037.452999999994
+      },
+      "resumed": {
+        "applied": true,
+        "archiveStatus": "committed",
+        "snapshotId": 148,
+        "planSha256": "55374d0515e626a7cb67a56e7c3f048dc1544cd06517ccd758c5c908d08a3c89",
+        "receiptStatus": "verified",
+        "checkedNodes": 42,
+        "elapsedSeconds": 1156.8129999999946,
+        "outsideStoredCutsInvalidated": 0
+      }
+    },
+    "integrity": [
+      [
+        "ok"
+      ]
+    ],
+    "foreignKeyIssues": [],
+    "protectedObservationEvidence": [
+      {
+        "path": "artifacts/argila-retroactive-2026-12-11/observations-before.json",
+        "sha256": "95be0f74e0d4c8a363d56a09be7f77bdab870c55219e901a25da8a982aa51887"
+      },
+      {
+        "path": "artifacts/argila-retroactive-2026-12-11/observations-after.json",
+        "sha256": "4435f9f1babddac23f6b967c2e50c2c10bc47f43e29fa2cf2c5d2dc41a9b69ce"
+      },
+      {
+        "path": "artifacts/argila-retroactive-2026-12-11/observations-resumed.json",
+        "sha256": "5f7dc435e5dcad10de39a44635c76855aa967f34056955dcc623bce802f0fafe"
+      }
+    ],
+    "protectedUndoArchives": [
+      {
+        "sha256": "8e8f855915417e5cdeeaae1e5292e2e48bad44c3a741bc384cd50365114bc044",
+        "path": "F:\\Atlas-ARGILA-Cycle11-Undo\\argila-through-148-undo.sqlite3",
+        "bytes": 1936912384
+      },
+      {
+        "sha256": "63773105811fa01efa94ec6ace53431e833d677b34f2c522e43c6f1db4597ae3",
+        "path": "F:\\Atlas-ARGILA-Cycle11-Undo\\argila-through-148-resume-undo.sqlite3",
+        "bytes": 1936912384
+      }
+    ],
+    "historicalBackup": {
+      "checkedAt": "2026-12-11T00:52:02.432610-03:00",
+      "path": "D:\\Atlas-Cycle3-2026-12-09-Backup-02\\atlas-consistent.sqlite3",
+      "bytes": 22259601408,
+      "sha256": "5ae91cfc385951f39dc4d273c514b177532a384d59be3875b30cf3556263a7a9",
+      "manifestMatch": true,
+      "checkpointStable": true
+    },
+    "recoveryEvidence": [
+      {
+        "path": "artifacts/argila-retroactive-2026-12-11/preview.json",
+        "sha256": "422e171f40b939089807f3ab8a05cc744f94a948e793a730bdc01975b8fead4a"
+      },
+      {
+        "path": "artifacts/argila-retroactive-2026-12-11/applied.json",
+        "sha256": "d017335aeecfbb54a1ded0d8d78086f88b2a606d0cb5af2ab755222225b1cfc0"
+      },
+      {
+        "path": "artifacts/argila-retroactive-2026-12-11/undo-preview.json",
+        "sha256": "5a0c32377438e6922b6fa1c7ea674eaaa7079475164848e875d47b09f7e35ba7"
+      },
+      {
+        "path": "artifacts/argila-retroactive-2026-12-11/restored.json",
+        "sha256": "f47f7f830ea0b615575810b07df2127f8a96405ded70b243ec508eb512dedc9b"
+      },
+      {
+        "path": "artifacts/argila-retroactive-2026-12-11/resumed.json",
+        "sha256": "7711bce6b3338102fa32fac4b86d536020cd8652f2c5c20564cf5256d933086a"
+      },
+      {
+        "path": "artifacts/argila-retroactive-2026-12-11/guards-restored.json",
+        "sha256": "0629e6edd58869fc15a4c4426d68cdfcb0c5b920ce421c5a8d92ed7c6f04f00e"
+      },
+      {
+        "path": "artifacts/argila-retroactive-2026-12-11/guards-resumed.json",
+        "sha256": "fa8769e3c513de9e5bc83dce673446d21aaac9e9fab06f13d8b6cb64a0f0cbbc"
+      }
+    ]
+  },
+  "increment149": {
+    "startedAt": "2026-12-11T14:57:52.657599-03:00",
+    "import": {
+      "elapsedSeconds": 123.14,
+      "snapshotId": 149,
+      "snapshotStatus": "imported",
+      "metadataReconciled": [
+        "imported_at",
+        "source_path"
+      ],
+      "operationalInputDifferences": {
+        "world": [],
+        "dynamics": []
+      },
+      "selectedExportCount": 14
+    },
+    "plan": {
+      "elapsedSeconds": 498.859,
+      "sha256": "5b103318aa4693507f6cf50b95cd4c5a127e49314b3bfca1f45bc8143728413e",
+      "generation": {
+        "world": [
+          149
+        ],
+        "dynamics": [
+          149
+        ]
+      },
+      "outside": 0
+    },
+    "generation": {
+      "elapsedSeconds": 965.687,
+      "state": "verified",
+      "world": {
+        "snapshotId": 149,
+        "kind": "world",
+        "status": "verified",
+        "reasons": [],
+        "dependencies": [],
+        "receiptSha256": "2a180469a56a17c534ce0d036c303c7d47e82f8952d597e956ec187702d70ffa",
+        "inputMatches": true,
+        "outputMatches": true,
+        "changedInputsComponents": [],
+        "changedOutputsComponents": []
+      },
+      "dynamics": {
+        "snapshotId": 149,
+        "kind": "dynamics",
+        "status": "verified",
+        "reasons": [],
+        "dependencies": [
+          {
+            "name": "world",
+            "snapshotId": 149,
+            "kind": "world",
+            "status": "verified"
+          },
+          {
+            "name": "predecessor",
+            "snapshotId": 148,
+            "kind": "dynamics",
+            "status": "verified"
+          }
+        ],
+        "receiptSha256": "f6c66acd512e656e29762b187d10f743d16f8e43ccc34fac7865e71364403f8e",
+        "inputMatches": true,
+        "outputMatches": true,
+        "changedInputsComponents": [],
+        "changedOutputsComponents": []
+      },
+      "checkedNodes": 44,
+      "generated": {
+        "latest": 149,
+        "receipts": 44,
+        "reviewRevision": "-5",
+        "cut149Observed": 21471,
+        "cut149Dynamic": 21471,
+        "cut149World": 1
+      }
+    },
+    "derivativeRollback": {
+      "elapsedSeconds": 966.39,
+      "state": {
+        "latest": 149,
+        "receipts": 42,
+        "reviewRevision": "-5",
+        "cut149Observed": 21471,
+        "cut149Dynamic": 0,
+        "cut149World": 0
+      }
+    },
+    "benchRestoredAfterLastConnectionClosed": {
+      "verifiedAt": "2026-12-11T15:14:51.392399-03:00",
+      "observed": {
+        "operational": {
+          "cut": 149,
+          "receipts": 40,
+          "reviewRevision": "-1",
+          "persistedSizeAndMtimeUnchanged": true,
+          "walAndJournalEmptyOrAbsent": true
+        },
+        "bench": {
+          "cut": 148,
+          "receipts": 42,
+          "reviewRevision": "5",
+          "persistedSizeAndMtimeUnchanged": true,
+          "walAndJournalEmptyOrAbsent": true
+        }
+      },
+      "existingArchivesVerified": [
+        {
+          "name": "argila-through-148-undo.sqlite3",
+          "sha256": "8e8f855915417e5cdeeaae1e5292e2e48bad44c3a741bc384cd50365114bc044",
+          "bytes": 1936912384
+        },
+        {
+          "name": "argila-through-148-resume-undo.sqlite3",
+          "sha256": "63773105811fa01efa94ec6ace53431e833d677b34f2c522e43c6f1db4597ae3",
+          "bytes": 1936912384
+        }
+      ],
+      "runnerExitCode": 1,
+      "runnerFinalCheck": "Residual WAL during last open connection. Rechecked after close; main file stable, no WAL, checkpoint at 148 and both original archives hash-identical."
+    }
+  },
+  "retention": {
+    "collectedAt": "2026-12-11T15:05:58.642542-03:00",
+    "freeBytes": {
+      "C": 51812683776,
+      "D": 56993230848,
+      "F": 61468299264
+    },
+    "candidatesC": [
+      {
+        "path": "C:/Users/alang/AppData/Local/Temp/vscode-stable-user-x64/CodeSetup-stable-c1c08d4bc39acf595a956a93846b9cd257d466af.exe",
+        "logicalBytes": 260070464,
+        "files": 1,
+        "reason": "Instalador temporário do VS Code",
+        "releaseCondition": "confirmar atualização encerrada",
+        "volume": "C"
+      },
+      {
+        "path": "C:/Users/alang/.cache/puppeteer/chrome/win64-1083080",
+        "logicalBytes": 472453406,
+        "files": 84,
+        "reason": "Navegador de teste do Puppeteer de 2023",
+        "releaseCondition": "confirmar que nenhum job fixado nessa versão está ativo",
+        "volume": "C"
+      },
+      {
+        "path": "C:/Users/alang/.cache/mongodb-binaries",
+        "logicalBytes": 105058304,
+        "files": 2,
+        "reason": "Downloads de binários de teste do MongoDB",
+        "releaseCondition": "confirmar que nenhum job depende da cópia em cache",
+        "volume": "C"
+      },
+      {
+        "path": "C:/Users/alang/AppData/Local/npm-cache/_cacache",
+        "logicalBytes": 190051458,
+        "files": 1926,
+        "volume": "C",
+        "reason": "Cache de downloads npm",
+        "releaseCondition": "npm e instalações inativos"
+      },
+      {
+        "path": "C:/Users/alang/AppData/Local/pip/Cache",
+        "logicalBytes": 1186214499,
+        "files": 944,
+        "volume": "C",
+        "reason": "Cache de downloads pip",
+        "releaseCondition": "pip e instalações inativos"
+      },
+      {
+        "path": "C:/Users/alang/AppData/Local/Google/Chrome/User Data/Default/Cache/Cache_Data",
+        "logicalBytes": 270087723,
+        "files": 1577,
+        "volume": "C",
+        "reason": "Cache HTTP do navegador",
+        "releaseCondition": "navegador correspondente encerrado"
+      },
+      {
+        "path": "C:/Users/alang/AppData/Local/Microsoft/Edge/User Data/Default/Cache/Cache_Data",
+        "logicalBytes": 17586335,
+        "files": 81,
+        "volume": "C",
+        "reason": "Cache HTTP do navegador",
+        "releaseCondition": "navegador correspondente encerrado"
+      },
+      {
+        "path": "C:/Users/alang/.gradle/caches/modules-2/files-2.1",
+        "logicalBytes": 30271902,
+        "files": 86,
+        "volume": "C",
+        "reason": "Cache de módulos Gradle",
+        "releaseCondition": "builds Gradle inativos"
+      }
+    ],
+    "candidateCacheLogicalBytes": 2531794091,
+    "conditionalArchiveFromCToF": [
+      {
+        "path": "artifacts/atlas-cycle6-2026-12-09/direct-native",
+        "logicalBytes": 2414307034,
+        "reason": "Guardar bancada nativa completa, com registro de publicação e todos os componentes necessários para reabrir a evidência. Confirmar desativação da bancada e remapear os caminhos referenciados."
+      },
+      {
+        "path": "artifacts/atlas-cycle8-2026-12-10/reconciliacao-captura",
+        "logicalBytes": 1873857091,
+        "reason": "Guardar em conjunto A, H, insumos, pacotes e reconciliação. Preservar a rota para as receitas dos Ciclos 8 e 9."
+      },
+      {
+        "path": "artifacts/perf04-recovery-execution-2026-12-04/recovery-prefix.sqlite3",
+        "logicalBytes": 690507776,
+        "reason": "Banco de prefixo da bancada concluída. Manter manifestos, receitas e arquivos de reversão e encaminhar as referências para o acervo."
+      },
+      {
+        "path": "artifacts/perf04-league-name-order-2026-12-04/name-policy-prefix.sqlite3",
+        "logicalBytes": 678789120,
+        "reason": "Banco de prefixo da bancada concluída. Manter manifestos, receitas e arquivos de reversão e encaminhar as referências para o acervo."
+      },
+      {
+        "path": "artifacts/perf04-input-order-2026-12-04/rank-policy-prefix.sqlite3",
+        "logicalBytes": 678785024,
+        "reason": "Banco de prefixo da bancada concluída. Manter manifestos, receitas e arquivos de reversão e encaminhar as referências para o acervo."
+      },
+      {
+        "path": "artifacts/perf04-receipts-2026-12-04/receipts-prefix.sqlite3",
+        "logicalBytes": 678625280,
+        "reason": "Banco de prefixo da bancada concluída. Manter manifestos, receitas e arquivos de reversão e encaminhar as referências para o acervo."
+      }
+    ],
+    "conditionalArchiveLogicalBytes": 7014871325,
+    "previousRetentionLot": [
+      {
+        "path": "atlas-cycle9-2026-12-10/cycle10-native/publication/generation-5cc4ec14e41c4d38bd0a55ba779f450a/source.sqlite3",
+        "bytes": 722587648,
+        "allocated": 722587648,
+        "mtime_ns": 1796955413013440800,
+        "file_id": "c632d3f032d3e389:3fb30500000041000000000000000000",
+        "links": 1,
+        "sha256": "84ffc77af53c685601d1fbfd5a62e372040d0b5c0f80021707ab5c4453bb8872",
+        "category": "B",
+        "publicationReference": "source",
+        "presentAtCheck": true
+      },
+      {
+        "path": "atlas-cycle9-2026-12-10/cycle10-native/publication/generation-5cc4ec14e41c4d38bd0a55ba779f450a/dynamic.sqlite3",
+        "bytes": 122269696,
+        "allocated": 122269696,
+        "mtime_ns": 1796955430160085900,
+        "file_id": "c632d3f032d3e389:d1cf0500000096030000000000000000",
+        "links": 1,
+        "sha256": "80db43355ac100b822f2aff098ff27c88f408cc3bb9ed3584614ba25b2ade162",
+        "category": "B",
+        "publicationReference": "dynamic",
+        "presentAtCheck": true
+      },
+      {
+        "path": "atlas-cycle9-2026-12-10/cycle10-native/publication/generation-5cc4ec14e41c4d38bd0a55ba779f450a/static/stage/players.sqlite3",
+        "bytes": 119783424,
+        "allocated": 119783424,
+        "mtime_ns": 1796955419423857300,
+        "file_id": "c632d3f032d3e389:25e405000000e2020000000000000000",
+        "links": 1,
+        "sha256": "fa23f84cb84c0afe9c44d8d5f39e91ab377d8e22bb741a188498e0ade40e76e4",
+        "category": "B",
+        "publicationReference": "static",
+        "presentAtCheck": true
+      },
+      {
+        "path": "atlas-cycle9-2026-12-10/cycle10-scouting/A.sqlite3",
+        "bytes": 722579456,
+        "allocated": 722579456,
+        "mtime_ns": 1796955900256204900,
+        "file_id": "c632d3f032d3e389:b8010300000044020000000000000000",
+        "links": 1,
+        "sha256": "a25226725341f37ae1687d2faa7e47a2d57281fccb0035e0ca39c42dc4ad9db1",
+        "category": "A",
+        "publicationReference": null,
+        "presentAtCheck": false
+      },
+      {
+        "path": "atlas-cycle9-2026-12-10/cycle10-scouting/H.sqlite3",
+        "bytes": 423358464,
+        "allocated": 423358464,
+        "mtime_ns": 1796955902290875900,
+        "file_id": "c632d3f032d3e389:806b0300000043030000000000000000",
+        "links": 1,
+        "sha256": "b77116e1dcc9e61289f463b039911acd569a60c754d538b3abc0ff2b0e47980c",
+        "category": "A",
+        "publicationReference": null,
+        "presentAtCheck": false
+      },
+      {
+        "path": "atlas-cycle9-2026-12-10/cycle10-scouting/static-worker-phase.txt",
+        "bytes": 16,
+        "allocated": 16,
+        "mtime_ns": 1796956079552797200,
+        "file_id": "c632d3f032d3e389:7913180000006f010000000000000000",
+        "links": 1,
+        "sha256": "657ccc749e29977a2203974865baf151bf9bf1838037a0dddb7f0ac843538f95",
+        "category": "A",
+        "publicationReference": null,
+        "presentAtCheck": false
+      }
+    ],
+    "archiveConditions": [
+      "Authorized offline lab and no open handles, active registrations or pending journals.",
+      "Verify required space on F after preserving the undo reservation.",
+      "Keep sources until SHA-256, completeness and opening at the independent destination are confirmed.",
+      "Update evidence maps and consumer references before authorizing removal of the originals."
+    ],
+    "retained": [
+      "D:/Atlas-ARGILA-Cycle11-Recovery",
+      "D:/Atlas-Cycle3-2026-12-09-Backup-02",
+      "F:/Atlas-ARGILA-Cycle11-Undo",
+      "scouting-2026-27/",
+      "artifacts previously protected as lot B"
+    ],
+    "includedAllocations": "logical lengths; confirm allocated sizes and free bytes before acting",
+    "bytesRemoved": 0
+  },
+  "rawEvidence": [
+    {
+      "path": "artifacts/argila-operational-closeout-2026-12-11/http-current.json",
+      "sha256": "39f174206316697b2224dd44e7fe0e014d5d02a77dd731b818da8e8ef230fb33"
+    },
+    {
+      "path": "artifacts/argila-operational-closeout-2026-12-11/consumer-additional.json",
+      "sha256": "dd7eaf526de8731bf1c7016d662cf8d9f6a72d92667e21c223fbeded4f89cc34"
+    },
+    {
+      "path": "artifacts/argila-operational-closeout-2026-12-11/current-preflight.json",
+      "sha256": "8afd6757b3a18b9c00a741b189b658d192c62fd41a0add84e1f4ce5abdeaffa7"
+    },
+    {
+      "path": "artifacts/argila-operational-closeout-2026-12-11/retention-current.json",
+      "sha256": "842e936643db1980b04e7a72e27b1cdbff37ec7bd6fd0cc129546a7fd8d14900"
+    },
+    {
+      "path": "artifacts/argila-operational-closeout-2026-12-11/increment-through-149.json",
+      "sha256": "8b50aa3d99853a96cccacf6b832a1964fca8344be8a6f1603db55ccc7a9d448a"
+    }
+  ],
+  "gatesPending": [
+    "C: capacity",
+    "current consistent backup verified",
+    "approved maintenance window and exclusive writers",
+    "explicit operational recovery authorization"
+  ]
+}

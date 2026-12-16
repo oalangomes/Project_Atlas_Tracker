@@ -72,9 +72,12 @@ def match_lineup_phases(conn: sqlite3.Connection, detailed: dict[str, Any] | Non
     if not newly_completed or int(newly_completed["fixture_id"]) != fixture_id:
         return None
     def history_at(snapshot_id: int) -> dict[int, dict[int, dict[str, Any]]]:
+        # This file contains the global match history. Decode only this fixture's
+        # teams, retaining as_int's numeric-string normalization in the SQL filter.
         rows = conn.execute(
-            "SELECT raw_json FROM generic_snapshot_rows WHERE snapshot_id=? AND file_name='last_match_players.csv'",
-            (snapshot_id,),
+            "SELECT raw_json FROM generic_snapshot_rows WHERE snapshot_id=? AND file_name='last_match_players.csv' "
+            "AND CAST(CAST(json_extract(raw_json,'$.team_id') AS REAL) AS INTEGER) IN (?,?)",
+            (snapshot_id, export["team0_ea_id"], export["team1_ea_id"]),
         ).fetchall()
         by_team: dict[int, dict[int, dict[str, Any]]] = {}
         for raw in rows:

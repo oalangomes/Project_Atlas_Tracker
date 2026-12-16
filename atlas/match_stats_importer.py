@@ -9,14 +9,18 @@ import os
 import re
 import sqlite3
 import zipfile
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
 from .db import Database
+from .automatic_match_reports import record_complete_matchstats
 from .paths import read_snapshot_root, database_path as active_workspace_database_path
 from .career_identity import CareerIdentityGuard
+from .hub_season_stats import import_hub_season_stats
+from .derived_state import fixture_evidence_at_cuts, invalidate_player_dynamics
 from .fc26_save_comparison import (
     save_passing_comparison_enabled, save_shooting_defending_comparison_enabled,
     save_shooting_defending_fallback_enabled,
@@ -72,6 +76,14 @@ def _rows(raw: bytes) -> list[dict[str, Any]]:
     # FC exports may contain a UTF-8 BOM.
     text = raw.decode("utf-8-sig", errors="strict")
     return [{str(k): _coerce(v) for k, v in row.items()} for row in csv.DictReader(io.StringIO(text))]
+
+
+def matchstats_content_hash(files: dict[str, bytes]) -> str:
+    """The persisted byte identity, shared by import and raw-package recovery."""
+    digest = hashlib.sha256()
+    for name in sorted(files):
+        digest.update(name.encode()); digest.update(b"\0"); digest.update(files[name])
+    return digest.hexdigest()
 
 
 _VOLATILE_SEMANTIC_FIELDS = {
@@ -248,6 +260,7 @@ class MatchStatsImporter:
                         results.append(MatchStatsImportResult("failed", str(path), message=str(exc)))
                         self._archive_ready_artifact(path, "failed")
         self.reconcile_pending()
+        import_hub_season_stats(self.database, self.roots())
         with self.database.connect() as conn:
             rows = conn.execute(
                 """SELECT id,career_id,fixture_id,snapshot_id FROM match_stat_exports
@@ -263,7 +276,8 @@ class MatchStatsImporter:
         self.last_results = results
         return results
 
-    def _read_files(self, path: Path) -> dict[str, bytes]:
+    @staticmethod
+    def _read_files(path: Path) -> dict[str, bytes]:
         required = (PARTICIPANTS_FILE, TEAMS_FILE, SUMMARY_FILE)
         if path.is_dir():
             return {name: (path / name).read_bytes() for name in required}
@@ -273,10 +287,7 @@ class MatchStatsImporter:
 
     def import_export(self, path: Path) -> MatchStatsImportResult:
         files = self._read_files(path)
-        digest = hashlib.sha256()
-        for name in sorted(files):
-            digest.update(name.encode()); digest.update(b"\0"); digest.update(files[name])
-        content_hash = digest.hexdigest()
+        content_hash = matchstats_content_hash(files)
         with self.database.connect() as conn:
             existing = conn.execute("SELECT id,fixture_id FROM match_stat_exports WHERE content_hash=?", (content_hash,)).fetchone()
         if existing:
@@ -286,7 +297,8 @@ class MatchStatsImporter:
         teams = _rows(files[TEAMS_FILE])
         summary_rows = _rows(files[SUMMARY_FILE])
         summary, validation = _validate_export(participants, teams, summary_rows)
-        active_profile = Path(self.database.path).resolve() == active_workspace_database_path().resolve()
+        profile = getattr(self.database, "profile_database", self.database.path)
+        active_profile = Path(profile).resolve() == active_workspace_database_path().resolve()
         artifact_fingerprint = str(summary.get("career_fingerprint_candidate") or "").strip()
         if active_profile and artifact_fingerprint:
             validation["careerIdentity"] = CareerIdentityGuard.validate_artifact_fingerprint(artifact_fingerprint, artifact="MatchStats")
@@ -380,6 +392,19 @@ class MatchStatsImporter:
         conn: sqlite3.Connection, export_id: int, *, career_id: int, fixture_id: int, snapshot_id: int,
         confidence: float, mapping: dict[int, int], method: str,
     ) -> None:
+        before = conn.execute("SELECT * FROM match_stat_exports WHERE id=?", (export_id,)).fetchone()
+        replaced = conn.execute(
+            "SELECT snapshot_id FROM match_stat_exports WHERE fixture_id=? AND id<>? "
+            "AND linkage_status='linked' AND superseded_by_export_id IS NULL",
+            (fixture_id, export_id),
+        ).fetchall()
+        expected = {"career_id": career_id, "fixture_id": fixture_id, "snapshot_id": snapshot_id,
+                    "linkage_status": "linked", "team0_ea_id": mapping.get(0), "team1_ea_id": mapping.get(1),
+                    "superseded_by_export_id": None}
+        changed = before is None or any(before[key] != value for key, value in expected.items())
+        careers = [career_id, before["career_id"] if before is not None else None]
+        fixtures = [fixture_id, before["fixture_id"] if before is not None else None]
+        prior_evidence = fixture_evidence_at_cuts(conn, careers, fixtures) if changed or replaced else {}
         # A changed re-export is a revision of the fixture, never a second match.
         conn.execute(
             "UPDATE match_stat_exports SET superseded_by_export_id=? WHERE fixture_id=? AND id<>? AND superseded_by_export_id IS NULL",
@@ -396,6 +421,11 @@ class MatchStatsImporter:
                 "UPDATE match_team_detailed_stats SET team_ea_id=? WHERE export_id=? AND team_index=?",
                 (team_id, export_id, idx),
             )
+        if changed or replaced:
+            current_evidence = fixture_evidence_at_cuts(conn, careers, fixtures)
+            invalidate_player_dynamics(conn, [cut for cut, evidence in prior_evidence.items()
+                                              if evidence != current_evidence[cut]])
+        record_complete_matchstats(conn, export_id)
 
     def _hub_result_candidate(self, conn, token: str, fingerprint: str):
         if not re.fullmatch(r"pmc_[0-9]{8}_[0-9]{6}_[0-9a-f]{8}", token) or not fingerprint:
@@ -466,10 +496,12 @@ class MatchStatsImporter:
         """
         with self.database.connect() as conn:
             export = conn.execute(
-                "SELECT pipeline_capture_id,fixture_id,raw_summary_json FROM match_stat_exports WHERE id=?", (export_id,)
+                "SELECT pipeline_capture_id,fixture_id,raw_summary_json,linkage_status FROM match_stat_exports WHERE id=?", (export_id,)
             ).fetchone()
             if not export or export["fixture_id"] is not None:
                 return bool(export and export["fixture_id"] is not None)
+            if export["linkage_status"] in {"capture_conflict", "duplicate_semantic"}:
+                return False
             token = str(export["pipeline_capture_id"] or "").strip()
             if not token:
                 return False
@@ -560,8 +592,21 @@ class MatchStatsImporter:
                 return False
 
         with self.database.transaction() as conn:
-            current = conn.execute("SELECT fixture_id FROM match_stat_exports WHERE id=?", (export_id,)).fetchone()
+            current = conn.execute("SELECT fixture_id,semantic_hash FROM match_stat_exports WHERE id=?", (export_id,)).fetchone()
             if current and current["fixture_id"] is None:
+                accepted = conn.execute(
+                    """SELECT fixture_id,career_id,semantic_hash FROM match_stat_exports
+                       WHERE pipeline_capture_id=? AND linkage_status='linked' AND fixture_id IS NOT NULL
+                       ORDER BY id LIMIT 1""", (token,),
+                ).fetchone()
+                if accepted is not None:
+                    identical = (current["semantic_hash"] is not None
+                                 and accepted["semantic_hash"] == current["semantic_hash"]
+                                 and accepted["fixture_id"] == fixture["fixture_id"]
+                                 and accepted["career_id"] == snap["career_id"])
+                    status = "duplicate_semantic" if identical else "capture_conflict"
+                    conn.execute("UPDATE match_stat_exports SET linkage_status=? WHERE id=?", (status, export_id))
+                    return False
                 if hub_result and not fixture["persisted"]:
                     conn.execute(
                         """INSERT INTO hub_match_results
@@ -583,6 +628,12 @@ class MatchStatsImporter:
         return True
 
     def _promote_hub_links(self) -> None:
+        # The proof and destination snapshot must survive until publication.
+        # A reset can replace the file between an unguarded SELECT and UPDATE.
+        with getattr(self.database, "write_guard", nullcontext)():
+            self._promote_hub_links_locked()
+
+    def _promote_hub_links_locked(self) -> None:
         with self.database.connect() as conn:
             promotions = conn.execute(
                 """SELECT e.id export_id,e.snapshot_id hub_snapshot_id,(
@@ -601,16 +652,25 @@ class MatchStatsImporter:
                      for row in promotions if row["confirmed_snapshot_id"] is not None]
         if confirmed:
             with self.database.transaction() as conn:
-                conn.executemany(
-                    """UPDATE match_stat_exports SET snapshot_id=?,linkage_method='pipeline_capture_verified'
-                       WHERE id=? AND snapshot_id=? AND linkage_method='hub_fixture_verified'""",
-                    confirmed,
-                )
+                sources = []
+                for snapshot_id, export_id, hub_snapshot_id in confirmed:
+                    changed = conn.execute(
+                        """UPDATE match_stat_exports SET snapshot_id=?,linkage_method='pipeline_capture_verified'
+                           WHERE id=? AND snapshot_id=? AND linkage_method='hub_fixture_verified'""",
+                        (snapshot_id, export_id, hub_snapshot_id),
+                    )
+                    if changed.rowcount:
+                        sources.extend((hub_snapshot_id, snapshot_id))
+                        record_complete_matchstats(conn, export_id)
+                invalidate_player_dynamics(conn, sources)
 
     def reconcile_pending(self) -> None:
         self._promote_hub_links()
         with self.database.connect() as conn:
-            ids = [int(row[0]) for row in conn.execute("SELECT id FROM match_stat_exports WHERE fixture_id IS NULL ORDER BY id").fetchall()]
+            ids = [int(row[0]) for row in conn.execute(
+                """SELECT id FROM match_stat_exports WHERE fixture_id IS NULL
+                   AND linkage_status NOT IN ('capture_conflict', 'duplicate_semantic') ORDER BY id"""
+            ).fetchall()]
         for export_id in ids:
             try:
                 self.reconcile_export(export_id)
@@ -618,6 +678,12 @@ class MatchStatsImporter:
                 continue
 
     def reconcile_export(self, export_id: int) -> bool:
+        # Only local reads/scoring/writes for this export are serialized. File
+        # scanning, package ingestion and the rest of the pending queue stay out.
+        with getattr(self.database, "write_guard", nullcontext)():
+            return self._reconcile_export_locked(export_id)
+
+    def _reconcile_export_locked(self, export_id: int) -> bool:
         if self._link_by_pipeline_capture(export_id):
             return True
         with self.database.connect() as conn:
@@ -801,12 +867,17 @@ class MatchStatsImporter:
             career_setups = conn.execute(
                 "SELECT snapshot_id,payload_sha256 FROM fc26_save_career_setup ORDER BY snapshot_id"
             ).fetchall()
+            hub_season_stats = conn.execute(
+                "SELECT h.snapshot_id,h.capture_id,b.content_hash FROM current_hub_season_stats h "
+                "JOIN hub_season_stat_batches b USING(capture_id) ORDER BY h.snapshot_id"
+            ).fetchall()
         # Relinks and save-backed evidence can change match details without a new MatchStats export.
         revision = hashlib.sha256(json.dumps({
             "matchstats": [tuple(row) for row in rows],
             "savePossession": [tuple(row) for row in save_possession],
             "saveCareerFeed": [tuple(row) for row in career_feeds],
             "saveCareerSetup": [tuple(row) for row in career_setups],
+            "hubSeasonStats": [tuple(row) for row in hub_season_stats],
         }).encode("utf-8")).hexdigest()
         linked = sum(row["fixture_id"] is not None for row in rows)
         return {

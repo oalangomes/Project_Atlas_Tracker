@@ -8,6 +8,7 @@ from datetime import date, datetime
 from typing import Any, Iterable
 
 from .media_utils import competition_name_key
+from .fixture_identity import parse_fixture_integer
 
 def rows_to_dicts(rows: Iterable[sqlite3.Row]) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
@@ -162,14 +163,30 @@ def subtract_months(value: str, months: int) -> str:
     day = min(current.day, days[month - 1])
     return date(year, month, day).isoformat()
 
-def fixture_group_value(row: dict[str, Any]) -> tuple[str, str, int]:
+def fixture_group_info(row: dict[str, Any]) -> dict[str, Any]:
+    """Identify the grouping field without treating an internal code as a round.
+
+    Keys/order stay compatible with the existing calendar and knockout readers.
+    A mixed-source group must be downgraded by its aggregator, never labelled
+    from whichever fixture happened to be first.
+    """
     raw = parse_raw(row.get("raw_json") or row.get("raw"))
-    candidate = raw.get("match_group_id") or raw.get("matchday") or raw.get("round") or raw.get("stage_id")
-    number = as_int(candidate)
-    if number is not None and number >= 0:
-        return (f"group-{number}", f"Spieltag / Runde {number}", number)
+    raw = raw if isinstance(raw, dict) else {}
+    for field, prefix in (("match_group_id", "Calendar group"), ("matchday", "Matchday"),
+                          ("round", "Round"), ("stage_id", "Stage code")):
+        number = parse_fixture_integer(raw.get(field))
+        if number is not None and number >= 0:
+            return {"key": f"group-{number}", "label": f"{prefix} {number}", "order": number,
+                    "source": field, "value": number}
     day = str(row.get("date") or "No date")
-    return (f"date-{day}", day, 100000000 + (as_int(day.replace('-', '')) or 0))
+    return {"key": f"date-{day}", "label": day if row.get("date") else "Date not recorded",
+            "order": 100000000 + (as_int(day.replace('-', '')) or 0),
+            "source": "date", "value": day if row.get("date") else None}
+
+
+def fixture_group_value(row: dict[str, Any]) -> tuple[str, str, int]:
+    group = fixture_group_info(row)
+    return group["key"], group["label"], group["order"]
 
 def ea_day_to_iso(value: Any) -> str | None:
     text = str(value or "").strip()
@@ -275,12 +292,13 @@ def competition_format_info(
 
     return {"type": "knockout", "label": "Knockout competition", "source": "fixture_structure", "confidence": 0.82, "hasTable": False, "leaguePhaseGroups": []}
 
-def aggregate_standings(fixtures: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def reconstruct_standings(fixtures: list[dict[str, Any]], *, participant_population: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Include pending participants; sum valid results within the observed calendar."""
     table: dict[int, dict[str, Any]] = {}
+    excluded: Counter[str] = Counter()
+    completed = 0
 
-    def entry(team_id: int | None, name: str | None) -> dict[str, Any] | None:
-        if team_id is None:
-            return None
+    def entry(team_id: int, name: str | None) -> dict[str, Any]:
         if team_id not in table:
             table[team_id] = {
                 "team_id": team_id,
@@ -297,16 +315,31 @@ def aggregate_standings(fixtures: list[dict[str, Any]]) -> list[dict[str, Any]]:
         return table[team_id]
 
     for fixture in fixtures:
-        if not fixture.get("is_completed"):
+        finished = fixture.get("is_completed") in (1, True, "1")
+        pending = fixture.get("is_completed") in (0, False, "0")
+        if not finished and not pending:
             continue
-        home_id = as_int(fixture.get("home_team_ea_id"))
-        away_id = as_int(fixture.get("away_team_ea_id"))
+        if finished:
+            completed += 1
+        home_id = parse_fixture_integer(fixture.get("home_team_ea_id"))
+        away_id = parse_fixture_integer(fixture.get("away_team_ea_id"))
+        if home_id is None or away_id is None or home_id <= 0 or away_id <= 0 or home_id == away_id:
+            if finished:
+                excluded['invalid_teams'] += 1
+            continue
+        if pending:
+            # Scores on unfinished fixtures are not results. Keep their clubs in
+            # the observed population so played clubs are not ranked above them.
+            entry(home_id, fixture.get("home_team_name"))
+            entry(away_id, fixture.get("away_team_name"))
+            continue
+        hs = parse_fixture_integer(fixture.get("home_score"))
+        aw = parse_fixture_integer(fixture.get("away_score"))
+        if hs is None or aw is None or hs < 0 or aw < 0:
+            excluded['invalid_score'] += 1
+            continue
         home = entry(home_id, fixture.get("home_team_name"))
         away = entry(away_id, fixture.get("away_team_name"))
-        hs = as_int(fixture.get("home_score"))
-        aw = as_int(fixture.get("away_score"))
-        if home is None or away is None or hs is None or aw is None:
-            continue
         home["played"] += 1
         away["played"] += 1
         home["goals_for"] += hs
@@ -337,9 +370,47 @@ def aggregate_standings(fixtures: list[dict[str, Any]]) -> list[dict[str, Any]]:
             row["team_name"].lower(),
         )
     )
+    ties = Counter((row['points'], row['goal_difference'], row['goals_for']) for row in result)
+    partial = bool(excluded)
+    participants = None
+    population_unknown = False
+    if participant_population is not None:
+        expected = set(participant_population['teamIds'])
+        observed = {row['team_id'] for row in result}
+        available = participant_population['status'] == 'available'
+        missing, unexpected = expected - observed, observed - expected
+        participants = {key: value for key, value in participant_population.items() if key not in ('teamIds', 'status')}
+        participants.update(status='matched_registry' if available and not missing and not unexpected
+                            else 'registry_mismatch' if available else 'unavailable',
+                            registeredTeams=len(expected) if available else None, tableTeams=len(observed),
+                            missingTeamIds=sorted(missing) if available else [],
+                            unexpectedTeamIds=sorted(unexpected) if available else [])
+        population_unknown = participants['status'] != 'matched_registry'
     for index, row in enumerate(result, start=1):
-        row["position"] = index
-    return result
+        tied = ties[(row['points'], row['goal_difference'], row['goals_for'])] > 1
+        row['display_order'] = index
+        row['tie_break_unresolved'] = tied
+        row['position_status'] = 'partial_results' if partial else 'participant_coverage' if population_unknown else 'unresolved_tie' if tied else 'reconstructed'
+        row['position'] = None if partial or tied or population_unknown else index
+    excluded_count = sum(excluded.values())
+    coverage = {
+        'source': 'reconstructed_fixture_results', 'scope': 'observed_fixtures',
+        'status': 'partial' if partial else 'observed_results' if completed else 'empty',
+        'fixtureCount': len(fixtures), 'completedFixtures': completed,
+        'eligibleCompletedFixtures': completed - excluded_count, 'excludedCompletedFixtures': excluded_count,
+        'excludedReasons': dict(excluded), 'coveredTeams': len(result),
+        'teamsWithoutResults': sum(row['played'] == 0 for row in result),
+        'rankedTeams': sum(row['position'] is not None for row in result),
+        'unresolvedTieTeams': sum(row['tie_break_unresolved'] for row in result),
+    }
+    if participants is not None:
+        coverage['participants'] = participants
+    return {'rows': result, 'coverage': coverage}
+
+
+def aggregate_standings(fixtures: list[dict[str, Any]], *, participant_population: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    """Compatibility projection used by competition and prior-match consumers."""
+    return reconstruct_standings(fixtures, participant_population=participant_population)['rows']
 
 def youth_potential_range(potential: Any, variance: Any, swing_low: Any) -> tuple[int | None, int | None]:
     """Return the two visible youth-potential bounds exported by EA FC.

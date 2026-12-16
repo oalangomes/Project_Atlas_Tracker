@@ -3,7 +3,7 @@ async function renderOverview(isCurrent: () => boolean) {
     if (!isCurrent()) return;
     const matchShortcut = (label: string, fixture: any, empty: string) => `<section class="card pad home-match-shortcut">
         <h2>${esc(label)}</h2>${fixture ? `
-            ${matchLink(fixture.fixture_id, `${fixture.home_team_name} ${fixture.is_completed ? `${num(fixture.home_score)} × ${num(fixture.away_score)}` : "×"} ${fixture.away_team_name}`)}
+            ${matchLink(fixture.fixture_id, `${fixture.home_team_name} ${fixtureScoreText(fixture, " × ", "×")} ${fixture.away_team_name}`)}
             <small>${dateText(fixture.date)} · ${esc(fixture.competition_name || "")}</small>` : `<p class="muted">${esc(empty)}</p>`}
     </section>`;
     const next = (d.upcoming || []).find((fixture: any) => fixture.date >= snap.career_date);
@@ -28,6 +28,7 @@ type SavedSquadPlayer = {
 
 
 async function renderSquad(isCurrent: () => boolean) {
+    const perfRun = currentPerformanceRun();
     const snapshotId = state.snapshotId;
     const path = `/api/snapshots/${snapshotId}/squad`;
     const full = api(path).then(data => ({data, error: null}), error => ({data: null, error}));
@@ -47,8 +48,13 @@ async function renderSquad(isCurrent: () => boolean) {
     if (first.kind === "preview" && first.data) {
         const roster = first.data;
         const update = mountSquad(roster, "loading");
+        firstPerformanceData(perfRun);
+        performanceCollector()?.defer(perfRun);
         void full.then(result => {
-            if (isCurrent()) update(result.data ?? roster, result.data ? "ready" : "failed");
+            if (isCurrent()) {
+                update(result.data ?? roster, result.data ? "ready" : "failed");
+                finishPerformanceRun(perfRun, result.data ? "ready" : "partial_error", true);
+            }
         });
         return;
     }

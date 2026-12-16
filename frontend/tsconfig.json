@@ -11,11 +11,13 @@
     "useUnknownInCatchVariables": false,
     "noEmitOnError": true,
     "removeComments": true,
-    "outFile": "../atlas/static/app.js"
+    "outFile": ".build/app.js"
   },
   "files": [
     "src/types.ts",
+    "src/performance.ts",
     "src/core.ts",
+    "src/world_presentation.ts",
     "src/shell.ts",
     "src/views_overview.ts",
     "src/views_analysis.ts",
@@ -25,6 +27,7 @@
     "src/views_people.ts",
     "src/views_player_comparison.ts",
     "src/views_history.ts",
+    "src/views_capture_diagnostics.ts",
     "src/views_manual.ts",
     "src/views_media.ts",
     "src/bindings.ts",

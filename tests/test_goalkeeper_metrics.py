@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import unittest
+import json
+import sqlite3
 
-from atlas.goalkeeper_metrics import fixture_goalkeepers, summarize_keeper_matches
+from atlas.goalkeeper_metrics import contexts_for_exports, fixture_goalkeepers, summarize_keeper_matches
 
 
 def fixture(*, second_keeper=False, minutes=90, shots_on_target=5,
@@ -91,6 +93,88 @@ class GoalkeeperMetricsTests(unittest.TestCase):
         self.assertEqual(summary["saveRatePct"], 80.0)
         self.assertEqual(summary["savesPer90"], 4.0)
         self.assertEqual(summary["goalsPrevented"], 1.6)
+
+
+class GoalkeeperBatchPositionTests(unittest.TestCase):
+    def setUp(self):
+        self.conn = sqlite3.connect(':memory:')
+        self.addCleanup(self.conn.close)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.executescript('''
+            CREATE TABLE snapshots(id,career_id,season_index,import_sequence);
+            CREATE TABLE fixtures(id,career_id,fixture_key);
+            CREATE TABLE match_stat_exports(id INTEGER PRIMARY KEY,snapshot_id,fixture_id,career_id);
+            CREATE TABLE match_team_detailed_stats(export_id,team_index,team_ea_id,stats_json);
+            CREATE TABLE match_player_detailed_stats(export_id,player_ea_id,team_index,minutes_played,stats_json);
+            CREATE TABLE player_states(snapshot_id,ea_player_id,primary_position);
+            CREATE TABLE player_match_performances(snapshot_id,fixture_key,player_ea_id,actual_position,actual_position_source);
+            INSERT INTO snapshots VALUES(1,1,1,1),(2,1,1,2),(3,1,1,3),(4,2,1,2),(5,1,2,2);
+            INSERT INTO fixtures VALUES(10,1,'fixture-10');
+            INSERT INTO match_stat_exports VALUES(100,1,10,1);
+            INSERT INTO player_states VALUES(1,1,'GK');
+        ''')
+        teams, players = fixture()
+        for team in teams:
+            self.conn.execute('INSERT INTO match_team_detailed_stats VALUES(100,?,?,?)',
+                (team['teamIndex'], team['teamEaId'], json.dumps(team['stats'])))
+        self.conn.execute('INSERT INTO match_player_detailed_stats VALUES(100,1,0,90,?)', (json.dumps(players[0]['stats']),))
+
+    def observe(self, snapshot, position, source='career_playermatchratinghistory_position', player=1):
+        self.conn.execute('INSERT INTO player_match_performances VALUES(?,?,?,?,?)',
+                          (snapshot, 'fixture-10', player, position, source))
+
+    def side(self, sequence=None):
+        return contexts_for_exports(self.conn, [100], as_of_import_sequence=sequence)[100]['sides'][0]
+
+    def test_observed_position_is_bounded_by_career_season_and_selected_cutoff(self):
+        self.observe(1, 'GK')
+        self.observe(2, 'CB')
+        self.observe(3, 'GK')
+        self.observe(4, 'GK')  # Other career cannot override the selected CB.
+        self.observe(5, 'GK')  # Nor can the next season with the same fixture key.
+        early, selected, later = self.side(1), self.side(2), self.side(3)
+        self.assertEqual(early['state'], 'single_goalkeeper')
+        self.assertEqual(early['keepers'][0]['positionBasis'], 'observed')
+        self.assertEqual(selected['state'], 'no_goalkeeper')
+        self.assertIsNone(selected['metrics']['saveRatePct'])
+        self.assertEqual(later['state'], 'single_goalkeeper')
+        self.assertEqual(self.side()['state'], 'single_goalkeeper')  # Default: export's capture cutoff.
+
+    def test_untrusted_latest_position_does_not_erase_trusted_evidence(self):
+        self.observe(1, 'CB')
+        self.observe(2, 'GK', source='registered_position')
+        self.assertEqual(self.side(2)['state'], 'no_goalkeeper')
+        self.conn.execute('DELETE FROM player_match_performances')
+        side = self.side(2)
+        self.assertEqual(side['state'], 'single_goalkeeper')
+        self.assertEqual(side['keepers'][0]['positionBasis'], 'registered')
+
+    def test_observed_emergency_keeper_prevents_single_keeper_attribution(self):
+        self.observe(1, 'GK')
+        self.observe(2, 'GK', player=2)
+        self.conn.execute("INSERT INTO player_states VALUES(1,2,'CB')")
+        self.conn.execute('INSERT INTO match_player_detailed_stats VALUES(100,2,0,15,?)',
+                          (json.dumps({'minutes_played': 15, 'saves': 0, 'goals_conceded': 0}),))
+        self.assertEqual(self.side(1)['state'], 'single_goalkeeper')
+        side = self.side(2)
+        self.assertEqual(side['state'], 'multiple_goalkeepers')
+        self.assertIsNone(side['metrics']['opponentXg'])
+        self.assertIsNone(side['eligibleKeeperId'])
+        self.assertEqual({k['playerEaId'] for k in side['keepers']}, {1, 2})
+
+    def test_batch_queries_stay_bounded_and_read_only_with_more_than_400_exports(self):
+        self.observe(1, 'GK')
+        self.conn.executemany('INSERT INTO match_stat_exports VALUES(?,1,10,1)',
+                              ((i,) for i in range(101, 501)))
+        self.conn.commit()
+        self.conn.execute('PRAGMA query_only=ON')
+        queries = []
+        self.conn.set_trace_callback(queries.append)
+        result = contexts_for_exports(self.conn, list(range(100, 501)), as_of_import_sequence=2)
+        self.assertEqual(len(result), 401)
+        self.assertEqual(result[100]['sides'][0]['keepers'][0]['positionBasis'], 'observed')
+        self.assertEqual(result[500]['sides'], [])
+        self.assertEqual(len([sql for sql in queries if sql.lstrip().startswith('SELECT')]), 6)
 
 
 if __name__ == "__main__":

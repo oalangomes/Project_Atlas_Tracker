@@ -18,6 +18,30 @@ MODEL_ID = "ea-legacy-transition-v0.1"
 CONFIDENCE = "approximate"
 
 
+def external_weekly_wage(
+    contract_wage: int | None, atlas_finance: dict[str, Any] | None, snapshot_wage: int | None,
+) -> dict[str, Any]:
+    if contract_wage is not None:
+        return {
+            "value": contract_wage, "available": True, "source": "snapshot_contract",
+            "label": "Imported weekly wage", "confidence": "observed",
+        }
+    wage_model = (atlas_finance or {}).get("wage") or {}
+    if wage_model.get("display") is not None:
+        return {
+            "value": wage_model["display"], "available": True,
+            "source": wage_model["operativeSource"], "label": "Estimated weekly wage (Atlas)",
+        }
+    if snapshot_wage is not None:
+        return {
+            "value": snapshot_wage, "annual": snapshot_wage * 52, "available": True,
+            "source": "atlas_snapshot_wage_estimate", "label": "Estimated weekly wage (Atlas, base overall)",
+        }
+    return {
+        "value": None, "available": False, "source": "unavailable", "label": "Weekly wage unavailable",
+    }
+
+
 class FinancialCalculationProvider(Protocol):
     profile_id: str
     model_id: str
