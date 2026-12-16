@@ -469,7 +469,7 @@ test('UX-02 timeline text preserves legacy/unknown formats and never infers a re
     }
     const missing=run('chronologyEventText({presentation:{key:"contract",values:{player:"P",wage:null,months:null,role:null}}})');
     assert.match(missing.description,/Não registrado · – meses · – por semana/);assert.doesNotMatch(missing.description,/0 €|0 meses/);
-    for(const [role,label] of [['0','Papel não definido'],['3','Rotação'],['3.5','Papel desconhecido (3.5)']]) {
+    for(const [role,label] of [['-1','a definir'],['0','a definir'],['3','Rotação'],['3.5','Papel desconhecido (3.5)']]) {
         const text=run(`chronologyEventText(${JSON.stringify({presentation:{key:'contract',values:{role}}})})`);
         assert.ok(text.description.startsWith(label));
     }
@@ -1436,6 +1436,24 @@ test("opening another player returns to Overview with his recorded minutes, rati
     assert.match(page.innerHTML, /data-match="17"/);
     assert.match(page.innerHTML, /8,0/);
     assert.match(page.innerHTML, />RB</);
+});
+
+test("player contract localizes unset squad roles in Brazilian Portuguese and preserves the exported code", async () => {
+    for (const [language, rawRole, label, expected] of [
+        ["pt-BR", -1, "Not set", "a definir"],
+        ["pt-BR", 0, "Not set", "a definir"],
+        ["pt-BR", null, "Not recorded", "Not recorded"],
+        ["pt-BR", 2, "Important player", "Important player"],
+        ["en-GB", -1, "Not set", "Not set"],
+    ]) {
+        const {page, requests, run} = app();
+        run(`state.status={settings:{language:${JSON.stringify(language)}}};state.routeData={id:23,tab:"career"}`);
+        const rendered = run("renderPlayer(() => true)");
+        requests[0].resolve({snapshot:{career_date:"2026-03-20"}, player:{ea_player_id:23,display_name:"Player"},
+            totals:{}, history:[], performances:[], awards:[], contract:{player_role_raw:rawRole,player_role_label:label}});
+        await rendered;
+        assert.ok(page.innerHTML.includes(`<b>${expected}<small class="raw-hint">Raw value ${rawRole ?? "–"}</small>`));
+    }
 });
 
 test("player profile shows the weekly wage from base ratings while performance is pending", async () => {

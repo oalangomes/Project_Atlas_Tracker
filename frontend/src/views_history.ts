@@ -48,7 +48,7 @@ const chronologyLabels = {
     unknownOpponent: ["Adversário indisponível", "Opponent unavailable", "Rival no disponible"],
     unknownCompetition: ["Competição indisponível", "Competition unavailable", "Competición no disponible"],
     missingValue: ["Não registrado", "Not recorded", "No registrado"],
-    roleUnset: ["Papel não definido", "Role not set", "Rol no definido"],
+    roleUnset: [CONTRACT_ROLE_UNSET_PT_BR, "Role not set", "Rol no definido"],
     unknownRole: ["Papel desconhecido", "Unknown role", "Rol desconocido"],
     months: ["meses", "months", "meses"],
     perWeek: ["por semana", "per week", "por semana"],
