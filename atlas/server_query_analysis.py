@@ -14,6 +14,7 @@ from .positions import broad_position_group
 from .server_utils import age_on_date, as_int, parse_raw, rows_to_dicts
 from .match_stats import ManagedFixtureScope, detailed_analysis, managed_fixture_scope
 from .fc26_save_possession import season_save_possession
+from .fc26_save_transfer_fees import attach_transfer_fees
 from .metric_evidence import possession_summary, saved_possession_pct
 from .rotation_analysis import rotation_continuity
 from .player_identity import compatible_player_record
@@ -377,6 +378,7 @@ class AnalysisQueryMixin:
                 "to_team_name": raw.get("to_team_name") or f"Team {to_id}",
                 "fee": as_int(raw.get("offered_fee")),
                 "currency": "EUR",
+                "feeProvenance": {"kind": "presigned_offer"},
                 "source": "presigned_observation",
                 "source_label": "Observed",
                 "event_status": "Agreed",
@@ -450,12 +452,14 @@ class AnalysisQueryMixin:
             if match:
                 if agreement.get("fee") is not None:
                     match["fee"] = agreement["fee"]
+                    match["feeProvenance"] = {"kind": "presigned_offer"}
                 match["agreement_date"] = agreement.get("agreement_date")
                 match["completion_date"] = agreement.get("completion_date")
                 match["source"] = "snapshot_difference+presigned"
                 match["source_label"] = "Derived + observed"
             else:
                 unmatched.append(agreement)
+        attach_transfer_fees(conn, career_id, season_index, as_of_sequence, derived)
         events = derived + unmatched
         if include_manual:
             events.extend(self._manual_transaction_events(conn, career_id, season_index, "transfer"))

@@ -1735,6 +1735,29 @@ for (const [language,missing,unavailable,partial,partialBalance,coverage] of [
     });
 }
 
+test("Transfer history counts verified cash and displays its origin without adding an agreement to the balance", async () => {
+    const {page,requests,run}=app();
+    run('state.route="transfers";state.status={settings:{language:"pt-BR"}}');
+    const pending=run("render()");
+    requests[0].resolve({seasonOptions:[],seasonIndex:2,own:[
+        {direction:"Incoming",display_name:"Contratação",fee:500,currency:"EUR",
+            feeProvenance:{kind:"fc26_save_transfer_fee",snapshotId:169}},
+        {direction:"Outgoing",display_name:"Venda",fee:900,currency:"EUR",
+            feeProvenance:{kind:"fc26_save_transfer_fee",snapshotId:169}},
+        {direction:"Outgoing",display_name:"Valor a confirmar",fee:null},
+        {direction:"Outgoing",display_name:"Acordo futuro",fee:2000,event_status:"Agreed",
+            feeProvenance:{kind:"presigned_offer"}},
+    ]});
+    await pending;
+    const cards=[...page.innerHTML.matchAll(/<div class="card metric-card">([\s\S]*?)<\/div>/g)].map(match=>match[1]);
+    assert.match(cards[0], /500/);
+    assert.match(cards[1], /900/);
+    assert.match(cards[2], /Saldo parcial[\s\S]*\+€\s*400[\s\S]*2\/3/);
+    assert.match(page.innerHTML, /Save FC 26 · histórico conferido/);
+    assert.match(page.innerHTML, /Valor acordado/);
+    assert.doesNotMatch(cards.join(""), /2\.000/);
+});
+
 for (const [language,scope] of [['pt-BR','histórico global visível neste corte'],
     ['en-GB','visible global history at this cutoff'],['es-ES','historial global visible en este corte']]) {
     test(`UX-02 loan totals explain visible scope in ${language}`, async () => {

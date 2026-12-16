@@ -151,6 +151,38 @@ importações do mesmo dia podem trazer movimentos diferentes. O caminho
 automático exclui overlays manuais, mantém acordos observados distintos de
 mudanças de clube derivadas e conserva fonte/status. Não reescreve snapshots.
 
+### Taxas no histórico de transferências
+
+O monitor de saves também pode conferir a parcela em dinheiro de uma negociação
+de clube aceita com o CSV independente gerado pelo `export_transfer_history.lua`
+do Live Editor. Para associar o CSV ao save exato, mantenha-o junto ao save,
+com o nome `<nome do save>.<SHA-256 do save em minúsculas>.transfer-history.csv`.
+Use o CSV da mesma sessão e temporada do save. No Windows, o monitor observa
+essa pasta e reavalia o save quando o CSV chega ou muda. A varredura normal
+também confere os pares que já estiverem disponíveis ao iniciar.
+
+O leitor compara os IDs do jogador e dos clubes, a ordem das datas de aceite
+e do acordo, o ID do atleta incluído na troca e o campo `fee` do CSV. O campo
+`total_deal_value` inclui a avaliação da troca e fica fora do saldo. O export
+padrão usa zero também para taxa ausente. Uma taxa zero só passa quando o
+campo do save também é zero e a referência traz `fee_confirmed=true` em uma
+coluna final, preenchida a partir de confirmação explícita no histórico do
+jogo. Uma moeda desconhecida não é inferida do idioma da interface. O
+leitor usa EUR para os valores internos, conforme o contrato de transferências
+já usado no Atlas.
+
+O vínculo com a partida salva ancora a observação em um snapshot da carreira.
+O Atlas guarda a taxa e as assinaturas dos dois arquivos em
+`transfer_market_events` e usa a observação somente quando encontra uma única
+mudança de clube concluída naquela temporada, visível no corte e compatível
+com a data do acordo. A API mantém a linha existente e informa a origem do
+valor em `feeProvenance`. Layout desconhecido, referência ausente,
+movimentação ambígua e valores conflitantes deixam a taxa indisponível.
+Os cartões de **Transferências** somam as taxas concluídas por moeda. O saldo
+é a soma das saídas menos a soma das entradas e fica parcial quando há taxa
+indisponível. Registros de temporadas já encerradas dependem de um par
+save e CSV que ainda conserve os dados dessa temporada.
+
 A diferença entre clubes não gera transferência quando um empréstimo liga os
 dois clubes em qualquer direção nos snapshots comparados: isso cobre tanto a
 ida quanto o retorno. Uma contradição de identidade entre os dois registros do
