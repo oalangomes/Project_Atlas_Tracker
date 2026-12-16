@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from .db import Database
+from .fc26_save_transfer_fees import EVENT_TYPE as SAVE_TRANSFER_FEE_EVENT, SOURCE as SAVE_TRANSFER_FEE_SOURCE
 from .paths import read_snapshot_root
 from .raw_package_usage import RawPackageUsage, package_candidates
 from .manifest import SnapshotValidator
@@ -293,12 +294,18 @@ class CareerResetService:
                 conn.execute(f"DELETE FROM transfer_world_loans WHERE last_pulse_id IN ({marks})", removed_pulse_ids)
                 conn.execute(f"DELETE FROM transfer_pulses WHERE id IN ({marks})", removed_pulse_ids)
 
-            # Transfer events are derived career state rather than immutable
-            # snapshot facts.  Anything detected after the retained import is
-            # discarded so a reset cannot leak later knowledge backwards.
+            # Verified fees follow their source snapshot. Other derived transfer
+            # events retain their existing chronological reset rule.
             conn.execute(
-                "DELETE FROM transfer_market_events WHERE career_id=? AND (detected_date>? OR created_at>?)",
-                (career_id, target_date, target_imported_at),
+                """DELETE FROM transfer_market_events WHERE career_id=? AND (
+                     (event_type=? AND source=? AND NOT EXISTS (
+                       SELECT 1 FROM snapshots s WHERE s.career_id=transfer_market_events.career_id
+                         AND s.id=json_extract(CASE WHEN json_valid(facts_json) THEN facts_json END,'$.snapshot_id')
+                     ))
+                     OR ((event_type<>? OR source<>?) AND (detected_date>? OR created_at>?))
+                   )""",
+                (career_id, SAVE_TRANSFER_FEE_EVENT, SAVE_TRANSFER_FEE_SOURCE,
+                 SAVE_TRANSFER_FEE_EVENT, SAVE_TRANSFER_FEE_SOURCE, target_date, target_imported_at),
             )
 
             # Remove fixture identities that no longer exist in any retained

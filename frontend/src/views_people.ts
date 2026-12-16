@@ -56,12 +56,21 @@ async function renderLoans(isCurrent: () => boolean) {
     </div>`;
 }
 
-function moneyFull(value: any): string {
+function moneyFull(value: any, currency = "EUR"): string {
     if(value==null) return "–";
     const amount=Number(value);
     if(!Number.isFinite(amount)) return "–";
-    return new Intl.NumberFormat(atlasLanguage(), {style:"currency", currency:"EUR", maximumFractionDigits:0}).format(amount);
+    return new Intl.NumberFormat(atlasLanguage(), {style:"currency", currency, maximumFractionDigits:0}).format(amount);
 }
+function transferCurrency(item: JsonRecord): string | null {
+    const currency = String(item.currency || "EUR").trim().toUpperCase();
+    return /^[A-Z]{3}$/.test(currency) ? currency : null;
+}
+function transferFeeValue(item: JsonRecord): number | null {
+    const value = item.fee;
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+
 function transferFeeLabels() {
     const words = {
         "pt-BR": {arrivals:"Entradas",departures:"Saídas",balance:"Saldo de transferências",partialBalance:"Saldo parcial",
@@ -69,19 +78,22 @@ function transferFeeLabels() {
             missing:"Sem registro",unavailable:"Indisponível",noArrivals:"Nenhuma entrada registrada.",
             noDepartures:"Nenhuma saída registrada.",noMovements:"Nenhuma movimentação registrada.",
             balanceRule:"Receitas menos gastos",partialRule:"Receitas conhecidas menos gastos conhecidos",
-            note:"Os totais usam apenas taxas registradas. Movimentações sem taxa continuam na contagem. O saldo parcial é a diferença entre receitas e gastos conhecidos."},
+            verified:"Save FC 26 · histórico conferido",offer:"Valor acordado",
+            note:"Os totais usam as taxas em dinheiro registradas para transferências concluídas. Movimentações sem taxa continuam na contagem."},
         "en-GB": {arrivals:"Arrivals",departures:"Departures",balance:"Transfer balance",partialBalance:"Partial balance",
             partial:"partial",movement:"movement",movements:"movements",recorded:"Fees recorded",
             missing:"Not recorded",unavailable:"Unavailable",noArrivals:"No arrivals recorded.",
             noDepartures:"No departures recorded.",noMovements:"No movements recorded.",
             balanceRule:"Income minus spending",partialRule:"Known income minus known spending",
-            note:"Totals use recorded fees only. Movements without a fee remain in the count. The partial balance is the difference between known income and spending."},
+            verified:"FC 26 save · verified history",offer:"Agreed fee",
+            note:"Totals use recorded cash fees for completed transfers. Movements without a fee remain in the count."},
         "es-ES": {arrivals:"Llegadas",departures:"Salidas",balance:"Balance de traspasos",partialBalance:"Balance parcial",
             partial:"parcial",movement:"movimiento",movements:"movimientos",recorded:"Importes registrados",
             missing:"Sin registro",unavailable:"No disponible",noArrivals:"No hay llegadas registradas.",
             noDepartures:"No hay salidas registradas.",noMovements:"No hay movimientos registrados.",
             balanceRule:"Ingresos menos gastos",partialRule:"Ingresos conocidos menos gastos conocidos",
-            note:"Los totales solo usan importes registrados. Los movimientos sin importe permanecen en el recuento. El balance parcial es la diferencia entre ingresos y gastos conocidos."},
+            verified:"Partida guardada de FC 26 · historial verificado",offer:"Importe acordado",
+            note:"Los totales usan los importes en efectivo registrados para traspasos completados. Los movimientos sin importe permanecen en el recuento."},
     };
     const language = atlasLanguage();
     return words[language === "en-GB" || language === "es-ES" ? language : "pt-BR"];
@@ -89,25 +101,41 @@ function transferFeeLabels() {
 function transferFeeMetrics(incoming: JsonRecord[], outgoing: JsonRecord[]): string {
     const words = transferFeeLabels();
     const summarize = (items: JsonRecord[]) => {
-        const known = items.filter(item => item.fee != null);
-        return {count:items.length,known:known.length,total:known.reduce((sum,item)=>sum+(Number(item.fee)||0),0)};
+        const completed = items.filter(item => item.event_status !== "Agreed");
+        const totals = new Map<string, number>();
+        let known = 0;
+        for (const item of completed) {
+            const amount = transferFeeValue(item);
+            const currency = transferCurrency(item);
+            if (amount == null || currency == null || item.feeProvenance?.kind === "presigned_offer") continue;
+            totals.set(currency, (totals.get(currency) ?? 0) + amount);
+            known++;
+        }
+        return {count:completed.length,known,totals};
     };
     const arrivals = summarize(incoming), departures = summarize(outgoing);
     const coverage = (known: number, count: number) => `${words.recorded}: ${num(known)}/${num(count)}`;
     const side = (label: string, fees: ReturnType<typeof summarize>, empty: string, tone: string) => {
         const partial = fees.known > 0 && fees.known < fees.count;
-        const value = fees.count === 0 ? "–" : fees.known === 0 ? words.missing : moneyFull(fees.total);
+        const value = fees.count === 0 ? "–" : fees.known === 0 ? words.missing :
+            [...fees.totals].sort(([a],[b]) => a.localeCompare(b)).map(([currency,total]) => moneyFull(total,currency)).join(" · ");
         const note = fees.count === 0 ? empty :
             `${num(fees.count)} ${fees.count === 1 ? words.movement : words.movements} · ${coverage(fees.known,fees.count)}`;
         return metric(`${label}${partial ? ` · ${words.partial}` : ""}`,value,note,fees.known ? tone : "");
     };
     const known = arrivals.known + departures.known, count = arrivals.count + departures.count;
-    const partial = known > 0 && known < count, balance = departures.total - arrivals.total;
+    const partial = known > 0 && known < count;
+    const currencies = [...new Set([...arrivals.totals.keys(), ...departures.totals.keys()])].sort();
+    const balances = currencies.map(currency => ({
+        currency, amount:(departures.totals.get(currency) ?? 0) - (arrivals.totals.get(currency) ?? 0),
+    }));
+    const tone = balances.every(balance => balance.amount >= 0) ? "green" :
+        balances.every(balance => balance.amount <= 0) ? "amber" : "blue";
     const value = count === 0 ? "–" : known === 0 ? words.unavailable :
-        `${balance >= 0 ? "+" : "−"}${moneyFull(Math.abs(balance))}`;
+        balances.map(({currency,amount}) => `${amount >= 0 ? "+" : "−"}${moneyFull(Math.abs(amount),currency)}`).join(" · ");
     const note = count === 0 ? words.noMovements : known === 0 ? coverage(known,count) :
         `${partial ? words.partialRule : words.balanceRule} · ${coverage(known,count)}`;
-    return `<div class="grid metrics transfer-history-metrics">${side(words.arrivals,arrivals,words.noArrivals,"blue")}${side(words.departures,departures,words.noDepartures,"green")}${metric(partial ? words.partialBalance : words.balance,value,note,known === 0 ? "" : partial ? "blue" : balance >= 0 ? "green" : "amber")}</div>`;
+    return `<div class="grid metrics transfer-history-metrics">${side(words.arrivals,arrivals,words.noArrivals,"blue")}${side(words.departures,departures,words.noDepartures,"green")}${metric(partial ? words.partialBalance : words.balance,value,note,known === 0 ? "" : partial ? "blue" : tone)}</div>`;
 }
 function transferCalendarDisplay(value: any): string {
     const text=String(value||""); const match=text.match(/^(\d{2})-(\d{2})$/);
@@ -123,6 +151,14 @@ function transferPlayerCell(item:any): string {
     return `<div class="player-line transfer-player-line">${playerPortrait(player.media??item.media,name,"table-portrait")}<div class="player-line-copy">${id?playerLink(id,name):esc(name)}${player.age==null?"":`<small>${num(player.age)} years${player.position?` · ${esc(player.position)}`:""}</small>`}</div></div>`;
 }
 
+function transferFeeCell(item: JsonRecord, words: ReturnType<typeof transferFeeLabels>): string {
+    const origin = item.feeProvenance?.kind === "fc26_save_transfer_fee" ? words.verified :
+        item.feeProvenance?.kind === "presigned_offer" ? words.offer : "";
+    const amount = transferFeeValue(item), currency = transferCurrency(item);
+    const fee = amount == null ? words.missing : currency ? moneyFull(amount,currency) : `${num(amount)} ${item.currency}`;
+    return `<td class="num" data-sort="${amount ?? -1}"><strong class="transfer-fee">${esc(fee)}</strong>${origin && amount != null ? `<small class="table-subline">${esc(origin)}</small>` : ""}</td>`;
+}
+
 async function renderLegacyTransfers(isCurrent: () => boolean): Promise<string> {
     const fallbackSeason=Number(currentSnapshot()?.season_index??0), selected=state.movementSeasonIndex??fallbackSeason;
     const d=await api(`/api/snapshots/${state.snapshotId}/transfers?season_index=${selected}`);
@@ -130,7 +166,7 @@ async function renderLegacyTransfers(isCurrent: () => boolean): Promise<string> 
     state.movementSeasonIndex=Number(d.seasonIndex);
     const incoming=(d.own||[]).filter((t:any)=>t.direction==="Incoming"), outgoing=(d.own||[]).filter((t:any)=>t.direction==="Outgoing");
     const words = transferFeeLabels();
-    const rows=(items:any[])=>items.map((t:any)=>`<tr><td>${transferPlayerCell(t)}</td><td>${transferClub(t.from_team_ea_id,t.from_team_name,t.fromIdentity)}</td><td class="center transfer-arrow" aria-label="moves to">→</td><td>${transferClub(t.to_team_ea_id,t.to_team_name,t.toIdentity)}</td><td>${t.date?dateText(t.date):"–"}</td><td class="num" data-sort="${t.fee==null?-1:Number(t.fee)||0}"><strong class="transfer-fee" title="${esc(t.source_label||"Historical fee")}">${t.fee==null?words.missing:moneyFull(t.fee)}</strong></td><td>${movementSourceBadge(t)}</td></tr>`);
+    const rows=(items:any[])=>items.map((t:any)=>`<tr><td>${transferPlayerCell(t)}</td><td>${transferClub(t.from_team_ea_id,t.from_team_name,t.fromIdentity)}</td><td class="center transfer-arrow" aria-label="moves to">→</td><td>${transferClub(t.to_team_ea_id,t.to_team_name,t.toIdentity)}</td><td>${t.date?dateText(t.date):"–"}</td>${transferFeeCell(t,words)}<td>${movementSourceBadge(t)}</td></tr>`);
     const movementTable=(title:string,items:any[],empty:string)=>`<section class="card transfer-history-section"><header class="card-header"><div><h2>${title}</h2><span>${num(items.length)} movements</span></div></header>${items.length?table([{label:"Player"},{label:"From"},{label:"",cls:"center"},{label:"To"},{label:"Date"},{label:"Fee",cls:"num"},{label:"Source"}],rows(items)):`<div class="card-body muted">${empty}</div>`}</section>`;
     const output=`<div class="page-filter-bar">${seasonPicker(d.seasonOptions,d.seasonIndex,"data-movement-season")}</div>${transferFeeMetrics(incoming,outgoing)}<div class="grid transfer-history-split">${movementTable(words.arrivals,incoming,words.noArrivals)}${movementTable(words.departures,outgoing,words.noDepartures)}</div><div class="data-note">${words.note}</div>`;
     return output;
