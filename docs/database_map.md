@@ -46,6 +46,13 @@ or unknown slots are excluded. Incomplete or duplicate XI slots are flagged as
 partial. The display reflects the saved configuration at the snapshot date.
 Match records provide actual participation separately.
 
+When the matching career save has team-sheet data, the Squad page opens the
+favourite sheet by default and displays each saved sheet's positions, bench
+and reserves alongside its tactical presets. The snapshot slots remain the
+fallback and also confirm the size of the bench when the favourite sheet
+agrees with the snapshot roster. See the
+[saved tactics evidence contract](plano-evolucao-2026-11-10/p03-contrato-evidencias.md#tática-gravada-e-limite-da-leitura-de-torneios-da-base).
+
 ## Media Library
 - `media_assets`: indexed media files and processing state.
 - `media_sources`: folders tracked by the media watcher.
