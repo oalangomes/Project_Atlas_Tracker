@@ -34,7 +34,7 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 
 ## Unified Save Ingestion
 
-O [PR #23](https://github.com/oalangomes/Project_Atlas_Tracker/pull/23) reúne o discovery e o contrato mínimo v1 com o [produtor explícito de posse FC26](unified-ingestion/possession-extraction-pilot.md). O próximo marco é a bancada de importação, com recuperação após commit, escritor único e paridade A/H. [Estratégia e critérios](unified-ingestion/migration-strategy.md)
+O [PR #23](https://github.com/oalangomes/Project_Atlas_Tracker/pull/23) reúne o discovery e o contrato mínimo v1 com o [produtor explícito de posse FC26](unified-ingestion/possession-extraction-pilot.md). A [Fase 2B](unified-ingestion/possession-import-lab.md) validou recuperação após commit, escritor único e paridade A/H em cópias sintéticas descartáveis. A adoção exige homologação da transferência de escrita e da restauração do diário. [Estratégia e critérios](unified-ingestion/migration-strategy.md)
 
 ## Outros estados com evidência
 

@@ -2,6 +2,20 @@
 
 **ARQUITETURA DEFINIDA COM RESSALVAS.** Recomenda-se separar aquisição verificada, extração versionada, pacote verificável e importação sob autoridade. O primeiro contrato usa manifesto JSON e registros JSONL, com um piloto de posse em A/H descartáveis. A escolha de formato é proporcional ao volume da posse e permite medir partições futuras. Os pontos que condicionam adoção são recibo durável, paridade das provas de vínculo e conflitos, custo de I/O e propriedade da âncora compartilhada com os demais domínios. [Contrato](extraction-package-contract.md) · [Alternativas](architecture-decisions.md) · [Piloto](migration-strategy.md)
 
+## Fase 2B no PR #23
+
+**Aprovada no recorte de bancada.** O mesmo parser alimenta o pacote e a prova de vínculo compartilhada com o legado. A aplicação do pacote acontece só em cópias sintéticas descartáveis, com autoridade isolada e proteção exclusiva da âncora de posse. [Implementação, resultados e reprodução](possession-import-lab.md)
+
+| Prova | Resultado observado |
+| --- | --- |
+| Commit e recibo | Em A e H, o encerramento do subprocesso após o commit deixou uma intenção sem recibo. A nova execução verificou a linha e registrou o efeito existente. O teste antes do commit demonstrou rollback e nova inserção. |
+| Escritor único | O processo com o legado foi recusado na mesma cópia. Duas tentativas concorrentes do fluxo permitido produziram uma inserção e uma confirmação do efeito. Em H o contador avançou uma única vez. |
+| Paridade | A e H coincidiram com a projeção de posse do controle legado no corpus sintético. Prova integral, Hub confirmado, ausência de prova, placar divergente, conflito e ambiguidade foram exercitados. |
+
+A regressão selecionada executou 114 testes no Windows, com 113 aprovados e um cenário privado de Norwich pulado. Foram conferidos nove diagramas Mermaid e 272 links internos. Os testes abriram somente bancos de laboratório e não carregaram a configuração operacional do workspace.
+
+A janela entre commit e diário conserva a atribuição causal como indeterminada ao recuperar uma intenção. As provas da bancada não homologam o uso nos bancos operacionais. Ficam para a próxima decisão a transferência de propriedade da âncora no runtime, o ciclo de backup/restauração do diário e a cobertura em cópias reais autorizadas.
+
 ## Fase 2A no PR #23
 
 **APROVADO COM RESSALVAS.** O contrato mínimo v1 e o produtor explícito de posse foram implementados na mesma branch, com base no commit documental `fc70169`. O PR conserva o discovery e o merge fica sob revisão. O pacote tem manifesto JSON, `possession.jsonl` e READY, com validação de esquema, contagens, hashes e semântica antes da publicação. [Contrato implementado](extraction-package-contract.md) · [Uso do piloto](possession-extraction-pilot.md) · [PR #23](https://github.com/oalangomes/Project_Atlas_Tracker/pull/23)
@@ -12,7 +26,7 @@ Em ambiente descartável, a paridade confirmou uma última partida e dois regist
 
 A revisão da documentação conferiu 237 links internos e oito diagramas no parser Mermaid 11.12.0. Os arquivos operacionais foram inspecionados só por metadados. O A de recuperação e o arquivo de autoridade conservaram tamanho e mtime. O H ativo variou de mtime durante a janela e seus sidecars reapareceram. A igualdade de bytes do H ao longo da sessão ficou não verificada. A CLI e os testes escreveram exclusivamente em diretórios e bancos descartáveis.
 
-A próxima fase é o importador em cópia. Recuperação de recibo após commit, escritor único da âncora e paridade de vínculos, conflitos e resultados persistidos em A/H continuam pendentes. A paridade desta etapa é de extração em fixtures sintéticas. [Gates da migração](migration-strategy.md) · [Proposta de importação](canonical-import-architecture.md)
+Na entrega da Fase 2A, a paridade era somente de extração em fixtures sintéticas. As provas de importação foram tratadas depois na Fase 2B. [Gates da migração](migration-strategy.md) · [Proposta de importação](canonical-import-architecture.md)
 
 ## Base e preservação da Fase 1
 

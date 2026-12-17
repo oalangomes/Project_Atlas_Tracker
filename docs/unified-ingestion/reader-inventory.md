@@ -1,6 +1,6 @@
 # Inventário dos leitores binários
 
-**Fato comprovado por código.** O levantamento segue entradas de arquivo e chamadores de decodificadores. Os nomes `fc26_save_passes`, `fc26_save_player_passes` e `fc26_save_passing_comparison` identificam tabelas. Os dois primeiros têm leitores de consulta em `fc26_save_possession.py`. O terceiro é consumido por `fc26_save_comparison.py`. [DDL](../../atlas/db.py) · [Consultas](../../atlas/fc26_save_possession.py#L412) · [Comparações](../../atlas/fc26_save_comparison.py#L125)
+**Fato comprovado por código.** O levantamento segue entradas de arquivo e chamadores de decodificadores. Os nomes `fc26_save_passes`, `fc26_save_player_passes` e `fc26_save_passing_comparison` identificam tabelas. Os dois primeiros têm leitores de consulta em `fc26_save_possession.py`. O terceiro é consumido por `fc26_save_comparison.py`. [DDL](../../atlas/db.py) · [Consultas](../../atlas/fc26_save_possession.py#L352) · [Comparações](../../atlas/fc26_save_comparison.py#L125)
 
 | Leitor e classificação | Domínio | Fonte | Parsing e gates | Saída e evidência | Persistência | Dependências |
 | --- | --- | --- | --- | --- | --- | --- |
