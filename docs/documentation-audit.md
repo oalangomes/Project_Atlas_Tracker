@@ -9,6 +9,9 @@ Este registro descreve a consolidação publicada em `1898747`. A
 [auditoria final do PR #19](documentation-review-pr19.md) reconcilia a
 documentação local com a implementação e registra as verificações posteriores.
 
+O fechamento do backlog de 17/12 tem parecer próprio e usa esta revisão
+como origem documental. [Auditoria de fechamento](backlog-closure-audit.md)
+
 ## Inventário documental
 
 | Grupo | Documentos inspecionados e uso |
