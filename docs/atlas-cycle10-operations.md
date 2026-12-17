@@ -1,5 +1,9 @@
 # Atlas · Ciclo 10 · Integridade temporal e autoridade operacional
 
+> Registro de bancada. Para o perfil H publicado, consulte o
+> [guia operacional vigente](atlas-storage-v2-qualification.md).
+> Os caminhos privados citados identificam artefatos da época.
+
 10/12/2026, horário de São Paulo. Branch `feat/atlas-audit-evolution`. O HEAD
 inicial foi `e7eeb5ecbbbaf217ed35b56627d9a98a5d3511cd`. A baseline do ciclo
 inclui `e0d847cdc857c872c085998c6212e10770872dc5` (ensaios do Ciclo 9) e
@@ -39,7 +43,7 @@ com 149.964 estados dinâmicos e manteve MatchStats, Hub e relatório de control
 Uma edição em andamento causou erro de carregamento no processo final de
 conferência. Após a correção, o ensaio retomou o checkpoint e concluiu a
 validação sem repetir publicação nem importação.
-[Execução](../artifacts/atlas-cycle9-2026-12-10/cycle10-native/cutover.json) · [Plano conferido](../artifacts/atlas-cycle9-2026-12-10/cycle10-native/historical-derivation-preview.json).
+Execução (`artifacts/atlas-cycle9-2026-12-10/cycle10-native/cutover.json`) · Plano conferido (`artifacts/atlas-cycle9-2026-12-10/cycle10-native/historical-derivation-preview.json`).
 
 A regressão falhou antes da correção em A e H porque o importador eliminava os
 comprovantes dinâmicos. Depois verificou inserção entre cortes, temporada
@@ -80,7 +84,7 @@ Aplicar primeiro na cópia com arquivo de reversão novo, hash do plano
 revisado e verificação de integridade. Qualquer
 aplicação no ARGILA requer autorização específica, janela com Atlas parado,
 backup consistente e conferência antes da reabertura.
-[Prévia até 141](../artifacts/atlas-cycle10-2026-12-10/argila-recovery-preview-scope.json) · [Prévia até 148](../artifacts/atlas-cycle10-2026-12-10/argila-recovery-preview-148-scope.json) · [Auditor](../scripts/audit_derived_states.py) · [Executor de recuperação](../scripts/recover_derived_states.py).
+Prévia até 141 (`artifacts/atlas-cycle10-2026-12-10/argila-recovery-preview-scope.json`) · Prévia até 148 (`artifacts/atlas-cycle10-2026-12-10/argila-recovery-preview-148-scope.json`) · [Auditor](../scripts/audit_derived_states.py) · [Executor de recuperação](../scripts/recover_derived_states.py).
 
 ## ARM-05 · Cobertura operacional isolada
 
@@ -166,7 +170,7 @@ Os gates continuam em 1,20× para leitura e 1,25× para escrita. O resultado
 histórico de 1,25098× na importação pós-virada segue acima da margem. Os SLOs
 absolutos e o p95 por classe continuam como proposta do Ciclo 9. Cinco pares
 sustentam o diagnóstico, com amostra insuficiente para homologar o p95.
-[Medições e planos](../artifacts/atlas-cycle9-2026-12-10/cycle10-scouting/scouting-residual.json) · [Instrumentação](../scripts/atlas_cycle9_scouting.py) · [Proposta de SLOs](atlas-cycle9-operations.md#proposta-de-slos-operacionais).
+Medições e planos (`artifacts/atlas-cycle9-2026-12-10/cycle10-scouting/scouting-residual.json`) · [Instrumentação](../scripts/atlas_cycle9_scouting.py) · [Proposta de SLOs](atlas-cycle9-operations.md#proposta-de-slos-operacionais).
 
 ## OPS-02 · Recuperação integral e discos
 
@@ -214,7 +218,7 @@ de 45.333.217.280 a 47.443.722.240 bytes livres, aumento líquido de
 **2.110.504.960 bytes**. Os dez arquivos retidos passaram por comparação
 SHA-256 antes e depois. A API permaneceu ativa com 147 cortes. A diferença
 de 65.536 bytes entre alocação e espaço livre é a variação observada no volume.
-[Lista aprovada](../artifacts/atlas-cycle9-2026-12-10/manifesto-retencao.json).
+Lista aprovada (`artifacts/atlas-cycle9-2026-12-10/manifesto-retencao.json`).
 
 Para cada nova bancada, registrar finalidade, diretório, pico estimado,
 reprodução, saídas obrigatórias e candidatos a descarte antes de copiar.
@@ -225,7 +229,7 @@ explícita de candidatos e abertura exclusiva em dry-run. O inventário SQLite e
 para tamanho de tabelas e índices. Nenhum deles precisa de exclusão irrestrita.
 O inventário identificou mais 2.110.578.704 bytes em intermediários do
 Ciclo 10. Os arquivos dessa rodada permanecem registrados para futura revisão.
-[Manifesto das bancadas](../artifacts/atlas-cycle10-2026-12-10/manifesto-bancadas.json) · [Inventário SQLite](../scripts/storage_inventory.py).
+Manifesto das bancadas (`artifacts/atlas-cycle10-2026-12-10/manifesto-bancadas.json`) · [Inventário SQLite](../scripts/storage_inventory.py).
 
 ## EXT-01, SEG-01 e IA-02
 

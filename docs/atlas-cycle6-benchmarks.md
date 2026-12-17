@@ -51,6 +51,9 @@ O modo `derived=stored` do Perfil foi reaproveitado na comparação nativa. Perf
 
 ## IA-02 · Auditoria dos quatro casos e hipótese longitudinal
 
+O piloto do Ciclo 5 usado neste ensaio está no
+[índice PR15](evidence-index.md#pilotos-arquivados-na-pr-15).
+
 Os traços do Ciclo 5 e da variante com instrução explícita ficaram em `grounding.json` e `grounding-method.json`. O piloto arquivado `scripts/atlas_cycle5_grounding.py` conserva o modelo `qwen3.5:9b` GGUF Q4_K_M e o digest, cortes, temperatura zero, seed 1723, teto de 900 tokens e uma revisão. O contexto máximo seguiu o valor do serviço local. Foram observados 359 a 715 tokens de entrada e mediana de 3,39 s em nove gerações, incluindo o sexto caso. O catálogo rematerializa as provas. O diagnóstico injeta evidências coletadas por Sports MCP, sem escolha de ferramentas pelo modelo e sem consulta a memória nesses seis casos.
 
 | Caso e ferramentas | Evidência disponível e revisão anterior | Resultado com instrução explícita |

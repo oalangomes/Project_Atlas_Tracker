@@ -4,6 +4,19 @@ O nome do arquivo é um caminho compatível com instalações existentes. A vers
 efetiva está nas constantes do Lua e nos metadados/logs produzidos ao executar.
 Não deduzir versão pelo sufixo do nome nem pela versão do Atlas.
 
+## Versões no checkout atual
+
+| Arquivo | Constante atual | Motores incorporados |
+| --- | --- | --- |
+| [AutoCapture](../exporter/FC26_AutoCapture_v1.1.1.lua) | 1.1.17 | Snapshot 1.1.1 e MatchStats 1.1.4 |
+| [Snapshot independente](../exporter/FC26_Snapshot_v1.1.0.lua) | 1.1.1 | — |
+| [MatchStats independente](../exporter/FC26_MatchStatsExport_v1.1.0.lua) | 1.1.2 | — |
+
+As versões abaixo descrevem seus respectivos ensaios. O
+[pipeline incremental](incremental-ingestion.md) descreve a ingestão atual.
+O [acervo operacional](evidence-index.md#operação-no-workspace) contém a
+validação posterior da captura completa no corte 168.
+
 ## Versões distribuídas em 03/12/2026
 
 | Arquivo preservado | Cabeçalho / constante efetiva | Motores incorporados |

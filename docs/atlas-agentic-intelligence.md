@@ -1,5 +1,10 @@
 # Atlas Agentic Intelligence
 
+> Os ensaios agênticos descritos aqui têm escopo experimental. O
+> [contrato Sports MCP v1](#atlas-sports-mcp-v1--14122026) é a superfície
+> implementada de consulta. A ordem das futuras integrações está no
+> [roadmap](roadmap.md#próximas-frentes).
+
 **Proposta experimental P2 · 08/12/2026.** Esta etapa define interfaces,
 limites operacionais e um ensaio comparativo. O resultado esperado é uma decisão
 fundamentada sobre a próxima implementação, preservando a Comissão e a operação offline.
@@ -30,6 +35,11 @@ upstream. [Serviço ACP](https://github.com/anomalyco/opencode/blob/v2.4.6/packa
 
 ## Fluxo e fronteira da Comissão
 
+O diagrama representa a proposta de integração agêntica. A Comissão nativa
+já prepara e valida fatos, executa geração pelo provedor configurado e
+reconfere a fonte ao publicar. As chamadas ao Sports MCP e à memória
+mediada pertencem ao desenho planejado. [Comissão nativa](comissao-tecnica-atlas.md) · [roadmap](roadmap.md#próximas-frentes)
+
 ```mermaid
 flowchart LR
     Q[Fila persistida do Atlas] --> P[Preparar fatos e revisão do corte]
@@ -54,6 +64,7 @@ quando o segundo runtime precisar desse ponto de extensão. [Implementação da 
 
 ## Contrato inicial do Atlas Sports MCP
 
+Este registro preserva a proposta original de ferramentas, campos e limites.
 O [contrato implementado da v1](#atlas-sports-mcp-v1--14122026) registra o
 catálogo disponível e as consultas verificadas.
 
@@ -293,7 +304,9 @@ primeira geração levou 21,02 s. As demais levaram de 1,80 s a 2,92 s.
 
 O traço está no acervo local, em
 `agentic-resumption/grounding-method-replay-2026-12-14.json`.
-Reproduzir com o piloto arquivado `scripts.atlas_cycle5_grounding`, `--explicit-method`,
+Para reproduzir no checkout histórico indicado no
+[índice PR15](evidence-index.md#pilotos-arquivados-na-pr-15), use
+`scripts.atlas_cycle5_grounding`, `--explicit-method`,
 `--expected-model-digest` e os casos `player_evolution`, `longitudinal`
 e `future`, repetindo `--case` para cada um. A rodada usou fatos
 rematerializados com uma revisão das respostas. A seleção autônoma de
@@ -302,10 +315,11 @@ ferramentas e a contribuição da memória continuam para a avaliação pareada.
 ## Atlas Sports MCP v1 · 14/12/2026
 
 ```powershell
-python -B -m scripts.atlas_sports_mcp --database $AtlasSource --workspace ws_f5151a33099c --career-id 1 --through-snapshot 157
+python -B -m scripts.atlas_sports_mcp --database $AtlasSource --workspace $AtlasWorkspace --career-id $AtlasCareer --through-snapshot $AtlasCut
 ```
 
-O operador fixa o arquivo, workspace, carreira e maior corte admitido. A
+O operador preenche as quatro variáveis com o arquivo publicado, o workspace,
+a carreira e o ID do maior snapshot admitido. A
 transação confere carreira e temporada no SQLite e compara o corte por
 `(import_sequence, id)`. Usar `--immutable` somente com um backup estático
 e checkpointado. A origem ativa exige abertura somente leitura convencional.

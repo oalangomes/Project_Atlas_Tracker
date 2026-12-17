@@ -1,6 +1,25 @@
 # Backlog consolidado do Atlas
 
-Revisão de **01/12/2026**, sobre `master` em `39cff82`. Esta é a referência de **prioridade, estado e sequência** das frentes do Atlas. Os documentos especializados continuam definindo contratos e registrando evidências; os planos de novembro preservam os IDs de origem. Havendo divergência de escopo ou ordem, usar este backlog e o contrato implementado mais recente.
+## Estado vigente
+
+O [roadmap](roadmap.md) define o estado e a ordem do ciclo atual. Os contratos
+ficam nos documentos de cada módulo e os IDs históricos continuam sendo
+usados para a rastreabilidade dos deltas.
+
+| IDs e tema | Estado e trabalho restante |
+| --- | --- |
+| Integridade do ARGILA e ARM-01/02/05 | **CONCLUÍDO** no recorte publicado de H. A engenharia e adoção do formato, incluindo checkpoint e importação incremental, saem da fila de construção. [Marcos concluídos](roadmap.md#concluído-no-recorte-registrado) |
+| EXT-01 · pós-jogo e ingestão | **CONCLUÍDO** no caso natural da fixture 468344, com captura vinculada, importação integral e consumo no corte 168. Outros contextos de captura e inspeção visual têm aceites próprios. [H-168](evidence-index.md#operação-no-workspace) |
+| PERF-03 · Perfil em H | **IMPLEMENTADO, AGUARDANDO VALIDAÇÃO** da abrangência da abertura fria. A leitura em H já tem evidência. [Estados com evidência](roadmap.md#outros-estados-com-evidência) |
+| IA-02 · Sports MCP e integração | Sports MCP v1 **CONCLUÍDO** no recorte H. ACP, memória e A/B/C têm evidência **EXPERIMENTAL**. A ordem **PLANEJADA** para integração é OpenCode, ai-memory e Comissão Técnica Agêntica. IA-02 e IA-03 mantêm seus aceites específicos de qualidade e replay. [Próximas frentes](roadmap.md#próximas-frentes) |
+| Retenção e limpeza seletiva | **CONCLUÍDO** no recorte da PR #15 e do inventário pós-virada. As publicações antigas de bancada identificadas como retiradas estão **DESCONTINUADAS**. [Evidências e histórico](evidence-index.md#operação-no-workspace) |
+
+## Revisões e evidências históricas
+
+Revisão de **01/12/2026**, sobre `master` em `39cff82`. As tabelas e
+atualizações a seguir preservam as prioridades, estados e sequências dos
+respectivos cortes. Os documentos especializados definem contratos e os
+planos de novembro preservam os IDs de origem.
 
 **Atualização de 02/12:** FUT-05 entregue no recorte ARGILA/Plymouth, corte 127: atributos, evolução mensal, contrato, ida/volta ao perfil e download Markdown conferidos na aplicação iniciada, incluindo janela estreita. [Contrato, evidências e limites](player-attribute-reports.md).
 
@@ -62,8 +81,8 @@ O snapshot **126** é o corte da auditoria de comparação de 01/12; **113/119**
 | EXT-02 · Diagnóstico de capturas | [Contrato e aceite real de 03/12](plano-evolucao-2026-11-10/p03-contrato-evidencias.md#diagnóstico-de-capturas--ext-02). Consulta sob demanda em Importações e JSON baixado: carreira 1, corte 127, 69 fixtures (63 completas, uma parcial e cinco ausentes), quatro pacotes sem carreira, um substituído. Cobertura histórica separada da operação atual; placar, registros com minutos/nota e valores disponíveis conservam sua fonte. Duas revarreduras reais na cópia mantiveram os vínculos, sem notificações novas. 377 testes Windows, 371 Linux + seis skips, 46 frontend e build/paridade aprovados. | Cinco ausências e uma parcial continuam explícitas; não foram gerados detalhes faltantes. EXT-01/03 e DAD-02 mantêm os próprios gates. Reinício normal preservou configuração, watcher e snapshots; não equivale a novos ciclos nativos no FC26. |
 | DAD-01 · Catálogo de indicadores e fontes | [Contrato e homologação de 02/12](indicator-catalog.md); [matriz gerada](indicator-catalog-matrix.md). Commit `39c8b96`: [frontend #29](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586996) e [backend #33](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46981586975) com sucesso. 13 regressões novas; Windows 312 aprovados, Linux 306 + seis skips esperados, frontend 28. Campos, fórmulas, unidades, universos, cortes e consumidores com registros existentes reutilizados. | DAD-06 homologou a separação visual; DAD-03 corrigiu famílias posicionais; DAD-05 conferiu cobertura real no corte 127. Catálogo v4 com 483 definições e 14 consumidores reconferidos. Não prova presença de valores em outras carreiras nem calibração de modelos. [Consumidores de líderes, v5, 07/12](indicator-catalog.md#consumidores-dos-líderes-e-guardas--v5--07122026): rota capturada de Competições agora tem consumidor próprio e quatro definições observadas/derivadas, separadas do modelo World. Acrescentado mínimo de jogos com nota do World e guardas do leitor compartilhado. Na entrega v5: 488 definições, 26 famílias, 15 consumidores; matriz regenerada, 483 IDs anteriores preservados. Candidata final: 759 Windows e 759 Linux com oito skips, 26 testes focados; consumidores anteriores e versões de produtores iguais. Não mede cobertura de carreira nem altera modelos/entradas de derivados. [Taxas individuais, v6, 07/12](indicator-catalog.md#taxas-individuais-da-comissão--v6--07122026): duas definições da Comissão explicitam componentes completos por atuação, denominador zero e zero observado. Catálogo atual: 490 definições, 26 famílias e 15 consumidores; 488 definições anteriores iguais. Produtor commissionMetrics 6 e commissionReports 37, cache v5 preservado. Regressões e consumidores validados no incremento de UX-02/DAD-05 abaixo; não é nova comprovação de cobertura. |
 | DAD-06 · Proveniência dos atributos na Comparação | [Contrato, CI e homologação visual de 02/12](player-comparison.md). Atributos atuais usam somente `player_states.raw_json`; `growthAttributes` mantém referência separada. No corte 127, Oseni/Pepple exibem finalização atual 67/70 e referência 62/64. Avisos de separação, ausência e data-base desconhecida conferidos na janela real. | UX-01/02 ampliam jornadas e idiomas; a referência não preenche atributos atuais nem comprova sua data-base. |
-| DAD-04 · Reconciliação histórica | [Regras e aceite](player-identity.md#reconciliação-de-histórico-e-movimentos-dad-04). Perfil respeita sequência do corte também para movimentos; empréstimo/retorno e ID reciclado não viram transferências presumidas. Auditoria adicional protegeu evolução e atuações da Comparação contra IDs reciclados, com regressão de MatchStats antigo e consulta dos dois profissionais afetados no corte 127. Aliases, promoção, competição e evolução multitemporada conferidos com schema real. 357 testes Windows e 351 + seis skips Linux; consulta ativa: 17 movimentos, 8 empréstimos, 6 candidatos academia/elenco, sem observação futura. | A carreira ativa contém somente índice 1; virada validada em fixture integrada, sem alegar ciclo real do FC26. Ausência de evento não é preenchida. Negociação/valor não são inferidos de alteração cadastral. |
-| DAD-03 · Famílias posicionais | [Contrato e validação](monthly-reports.md#famílias-posicionais-dad-03): famílias canônicas existentes compartilhadas com Comparação; JSON, tela e Markdown distinguem CAM/LAM/RAM, centroavantes e desconhecidos. 353 testes Python e 37 frontend, build/paridade e catálogo aprovados. Carreira 1, corte 127: 597 jogador/mês, 57 registros CAM classificados como meias ofensivos. | Posição natural, observada e histórico preservados; família é exibição, não função tática nem aptidão. Não altera filtros ou fórmulas esportivas. |
+| DAD-04 · Reconciliação histórica | [Regras e aceite](player-identity.md#reconciliação-de-histórico-e-movimentos--dad-04). Perfil respeita sequência do corte também para movimentos; empréstimo/retorno e ID reciclado não viram transferências presumidas. Auditoria adicional protegeu evolução e atuações da Comparação contra IDs reciclados, com regressão de MatchStats antigo e consulta dos dois profissionais afetados no corte 127. Aliases, promoção, competição e evolução multitemporada conferidos com schema real. 357 testes Windows e 351 + seis skips Linux; consulta ativa: 17 movimentos, 8 empréstimos, 6 candidatos academia/elenco, sem observação futura. | A carreira ativa contém somente índice 1; virada validada em fixture integrada, sem alegar ciclo real do FC26. Ausência de evento não é preenchida. Negociação/valor não são inferidos de alteração cadastral. |
+| DAD-03 · Famílias posicionais | [Contrato e validação](monthly-reports.md#famílias-posicionais--dad-03): famílias canônicas existentes compartilhadas com Comparação; JSON, tela e Markdown distinguem CAM/LAM/RAM, centroavantes e desconhecidos. 353 testes Python e 37 frontend, build/paridade e catálogo aprovados. Carreira 1, corte 127: 597 jogador/mês, 57 registros CAM classificados como meias ofensivos. | Posição natural, observada e histórico preservados; família é exibição, não função tática nem aptidão. Não altera filtros ou fórmulas esportivas. |
 | DAD-05 · Conferência de cobertura entre consumidores | [Contrato, API/CLI, interface e validação local](coverage-audit.md). Reuso do catálogo e produtores das quatro frentes; 69 fixtures reais no corte 127; CAT-03 corrigido, CAT-05 explicitado. 11 regressões Python e quatro frontend; validação isolada Windows/Linux, build e paridade aprovados. | Cinco fixtures sem export elegível e uma parcial permanecem identificadas, sem preenchimento por acumulados. Posse disponível em 8/69. EXT-03 conserva paridade/flag; UX-01/02 ampliam aceite visual/esportivo; FUT-02 está entregue no recorte documentado. Consulta completa observada em 15,515 s; PERF-01 mede linha de base. Sem nova CI remota nesta etapa. |
 | UX-03 · Manutenção histórica em Dados | [Entrega de 04/12](auditoria-ux-funcional-2026-11-27.md#ux-03--prêmios-e-nota-em-dados--entrega-do-recorte--04122026): movimentos, estatísticas/evolução do perfil, nomes de clubes, prêmios e nota reunidos na administração existente. Perfil e relatórios conservam leitura/fontes; temporadas explícitas, bloqueio de prêmios e acervo preservados. UI real no corte 127, relatório HTTP integralmente igual, nota antiga conservada e 1.695 caches sem alteração; 487 Windows, 481 Linux + seis skips e 86 frontend. | Idiomas, larguras/foco e estados gerais permanecem em UX-01/02; formatos de fechamento em FUT-04. Sem nova gravação manual na cópia grande nem mudança das regras automáticas; manutenção contratual validada em bancos temporários. |
 | OPS-01 · Regressão contínua do Atlas | [CI e homologação de 02/12](continuous-integration.md), commit `0db46f4`: [frontend #27](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46952892439) e [backend #31](https://github.com/oalangomes/Project_Atlas_Tracker/actions/runs/46952892485) com sucesso. 28 testes frontend/Node 22, 299 Python Windows, 293 + seis skips esperados Linux; build estrito e paridade do bundle aprovados. | Novos cenários funcionais seguem seus itens próprios. Gatilhos PR/manual configurados; esta homologação executou push. Proteção de branch não foi alterada. |
@@ -84,6 +103,9 @@ O snapshot **126** é o corte da auditoria de comparação de 01/12; **113/119**
 As cinco entregas da auditoria de UX de 27/11 têm registros posteriores de entrega. Isso encerra a proposta original **nos recortes registrados**, sem apagar achados históricos ou dispensar as ampliações abaixo.
 
 ## Fila por frente
+
+Registro da fila de dezembro. Para ARM-01/02/05, EXT-01 e o ciclo agêntico,
+use o [estado vigente](#estado-vigente).
 
 ### Dados, evidência e semântica
 
@@ -187,6 +209,10 @@ O recorte sai da fila ativa; não estima o custo de atualização de todo o acer
 
 ### Armazenamento e crescimento
 
+Registro histórico da avaliação anterior à virada. ARM-01/02/05 tiveram a
+engenharia e adoção de H concluídas no [recorte publicado](roadmap.md#concluído-no-recorte-registrado).
+ARM-04 e a expansão das medições mantêm seus próprios critérios.
+
 | ID · prioridade · estado | Resultado restante e responsável | Dependência | Aceite verificável |
 | --- | --- | --- | --- |
 | ARM-01 · P1 · Pesquisa condicionada | [Envelope/restore do subconjunto e leitores reais em 04/12](atlas-storage-optimization.md#8-arm-01--leitores-reais-em-processo-experimental--04122026). Receita experimental reproduzível; produção permanece TEXT. **Persistência/dinâmica**. | PERF-01/02, cópia consistente e mapa de consumidores reaproveitados. A adaptação só existe em memória no subprocesso; nenhum produtor/leitor do Atlas foi ativado para BLOB. | 85.376 estados v13 dos cortes 1–4 preservados. Sete casos HTTP em quatro variantes com respostas completas iguais; corrupção dos dois campos resulta em HTTP 500 explícito. Histórico anterior/rollback e EA ID reutilizado passaram em fixtures, sem regeneração real. Subconjunto 355.680.256 → 128.544.768 B (−63,86%); tempos ponta a ponta mistos, sem ganho geral demonstrado: perfil 985,841 → 1.097,135 ms e quadro filtrado 1.115,726 → 1.444,642 ms. Decisão: manter TEXT. 512 testes Windows e 506 Linux + seis skips aprovados. Adoção requer política de escrita/versão, reversão operacional, restauração completa e medição controlada; este ensaio não conclui OPS-02. |
@@ -231,14 +257,14 @@ UX-02 continua em homologação pelas demais superfícies da linha acima.
 
 ### IA e Comissão Técnica
 
-**Retomada em 14/12/2026.** A Comissão Técnica Agêntica volta à prioridade
-de produto. A Comissão nativa permanece o padrão. A primeira entrega
-consolida o Sports MCP v1, acrescenta a descoberta de partidas recentes e
-reproduz as três falhas do diagnóstico em inferência local. Ver
-[inventário, contrato e diagnóstico](atlas-agentic-intelligence.md#retomada-da-inteligência-agêntica--14122026)
-e [procedimento de recuperação seletiva](atlas-cycle11-operations.md#recuperação-seletiva-de-derivados).
+**Registro de 14/12/2026.** O Sports MCP v1 consolidou as seis ferramentas,
+incluindo descoberta de partidas recentes. A sequência abaixo preserva os
+ensaios e as propostas da época. Os nomes de ferramentas propostos devem
+ser conferidos no [contrato v1 implementado](atlas-agentic-intelligence.md#atlas-sports-mcp-v1--14122026).
+A Comissão nativa permanece o padrão e a ordem de integração está no
+[roadmap vigente](roadmap.md#próximas-frentes).
 
-| Ordem | Entrega | Critério de aceite |
+| Ordem na proposta histórica | Entrega ou ensaio | Critério de aceite registrado |
 | --- | --- | --- |
 | 1 | IA-02 · Sports MCP. Usar `recent_form` e `match_stats` no pós-jogo. Priorizar `squad_context` para planejamento, `player_history` para participações, `compare_players` para comparações e `competition_context` quando a investigação exigir contexto da disputa. | Reusar os leitores do Atlas. Para cada caso, provar escopo, identidade temporal, corte e revisão, unidade, denominador, referência e cobertura. Ausência, zero e amostra insuficiente têm estados distintos. Exigir zero escrita e zero acesso fora do escopo. O scouting e as finanças dependem de fontes derivadas auditadas. |
 | 2 | IA-02 · Adaptador de runtime experimental. Reproduzir o transporte ACP local com OpenCode 2.0.31 fixado e restringir o catálogo a ferramentas esportivas. | O modelo escolhe consultas. Sessão sem ferramentas de programação, terminal, edição ou filesystem genérico. Evidenciar runtime e modelo efetivos, cancelamento, reabertura após falha, revalidação e publicação idempotente. A fila, o cache, as revisões e o runtime nativos mantêm o contrato. Experimentos sem fallback silencioso. |

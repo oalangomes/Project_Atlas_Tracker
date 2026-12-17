@@ -72,6 +72,9 @@ Quando houver capacidade, usar o [ensaio de recuperação](../scripts/atlas_reco
 
 ## IA-02 · Fundamentação e hipótese anterior
 
+O localizador do script deste ensaio está no
+[índice PR15](evidence-index.md#pilotos-arquivados-na-pr-15).
+
 O piloto arquivado `scripts/atlas_cycle5_grounding.py` fixou qwen3.5:9b, seed 1723, temperatura zero, orçamento de 900 tokens por geração e no máximo uma revisão. Registrou separadamente saída inicial, provas recusadas, revisão, provas aceitas e cobertura. As ferramentas Sports MCP materializaram os fatos da cópia. O gerador participou pela API local, com as provas já coletadas. O validador conferiu a evidência por corte e revisão, valor tipado, origem, natureza e denominador. A publicação do diagnóstico se restringe às afirmações verificadas.
 
 | Caso | Resultado após a revisão, quando aplicada |

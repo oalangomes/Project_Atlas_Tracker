@@ -72,6 +72,9 @@ O protocolo completo rodou em 22,70 s sobre outro banco de 138,44 MB formado com
 
 ## IA-02 e Sports MCP · Piloto local
 
+Os scripts arquivados deste ensaio estão registrados no
+[índice PR15](evidence-index.md#pilotos-arquivados-na-pr-15).
+
 A Comissão Técnica chamou `qwen3.5:9b` em três casos reais, com tempo de 68,91 s para pós-jogo, 24,58 s para forma e 28,19 s para desenvolvimento. O Ollama respondeu com o mesmo identificador nas três chamadas e registrou 2.147, 1.277 e 1.494 tokens gerados. O auditor verificou referências estruturais nas onze afirmações finais, incluindo resumos determinísticos. As três respostas exigiram revisão e seus resumos gerados deram lugar a resumos determinísticos. Aprovação de referência pelo auditor verifica existência do identificador, sujeita à revisão semântica da afirmação.
 
 Seis chamadas independentes completaram a amostra de nove casos. A escolha esperada foi observada em comparação de overall, contradição entre cortes, respeito a um corte histórico e identidade reutilizada. As escolhas de ausência de dados e revisão Hub falharam. O modelo selecionou placar zero diante de uma lacuna e substituição de recibo diante de uma revisão sem prova, apesar de usar referências válidas nas seis respostas. As escolhas são um teste dirigido de integridade, com quatro casos reais e dois controles. Evitam confundir uma resposta estruturalmente válida com qualidade esportiva. O resultado `sports-evidence-cases.jsonl` e o piloto `scripts/atlas_sports_evidence_pilot.py` ficam no acervo privado.

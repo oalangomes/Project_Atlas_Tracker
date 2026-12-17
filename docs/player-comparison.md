@@ -287,7 +287,7 @@ não encerrou esse gate nem publicou as alterações de outras frentes. A seçã
 seguinte registra a homologação visual posteriormente concluída.
 
 A família de exibição `positionFamily` usa a mesma classificação canônica de
-[Relatórios — DAD-03](monthly-reports.md#famílias-posicionais-dad-03). Cadastro e
+[Relatórios — DAD-03](monthly-reports.md#famílias-posicionais--dad-03). Cadastro e
 observação permanecem separados; a família não modifica filtros ou métricas.
 
 ### Homologação visual concluída — DAD-06, 02/12/2026

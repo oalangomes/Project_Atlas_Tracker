@@ -1,5 +1,8 @@
 # Estratégia de armazenamento de longo prazo do Atlas
 
+> Registro das alternativas, medições e decisões de qualificação. Para o
+> desenho implantado em H, use a [referência do Storage V2](storage-v2.md).
+
 **Status:** proposta arquitetural (05/12/2026), condicionada a evidências. Não autoriza migração, mudança de schema ou alteração de banco ativo. O [backlog consolidado](backlog-consolidado.md) define prioridade e estado.
 
 ## Contexto e evidência

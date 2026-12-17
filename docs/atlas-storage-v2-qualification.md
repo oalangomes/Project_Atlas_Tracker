@@ -1,5 +1,10 @@
 # Storage v2 — autoridade, qualificação e reversão
 
+Este é o guia operacional vigente. A [referência técnica](storage-v2.md)
+define armazenamento e publicação. O [índice de evidências](evidence-index.md)
+registra o histórico da qualificação e da virada. Use valores e caminhos
+medidos na janela autorizada.
+
 H mantém observações estáticas deduplicadas e estados dinâmicos em ATJ/zlib
 no SQLite. O launcher ativa H por workspace, através do registro de autoridade.
 A Comissão nativa e os demais consumidores usam a geração publicada.
@@ -101,24 +106,83 @@ do sistema foi preservado. [Medições de referência](atlas-cycle11-operations.
 
 ## Reversão para SQLite A
 
-Se H ainda conserva os bytes selados e A conserva o corte da virada, pare
-o Atlas, arquive o vínculo com um nome novo e reabra A. Preserve o registro,
-o manifesto arquivado e os dois bancos para conferência.
+### Antes de qualquer gravação em H
 
-Se H já recebeu gravações, drene os escritores e consolide seu WAL com
-`checkpoint_existing` sob exclusão de escrita. Registre hash, corte e
-comprovantes. Execute `prepare-reversal <H-consolidado> <A-novo>
---estimated-a-bytes <estimativa>` em volume de recuperação com espaço para
-o arquivo e seu journal. Confirme a paridade com
-`scripts.atlas_cycle8_reconciliation.verify` e verifique a integridade.
-Transfira o A fechado para o volume do registro com `restore_checkpoint`,
-confira o hash e publique uma nova época com `Authority.switch` a partir de H.
-Mantenha o vínculo no mesmo registro. Rode `--verify-storage` antes de retomar
-o watcher e compare corte, comprovantes, relatórios e última gravação.
+Na janela de virada original, o retorno legado só é admissível com prova de
+que H ainda corresponde aos bytes selados, e de que o A legado mantém o
+mesmo corte. Pare os escritores, preserve o registro, arquive o vínculo com
+nome novo e reabra A conferindo a origem. O registro preservado ainda aponta
+para a última geração que publicou. Após voltar ao caminho legado, uma nova
+virada requer conferir o estado de A, do registro e do vínculo novamente.
 
-Para recuperar um backup independente, confira o selo e a ausência de WAL
-pendente. Use `restore_checkpoint` para um destino novo. Valide identidade,
-corte, revisão e comprovantes antes de iniciar um launcher isolado.
+### Depois de gravações em H
+
+1. Drene trabalhos da Comissão e o ciclo de ingestão. Pare o launcher na
+   janela autorizada e confirme exclusão de escritores. Preserve H, A retido,
+   registro, vínculo, backup independente e evidências. Identifique o corte e
+   a época que precisam sobreviver.
+2. Consolide o WAL de H com `checkpoint_existing` e confirme ausência de
+   WAL/journal pendente, espaço por volume e selos. Registre corte, revisão e
+   inventário de comprovantes. O A anterior representa o ponto da virada.
+3. Materialize A em destino novo com
+   `python -B -m scripts.atlas_storage_v2 prepare-reversal <H-consolidado> <A-novo> --estimated-a-bytes <estimativa>`.
+   Reserve staging com journal, temporários do SQLite e espaço separado para
+   o A fechado no volume do registro. O comando materializa o candidato.
+   Confira a paridade com `scripts.atlas_cycle8_reconciliation.verify(H, A)`,
+   a integridade e as chaves estrangeiras. [Implementação da materialização e reserva](../scripts/atlas_storage_v2.py) · [comparador](../scripts/atlas_cycle8_reconciliation.py)
+4. Com os escritores parados e `SingleInstanceLock`, use
+   `restore_checkpoint` para copiar o A fechado a um novo nome no volume do
+   registro e confira o SHA-256. Publique nova época com
+   `Authority.switch(geração_H_esperada, prepare, verify_audit=...)` e mantenha
+   o vínculo no mesmo registro. Uma publicação interrompida requer verificar
+   qual época está confirmada antes de repetir qualquer ação. [Admissão e commit](../scripts/atlas_cycle9_authority.py)
+5. Libere o bloqueio da janela, rode `--verify-storage` offline e confirme
+   escopo, época, corte e comprovantes. Reabra o launcher, compare progresso
+   do watcher, última gravação, MatchStats e relatórios. Reabra as sessões
+   Sports MCP com caminho e corte da geração publicada.
+
+Pare a operação se houver escritor ativo, espaço insuficiente, sidecar
+pendente, divergência de selo, paridade/integridade inválida ou época
+inesperada. Preserve a candidata e a origem para diagnóstico.
+
+## Restauração de backup independente
+
+Em uma janela de backup, use a geração registrada como origem e um nome
+novo em volume separado com
+`python -B -m scripts.atlas_storage_v2 backup <origem> <backup-novo>`.
+O comando usa a API de backup do SQLite e verifica integridade e chaves
+estrangeiras na cópia. Identifique e sele o arquivo fechado. Em H a cópia
+mantém a representação H e exige leitor lógico para validar as observações.
+
+1. Localize o manifesto da cópia pelo [índice de evidências](evidence-index.md).
+   Confira o arquivo e o SHA-256 registrado, formato, identidade e corte.
+   Valide que a fonte está selada e sem WAL/journal pendente. Um backup
+   antigo recupera até o corte que ele contém.
+2. Em destino novo e com espaço, use
+   [`restore_checkpoint(source, target)`](../scripts/atlas_storage_v2.py). A
+   rotina exige destino inexistente, confere estabilidade da origem durante
+   a cópia e compara o hash escrito. Se a operação falhar, preserve o destino
+   parcial como evidência e use outro nome na próxima tentativa.
+3. Valide integridade, chaves estrangeiras, identidade, sequência, comprovantes
+   e revisões no destino isolado. Para H, use leitura lógica e abra somente
+   com autoridade separada do perfil operacional. Para A, use o ambiente de
+   recuperação isolado. A promoção de uma restauração com dados históricos
+   divergentes demanda uma decisão operacional própria sobre o ponto de
+   recuperação. `Authority.switch` exige paridade com a geração atual e
+   alternância de formato.
+
+## Monitoramento e diagnóstico
+
+| Sinal | Como conferir |
+| --- | --- |
+| Época inesperada ou `restartRequired` | Compare `attachedEpoch`, `publishedEpoch`, `format` e caminho em `GET /api/status`. Reabra o processo no perfil correto após conferir a janela. |
+| Fila sem progresso | Correlacione `readyCount`, `lastScanAt`, `lastImportAt`, raiz efetiva e eventos em `GET /api/imports`. `watcherActive` deriva da ausência de `restartRequired`. O avanço de `lastScanAt` evidencia rodadas que chegaram à atualização do watcher. Confira o estado separado de MatchStats e o marcador `READY` ou `MATCH_READY` conforme o artefato. |
+| Pacote aguardando identidade ou com erro | Confira o Setup para aprovação de carreira e `failed/*/import_error.json` para erro de pacote. Preserve o original. Locks transitórios podem retornar à fila automaticamente. |
+| Placar Hub sem detalhe integral | Consulte `GET /api/careers/{career_id}/capture-diagnostics?snapshot_id={snapshot_id}` e a rota de Partida. Compare captura, fixture, corte e export. `complete` nesse diagnóstico tem escopo próprio. |
+| Snapshot `degraded` | Leia os avisos do importador e a cobertura no corte. O aviso histórico de lucratividade preserva os valores brutos e afeta o controle salarial no conjunto fora da faixa. [Registro operacional](evidence-index.md#operação-no-workspace) |
+| Perfil ou Sports MCP sem o corte esperado | Confira a seleção no Perfil e o limite `--through-snapshot` do MCP. Para ver apenas derivados persistidos no Perfil, use `derived=stored`. Para leitor H ativo, use abertura em leitura normal com projeções H. |
+
+[Contrato de estado](../atlas/server_state.py) · [rotas](../atlas/server_http.py) · [falhas do pipeline](incremental-ingestion.md#resultado-em-falhas-e-repetições)
 
 ## Evidência de implantação
 
@@ -126,5 +190,6 @@ A virada de 16/12/2026 confirmou paridade das 99 tabelas canônicas e economia
 física de 55,46% na candidata comparada. O launcher reabriu na época H, a
 Comissão gravou no H e o A preservou o hash. Uma captura pós-jogo validou
 Hub, MatchStats e a importação completa do snapshot seguinte. A primeira
-abertura do Perfil continua em acompanhamento. Os relatórios originais,
-selos, amostras da carreira e medições por volume ficam no acervo privado.
+abertura do Perfil continua em acompanhamento. Consulte o
+[índice de evidências](evidence-index.md) para recuperar os registros de
+implantação, localizar os backups e distinguir medições de bancada de uso real.

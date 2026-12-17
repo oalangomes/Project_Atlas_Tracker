@@ -1,6 +1,6 @@
 # Catálogo de indicadores e fontes — DAD-01
 
-O catálogo `atlas-indicator-catalog-v5` descreve os indicadores das consultas
+O catálogo `atlas-indicator-catalog-v6` descreve os indicadores das consultas
 esportivas automáticas e os modelos que as complementam. A referência estruturada
 é [atlas/indicator_catalog.py](../atlas/indicator_catalog.py); a
 [matriz completa](indicator-catalog-matrix.md) relaciona **490 definições em 26
@@ -29,6 +29,11 @@ contadores já entregues em [UX-02/FUT-04](plano-evolucao-2026-11-10/p11-comissa
 A lista `snapshot.tables` agora inclui a tabela de temporada realmente usada.
 Os IDs anteriores permanecem; a versão do catálogo muda, não os modelos,
 sementes, comprovantes de derivados ou o estado de qualquer carreira.
+
+A v6 acrescenta as taxas individuais de acerto de passe e de chute da
+Comissão. A publicação de uma taxa depende de numerador e denominador
+disponíveis em todas as atuações detalhadas da amostra e de denominador
+positivo. [Contrato v6](#taxas-individuais-da-comissão--v6--07122026)
 
 ## Contrato e uso
 
@@ -93,7 +98,7 @@ A [conferência por campo EXT-03](plano-evolucao-2026-11-10/p03-contrato-evidenc
 | ID | Evidência concreta | Destino / disposição |
 | --- | --- | --- |
 | CAT-01 · proveniência de atributos | Corrigido em DAD-06: atributo atual ausente e 42 no crescimento agora produz null em `attributes` e 42 somente em `growthAttributes`. O extrator compartilhado preserva zero e null; a proveniência separa a data do registro da data-base desconhecida. API real no corte 127: Oseni 67 atual/62 referência; Pepple 70/64. | **Implementado e validado em API/testes e inspeção visual real no corte 127**, conforme a evidência registrada ao final deste documento. [Contrato e limites](player-comparison.md). |
-| CAT-02 · família posicional resumida | **Corrigido em DAD-03:** CAM/LAM/RAM usam MID e família `attacking_midfield`; ST usa ATT e `striker`. Desconhecidos não são atacantes presumidos. Posições originais e observadas permanecem separadas. | [Regras, JSON, Markdown e validação](monthly-reports.md#famílias-posicionais-dad-03); mesma família em Comparação e Relatórios, com aliases canônicos. |
+| CAT-02 · família posicional resumida | **Corrigido em DAD-03:** CAM/LAM/RAM usam MID e família `attacking_midfield`; ST usa ATT e `striker`. Desconhecidos não são atacantes presumidos. Posições originais e observadas permanecem separadas. | [Regras, JSON, Markdown e validação](monthly-reports.md#famílias-posicionais--dad-03); mesma família em Comparação e Relatórios, com aliases canônicos. |
 | CAT-03 · projeção opcional do save na cobertura | **Corrigido em DAD-05.** `snapshot_fixture_evidence` passa os cinco campos validados de `save_shooting_defending`, com origem e identidade dos clubes, quando a flag já estiver ligada e sem substituir MatchStats disponível. | [Conferência e regressões](coverage-audit.md): flag ligada/desligada em fixture isolada, zeros e corte preservados. Nenhuma flag ativada na carreira real. **EXT-03** mantém o gate de paridade para ampliar a fonte. |
 | CAT-04 · taxas de goleiro diferentes | `save_success_pct_derived` usa `saves/(saves+conceded)`; `saveRatePct` contextual reconcilia isso com chutes a gol do rival. Com 4 defesas, 1 gol e 8 chutes a gol, o primeiro é 80% e o segundo fica indisponível com `shots_on_target_mismatch`. | **Contrato distinto, não defeito confirmado.** Documentado na matriz e protegido por exemplo executável; ampliações seguem FUT-02/UX-02. |
 | CAT-05 · denominadores e cobertura | Com 2 chutes/30 min e 4 chutes/sem minutos, Comparação retorna total 6 e /90 igual a 6, apoiado só na primeira fixture. O resumo mensal não publica esse /90, pois exige minutos em toda a amostra detalhada. Também há nove campos no registro básico de evidência de equipes, contra um inventário mais amplo de estatísticas detalhadas. | **Preservado e explicitado em DAD-05:** denominador publicado, minutos pareados e cobertura por consumidor no [relatório](coverage-audit.md). Diferença de gate não é automaticamente divergência de fórmula nem dado perdido. |
