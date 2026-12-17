@@ -122,7 +122,14 @@ def persist_linked_save_observations(
     candidates: dict[int, list[tuple[int, SavedMatchPossession]]] = {}
     feeds: dict[int, list[tuple[str, int, int, SavedCareerFeed]]] = {}
     setups: dict[int, list[tuple[int, int, SavedCareerSetup]]] = {}
-    for match in sorted(matches, key=lambda match: match.mxif_sha256):
+    def source_order(match: SavedMatchPossession) -> tuple[str, str]:
+        negotiations = match.transfer_negotiations
+        return match.mxif_sha256, negotiations.save_sha256 if negotiations else ""
+
+    # Distinct saved files can share an MXIF and corroborate the same fee.
+    # The first writer of a fee keeps its origin. Order corroborations by
+    # their stable source identity, independent of a set or package order.
+    for match in sorted(matches, key=source_order):
         candidate = linked[match]
         if candidate:
             fixture_id, snapshot_id = candidate
