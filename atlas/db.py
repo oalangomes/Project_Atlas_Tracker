@@ -29,6 +29,54 @@ class ClosingConnection(sqlite3.Connection):
             self.close()
 
 
+HUB_SEASON_ROWS_SQL = """SELECT h.snapshot_id, json_extract(j.value,'$.player_ea_id') player_ea_id,
+       s.managed_team_ea_id represented_team_ea_id,
+       {current_club} current_club_ea_id,
+       json_extract(j.value,'$.competition_object_id') competition_object_id,
+       json_extract(j.value,'$.appearances') appearances,
+       json_extract(j.value,'$.average_rating') average_rating,
+       json_extract(j.value,'$.man_of_the_match') man_of_the_match,
+       json_extract(j.value,'$.goals') goals, json_extract(j.value,'$.assists') assists,
+       json_extract(j.value,'$.yellow_cards') yellow_cards,
+       json_extract(j.value,'$.second_yellow_cards') second_yellow_cards,
+       json_extract(j.value,'$.red_cards') red_cards, json_extract(j.value,'$.saves') saves,
+       json_extract(j.value,'$.goals_conceded') goals_conceded,
+       json_extract(j.value,'$.clean_sheets') clean_sheets,
+       {display_name}, s.managed_team_name represented_team_name,
+       json_extract(j.value,'$.competition_name') competition_name,
+       '{{}}' raw_json, 'fc26_hub' stats_origin
+FROM current_hub_season_stats h
+JOIN hub_season_stat_batches b USING(capture_id)
+JOIN snapshots s ON s.id=h.snapshot_id
+JOIN json_each(b.rows_json) j
+LEFT JOIN player_states p ON p.snapshot_id=h.snapshot_id
+    AND p.ea_player_id=json_extract(j.value,'$.player_ea_id')"""
+
+CURRENT_SEASON_STATES_SQL = """SELECT * FROM hub_season_stat_rows
+UNION ALL
+SELECT ss.snapshot_id, ss.player_ea_id, ss.represented_team_ea_id, ss.current_club_ea_id,
+       ss.competition_object_id, ss.appearances, ss.average_rating, ss.man_of_the_match,
+       ss.goals, ss.assists, ss.yellow_cards, ss.second_yellow_cards, ss.red_cards,
+       ss.saves, ss.goals_conceded, ss.clean_sheets, ss.display_name, ss.represented_team_name,
+       ss.competition_name, ss.raw_json, 'snapshot' stats_origin
+FROM season_stat_states ss
+WHERE NOT EXISTS (
+    SELECT 1 FROM hub_season_stat_rows h WHERE h.snapshot_id=ss.snapshot_id
+    AND h.player_ea_id=ss.player_ea_id AND h.represented_team_ea_id=ss.represented_team_ea_id
+    AND h.competition_object_id=ss.competition_object_id
+)"""
+
+
+def _install_season_views(conn: sqlite3.Connection) -> None:
+    # Persistent SQLite views resolve names in main. TEMP views use the
+    # connection's logical player_states, including the H projection.
+    # Keep the stored schema compatible with existing generations.
+    conn.execute("CREATE TEMP VIEW hub_season_stat_rows AS " + HUB_SEASON_ROWS_SQL.format(
+        current_club="p.team_ea_id", display_name="NULLIF(TRIM(p.display_name), '') AS display_name"
+    ))
+    conn.execute("CREATE TEMP VIEW current_season_stat_states AS " + CURRENT_SEASON_STATES_SQL)
+
+
 SCHEMA_SQL = r"""
 PRAGMA foreign_keys = ON;
 PRAGMA journal_mode = WAL;
@@ -347,43 +395,12 @@ WHERE NOT EXISTS (
 GROUP BY r.snapshot_id;
 
 CREATE VIEW IF NOT EXISTS hub_season_stat_rows AS
-SELECT h.snapshot_id, json_extract(j.value,'$.player_ea_id') player_ea_id,
-       s.managed_team_ea_id represented_team_ea_id,
-       COALESCE(p.team_ea_id,s.managed_team_ea_id) current_club_ea_id,
-       json_extract(j.value,'$.competition_object_id') competition_object_id,
-       json_extract(j.value,'$.appearances') appearances,
-       json_extract(j.value,'$.average_rating') average_rating,
-       json_extract(j.value,'$.man_of_the_match') man_of_the_match,
-       json_extract(j.value,'$.goals') goals, json_extract(j.value,'$.assists') assists,
-       json_extract(j.value,'$.yellow_cards') yellow_cards,
-       json_extract(j.value,'$.second_yellow_cards') second_yellow_cards,
-       json_extract(j.value,'$.red_cards') red_cards, json_extract(j.value,'$.saves') saves,
-       json_extract(j.value,'$.goals_conceded') goals_conceded,
-       json_extract(j.value,'$.clean_sheets') clean_sheets,
-       p.display_name, s.managed_team_name represented_team_name,
-       json_extract(j.value,'$.competition_name') competition_name,
-       '{}' raw_json, 'fc26_hub' stats_origin
-FROM current_hub_season_stats h
-JOIN hub_season_stat_batches b USING(capture_id)
-JOIN snapshots s ON s.id=h.snapshot_id
-JOIN json_each(b.rows_json) j
-LEFT JOIN player_states p ON p.snapshot_id=h.snapshot_id
-    AND p.ea_player_id=json_extract(j.value,'$.player_ea_id');
+""" + HUB_SEASON_ROWS_SQL.format(
+    current_club="COALESCE(p.team_ea_id,s.managed_team_ea_id)", display_name="p.display_name"
+) + """;
 
 CREATE VIEW IF NOT EXISTS current_season_stat_states AS
-SELECT * FROM hub_season_stat_rows
-UNION ALL
-SELECT ss.snapshot_id, ss.player_ea_id, ss.represented_team_ea_id, ss.current_club_ea_id,
-       ss.competition_object_id, ss.appearances, ss.average_rating, ss.man_of_the_match,
-       ss.goals, ss.assists, ss.yellow_cards, ss.second_yellow_cards, ss.red_cards,
-       ss.saves, ss.goals_conceded, ss.clean_sheets, ss.display_name, ss.represented_team_name,
-       ss.competition_name, ss.raw_json, 'snapshot' stats_origin
-FROM season_stat_states ss
-WHERE NOT EXISTS (
-    SELECT 1 FROM hub_season_stat_rows h WHERE h.snapshot_id=ss.snapshot_id
-    AND h.player_ea_id=ss.player_ea_id AND h.represented_team_ea_id=ss.represented_team_ea_id
-    AND h.competition_object_id=ss.competition_object_id
-);
+""" + CURRENT_SEASON_STATES_SQL + """;
 
 CREATE TABLE IF NOT EXISTS fc26_save_possession (
     fixture_id INTEGER PRIMARY KEY REFERENCES fixtures(id) ON DELETE CASCADE,
@@ -1464,6 +1481,7 @@ def open_logical_read(path: Path, *, immutable: bool = False, timeout: float = 3
             # SQLite permits temporary views in mode=ro. Set query_only after
             # installing them, so callers cannot write to either schema.
             _views(conn)
+        _install_season_views(conn)
         conn.execute("PRAGMA query_only=ON")
         return conn
     except BaseException:
@@ -1494,6 +1512,7 @@ class Database:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
         conn.execute("PRAGMA busy_timeout = 30000")
+        _install_season_views(conn)
         if read_only:
             conn.execute("PRAGMA query_only=ON")
         return conn
