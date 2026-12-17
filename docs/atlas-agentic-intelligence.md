@@ -1,5 +1,10 @@
 # Atlas Agentic Intelligence
 
+> Os ensaios agênticos descritos aqui têm escopo experimental. O
+> [contrato Sports MCP v1](#atlas-sports-mcp-v1--14122026) é a superfície
+> implementada de consulta. A ordem das futuras integrações está no
+> [roadmap](roadmap.md#próximas-frentes).
+
 **Proposta experimental P2 · 08/12/2026.** Esta etapa define interfaces,
 limites operacionais e um ensaio comparativo. O resultado esperado é uma decisão
 fundamentada sobre a próxima implementação, preservando a Comissão e a operação offline.
@@ -302,10 +307,11 @@ ferramentas e a contribuição da memória continuam para a avaliação pareada.
 ## Atlas Sports MCP v1 · 14/12/2026
 
 ```powershell
-python -B -m scripts.atlas_sports_mcp --database $AtlasSource --workspace ws_f5151a33099c --career-id 1 --through-snapshot 157
+python -B -m scripts.atlas_sports_mcp --database $AtlasSource --workspace $AtlasWorkspace --career-id $AtlasCareer --through-snapshot $AtlasCut
 ```
 
-O operador fixa o arquivo, workspace, carreira e maior corte admitido. A
+O operador preenche as quatro variáveis com o arquivo publicado, o workspace,
+a carreira e o ID do maior snapshot admitido. A
 transação confere carreira e temporada no SQLite e compara o corte por
 `(import_sequence, id)`. Usar `--immutable` somente com um backup estático
 e checkpointado. A origem ativa exige abertura somente leitura convencional.

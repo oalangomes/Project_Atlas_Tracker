@@ -1,10 +1,16 @@
 # Project Atlas Tracker 1.2.7
 
+Start with the [documentation index](docs/README.md) for the architecture,
+capture pipeline, operations and development guides. Workspaces bound to
+Storage V2 use the generation published by their local authority registry.
+See the [Storage V2 reference](docs/storage-v2.md) and the
+[operations and recovery guide](docs/atlas-storage-v2-qualification.md).
+
 ## Development planning
 
-The [consolidated backlog](docs/backlog-consolidado.md) tracks the current priorities,
-remaining work, validation gates and earlier audit IDs across data, extraction,
-performance, storage, UX, football analysis, AI, security and operations.
+The [product roadmap](docs/roadmap.md) shows delivered milestones and the next
+integration work. The [consolidated backlog](docs/backlog-consolidado.md) retains
+remaining work, validation gates and earlier audit IDs.
 The [November evolution plan](docs/plano-evolucao-2026-11-10/README.md) preserves
 the historical requirements and their original identifiers.
 
@@ -17,7 +23,9 @@ definitions without reading career data or generating model states.
 
 Keep generated reports, save-specific audit inputs and benchmark output in
 `artifacts/` or the private evidence archive. Use synthetic data for fixtures
-checked into the test suite. The [monthly report guide](docs/monthly-reports.md#geração-por-linha-de-comando)
+checked into the test suite. The [evidence index](docs/evidence-index.md)
+describes how to record and recover the originals. The
+[monthly report guide](docs/monthly-reports.md#geração-por-linha-de-comando)
 shows a local output path for career exports.
 
 ## v1.2.7 hotfix
@@ -166,6 +174,9 @@ prompt:
 py -3 migrate_private_atlas.py --source "C:\path\to\atlas_tracker.sqlite3"
 ```
 
+Use a canonical A database for this legacy import. For an H generation,
+follow the [Storage V2 recovery guide](docs/atlas-storage-v2-qualification.md#reversão-para-sqlite-a).
+
 ## Quick setup
 
 1. Extract the complete release folder.
@@ -197,17 +208,23 @@ You normally do not need to configure an export path. Tracker performs a complet
 ### `FC26_AutoCapture_v1.1.1.lua` — recommended
 
 The filename is retained for existing installations. The distributed monitor is
-**1.1.10**, with Snapshot **1.1.1** and MatchStats **1.1.2** embedded. The standalone
-Snapshot is **1.1.1** and standalone MatchStats **1.1.1**, also with their historical
-filenames retained. Use the [exporter inventory and update guide](docs/exporter-operations.md)
-to compare installed bytes and metadata without executing Lua. File equality and
-historical logs do not prove which version is currently loaded in the game.
+**1.1.17**, with Snapshot **1.1.1** and MatchStats **1.1.4** embedded. The standalone
+Snapshot is **1.1.1** and standalone MatchStats **1.1.2**, also with their historical
+filenames retained. The [exporter inventory and update guide](docs/exporter-operations.md)
+shows how to check the installed files and separately identify the version
+loaded in the game.
 
 Run it once in the loaded Manager Career Hub **before entering a match**. It creates a full startup snapshot and arms detailed MatchStats capture. On return to the Hub after a normally played match, AutoCapture publishes a small result receipt using the completed fixture already observed by the monitor and rearms MatchStats for the next game. Keep Atlas open so its watcher can pair the receipt and MatchStats automatically using the exact fixture key, capture ID, career fingerprint and score. The result and detailed stats appear on the live match screens when both artifacts have been verified.
 
 Check `auto_capture_monitor.csv` for `hub_result_ready` and `matchstats_armed` with `reason=post_match_hub_rearm`. If a receipt cannot be verified, the MatchStats package remains pending until a paired full snapshot provides a confirmed fixture. Standalone exports without an ID still use roster and score evidence.
 
-A Hub receipt updates match results and details. Other career data keeps the date of the last full snapshot. Use `FC26_Snapshot_v1.1.0.lua` in the stable Hub for a full career refresh. Rerunning the same active AutoCapture version without a newly completed match may reuse the monitor without creating another snapshot; verify `snapshot_created` after a rerun. The original snapshot remains immutable, and the next full snapshot with the same confirmed result takes over as the source.
+A Hub receipt updates match results and eligible details. The last full snapshot
+still dates the rest of the career data until the queued post-match snapshot is
+published and imported. Use `FC26_Snapshot_v1.1.0.lua` in the stable Hub for an
+explicit full refresh. Rerunning the same active AutoCapture monitor may reuse it
+without creating a snapshot. Check `snapshot_created` and the imported cut
+before assuming a refresh. The next full snapshot with the confirmed fixture
+takes over as the source. [Capture and import stages](docs/incremental-ingestion.md)
 
 Starting AutoCapture near the end of a match can miss the match-start and final-candidate events. A later career snapshot can still contain the score, player ratings, and minutes, but it cannot reconstruct the detailed MatchStats package for that match.
 
@@ -235,7 +252,7 @@ in the report guide above.
 
 All three scripts are read-only: they read FC26 career data and do not modify the game database or memory.
 
-A normal v1.1.0 MatchStats package is intentionally compact:
+A standalone MatchStats package is intentionally compact:
 
 ```text
 16_match_participants_wide.csv

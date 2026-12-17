@@ -1,5 +1,10 @@
 # PROJECT ATLAS — DATABASE MAP
 
+This map describes the logical database. In Storage V2 (H), read
+`player_states` and `player_dynamic_states` through the logical projections
+installed on each Atlas connection. See the
+[physical representation and authority contract](storage-v2.md#representação-e-autoridade).
+
 > Where the app data actually lives: `%LOCALAPPDATA%\ProjectAtlasTracker\workspaces\<workspace_id>\atlas_tracker.sqlite3`
 > (registry: `%LOCALAPPDATA%\ProjectAtlasTracker\workspaces.json`, global prefs: `global_settings.json`).
 > The `atlas.db` in the repository root is not the live career database.

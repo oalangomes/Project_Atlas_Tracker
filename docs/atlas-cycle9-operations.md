@@ -1,5 +1,9 @@
 # Atlas · Ciclo 9 · Preparação para adoção
 
+> Registro de bancada e decisões preparatórias. Para a operação após a
+> virada, consulte o [guia vigente](atlas-storage-v2-qualification.md).
+> Os caminhos privados citados identificam artefatos da época.
+
 10/12/2026, horário de São Paulo. Branch `feat/atlas-audit-evolution`. Baseline
 `8f2e4ba4761408a7d0b86d33a3ed715573ad66d7`. O Ciclo 8 foi consolidado nos commits
 locais `881259b3ecbd87b4dfebbd5720ba741516da5d3b` e
@@ -8,7 +12,7 @@ locais `881259b3ecbd87b4dfebbd5720ba741516da5d3b` e
 
 ## Espaço, retenção e recuperação integral
 
-O [manifesto incremental](../artifacts/atlas-cycle9-2026-12-10/manifesto-retencao.json)
+O manifesto incremental (`artifacts/atlas-cycle9-2026-12-10/manifesto-retencao.json`)
 reconcilia a lista original com a limpeza executada. Confirmamos a ausência dos
 181 caminhos do registro e dos 27 candidatos anteriores. A limpeza mediu
 **40.869.036.032 bytes liberados em C:** e 12.860.323.400 bytes alocados em
@@ -88,7 +92,7 @@ o arquivo de desfazer antes de aplicar. A conferência final aprovou **14
 comprovantes em sete cortes**, com 149.964 estados de cada família e MatchStats,
 Hub e relatório de controle presentes. A convergência automática após
 inserção histórica continua como condição de adoção.
-[Prévia e arquivo de desfazer](../artifacts/atlas-cycle9-2026-12-10/cutover/historical-derivation-preview.json).
+Prévia e arquivo de desfazer (`artifacts/atlas-cycle9-2026-12-10/cutover/historical-derivation-preview.json`).
 
 ## PERF-03 · Scouting sob concorrência
 
