@@ -10,7 +10,7 @@
 | A de recuperação no volume A: | `argila-pos-reparo-cut-166.sqlite3`, 99 tabelas e 165 snapshots até o ID 166. A letra do volume e a representação A são conceitos independentes. [H-166](../evidence-index.md#operação-no-workspace) |
 | Qualificação em D: | Registro isolado de duas tabelas. `intake.sqlite3` e `reconciled.sqlite3` em A, e `rehearsal-h.sqlite3` em H, têm 156 snapshots até o ID 157. `direct.sqlite3` em H tem 165 até o 166. `catch-up-lock.sqlite3` tem zero bytes. O inventário anterior classifica `intake.sqlite3` como backup crítico. [Qualificação](../atlas-storage-v2-qualification.md#qualificação-em-cópia) · [H-RET](../evidence-index.md#operação-no-workspace) |
 | Arquivos homônimos no checkout | `atlas_core.sqlite3`, `atlas_tracker.sqlite3` e `atlas.db` têm zero bytes. |
-| Backups e staging | Backups integrais preservam uma geração. Um backup de contexto manual pode ter `atlas_backup_manifest` para contagens. Staging de qualificação e archives de undo são artefatos separados. Durante conversão H, `staged` e `encoded` são anexos de entrada. No runtime, `incoming`, `ready`, `imported`, `failed` e `hub-results` são pastas, com garantias por protocolo de arquivo. [Backup no código](../../atlas/db.py#L1700) · [Conversão](../../scripts/atlas_cycle6_hybrid.py#L30) · [Acervo](../evidence-index.md) |
+| Backups e staging | Backups integrais preservam uma geração. Um backup de contexto manual pode ter `atlas_backup_manifest` para contagens. Staging de qualificação e archives de undo são artefatos separados. Durante conversão H, `staged` e `encoded` são anexos de entrada. No runtime, `incoming`, `ready`, `imported`, `failed` e `hub-results` são pastas, com garantias por protocolo de arquivo. [Backup no código](../../atlas/db.py#L1719) · [Conversão](../../scripts/atlas_cycle6_hybrid.py#L30) · [Acervo](../evidence-index.md) |
 
 Um workspace é um perfil de arquivos selecionado por `workspaces.json`. Uma carreira é uma linha em `careers` dentro da geração. A época muda na publicação de uma geração. A sequência do snapshot muda com resequenciamento. `hybrid_writes.epoch` é um contador de commits do adaptador, observado em 987 na coleta inicial e 1006 na rechecagem. [Perfis](../../atlas/workspaces.py) · [Autoridade](../../scripts/atlas_cycle9_authority.py#L41) · [H](../../scripts/atlas_cycle6_hybrid.py#L121)
 
@@ -57,17 +57,17 @@ erDiagram
 ## Sobreposições e alternativas físicas
 
 - `main.player_states` está vazio em H e protegido de inserção. `temp.player_states` recompõe `observations` e `versions`. `temp.player_dynamic_states` decodifica `stats_json` e `breakdown_json`, declarados TEXT na DDL herdada, armazenados como BLOB na amostra e exigidos assim pelos triggers H. `experiment` guarda o prefixo de identidades por carreira. [Projeções e guardas](../../scripts/atlas_cycle6_hybrid.py#L18)
-- O calendário bruto, o overlay de resultado Hub e a confirmação em snapshot representam observações com tempos diferentes. Totais Hub e de snapshot também têm precedência pela chave de agregação. Em H, `hub_season_stat_rows` resolve `main.player_states`, cuja tabela está vazia. Uma reprodução com o overlay ativo perdeu os nomes de 86 linhas, exibidos pelo frontend como `Player <EA ID>` em superfícies que usam o nome do overlay. O clube atual caiu no fallback do clube gerenciado. [Evidência e alcance](source-lineage.md#overlay-ativo-de-totais-em-h) · [Definições](../../atlas/db.py#L349)
+- O calendário bruto, o overlay de resultado Hub e a confirmação em snapshot representam observações com tempos diferentes. Totais Hub e de snapshot também têm precedência pela chave de agregação. Em H, `hub_season_stat_rows` resolve `main.player_states`, cuja tabela está vazia. Uma reprodução com o overlay ativo perdeu os nomes de 86 linhas, exibidos pelo frontend como `Player <EA ID>` em superfícies que usam o nome do overlay. O clube atual caiu no fallback do clube gerenciado na view persistente. O leitor atual usa as duas views temporárias do [contrato de correção](hub-overlay-identity-contract.md). [Evidência e alcance](source-lineage.md#overlay-ativo-de-totais-em-h) · [Definições](../../atlas/db.py#L397)
 - Nota, minutos, placar, posse e contadores reaparecem em fontes com coberturas e unidades próprias. Posições e contrato podem aparecer tanto em estado de jogador quanto em escalação, atuação, save ou contrato separado. [Dicionário](data-dictionary.md) · [Cobertura](../coverage-audit.md)
 - Mercado estimado, valor bruto do jogo, salário semanal observado, compromisso e lançamento contábil representam conceitos diferentes. Overrides e classificações simuladas carregam origem local. Caches da Comissão guardam métricas, análise de modelo e relatório por escopo, com uso e revalidação distintos. [Finanças](../../atlas/player_finance.py) · [Ledger](../../atlas/finance_core.py) · [Comissão](../../atlas/commission.py)
 
 ## Catálogo físico de H
 
-Extraído em leitura de `main.sqlite_schema` e dos pragmas `table_xinfo`, `foreign_key_list`, `index_list` e `index_xinfo`. Inclui 104 tabelas (contando `sqlite_sequence`), 4 views persistentes, 147 índices (incluindo autoíndices), 106 triggers e 2 views temporárias do adaptador. Os vínculos no registro têm inventário próprio abaixo. Tipos são os declarados pelo SQLite. `!` indica `NOT NULL` explícito, `?` indica sua ausência no pragma, e `#n` posição dentro da PK. Uma PK `INTEGER` pode ser alias de `rowid` mesmo com `?`. As FKs listam ação quando diferente de `NO ACTION`. Índices implícitos estão identificados por `pk` ou `u` e os explícitos por `c`. O material não enumera conteúdo de linhas de negócio nem as tabelas internas de arquivos temporários de bancada.
+Extraído em leitura de `main.sqlite_schema` e dos pragmas `table_xinfo`, `foreign_key_list`, `index_list` e `index_xinfo`. Inclui 104 tabelas (contando `sqlite_sequence`), 4 views persistentes, 147 índices (incluindo autoíndices), 106 triggers e 2 views temporárias do adaptador. Esse número de views temporárias descreve a coleta histórica. O leitor lógico atual instala também duas views temporárias de totais, com identidade do corte em A e H. Os vínculos no registro têm inventário próprio abaixo. Tipos são os declarados pelo SQLite. `!` indica `NOT NULL` explícito, `?` indica sua ausência no pragma, e `#n` posição dentro da PK. Uma PK `INTEGER` pode ser alias de `rowid` mesmo com `?`. As FKs listam ação quando diferente de `NO ACTION`. Índices implícitos estão identificados por `pk` ou `u` e os explícitos por `c`. O material não enumera conteúdo de linhas de negócio nem as tabelas internas de arquivos temporários de bancada.
 
 ### Domínio observado e histórico
 
-[Implementação de referência do grupo](../../atlas/importer.py) · [DDL base](../../atlas/db.py#L32)
+[Implementação de referência do grupo](../../atlas/importer.py) · [DDL base](../../atlas/db.py#L80)
 
 | Tabela | Responsabilidade | Colunas e tipos | FKs, índices, checks e triggers |
 | --- | --- | --- | --- |
@@ -92,7 +92,7 @@ Extraído em leitura de `main.sqlite_schema` e dos pragmas `table_xinfo`, `forei
 
 ### Ingestão e fontes complementares
 
-[Implementação de referência do grupo](../../atlas/match_stats_importer.py) · [DDL base](../../atlas/db.py#L32)
+[Implementação de referência do grupo](../../atlas/match_stats_importer.py) · [DDL base](../../atlas/db.py#L80)
 
 | Tabela | Responsabilidade | Colunas e tipos | FKs, índices, checks e triggers |
 | --- | --- | --- | --- |
@@ -118,7 +118,7 @@ Extraído em leitura de `main.sqlite_schema` e dos pragmas `table_xinfo`, `forei
 
 ### Referência, mídia e configuração
 
-[Implementação de referência do grupo](../../atlas/reference.py) · [DDL base](../../atlas/db.py#L32)
+[Implementação de referência do grupo](../../atlas/reference.py) · [DDL base](../../atlas/db.py#L80)
 
 | Tabela | Responsabilidade | Colunas e tipos | FKs, índices, checks e triggers |
 | --- | --- | --- | --- |
@@ -141,7 +141,7 @@ Extraído em leitura de `main.sqlite_schema` e dos pragmas `table_xinfo`, `forei
 
 ### Histórico editorial e gestão manual
 
-[Implementação de referência do grupo](../../atlas/manual_data.py) · [DDL base](../../atlas/db.py#L32)
+[Implementação de referência do grupo](../../atlas/manual_data.py) · [DDL base](../../atlas/db.py#L80)
 
 | Tabela | Responsabilidade | Colunas e tipos | FKs, índices, checks e triggers |
 | --- | --- | --- | --- |
@@ -161,7 +161,7 @@ Extraído em leitura de `main.sqlite_schema` e dos pragmas `table_xinfo`, `forei
 
 ### Finanças e comercial
 
-[Implementação de referência do grupo](../../atlas/finance_core.py) · [DDL base](../../atlas/db.py#L32)
+[Implementação de referência do grupo](../../atlas/finance_core.py) · [DDL base](../../atlas/db.py#L80)
 
 | Tabela | Responsabilidade | Colunas e tipos | FKs, índices, checks e triggers |
 | --- | --- | --- | --- |
@@ -183,7 +183,7 @@ Extraído em leitura de `main.sqlite_schema` e dos pragmas `table_xinfo`, `forei
 
 ### Derivação, simulação e cache
 
-[Implementação de referência do grupo](../../atlas/commission.py) · [DDL base](../../atlas/db.py#L32)
+[Implementação de referência do grupo](../../atlas/commission.py) · [DDL base](../../atlas/db.py#L80)
 
 | Tabela | Responsabilidade | Colunas e tipos | FKs, índices, checks e triggers |
 | --- | --- | --- | --- |
@@ -199,7 +199,7 @@ Extraído em leitura de `main.sqlite_schema` e dos pragmas `table_xinfo`, `forei
 
 ### Controle, integridade e publicação
 
-[Implementação de referência do grupo](../../atlas/db.py) · [DDL base](../../atlas/db.py#L32)
+[Implementação de referência do grupo](../../atlas/db.py) · [DDL base](../../atlas/db.py#L80)
 
 | Tabela | Responsabilidade | Colunas e tipos | FKs, índices, checks e triggers |
 | --- | --- | --- | --- |
@@ -235,7 +235,8 @@ Extraído em leitura de `main.sqlite_schema` e dos pragmas `table_xinfo`, `forei
 | `main.current_hub_season_stats` | Último corte da carreira, recibos com lote e seleção via `MAX(capture_id)` no agrupamento do corte. |
 | `main.hub_season_stat_rows` | Expande `rows_json` com `json_each`, projeta clube e rótulos e marca `stats_origin`. |
 | `main.current_season_stat_states` | União do Hub e do snapshot. A linha Hub elegível prevalece na mesma chave de snapshot, jogador, time representado e competição. |
+| `temp.hub_season_stat_rows` e `temp.current_season_stat_states` | Projeções lógicas em A e H. Reutilizam elegibilidade e união persistentes e resolvem nome e clube atual pela observação do mesmo corte. |
 | `temp.player_states` | Projeta identidade/pertencimento da observação e demais atributos da versão em H. |
 | `temp.player_dynamic_states` | Expõe a forma lógica das colunas de dinâmica, decodificando os dois blobs com `atlas_unpack`. |
 
-A coleta de `table_xinfo` encontrou 1.013 colunas declaradas nas tabelas de H, incluindo chaves e colunas técnicas. JSON e cálculos em views ou serviços carregam campos adicionais. [DDL das views](../../atlas/db.py#L300) · [Adaptador H](../../scripts/atlas_cycle6_hybrid.py#L18) · [Dicionário](data-dictionary.md)
+A coleta de `table_xinfo` encontrou 1.013 colunas declaradas nas tabelas de H, incluindo chaves e colunas técnicas. JSON e cálculos em views ou serviços carregam campos adicionais. [DDL das views](../../atlas/db.py#L348) · [Adaptador H](../../scripts/atlas_cycle6_hybrid.py#L18) · [Dicionário](data-dictionary.md)

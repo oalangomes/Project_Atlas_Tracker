@@ -18,13 +18,15 @@ As dependências abaixo registram a persistência principal e o acoplamento obse
 
 ## Impacto do overlay de totais do Hub
 
+Estado observado antes da correção. As consultas de produto agora recebem identidade pelo mesmo leitor lógico em A e H. As regras de desempate e os campos sem observação estão no [contrato implementado](hub-overlay-identity-contract.md).
+
 | Consumidor | Efeito do enriquecimento em H |
 | --- | --- |
 | Competições | A consulta de detalhe usa o nome do acumulado. O ranking pode recuperar nome de outra partição observada do mesmo atleta. Sem essa partição, o componente de link mostra `Player <EA ID>`. Critérios de desempate que incluem nome podem mudar o ranking em contadores empatados. O rótulo de equipe usa o clube **representado**. [SQL do detalhe](../../atlas/server_query_competitions.py#L193) · [Agregação e ranking](../../atlas/competition_leaders.py) · [Render](../../frontend/src/views_matches.ts#L861) |
 | Dashboard | A artilharia importa o nome diretamente e a etapa de enriquecimento acrescenta mídia. O link cai no mesmo fallback. O cartão de melhores jogadores busca identidade diretamente na projeção lógica. [SQL do Dashboard](../../atlas/server_query_dashboard.py#L47) · [Mídia](../../atlas/server_query_base.py#L167) · [Render](../../frontend/src/views_overview.ts#L19) · [Fallback](../../frontend/src/core.ts#L363) |
 | Perfil | `stats` leva as linhas da view. O cabeçalho vem de `player_states` e a tabela oficial exibe o clube representado. O `current_club_ea_id` do payload de totais pode estar incorreto sem mudar o clube apresentado nessa tabela. [Consultas do Perfil](../../atlas/server_query_entities.py#L429) · [Tabela](../../frontend/src/views_people.ts#L232) |
-| Elenco, Clube e Contratos | Totais usam chaves ou contagens do acumulado. Nome e vínculo atuais são obtidos separadamente via projeção lógica de jogador. [Elenco](../../atlas/server_query_dashboard.py#L185) · [Clube](../../atlas/server_query_entities.py#L920) · [Contratos](../../atlas/server_query_management.py#L43) |
-| Detalhe de partida e Sports MCP | Placares e MatchStats usam caminhos próprios. A revisão MCP pode incluir o lote Hub e leitores de detalhe podem usar aparições reconciliadas. O defeito de nome/clube do acumulado fica fora desses campos. [Visibilidade da partida](../../atlas/db.py#L311) · [Aparições](../../atlas/match_stats.py#L784) · [Revisão MCP](../../scripts/atlas_sports_mcp.py#L146) |
+| Elenco, Clube e Contratos | Totais usam chaves ou contagens do acumulado. Nome e vínculo atuais são obtidos separadamente via projeção lógica de jogador. [Elenco](../../atlas/server_query_dashboard.py#L184) · [Clube](../../atlas/server_query_entities.py#L920) · [Contratos](../../atlas/server_query_management.py#L43) |
+| Detalhe de partida e Sports MCP | Placares e MatchStats usam caminhos próprios. A revisão MCP pode incluir o lote Hub e leitores de detalhe podem usar aparições reconciliadas. O defeito de nome/clube do acumulado fica fora desses campos. [Visibilidade da partida](../../atlas/db.py#L361) · [Aparições](../../atlas/match_stats.py#L784) · [Revisão MCP](../../scripts/atlas_sports_mcp.py#L146) |
 
 [Amostra real e controle em memória](source-lineage.md#overlay-ativo-de-totais-em-h).
 
