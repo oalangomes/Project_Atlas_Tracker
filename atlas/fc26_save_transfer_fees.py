@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from struct import pack, unpack_from
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import sqlite3
+
 
 from .media_utils import season_start_from_date
 
@@ -38,6 +41,23 @@ class AcceptedNegotiation:
 class SavedTransferNegotiations:
     save_sha256: str
     block: bytes
+
+
+@dataclass(frozen=True)
+class LocatedNegotiation:
+    key: TransferKey
+    byte_offset: int
+    accepted: AcceptedNegotiation
+
+
+@dataclass(frozen=True)
+class TransferNegotiationEvidence:
+    save_sha256: str
+    block_sha256: str
+    accepted: tuple[LocatedNegotiation, ...]
+
+    def for_key(self, key: TransferKey) -> list[AcceptedNegotiation]:
+        return [row.accepted for row in self.accepted if row.key == key]
 
 
 @dataclass(frozen=True)
@@ -125,10 +145,9 @@ def _accepted_negotiation(block: bytes, offset: int) -> AcceptedNegotiation | No
     return AcceptedNegotiation(action_days[-1], cash, exchange if exchange > 0 else None)
 
 
-def _negotiations(block: bytes, key: TransferKey) -> list[AcceptedNegotiation]:
+def _located_negotiations(block: bytes, key: TransferKey):
     player_id, seller, buyer = key
     prefix = pack("<III", player_id, buyer, seller)
-    negotiations = []
     offset = block.find(prefix)
     while offset >= 0:
         if offset > 0 and block[offset - 1] == 1:
@@ -137,13 +156,42 @@ def _negotiations(block: bytes, key: TransferKey) -> list[AcceptedNegotiation]:
             except ValueError:
                 accepted = None
             if accepted is not None:
-                negotiations.append(accepted)
+                yield offset, accepted
         offset = block.find(prefix, offset + len(prefix))
-    return negotiations
+
+
+def _negotiations(block: bytes, key: TransferKey) -> list[AcceptedNegotiation]:
+    return [accepted for _, accepted in _located_negotiations(block, key)]
+
+
+def extract_transfer_negotiation_evidence(source: SavedTransferNegotiations) -> TransferNegotiationEvidence:
+    """Discover candidate keys from the save, then apply legacy per-key framing.
+
+    A candidate remains an observation until an eligible roster movement confirms it.
+    The marker and first vector header only narrow candidates for the existing parser.
+    """
+    block = source.block
+    keys = set()
+    offset = block.find(b"\x01")
+    while 0 <= offset < len(block) - 17:
+        start = offset + 1
+        if block[start + 12] == 1:
+            player, buyer, seller = unpack_from("<III", block, start)
+            if all(0 < value < 2**31 for value in (player, buyer, seller)):
+                try:
+                    accepted = _accepted_negotiation(block, start)
+                except ValueError:
+                    accepted = None
+                if accepted is not None:
+                    keys.add((player, seller, buyer))
+        offset = block.find(b"\x01", start)
+    rows = tuple(LocatedNegotiation(key, offset, accepted)
+                 for key in sorted(keys) for offset, accepted in _located_negotiations(block, key))
+    return TransferNegotiationEvidence(source.save_sha256, hashlib.sha256(block).hexdigest(), rows)
 
 
 def resolve_transfer_fees(conn: sqlite3.Connection, snapshot_id: int, fixture_id: int, match_day: str,
-                          source: SavedTransferNegotiations) -> TransferFeeBatch | None:
+                          source: SavedTransferNegotiations | TransferNegotiationEvidence) -> TransferFeeBatch | None:
     # Import at the point of use so the save reader and the queries can share
     # the established movement rules, including loan and identity exclusions.
     from .server_query_analysis import AnalysisQueryMixin
@@ -171,7 +219,9 @@ def resolve_transfer_fees(conn: sqlite3.Connection, snapshot_id: int, fixture_id
             by_key[key].append(item)
     fees = []
     for key, movements in by_key.items():
-        accepted = [entry for entry in _negotiations(source.block, key) if season_start <= entry.day <= observed]
+        observations = (source.for_key(key) if isinstance(source, TransferNegotiationEvidence)
+                        else _negotiations(source.block, key))
+        accepted = [entry for entry in observations if season_start <= entry.day <= observed]
         if len(accepted) != 1:
             continue
         negotiation = accepted[0]
@@ -186,7 +236,7 @@ def resolve_transfer_fees(conn: sqlite3.Connection, snapshot_id: int, fixture_id
 
 
 def persist_transfer_fees(conn: sqlite3.Connection, snapshot_id: int, fixture_id: int, match_day: str,
-                          source: SavedTransferNegotiations) -> int:
+                          source: SavedTransferNegotiations | TransferNegotiationEvidence) -> int:
     batch = resolve_transfer_fees(conn, snapshot_id, fixture_id, match_day, source)
     if batch is None:
         return 0

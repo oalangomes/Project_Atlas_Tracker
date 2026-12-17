@@ -1,0 +1,279 @@
+"""Exercise the same save cohort through both writers on disposable H."""
+import hashlib
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from dataclasses import replace
+from threading import Event, Thread
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from atlas.extraction_package import PackageError, publish_package, verify_package
+from atlas.fc26_save_extraction import extract_save_package, read_save_package
+from atlas.fc26_save_possession import SavePossessionImporter
+from atlas.fc26_save_transfer_fees import _negotiations, read_save_transfer_negotiations
+from scripts.atlas_cycle6_hybrid import HybridImporter
+from scripts.atlas_cycle9_authority import Authority
+from scripts.atlas_save_cohort_lab import (
+    _RESOURCES, _apply_cohort, _cut, apply_save_cohort, create_save_cohort_lab, transfer_save_cohort_writer,
+)
+from tests.test_atlas_possession_lab import seed_fixture
+from tests.test_fc26_save_possession import make_participation_block, make_save
+from tests.test_fc26_save_transfer_fees import negotiation
+
+
+_CHILD = """
+import json, os, sys
+from pathlib import Path
+from scripts.atlas_save_cohort_lab import apply_save_cohort
+root, workspace, epoch, package, cut, fault = sys.argv[1:]
+def checkpoint(point):
+    if point == fault:
+        os._exit(72)
+apply_save_cohort(Path(root), workspace, epoch=int(epoch), career_id=1,
+                  cut=json.loads(cut), packages=[Path(package)], checkpoint=checkpoint)
+"""
+
+
+def database(lab):
+    return Authority(lab[0]).database(lab[2])
+
+
+def resources(lab):
+    with database(lab).connect() as conn:
+        return {table: [tuple(row) for row in conn.execute(f"SELECT * FROM {table} ORDER BY 1")]
+                for table in _RESOURCES}
+
+
+class SaveCohortLabTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.path = self.root / "CmMgrCohort"
+        self.data = (make_save() + make_participation_block(36) + b"mcos\0CM_News_Result\0momp"
+                     + b"\x04\0\0\0mfrt" + negotiation((1000, 555, 1929), 75) + b"\x04\0\0\0mcct")
+        self.path.write_bytes(self.data)
+        os.utime(self.path, (1, 1))
+        self.package = extract_save_package(self.path, self.root / "packages", compare_passing=True)
+
+    def lab(self):
+        lab = self.enterContext(create_save_cohort_lab(seed_fixture))
+        with database(lab).connect() as conn:
+            cut = _cut(conn, 1)
+        return lab, cut
+
+    def transfer(self, lab, expected="legacy", target="package", **kwargs):
+        return transfer_save_cohort_writer(lab[0], lab[1], epoch=lab[2].epoch, expected=expected, target=target, **kwargs)
+
+    def apply(self, lab, cut, packages=None):
+        return apply_save_cohort(lab[0], lab[1], epoch=lab[2].epoch, career_id=1, cut=cut,
+                                 packages=packages or (self.package,))
+
+    def test_reads_and_validates_domains_without_opening_sqlite(self):
+        package, match, mtime, flags = read_save_package(self.package)
+        self.assertEqual((mtime, flags), (10**9, (True, False)))
+        self.assertEqual(package.manifest["source_sha256"], hashlib.sha256(self.data).hexdigest())
+        self.assertEqual(set(package.manifest["available_fields"]),
+                         {"match", "team_passing", "player_passing", "comparison", "participation", "career_feed", "negotiation"})
+        source = read_save_transfer_negotiations(self.data)
+        key = (1000, 555, 1929)
+        self.assertEqual(match.transfer_negotiations.for_key(key), _negotiations(source.block, key))
+        code = """
+import sys
+from pathlib import Path
+sys.modules['sqlite3'] = None
+from atlas.fc26_save_extraction import extract_save_package
+extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
+"""
+        subprocess.run([sys.executable, "-B", "-c", code, str(self.path), str(self.root / "without-storage")],
+                       check=True, timeout=30)
+
+    def test_legacy_and_package_parity_and_handoff(self):
+        legacy, _ = self.lab()
+        unified, cut = self.lab()
+        with patch.dict(os.environ, {"ATLAS_SAVE_PASSING_COMPARISON": "1"}):
+            self.assertEqual(SavePossessionImporter(database(legacy), self.root).scan_once(), 1)
+            self.transfer(unified)
+            with self.assertRaises(sqlite3.OperationalError):
+                SavePossessionImporter(database(unified), self.root).scan_once()
+            receipt = self.apply(unified, cut)
+            self.assertEqual(receipt["changed_fixtures"], [9])
+            self.assertEqual(self.apply(unified, cut), receipt)
+            self.assertEqual(resources(legacy), resources(unified))
+            self.transfer(unified, "package", "legacy")
+            with self.assertRaisesRegex(ValueError, "not admitted"):
+                self.apply(unified, cut)
+            self.assertEqual(SavePossessionImporter(database(unified), self.root).scan_once(), 0)
+
+    def test_process_recovery_before_transaction_through_receipt(self):
+        for point in ("before_transaction", "before_commit", "after_commit", "after_receipt"):
+            with self.subTest(point=point):
+                lab, cut = self.lab()
+                self.transfer(lab)
+                result = subprocess.run(
+                    [sys.executable, "-B", "-c", _CHILD, str(lab[0]), lab[1], str(lab[2].epoch),
+                     str(self.package), json.dumps(cut), point], capture_output=True, timeout=30,
+                )
+                self.assertEqual(result.returncode, 72, result.stderr.decode())
+                initial = resources(lab)["fc26_save_possession"]
+                self.assertEqual(len(initial), int(point.startswith("after_")))
+                receipt = self.apply(lab, cut)
+                self.assertEqual(receipt["changed_fixtures"], [9])
+                self.assertEqual(len(resources(lab)["fc26_save_possession"]), 1)
+                self.assertEqual(self.apply(lab, cut), receipt)
+                self.assertEqual(len(list((lab[0] / "journal").glob("*.receipt.json"))), 1)
+
+    def test_transfer_rollback_hash_and_conflict(self):
+        lab, cut = self.lab()
+
+        def fail(_):
+            raise RuntimeError("injected transfer interruption")
+
+        with self.assertRaisesRegex(RuntimeError, "injected"):
+            self.transfer(lab, checkpoint=fail)
+        with self.assertRaisesRegex(ValueError, "not admitted"):
+            self.apply(lab, cut)
+        self.transfer(lab)
+        conflict_source = self.root / "CmMgrDisagreement"
+        conflict_source.write_bytes(make_save(home_pct=51))
+        os.utime(conflict_source, (1, 1))
+        conflict = extract_save_package(conflict_source, self.root / "packages", compare_passing=True)
+        self.assertEqual(self.apply(lab, cut, [self.package, conflict])["changed_fixtures"], [])
+        self.assertEqual(resources(lab)["fc26_save_possession"], [])
+        artifact = self.package / "fc26_match_cohort.jsonl"
+        with artifact.open("ab") as handle:
+            handle.write(b"\n")
+        with self.assertRaises(PackageError):
+            self.apply(lab, cut)
+
+
+
+    def test_transfer_waits_for_existing_admission(self):
+        import_started = Event()
+        release = Event()
+        transfer_started = Event()
+        transferred = Event()
+        errors = []
+        lab, cut = self.lab()
+        self.transfer(lab)
+
+        def checkpoint(point):
+            if point == "before_commit":
+                import_started.set()
+                if not release.wait(10):
+                    raise TimeoutError("Import admission not released")
+
+        def import_cohort():
+            try:
+                apply_save_cohort(lab[0], lab[1], epoch=lab[2].epoch, career_id=1, cut=cut,
+                                  packages=[self.package], checkpoint=checkpoint)
+            except Exception as exc:
+                errors.append(exc)
+
+        def handoff():
+            try:
+                transfer_started.set()
+                self.transfer(lab, "package", "legacy")
+                transferred.set()
+            except Exception as exc:
+                errors.append(exc)
+
+        importing, transferring = Thread(target=import_cohort), Thread(target=handoff)
+        importing.start()
+        try:
+            self.assertTrue(import_started.wait(10))
+            transferring.start()
+            self.assertTrue(transfer_started.wait(10))
+            self.assertFalse(transferred.wait(0.25))
+        finally:
+            release.set()
+            importing.join(10)
+            if transferring.ident is not None:
+                transferring.join(10)
+        self.assertEqual(errors, [])
+        self.assertTrue(transferred.is_set())
+        self.assertEqual(len(resources(lab)["fc26_save_possession"]), 1)
+        with self.assertRaisesRegex(ValueError, "not admitted"):
+            self.apply(lab, cut)
+
+    def test_synthetic_adapter_uses_common_envelope_and_admission(self):
+        # Synthetic identities are explicitly mapped onto this seeded fixture.
+        # The stand-in has no passing, participation, feed, tactics or market feed.
+        fc26, match, mtime, _ = read_save_package(self.package)
+        metadata = {key: fc26.manifest[key] for key in (
+            "source_size_bytes", "source_file_name", "source_modified_at", "extracted_at",
+            "workspace_id", "career_id", "epoch_id", "snapshot_id", "cut", "revision",
+        )}
+        metadata.update(domain="fixture_share", record_schema_version=1, extraction_id="synthetic-1",
+                        game="synthetic_football", game_version="test", adapter_id="conformance",
+                        adapter_version="1", producer_version="synthetic-v1", source_type="fixture",
+                        available_fields=["share"], unavailable_fields=["passes"], warnings=[],
+                        source_sha256=hashlib.sha256(b"synthetic football fixture").hexdigest())
+
+        def contract(manifest, records):
+            if ((manifest["game"], manifest["adapter_id"], manifest["adapter_version"],
+                 manifest["domain"], manifest["record_schema_version"]) !=
+                    ("synthetic_football", "conformance", "1", "fixture_share", 1)
+                    or manifest["unavailable_fields"] != ["passes"]
+                    or records != [{"original_id": "test/fixture", "share": [46, 54], "unit": "percent"}]):
+                raise PackageError("Unsupported synthetic observation")
+
+        synthetic = publish_package(self.root / "synthetic", metadata,
+                                    [{"original_id": "test/fixture", "share": [46, 54], "unit": "percent"}],
+                                    check_records=contract)
+
+        def load(path):
+            package = verify_package(path, check_records=contract)
+            observed = replace(match, home_pct=package.records[0]["share"][0], away_pct=package.records[0]["share"][1],
+                               home_passes=(), away_passes=(), player_passes=(), comparison_json=None,
+                               participation=None, career_feed=None, transfer_negotiations=None)
+            return package, observed, mtime, (False, False)
+
+        lab, cut = self.lab()
+        self.transfer(lab)
+        with self.assertRaises(PackageError):
+            self.apply(lab, cut, [synthetic])
+        receipt = _apply_cohort(lab[0], lab[1], epoch=lab[2].epoch, career_id=1, cut=cut,
+                                packages=[synthetic], read_package=load)
+        self.assertEqual(receipt["changed_fixtures"], [9])
+        decision, = receipt["decisions"].values()
+        self.assertEqual(decision["source_sha256"], metadata["source_sha256"])
+        self.assertEqual(decision["producer_version"], "synthetic-v1")
+        self.assertEqual(len(resources(lab)["fc26_save_possession"]), 1)
+        self.assertEqual(resources(lab)["fc26_save_passes"], [])
+
+
+    def test_market_materializes_same_verified_fee_for_synthetic_h_movement(self):
+        def seed(db):
+            seed_fixture(db)
+            importer = HybridImporter(db, None)
+            with db.transaction() as conn:
+                conn.execute("""INSERT INTO snapshots
+                    (id,career_id,external_snapshot_id,schema_version,season_index,career_date,career_date_sort,
+                     managed_team_ea_id,exported_at_utc,import_sequence,content_hash,import_status,source_path,imported_at)
+                    VALUES(1,1,'market-orig','1',1,'2026-03-10',20260310,1929,'',1,'market-orig','imported','','')""")
+                conn.execute("INSERT INTO entities VALUES(1,1,'player','1000',1,2)")
+                for snapshot, team in ((1, 555), (2, 1929)):
+                    row = (snapshot, 1, 1000, "Player", team, None, None, None, None, None,
+                           None, None, None, None, "{}")
+                    importer._persist_player_states(conn, 1, snapshot, [row])
+
+        legacy = self.enterContext(create_save_cohort_lab(seed))
+        unified = self.enterContext(create_save_cohort_lab(seed))
+        with database(unified).connect() as conn:
+            cut = _cut(conn, 1)
+        with patch.dict(os.environ, {"ATLAS_SAVE_PASSING_COMPARISON": "1"}):
+            self.assertEqual(SavePossessionImporter(database(legacy), self.root).scan_once(), 1)
+            self.transfer(unified)
+            self.assertEqual(self.apply(unified, cut)["changed_fixtures"], [9])
+        old = resources(legacy)["transfer_market_events"]
+        new = resources(unified)["transfer_market_events"]
+        self.assertEqual(len(old), len(new))
+        expected, = old
+        actual, = new
+        self.assertEqual(expected[:-1], actual[:-1])  # created_at is execution metadata
+        self.assertEqual(json.loads(actual[-3])["fee"], 75)
+        self.assertEqual(json.loads(actual[-3])["transfer_snapshot_id"], 2)
