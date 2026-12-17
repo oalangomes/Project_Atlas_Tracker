@@ -9,6 +9,6 @@
 | Desenvolver e validar | [Ambiente Windows, comandos e CI](continuous-integration.md) |
 | Integrar consumidores | [Contratos HTTP e Sports MCP](architecture.md#contratos-de-integração) · [Comissão Técnica](comissao-tecnica-atlas.md) · [relatórios](monthly-reports.md) · [catálogo de indicadores](indicator-catalog.md) |
 | Consultar decisões e provas | [Decisões do Storage V2](storage-v2.md#decisões-e-trade-offs) · [índice de evidências](evidence-index.md) · [inventário documental](documentation-audit.md) · [auditoria final do PR #19](documentation-review-pr19.md) |
-| Planejar os próximos ciclos | [Roadmap vigente](roadmap.md) · [backlog com IDs e histórico](backlog-consolidado.md) |
+| Planejar os próximos ciclos | [Roadmap vigente](roadmap.md) · [fila priorizada](backlog-consolidado.md#estado-vigente) · [auditoria de fechamento e IDs históricos](backlog-closure-audit.md) |
 
 Os registros por ciclo e os planos de novembro preservam decisões e resultados na data da execução. Para uma operação atual, siga o guia vigente e revalide workspace, época, corte e capacidade na janela correspondente.
