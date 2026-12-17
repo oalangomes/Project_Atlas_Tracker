@@ -176,13 +176,13 @@ mantém a representação H e exige leitor lógico para validar as observações
 | Sinal | Como conferir |
 | --- | --- |
 | Época inesperada ou `restartRequired` | Compare `attachedEpoch`, `publishedEpoch`, `format` e caminho em `GET /api/status`. Reabra o processo no perfil correto após conferir a janela. |
-| Fila sem progresso | Correlacione `readyCount`, `lastScanAt`, `lastImportAt`, a raiz efetiva e eventos em `GET /api/imports`. `watcherActive` é sinal de admissão do runtime, enquanto `lastScanAt` avançando evidencia varreduras. Confirme `READY` ou `MATCH_READY` conforme o artefato. |
+| Fila sem progresso | Correlacione `readyCount`, `lastScanAt`, `lastImportAt`, raiz efetiva e eventos em `GET /api/imports`. `watcherActive` deriva da ausência de `restartRequired`. O avanço de `lastScanAt` evidencia rodadas que chegaram à atualização do watcher. Confira o estado separado de MatchStats e o marcador `READY` ou `MATCH_READY` conforme o artefato. |
 | Pacote aguardando identidade ou com erro | Confira o Setup para aprovação de carreira e `failed/*/import_error.json` para erro de pacote. Preserve o original. Locks transitórios podem retornar à fila automaticamente. |
 | Placar Hub sem detalhe integral | Consulte `GET /api/careers/{career_id}/capture-diagnostics?snapshot_id={snapshot_id}` e a rota de Partida. Compare captura, fixture, corte e export. `complete` nesse diagnóstico tem escopo próprio. |
 | Snapshot `degraded` | Leia os avisos do importador e a cobertura no corte. O aviso histórico de lucratividade preserva os valores brutos e afeta o controle salarial no conjunto fora da faixa. [Registro operacional](evidence-index.md#operação-no-workspace) |
 | Perfil ou Sports MCP sem o corte esperado | Confira a seleção no Perfil e o limite `--through-snapshot` do MCP. Para ver apenas derivados persistidos no Perfil, use `derived=stored`. Para leitor H ativo, use abertura em leitura normal com projeções H. |
 
-[Contrato de estado](../atlas/server_state.py) · [rotas](../atlas/server_http.py) · [falhas do pipeline](incremental-ingestion.md#interrupção-e-entrega-aos-consumidores)
+[Contrato de estado](../atlas/server_state.py) · [rotas](../atlas/server_http.py) · [falhas do pipeline](incremental-ingestion.md#resultado-em-falhas-e-repetições)
 
 ## Evidência de implantação
 

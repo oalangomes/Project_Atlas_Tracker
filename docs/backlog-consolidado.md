@@ -1,12 +1,25 @@
 # Backlog consolidado do Atlas
 
-> **Estado de 17/12/2026.** Use o [roadmap vigente](roadmap.md) para o
-> fechamento de integridade, Storage V2 e EXT-01 no recorte validado, e para
-> ordenar OpenCode, ai-memory e Comissão Agêntica. Os estados e bloqueios
-> datados abaixo preservam o histórico. Os IDs e os trabalhos residuais
-> seguem disponíveis para planejamento.
+## Estado vigente
 
-Revisão de **01/12/2026**, sobre `master` em `39cff82`. Esta é a referência de **prioridade, estado e sequência** das frentes do Atlas. Os documentos especializados continuam definindo contratos e registrando evidências; os planos de novembro preservam os IDs de origem. Havendo divergência de escopo ou ordem, usar este backlog e o contrato implementado mais recente.
+O [roadmap](roadmap.md) define o estado e a ordem do ciclo atual. Os contratos
+ficam nos documentos de cada módulo e os IDs históricos continuam sendo
+usados para a rastreabilidade dos deltas.
+
+| IDs e tema | Estado e trabalho restante |
+| --- | --- |
+| Integridade do ARGILA e ARM-01/02/05 | **CONCLUÍDO** no recorte publicado de H. A engenharia e adoção do formato, incluindo checkpoint e importação incremental, saem da fila de construção. [Marcos concluídos](roadmap.md#concluído-no-recorte-registrado) |
+| EXT-01 · pós-jogo e ingestão | **CONCLUÍDO** no caso natural da fixture 468344, com captura vinculada, importação integral e consumo no corte 168. Outros contextos de captura e inspeção visual têm aceites próprios. [H-168](evidence-index.md#operação-no-workspace) |
+| PERF-03 · Perfil em H | **IMPLEMENTADO, AGUARDANDO VALIDAÇÃO** da abrangência da abertura fria. A leitura em H já tem evidência. [Estados com evidência](roadmap.md#outros-estados-com-evidência) |
+| IA-02 · Sports MCP e integração | Sports MCP v1 **CONCLUÍDO** no recorte H. ACP, memória e A/B/C têm evidência **EXPERIMENTAL**. A ordem **PLANEJADA** para integração é OpenCode, ai-memory e Comissão Técnica Agêntica. IA-02 e IA-03 mantêm seus aceites específicos de qualidade e replay. [Próximas frentes](roadmap.md#próximas-frentes) |
+| Retenção e limpeza seletiva | **CONCLUÍDO** no recorte da PR #15 e do inventário pós-virada. As publicações antigas de bancada identificadas como retiradas estão **DESCONTINUADAS**. [Evidências e histórico](evidence-index.md#operação-no-workspace) |
+
+## Revisões e evidências históricas
+
+Revisão de **01/12/2026**, sobre `master` em `39cff82`. As tabelas e
+atualizações a seguir preservam as prioridades, estados e sequências dos
+respectivos cortes. Os documentos especializados definem contratos e os
+planos de novembro preservam os IDs de origem.
 
 **Atualização de 02/12:** FUT-05 entregue no recorte ARGILA/Plymouth, corte 127: atributos, evolução mensal, contrato, ida/volta ao perfil e download Markdown conferidos na aplicação iniciada, incluindo janela estreita. [Contrato, evidências e limites](player-attribute-reports.md).
 
@@ -90,6 +103,9 @@ O snapshot **126** é o corte da auditoria de comparação de 01/12; **113/119**
 As cinco entregas da auditoria de UX de 27/11 têm registros posteriores de entrega. Isso encerra a proposta original **nos recortes registrados**, sem apagar achados históricos ou dispensar as ampliações abaixo.
 
 ## Fila por frente
+
+Registro da fila de dezembro. Para ARM-01/02/05, EXT-01 e o ciclo agêntico,
+use o [estado vigente](#estado-vigente).
 
 ### Dados, evidência e semântica
 
@@ -241,14 +257,14 @@ UX-02 continua em homologação pelas demais superfícies da linha acima.
 
 ### IA e Comissão Técnica
 
-**Retomada em 14/12/2026.** A Comissão Técnica Agêntica volta à prioridade
-de produto. A Comissão nativa permanece o padrão. A primeira entrega
-consolida o Sports MCP v1, acrescenta a descoberta de partidas recentes e
-reproduz as três falhas do diagnóstico em inferência local. Ver
-[inventário, contrato e diagnóstico](atlas-agentic-intelligence.md#retomada-da-inteligência-agêntica--14122026)
-e [procedimento de recuperação seletiva](atlas-cycle11-operations.md#recuperação-seletiva-de-derivados).
+**Registro de 14/12/2026.** O Sports MCP v1 consolidou as seis ferramentas,
+incluindo descoberta de partidas recentes. A sequência abaixo preserva os
+ensaios e as propostas da época. Os nomes de ferramentas propostos devem
+ser conferidos no [contrato v1 implementado](atlas-agentic-intelligence.md#atlas-sports-mcp-v1--14122026).
+A Comissão nativa permanece o padrão e a ordem de integração está no
+[roadmap vigente](roadmap.md#próximas-frentes).
 
-| Ordem | Entrega | Critério de aceite |
+| Ordem na proposta histórica | Entrega ou ensaio | Critério de aceite registrado |
 | --- | --- | --- |
 | 1 | IA-02 · Sports MCP. Usar `recent_form` e `match_stats` no pós-jogo. Priorizar `squad_context` para planejamento, `player_history` para participações, `compare_players` para comparações e `competition_context` quando a investigação exigir contexto da disputa. | Reusar os leitores do Atlas. Para cada caso, provar escopo, identidade temporal, corte e revisão, unidade, denominador, referência e cobertura. Ausência, zero e amostra insuficiente têm estados distintos. Exigir zero escrita e zero acesso fora do escopo. O scouting e as finanças dependem de fontes derivadas auditadas. |
 | 2 | IA-02 · Adaptador de runtime experimental. Reproduzir o transporte ACP local com OpenCode 2.0.31 fixado e restringir o catálogo a ferramentas esportivas. | O modelo escolhe consultas. Sessão sem ferramentas de programação, terminal, edição ou filesystem genérico. Evidenciar runtime e modelo efetivos, cancelamento, reabertura após falha, revalidação e publicação idempotente. A fila, o cache, as revisões e o runtime nativos mantêm o contrato. Experimentos sem fallback silencioso. |

@@ -201,7 +201,11 @@ The scripts and Tracker use this shared location by default:
     └── failed
 ```
 
-You normally do not need to configure an export path. Tracker performs a complete scan on startup and then polls the configured snapshot root every few seconds. MatchStats is discovered automatically from the sibling `MatchStats\ready` folder.
+Tracker scans on startup and then polls the running workspace's configured
+snapshot root every few seconds. If the root is named `Snapshots`, MatchStats
+uses the sibling `MatchStats\ready` folder. For a differently named root,
+Tracker checks `MatchStats\ready` and `match_stats\ready` inside that root.
+[Capture and import](docs/incremental-ingestion.md)
 
 ## LUA scripts
 
@@ -270,7 +274,12 @@ An open Match Center, match detail, or other MatchStats view refreshes when the 
 
 ## Multiple career saves
 
-Create a separate Tracker career profile for every FC26 save. The first full snapshot detected for a new profile must be confirmed in **Setup**. Tracker stores each profile in an isolated local database while all active profiles use the same community LUA hot-folder. Only the currently active profile consumes new exports, and career-identity checks prevent snapshots from different saves from being mixed.
+Create a separate Tracker career profile for every FC26 save. The first full
+snapshot detected for a new profile must be confirmed in **Setup**. Each
+workspace has its own local database and can configure its own snapshot root.
+The running workspace supplies the path for the community Lua exporters, and
+the importer checks career identity before accepting a new snapshot.
+[Workspace configuration](docs/architecture.md#configuração-e-ciclo-de-vida)
 
 ## Data and estimates
 

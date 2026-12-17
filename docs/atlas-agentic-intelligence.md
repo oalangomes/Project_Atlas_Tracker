@@ -35,6 +35,11 @@ upstream. [Serviço ACP](https://github.com/anomalyco/opencode/blob/v2.4.6/packa
 
 ## Fluxo e fronteira da Comissão
 
+O diagrama representa a proposta de integração agêntica. A Comissão nativa
+já prepara e valida fatos, executa geração pelo provedor configurado e
+reconfere a fonte ao publicar. As chamadas ao Sports MCP e à memória
+mediada pertencem ao desenho planejado. [Comissão nativa](comissao-tecnica-atlas.md) · [roadmap](roadmap.md#próximas-frentes)
+
 ```mermaid
 flowchart LR
     Q[Fila persistida do Atlas] --> P[Preparar fatos e revisão do corte]
@@ -59,6 +64,7 @@ quando o segundo runtime precisar desse ponto de extensão. [Implementação da 
 
 ## Contrato inicial do Atlas Sports MCP
 
+Este registro preserva a proposta original de ferramentas, campos e limites.
 O [contrato implementado da v1](#atlas-sports-mcp-v1--14122026) registra o
 catálogo disponível e as consultas verificadas.
 
@@ -298,7 +304,9 @@ primeira geração levou 21,02 s. As demais levaram de 1,80 s a 2,92 s.
 
 O traço está no acervo local, em
 `agentic-resumption/grounding-method-replay-2026-12-14.json`.
-Reproduzir com o piloto arquivado `scripts.atlas_cycle5_grounding`, `--explicit-method`,
+Para reproduzir no checkout histórico indicado no
+[índice PR15](evidence-index.md#pilotos-arquivados-na-pr-15), use
+`scripts.atlas_cycle5_grounding`, `--explicit-method`,
 `--expected-model-digest` e os casos `player_evolution`, `longitudinal`
 e `future`, repetindo `--case` para cada um. A rodada usou fatos
 rematerializados com uma revisão das respostas. A seleção autônoma de

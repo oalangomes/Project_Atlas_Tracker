@@ -18,10 +18,11 @@ Fontes dos contratos: [registro e admissão](../scripts/atlas_cycle9_authority.p
 
 | Marco | Como comprovar |
 | --- | --- |
-| Snapshot capturado | O pacote integral traz manifesto e marcador `READY`. Recibo Hub e diretório MatchStats são artefatos independentes. |
+| Snapshot capturado | O pacote integral traz manifesto e marcador `READY` emitidos pelo Lua. Recibo Hub e diretório MatchStats são artefatos independentes. |
+| Snapshot descoberto | O importador enumerou a pasta imediata de `ready` válida para a varredura da raiz configurada. A validação do manifesto e a admissão da identidade ainda determinam se haverá escrita. |
 | Snapshot importado | O validador aceitou o pacote, associou a carreira e o SQLite tem o ID externo e o hash de conteúdo. A pasta pode ter sido movida a `imported` após o commit. |
 | Corte persistido | A geração aberta contém o ID interno, a ordem da carreira, as observações e, em H, o checkpoint de identidade confirmado na mesma transação. ID e sequência são campos distintos. |
-| Corte na geração publicada | A geração que contém o corte é a indicada pelo registro. A importação normal na geração vigente torna o corte visível após commit sem nova época. Publicar uma candidata A/H é a transação do registro que muda o arquivo autoritativo. |
+| Corte publicado | A geração que contém o corte é a indicada pelo registro. A importação normal na geração vigente torna o corte visível após commit sem nova época. `Authority.switch` publica uma geração e muda o arquivo autoritativo em transação própria. |
 | Captura vinculada | O importador de MatchStats verifica a prova da fixture. Um vínculo apoiado no Hub pode ser promovido para `pipeline_capture_verified` quando chega o snapshot com a observação correspondente. |
 | Dados consumidos | Consulte a rota no workspace e corte corretos e confira escopo, fonte e completude. `/api/status` permite distinguir época anexada e publicada. Sports MCP precisa abrir a origem e o limite de corte escolhidos. |
 

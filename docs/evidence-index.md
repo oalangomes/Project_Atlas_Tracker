@@ -39,7 +39,7 @@ correspondem a 51 caminhos únicos. [Procedimento histórico de extração](atla
 | --- | --- | --- |
 | **ARG-157** · integridade operacional em A | `ARG/operational-verified-157.json`. Encerramento da recuperação seletiva, com corte, comprovantes e verificações. O manifesto `ARG/backup-157.json` é histórico e a rechecagem pós-virada registra a perda do ponto pré-reparo no caminho cadastrado. | `a1998f9085c1573727e8b216666b2ba6765652601127675b6a14506fb979b46d` |
 | **H-166** · preflight e backup | `OP/preflight.json`, campos `backup`, `inventory`, `parityTables` e `sha256`. Backup independente identificado por `backup.Path` e `backup.SHA256`, localizado por metadados do arquivo nesta auditoria. O registro anterior informa 165 snapshots, 65 comprovantes, corte 166 e zero violações FK no backup. | `8947300094f09ee9e2de64e6c60df10636c384cc5611d81f11b6bf1c9c75fd46` |
-| **H-PUB-2** · aceitação da candidata A/H | `OP/publication-audit.json`. Paridade das 99 tabelas canônicas no corte congelado e prova da publicação. | `d3442e4e65293a1e3aed889a289f850bbcc40f7771f8b6cc42fb4ebcc2ed7010` |
+| **H-PUB-2** · paridade e publicação | `OP/publication-audit.json` registra a paridade das 99 tabelas canônicas no corte congelado. `OP/launcher-before-writers.json` confirma a reabertura na época 2, em H, com corte 166 e 65 comprovantes. | `d3442e4e65293a1e3aed889a289f850bbcc40f7771f8b6cc42fb4ebcc2ed7010` (paridade) · `1572073f34b4a16d2ba555a569e7e521aa364a23e296b627a0a8850bdc33ab28` (launcher) |
 | **H-RUNTIME** · launcher e gravação da Comissão | `OP/operational-verification.json`. Verificação de autoridade, watcher, hash de A e gravação controlada em H. `OP/consumers.json` registra ainda as respostas HTTP de Comissão, Partida, Perfil, Elenco, Competições e cobertura. | `447deab43eb0b6a7a0ae18668566dd8e65c66960e4305c893526175b85dfd8fb` |
 | **H-MCP** · Sports MCP da época 2 | `OP/sports-mcp.json`. Sessão com origem H e escopo explícito, cinco consultas e `verify_evidence`. | `f41a4cbef3c9c05165c7ae7f586b17e039d9ea9d4a22a22a7a180a01d471bdb7` |
 | **H-168** · primeira partida natural verificada em H | `OP/full-snapshot-pmc_20261216_084927_8f7d7c86.json`. O caminho do pacote integral está em `package.path`. O validador abriu o pacote original com `READY` e recalculou o hash. O ID externo e o hash coincidem com os valores registrados no acervo para o pacote e para o SQLite. | `53adf473eafbf021004156f74945a81410ee29bc03fbda67aaa5c3ddc74c8a60` |
@@ -79,3 +79,17 @@ em operação. A existência de um backup independente de H abrangendo o corte
 | Qualificação de H e reversão em cópia | [Procedimento e fases](atlas-storage-v2-qualification.md#qualificação-em-cópia) · [testes de autoridade e reconciliação](../tests/test_atlas_cycle9_authority.py). Preserva os contratos A/H e as verificações de bateria isolada. |
 | Regressões de launcher e consumidores | [Autoridade operacional em fixture](../tests/test_atlas_operational_authority.py), [MatchStats](../tests/test_match_stats_pipeline_linkage.py), [publicação da Comissão](../tests/test_commission_report_publication.py), [backup e recuperação](../tests/test_operational_recovery.py), [Sports MCP](../tests/test_atlas_sports_mcp.py). A palavra “operacional” no nome do teste se refere ao entry point exercitado na fixture. |
 | Medições e pilotos | [Ciclos 3–11](documentation-audit.md), [estratégia](atlas-long-term-storage-strategy.md) e [pilotos agênticos](atlas-agentic-intelligence.md). Referências históricas a arquivos ignorados são localizadores de investigação. Confirme disponibilidade caso a reprodução exija o original. |
+
+### Pilotos arquivados na PR #15
+
+Para os pilotos abaixo, use o identificador **PR15** e pesquise o caminho
+original em `PR15/manifest.json`. A entrada registra `ref`, `bytes` e
+`sha256`. Nesta revisão, os três arquivos privados nos caminhos relativos
+ao acervo coincidiram com o SHA-256 do manifesto. A revisão Git registrada
+permite localizar o código no checkout histórico do ensaio.
+
+| Caminho em PR15 | Registro que usa o piloto |
+| --- | --- |
+| `scripts/atlas_sports_evidence_pilot.py` | [Ciclo 3, casos do Sports MCP](atlas-cycle3-benchmarks.md#ia-02-e-sports-mcp--piloto-local) |
+| `scripts/atlas_commission_local_pilot.py` | [Ciclo 3, Comissão nativa sob amostra local](atlas-cycle3-benchmarks.md#ia-02-e-sports-mcp--piloto-local) |
+| `scripts/atlas_cycle5_grounding.py` | [Ciclo 5](atlas-cycle5-benchmarks.md#ia-02--fundamentação-e-hipótese-anterior) e [Ciclo 6, auditoria dos casos](atlas-cycle6-benchmarks.md#ia-02--auditoria-dos-quatro-casos-e-hipótese-longitudinal) |

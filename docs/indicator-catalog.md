@@ -1,6 +1,6 @@
 # Catálogo de indicadores e fontes — DAD-01
 
-O catálogo `atlas-indicator-catalog-v5` descreve os indicadores das consultas
+O catálogo `atlas-indicator-catalog-v6` descreve os indicadores das consultas
 esportivas automáticas e os modelos que as complementam. A referência estruturada
 é [atlas/indicator_catalog.py](../atlas/indicator_catalog.py); a
 [matriz completa](indicator-catalog-matrix.md) relaciona **490 definições em 26
@@ -29,6 +29,11 @@ contadores já entregues em [UX-02/FUT-04](plano-evolucao-2026-11-10/p11-comissa
 A lista `snapshot.tables` agora inclui a tabela de temporada realmente usada.
 Os IDs anteriores permanecem; a versão do catálogo muda, não os modelos,
 sementes, comprovantes de derivados ou o estado de qualquer carreira.
+
+A v6 acrescenta as taxas individuais de acerto de passe e de chute da
+Comissão. A publicação de uma taxa depende de numerador e denominador
+disponíveis em todas as atuações detalhadas da amostra e de denominador
+positivo. [Contrato v6](#taxas-individuais-da-comissão--v6--07122026)
 
 ## Contrato e uso
 

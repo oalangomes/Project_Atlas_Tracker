@@ -5,6 +5,10 @@ Revisão de 17/12/2026 sobre `master` em `4d8e437`. O merge da PR #15,
 Os caminhos existentes foram preservados para manter navegação, geração
 do catálogo e referências anteriores.
 
+Este registro descreve a consolidação publicada em `1898747`. A
+[auditoria final do PR #19](documentation-review-pr19.md) reconcilia a
+documentação local com a implementação e registra as verificações posteriores.
+
 ## Inventário documental
 
 | Grupo | Documentos inspecionados e uso |
