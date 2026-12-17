@@ -1,6 +1,6 @@
 # Unified Save Ingestion
 
-Projeto técnico da Fase 1 do Atlas, em 17/12/2026. A descoberta toma como referência a `master` remota após a integração da [PR #22](https://github.com/oalangomes/Project_Atlas_Tracker/pull/22). As páginas de desenho descrevem trabalho futuro.
+Projeto técnico da Fase 1 do Atlas, em 17/12/2026. A descoberta toma como referência a `master` remota após a integração da [PR #22](https://github.com/oalangomes/Project_Atlas_Tracker/pull/22). A Fase 2A acrescenta o contrato v1 executável e a extração explícita de posse. As páginas de importação e migração operacional descrevem trabalho futuro.
 
 | Consulta | Documento |
 | --- | --- |
@@ -9,6 +9,7 @@ Projeto técnico da Fase 1 do Atlas, em 17/12/2026. A descoberta toma como refer
 | Decodificadores, auxiliares e saídas por domínio | [Inventário](reader-inventory.md) |
 | Proteções existentes e fronteiras de reúso | [Mecanismos reutilizáveis](reusable-ingestion-mechanisms.md) |
 | Manifesto, conteúdo, integridade e identidades | [Contrato do pacote](extraction-package-contract.md) |
+| Como gerar, validar e comparar os pacotes de posse | [Piloto de extração](possession-extraction-pilot.md) |
 | Estados, retry, quarentena e retenção | [Ciclo de vida](ingestion-lifecycle.md) |
 | Importadores, Storage V2 e consumidores | [Importação canônica](canonical-import-architecture.md) |
 | Compatibilidade semântica e homologação por versão | [Adapters por jogo](game-adapter-architecture.md) |

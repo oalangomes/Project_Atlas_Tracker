@@ -1,6 +1,6 @@
 # Alternativas e decisões arquiteturais propostas
 
-**Proposta**, sujeita ao ensaio de posse. Avaliação qualitativa baseada na inspeção do fluxo vigente e nas propriedades de cada formato. Performance e volume continuam **decisões pendentes** de medição.
+**Avaliação do desenho.** A opção B foi exercitada na extração de posse da Fase 2A. A comparação de importadores, volume e desempenho segue como hipótese. Avaliação qualitativa baseada na inspeção do fluxo vigente e nas propriedades de cada formato. Performance e volume continuam **decisões pendentes** de medição.
 
 | Critério | A · Persistência direta atual | B · Pacote por arquivos | C · SQLite intermediário | D · Híbrido com codecs por domínio |
 | --- | --- | --- | --- | --- |
@@ -15,7 +15,7 @@
 | Manutenção | Pouca infraestrutura, mudanças cruzam parsing e SQL | Um formato inicial e um contrato, com ownership por camada | Manter SQLite intermediário independente, limitar extensões e garantir cópia sem WAL pendente | Manutenção proporcional ao número de formatos ativos |
 | Evolução multiplataforma | Gatilho e raiz atuais orientados a Windows/FC26 | Framing portável e adapter isolado | SQLite é portável, artefato correto depende de features e versão | Portabilidade depende de todos os codecs aceitos |
 
-**Recomendação.** Usar B para o piloto com manifesto JSON e registros JSONL particionáveis. Um JSON único é conveniente para a posse mas torna validação, memória e recuperação mais difíceis quando cresce. JSONL separa framing da validação, admite limites por registro e inspeciona um domínio sem carregar o restante. JSONL puro sem manifesto teria pouca capacidade de verificar completude, proveniência e versão por domínio. SQLite intermediário pode valer para leitura seletiva ou volumes em que índices compensem. Exige schema intermediário estável, fechamento/checkpoint e validação da origem. Manter um campo de tipo de artefato no manifesto permite avaliar D depois, com um único codec de registros admitido na v1. [Contrato](extraction-package-contract.md)
+**Decisão da Fase 2A.** Usar B para a extração piloto com manifesto JSON e um JSONL de posse por pacote. Particionamento por volume permanece em desenho. Um JSON único é conveniente para a posse mas torna validação, memória e recuperação mais difíceis quando cresce. JSONL separa framing da validação, admite limites por registro e inspeciona um domínio sem carregar o restante. JSONL puro sem manifesto teria pouca capacidade de verificar completude, proveniência e versão por domínio. SQLite intermediário pode valer para leitura seletiva ou volumes em que índices compensem. Exige schema intermediário estável, fechamento/checkpoint e validação da origem. Manter um campo de tipo de artefato no manifesto permite avaliar D depois, com um único codec de registros admitido na v1. [Contrato](extraction-package-contract.md)
 
 A continua como controle operacional durante a migração. Seu acoplamento à transação e ao contexto vivo limita a reaplicação do mesmo resultado de parsing. C e D ficam fora do piloto pelo custo adicional de compatibilidade e validação antes de haver evidência de necessidade. Compressão, container único para transporte e SQLite intermediário são hipóteses para comparar com B ao medir carga representativa. [Piloto](migration-strategy.md)
 
@@ -29,7 +29,7 @@ A continua como controle operacional durante a migração. Seu acoplamento à tr
 
 ## ADRs candidatas
 
-Rascunhos conceituais nesta página, com status **proposto**. A decisão fica durável quando houver evidência e aceitação do piloto.
+Rascunhos conceituais nesta página, com status **proposto**. As decisões gerais de adoção dependem da evidência da fase de importação. O formato v1 e sua publicação foram verificados no recorte de extração.
 
 | Decisão | Razão e consequência | Evidência pendente para fechar |
 | --- | --- | --- |

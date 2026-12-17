@@ -1,6 +1,6 @@
 # Arquitetura de adapters por jogo
 
-**Proposta.** O catálogo escolhe adapter por evidência positiva de formato e capacidade. Configuração do operador restringe candidatos. Caminho e nome de save ajudam descoberta. Marcador, layout, relações de tamanho, versão ou descritores válidos sustentam a escolha. Choque de detectores, geração desconhecida e layout não homologado produzem diagnóstico explícito. A lista FIFA Legacy, FIFA 23, FC24, FC25 e FC27 ilustra possíveis produtores futuros. Nesta fase só os recortes observados dos leitores FC26 têm evidência. [Leitores existentes](reader-inventory.md) · [Compatibilidade atual](../data-architecture/version-compatibility.md)
+**Proposta.** Um catálogo futuro escolhe adapter por evidência positiva de formato e capacidade. A CLI da Fase 2A seleciona explicitamente o adapter de posse FC26 e recusa os layouts incompatíveis com o parser atual. [Piloto](possession-extraction-pilot.md) Configuração do operador restringe candidatos. Caminho e nome de save ajudam descoberta. Marcador, layout, relações de tamanho, versão ou descritores válidos sustentam a escolha. Choque de detectores, geração desconhecida e layout não homologado produzem diagnóstico explícito. A lista FIFA Legacy, FIFA 23, FC24, FC25 e FC27 ilustra possíveis produtores futuros. Nesta fase só os recortes observados dos leitores FC26 têm evidência. [Leitores existentes](reader-inventory.md) · [Compatibilidade atual](../data-architecture/version-compatibility.md)
 
 ## Fronteiras do adapter
 

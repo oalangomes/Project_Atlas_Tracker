@@ -32,6 +32,10 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 
 [Dependências para OpenCode](backlog-closure-audit.md#dependências-para-opencode) · [Experimentos e critérios](atlas-agentic-intelligence.md) · [Comissão nativa](comissao-tecnica-atlas.md)
 
+## Unified Save Ingestion
+
+O [PR #23](https://github.com/oalangomes/Project_Atlas_Tracker/pull/23) reúne o discovery e o contrato mínimo v1 com o [produtor explícito de posse FC26](unified-ingestion/possession-extraction-pilot.md). O próximo marco é a bancada de importação, com recuperação após commit, escritor único e paridade A/H. [Estratégia e critérios](unified-ingestion/migration-strategy.md)
+
 ## Outros estados com evidência
 
 | Item | Estado e recorte |
