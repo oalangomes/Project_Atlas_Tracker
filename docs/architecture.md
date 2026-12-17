@@ -43,3 +43,7 @@ O Atlas acompanha carreiras do FC26 em workspaces locais. O exportador Lua produ
 | Estado e cobertura | `GET /api/status` mostra época e progresso da varredura. `GET /api/careers/{career_id}/coverage-audit?snapshot_id={snapshot_id}` audita o corte explícito. A seleção exibida no frontend pode continuar num corte anterior. | [AppState](../atlas/server_state.py) · [auditoria de cobertura](coverage-audit.md) |
 
 Preserve a identidade da carreira e a origem do dado ao propagar um corte entre telas ou ferramentas. O identificador do snapshot é uma chave persistente, enquanto `import_sequence` expressa a cronologia e pode mudar com inserções retroativas. Os [testes de seleção](../frontend/tests/selection.test.cjs) e de [escopo do Sports MCP](../tests/test_atlas_sports_mcp.py) exercitam essas fronteiras. A abrangência da evidência operacional está no [índice de evidências](evidence-index.md).
+
+## Ingestão de evidências de save
+
+A fronteira de extração usa adapters por jogo, aquisição estável, pacote JSON/JSONL versionado e publicação com READY. O importador reconcilia a coorte por fixture e corte e usa o Storage V2 H como destino operacional. O leitor de saves legado continua responsável no runtime vigente. A bancada demonstra a nova fronteira em clones privados antes de qualquer ativação. [Unified Save Ingestion](unified-ingestion/README.md) · [Mapa de dependências](unified-ingestion/domain-migration-matrix.md)

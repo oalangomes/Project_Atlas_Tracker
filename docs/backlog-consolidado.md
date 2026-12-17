@@ -593,3 +593,20 @@ Atlas Storage v2 **apto a experimentos**. [Execução, preflight e limites](atla
 - [Plano anterior e suas seis entregas](plano-evolucao-2026-11-10/README.md), [matriz H](plano-evolucao-2026-11-10/matriz-reaproveitamento-hub-atlas.md), [BL](plano-evolucao-2026-11-10/backlog-metricas-hub.md) e [P01–P12](plano-evolucao-2026-11-10/plano-execucao-integracao-hub.md).
 - [Relatórios](monthly-reports.md), [Comissão](comissao-tecnica-atlas.md), [mapa de dados](database_map.md) e [lançador de replay](replay-comissao-tecnica-cli.md).
 - [Sonda de torneio juvenil](../exporter/FC26_YouthTournamentProbe_README.md) e [contrato atual de snapshot](../schemas/FC26_CareerTracker_Snapshot_Contract_v1.2.0.json).
+
+## Aposentadoria do Layout A
+
+**Storage V2 — Legacy Layout A Retirement.** H está em operação. A ficou como referência histórica e compatibilidade residual. A continuidade de OPS-02/BASE-03 sobre restauração independente de H mantém seu aceite próprio. Os IDs ARM, DAD, PERF, OPS e BASE permanecem no histórico. A mudança de ingestão da PR #23 é uma frente independente.
+
+| Item | Estado | Dependências e aceite |
+| --- | --- | --- |
+| LA-01 · Inventário | Pendente, com evidência inicial | `Database` e `FencedA` ainda abrem gerações nativas. `Authority` resolve a época para os dois layouts. O verificador de dados, testes, scripts de delta e CLI de Storage V2 ainda exercitam A. Levantar também instalações fora do ARGILA e saídas de recuperação. |
+| LA-02 · Classificar compatibilidade | Pendente | Classificar lançamento de workspaces, armazenamento inicial, read API, migração de cópias, administração, recuperação, prova histórica e recorrência operacional. O ARGILA em H não determina o estado de outras instalações. |
+| LA-03 · Descontinuação operacional | Pendente | Obter inventário de instalações e caminho de migração ou recuperação validado. Formalizar a data e o escopo do fim de suporte. |
+| LA-04 · Simplificar Storage | Adiado | Avaliar ramificações e adaptadores exclusivos de A após LA-01 a LA-03. Preservar abstrações de leitura, schema canônico e guardas compartilhados usados por H. |
+| LA-05 · Publicação A→H | Histórico, regressões de recuperação pendentes de classificação | O quick_check global da simulação da Fase 3 ficou inconclusivo. As CLIs `catch-up`, `sync-frozen-a`, publicação e reversão física continuam no código. Confirmar se migração de outra instalação ou recuperação suportada exige o fluxo. Se exigir, validar integridade e paridade da publicação em cópia. |
+| LA-06 · Testes de compatibilidade | Pendente | Separar provas históricas A/H das proteções compartilhadas de autoridade, identidade, revisão e integridade. Continuar executando testes vigentes até decidir seu destino. |
+| LA-07 · Documentação | Pendente de inventário definitivo | Consolidar contratos, diagramas, runbooks de recuperação e referências antigas sem retirar evidências. O destino H da Unified Save Ingestion já consta na arquitetura. |
+| LA-08 · Homologação da aposentadoria | Bloqueado por LA-01 a LA-07 | Provar H íntegro, consumidores sem regressão, operações suportadas recuperáveis e ausência de dependência operacional de A no escopo aprovado. |
+
+Reclassificação inicial. A paridade A/H da [Fase 3](unified-ingestion/possession-journal-handoff.md) e de H-PUB-2 é prova histórica. DAD e ARM-05 continuam protegendo leituras e regras compartilhadas. Os ensaios de engenharia de reversão preservam a compatibilidade de recuperação até LA-05 confirmar o uso. PERF-03 mantém valores históricos comparáveis com critérios próprios de latência. Novos domínios da Unified Save Ingestion comparam o legado e os pacotes sobre H. [Contratos](storage-v2.md) · [Ferramentas](../scripts/atlas_storage_v2.py) · [Qualificação histórica](atlas-storage-v2-qualification.md)

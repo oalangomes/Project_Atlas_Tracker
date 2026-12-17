@@ -34,7 +34,11 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 
 ## Unified Save Ingestion
 
-O [PR #23](https://github.com/oalangomes/Project_Atlas_Tracker/pull/23) reúne o discovery e o contrato mínimo v1 com o [produtor explícito de posse FC26](unified-ingestion/possession-extraction-pilot.md). A [Fase 2B](unified-ingestion/possession-import-lab.md) validou recuperação após commit, escritor único e paridade A/H em cópias sintéticas descartáveis. A [Fase 3](unified-ingestion/possession-journal-handoff.md) estende o ensaio ao backup e à restauração do diário, com troca de escritor nas cópias reais. A adoção operacional mantém critérios próprios de cutover e recuperação coordenada. [Estratégia e critérios](unified-ingestion/migration-strategy.md)
+O [PR #23](https://github.com/oalangomes/Project_Atlas_Tracker/pull/23) reúne o discovery e o contrato mínimo v1 com o [produtor explícito de posse FC26](unified-ingestion/possession-extraction-pilot.md). A [Fase 2B](unified-ingestion/possession-import-lab.md) validou recuperação após commit, escritor único e paridade A/H em cópias sintéticas descartáveis. A [Fase 3](unified-ingestion/possession-journal-handoff.md) estende o ensaio ao backup e à restauração do diário, com troca de escritor nas cópias reais. A Fase 4 tem um produtor de coorte e importador de bancada para os domínios persistidos pelo scan, com contratos e dependências documentados. A Fase 5 compara o legado e os pacotes sobre H e conserva seus critérios de integridade, concorrência e recuperação. O cutover, a aposentadoria do Save Reader legado e a consolidação/merge têm marcos separados e continuam pendentes. [Migração](unified-ingestion/domain-migration-matrix.md) · [Homologação](unified-ingestion/integrated-qualification.md) · [Plano de ativação](unified-ingestion/operational-cutover-plan.md)
+
+## Storage V2 e Layout A
+
+O cutover de Storage V2 para H e a autoridade de H estão estabelecidos no ARGILA. Inventário da compatibilidade residual, classificação da publicação A→H e eventual aposentadoria de A seguem na frente LA-01 a LA-08. O quick_check histórico interrompido permanece inconclusivo. [Backlog de aposentadoria](backlog-consolidado.md#aposentadoria-do-layout-a)
 
 ## Outros estados com evidência
 
