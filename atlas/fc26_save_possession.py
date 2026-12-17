@@ -1,7 +1,6 @@
 """Link team possession and passing from the last match saved by FC 26."""
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -17,7 +16,7 @@ from .fc26_save_feed import SavedCareerFeed, persist_save_career_feed, read_save
 from .fc26_save_match import READER_REVISION, read_saved_match
 from .fc26_save_participation import SavedParticipation, persist_save_participation, read_saved_participation
 from .fc26_save_transfer_fees import (
-    MAX_REFERENCE_BYTES, VerifiedTransferFees, persist_transfer_fees, verify_save_transfer_fees,
+    SavedTransferNegotiations, persist_transfer_fees, read_save_transfer_negotiations,
 )
 from .fc26_save_comparison import (
     collect_comparable_passing, collect_comparable_shooting_defending,
@@ -30,7 +29,6 @@ LOGGER = logging.getLogger(__name__)
 SOURCE = "fc26_save_mxif"
 MAX_SAVE_BYTES = 64 * 1024 * 1024
 SAVE_SETTLE_NS = 1_000_000_000
-TRANSFER_REFERENCE_SUFFIX = ".transfer-history.csv"
 
 PASS_METRICS = (
     ("through_passes_attempted", "Ground through pass attempts"),
@@ -84,12 +82,11 @@ class SavedMatchPossession:
     participation: SavedParticipation | None = None
     career_feed: SavedCareerFeed | None = None
     career_setup: SavedCareerSetup | None = None
-    transfer_fees: VerifiedTransferFees | None = None
+    transfer_negotiations: SavedTransferNegotiations | None = None
 
 
 def decode_save_possession(data: bytes, *, compare_passing: bool = False,
-                           compare_shooting_defending: bool = False,
-                           transfer_reference: bytes | None = None) -> SavedMatchPossession | None:
+                           compare_shooting_defending: bool = False) -> SavedMatchPossession | None:
     fixture = read_saved_match(data, compare_passing=compare_passing,
                               compare_shooting_defending=compare_shooting_defending)
     if fixture is None:
@@ -124,8 +121,7 @@ def decode_save_possession(data: bytes, *, compare_passing: bool = False,
                                 home_individual + away_individual, json.dumps(comparisons, sort_keys=True) if comparisons else None,
                                 read_saved_participation(data, fixture), read_saved_career_feed(data),
                                 read_saved_career_setup(data, (home.team_id, away.team_id)),
-                                verify_save_transfer_fees(data, transfer_reference, (home.team_id, away.team_id))
-                                if transfer_reference else None)
+                                read_save_transfer_negotiations(data))
 
 
 def _passing(fields: Mapping[str, Any], players: list[dict[str, Any]], team_id: int
@@ -174,7 +170,7 @@ class SavePossessionImporter:
         self.root = root if root is not None else (
             Path(local_app_data) / "EA SPORTS FC 26" / "settings" if local_app_data else None
         )
-        self._files: dict[Path, tuple[tuple, SavedMatchPossession | None]] = {}
+        self._files: dict[Path, tuple[tuple[int, int, int, bool, bool], SavedMatchPossession | None]] = {}
         self._last_scan: tuple[tuple, frozenset[SavedMatchPossession],
                                frozenset[tuple[SavedMatchPossession, int]]] | None = None
 
@@ -185,20 +181,15 @@ class SavePossessionImporter:
                                      or save_shooting_defending_fallback_enabled())
         if self.root and self.root.is_dir():
             for path in self.root.glob("CmMgr*"):
-                if path.name.endswith(TRANSFER_REFERENCE_SUFFIX):
+                if path.suffix.casefold() == ".csv":
                     continue
                 try:
                     before = path.stat()
                     if (not path.is_file() or not 0 < before.st_size <= MAX_SAVE_BYTES
                             or time.time_ns() - before.st_mtime_ns < SAVE_SETTLE_NS):
                         continue
-                    # An export that arrives later can enrich an unchanged save.
-                    references = {}
-                    for reference in self.root.glob(f"{path.name}.*{TRANSFER_REFERENCE_SUFFIX}"):
-                        stat = reference.stat()
-                        references[reference] = (stat.st_size, stat.st_mtime_ns, stat.st_ino)
                     signature = (before.st_size, before.st_mtime_ns, before.st_ino, compare_passing,
-                                 compare_shooting_defending, tuple(sorted(references.items())))
+                                 compare_shooting_defending)
                     cached = self._files.get(path)
                     if cached and signature == cached[0]:
                         files[path] = cached
@@ -207,23 +198,8 @@ class SavePossessionImporter:
                         data = save.read(MAX_SAVE_BYTES + 1)
                     after = path.stat()
                     if signature[:3] == (after.st_size, after.st_mtime_ns, after.st_ino) and after.st_size == len(data):
-                        reference_data = None
-                        if references:
-                            digest = hashlib.sha256(data).hexdigest()
-                            source = path.with_name(f"{path.name}.{digest}{TRANSFER_REFERENCE_SUFFIX}")
-                            if source in references:
-                                size, modified, _ = references[source]
-                                if 0 < size <= MAX_REFERENCE_BYTES:
-                                    if time.time_ns() - modified < SAVE_SETTLE_NS:
-                                        continue
-                                    with source.open("rb") as handle:
-                                        reference_data = handle.read(MAX_REFERENCE_BYTES + 1)
-                                    stat = source.stat()
-                                    if (stat.st_size, stat.st_mtime_ns, stat.st_ino) != references[source] or len(reference_data) != size:
-                                        continue
                         files[path] = (signature, decode_save_possession(data, compare_passing=compare_passing,
-                                                                       compare_shooting_defending=compare_shooting_defending,
-                                                                       transfer_reference=reference_data))
+                                                                       compare_shooting_defending=compare_shooting_defending))
                 except OSError:
                     # EA may replace or lock the file while saving. The next scan retries.
                     continue
@@ -254,6 +230,10 @@ class SavePossessionImporter:
                 if candidate:
                     fixture_id, snapshot_id = candidate
                     candidates.setdefault(fixture_id, []).append((snapshot_id, match))
+                    if match.transfer_negotiations and persist_transfer_fees(
+                        conn, snapshot_id, fixture_id, match.match_date, match.transfer_negotiations,
+                    ):
+                        saved.add(fixture_id)
             for fixture_id, sources in candidates.items():
                 if len({(item.home_pct, item.away_pct) for _, item in sources}) != 1:
                     LOGGER.info("FC26 saves disagree on possession for Atlas fixture %s", fixture_id)
@@ -333,11 +313,6 @@ class SavePossessionImporter:
                             (source.match_date, career_times[source], fixture_id, source.career_feed))
                     if source.career_setup:
                         setups.setdefault(snapshot_id, []).append((career_times[source], fixture_id, source.career_setup))
-                for source_snapshot_id, source in sources:
-                    if source.transfer_fees and persist_transfer_fees(
-                        conn, source_snapshot_id, fixture_id, source.match_date, source.transfer_fees,
-                    ):
-                        saved.add(fixture_id)
             for career_id, candidates_for_career in feeds.items():
                 newest = max(item[:2] for item in candidates_for_career)
                 at_newest = [item for item in candidates_for_career if item[:2] == newest]
