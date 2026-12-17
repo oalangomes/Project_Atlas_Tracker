@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -17,9 +18,11 @@ from atlas.fc26_save_extraction import extract_save_package, read_save_package
 from atlas.fc26_save_possession import SavePossessionImporter
 from atlas.fc26_save_transfer_fees import _negotiations, read_save_transfer_negotiations
 from scripts.atlas_cycle6_hybrid import HybridImporter
+from scripts.atlas_cycle8_reconciliation import copy_database
 from scripts.atlas_cycle9_authority import Authority
+from scripts.atlas_possession_lab import _write_journal
 from scripts.atlas_save_cohort_lab import (
-    _RESOURCES, _apply_cohort, _cut, apply_save_cohort, create_save_cohort_lab, transfer_save_cohort_writer,
+    PREFIX, _RESOURCES, _apply_cohort, _cut, apply_save_cohort, create_save_cohort_lab, transfer_save_cohort_writer,
 )
 from tests.test_atlas_possession_lab import seed_fixture
 from tests.test_fc26_save_possession import make_participation_block, make_save
@@ -277,3 +280,36 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
         self.assertEqual(expected[:-1], actual[:-1])  # created_at is execution metadata
         self.assertEqual(json.loads(actual[-3])["fee"], 75)
         self.assertEqual(json.loads(actual[-3])["transfer_snapshot_id"], 2)
+
+
+    def test_restores_h_checkpoint_and_journal_at_commit_boundaries(self):
+        for stage in ("before_commit", "after_commit", "after_receipt"):
+            with self.subTest(stage=stage):
+                lab, cut = self.lab()
+                self.transfer(lab)
+
+                def stop(point):
+                    if point == stage:
+                        raise RuntimeError("stop at checkpoint")
+
+                with self.assertRaisesRegex(RuntimeError, "stop at checkpoint"):
+                    apply_save_cohort(lab[0], lab[1], epoch=lab[2].epoch, career_id=1, cut=cut,
+                                      packages=[self.package], checkpoint=stop)
+                restored = Path(self.enterContext(tempfile.TemporaryDirectory(prefix=PREFIX))).resolve()
+                with database(lab).write_guard():
+                    copy_database(lab[2].path, restored / "generation-h.sqlite3")
+                    shutil.copytree(lab[0] / "journal", restored / "journal")
+                authority = Authority(restored)
+                generation = authority.initialize(restored / "generation-h.sqlite3",
+                                                  workspace_id=lab[1], representation="H")
+                _write_journal(restored / "storage-authority.json",
+                               {"directory": str(restored), "workspaceId": lab[1]})
+                duplicate = (restored, lab[1], generation)
+                self.assertEqual(resources(duplicate), resources(lab))
+                receipt = self.apply(duplicate, cut)
+                self.assertEqual(receipt["changed_fixtures"], [9])
+                self.assertEqual(len(resources(duplicate)["fc26_save_possession"]), 1)
+                self.assertEqual(self.apply(duplicate, cut), receipt)
+                with database(duplicate).connect() as conn:
+                    self.assertEqual([tuple(row) for row in conn.execute("PRAGMA quick_check")], [("ok",)])
+                    self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
