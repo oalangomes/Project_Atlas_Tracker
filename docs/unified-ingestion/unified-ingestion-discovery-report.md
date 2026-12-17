@@ -2,6 +2,12 @@
 
 **ARQUITETURA DEFINIDA COM RESSALVAS.** Recomenda-se separar aquisição verificada, extração versionada, pacote verificável e importação sob autoridade. O primeiro contrato usa manifesto JSON e registros JSONL, com um piloto de posse em A/H descartáveis. A escolha de formato é proporcional ao volume da posse e permite medir partições futuras. Os pontos que condicionam adoção são recibo durável, paridade das provas de vínculo e conflitos, custo de I/O e propriedade da âncora compartilhada com os demais domínios. [Contrato](extraction-package-contract.md) · [Alternativas](architecture-decisions.md) · [Piloto](migration-strategy.md)
 
+## Fase 3 no PR #23
+
+**Homologada em cópias reais descartáveis.** As cópias integrais A/H do corte 166 e o save natural de Southampton 0 × 1 Plymouth comprovaram a restauração do diário com intenção e com recibo e a transferência reversível do escritor da âncora. A prova preferida passou a apontar para o snapshot 162. O importador preservou a âncora histórica 161 ao detectar a divergência. Em uma ausência controlada da linha nas cópias, o retorno ao legado produziu a mesma âncora 162 comprovada pelo importador e preservou as outras 27 âncoras. [Procedimento e resultados](possession-journal-handoff.md)
+
+As 99 tabelas canônicas coincidiram na comparação integral. A checagem global SQLite de uma publicação A→H foi interrompida. O ensaio de posse seguiu sob autoridade privada separada nas cópias e a regressão selecionada aprovou 74 testes. A coordenação de backup do banco com o diário e a transferência no runtime permanecem decisões de adoção.
+
 ## Fase 2B no PR #23
 
 **Aprovada no recorte de bancada.** O mesmo parser alimenta o pacote e a prova de vínculo compartilhada com o legado. A aplicação do pacote acontece só em cópias sintéticas descartáveis, com autoridade isolada e proteção exclusiva da âncora de posse. [Implementação, resultados e reprodução](possession-import-lab.md)

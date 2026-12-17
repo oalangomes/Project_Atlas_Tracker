@@ -1,6 +1,6 @@
 # Unified Save Ingestion
 
-Projeto técnico da Fase 1 do Atlas, em 17/12/2026. A descoberta toma como referência a `master` remota após a integração da [PR #22](https://github.com/oalangomes/Project_Atlas_Tracker/pull/22). A Fase 2A acrescenta o contrato v1 executável e a extração explícita de posse. A Fase 2B acrescenta o importador de posse em cópias de bancada A/H. A adoção operacional mantém aceites próprios.
+Projeto técnico da Fase 1 do Atlas, em 17/12/2026. A descoberta toma como referência a `master` remota após a integração da [PR #22](https://github.com/oalangomes/Project_Atlas_Tracker/pull/22). A Fase 2A acrescenta o contrato v1 executável e a extração explícita de posse. A Fase 2B acrescenta o importador de posse em cópias de bancada A/H. A [Fase 3](possession-journal-handoff.md) amplia a bancada para restauração do diário e transferência de escritor com evidência real. A adoção operacional mantém aceites próprios.
 
 | Consulta | Documento |
 | --- | --- |
@@ -13,6 +13,7 @@ Projeto técnico da Fase 1 do Atlas, em 17/12/2026. A descoberta toma como refer
 | Estados, retry, quarentena e retenção | [Ciclo de vida](ingestion-lifecycle.md) |
 | Importadores, Storage V2 e consumidores | [Importação canônica](canonical-import-architecture.md) |
 | Recuperação, escritor único e paridade A/H | [Bancada de importação de posse](possession-import-lab.md) |
+| Backup, restauração e transferência do escritor | [Homologação em cópias reais](possession-journal-handoff.md) |
 | Compatibilidade semântica e homologação por versão | [Adapters por jogo](game-adapter-architecture.md) |
 | Piloto de posse e transição | [Migração](migration-strategy.md) |
 | Comparação de alternativas e registros propostos | [Decisões arquiteturais](architecture-decisions.md) |
