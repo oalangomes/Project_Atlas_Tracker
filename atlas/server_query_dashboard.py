@@ -45,16 +45,24 @@ class DashboardQueryMixin:
             upcoming = [row for row in matches if not row.get("is_completed")][:8]
             recent = [row for row in matches if row.get("is_completed")][-8:][::-1]
             leaders = conn.execute(
-                """SELECT player_ea_id,display_name,SUM(COALESCE(goals,0)) goals,
+                """WITH season_rows AS (
+                       SELECT player_ea_id,display_name AS stored_name,goals,assists,appearances,average_rating,
+                              MAX(stats_origin='fc26_hub') OVER player has_hub,
+                              MAX(CASE WHEN stats_origin='fc26_hub' THEN display_name END) OVER player hub_name
+                       FROM current_season_stat_states
+                       WHERE snapshot_id=? AND represented_team_ea_id=?
+                       WINDOW player AS (PARTITION BY player_ea_id)
+                   )
+                   SELECT player_ea_id,CASE WHEN has_hub THEN hub_name ELSE stored_name END display_name,
+                          SUM(COALESCE(goals,0)) goals,
                           SUM(COALESCE(assists,0)) assists,SUM(COALESCE(appearances,0)) appearances,
                           CASE WHEN SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN appearances ELSE 0 END)>0
                                THEN SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN average_rating*appearances ELSE 0 END)
                                   / SUM(CASE WHEN average_rating>0 AND COALESCE(appearances,0)>0 THEN appearances ELSE 0 END)
                           END average_rating
-                   FROM current_season_stat_states
-                   WHERE snapshot_id=? AND represented_team_ea_id=?
+                   FROM season_rows
                    GROUP BY player_ea_id,display_name
-                   ORDER BY goals DESC,assists DESC,appearances DESC LIMIT 8""",
+                   ORDER BY goals DESC,assists DESC,appearances DESC,player_ea_id,display_name LIMIT 8""",
                 (snapshot_id, snap["managed_team_ea_id"]),
             ).fetchall()
             top_players = conn.execute(

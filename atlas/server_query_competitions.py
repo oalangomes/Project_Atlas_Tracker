@@ -192,7 +192,7 @@ class CompetitionQueryMixin:
             fixtures = self._fixture_rows(conn, snapshot_id, competition_id=competition_id)
             stats = rows_to_dicts(conn.execute(
                 """SELECT player_ea_id,display_name,represented_team_ea_id,represented_team_name,
-                          appearances,goals,assists,average_rating,clean_sheets
+                          appearances,goals,assists,average_rating,clean_sheets,stats_origin
                    FROM current_season_stat_states
                    WHERE snapshot_id=? AND competition_object_id=?""",
                 (snapshot_id, competition_id),
@@ -268,8 +268,9 @@ class CompetitionQueryMixin:
                 group["upcoming"] += 1
         fixture_groups = sorted(groups.values(), key=lambda group: (group["order"], group["label"]))
 
+        hub_overlay = any(row["stats_origin"] == "fc26_hub" for row in stats)
         stats = aggregate_competition_players(stats)
-        top_scorers, top_assists, top_ratings, rating_minimum = competition_leaders(stats)
+        top_scorers, top_assists, top_ratings, rating_minimum = competition_leaders(stats, hub_overlay=hub_overlay)
 
         season_start = self._season_start(snap)
         team_identity_cache: dict[int, dict[str, Any]] = {}

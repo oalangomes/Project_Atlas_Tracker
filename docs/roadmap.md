@@ -20,6 +20,8 @@ individual e os aceites de evidência. O [backlog consolidado](backlog-consolida
 | Limpeza de bancadas e cópias redundantes | PR #15 integrou a limpeza do repositório. O acervo dos 44 blobs e a rechecagem de bancadas e cópias pós-virada têm registros próprios. [PR15 e H-RET](evidence-index.md#operação-no-workspace) |
 | Consolidação documental pós-Storage V2 | Índice, arquitetura, pipeline, referência técnica, guia operacional e trilha de auditoria reunidos sobre a base pós-PR #15. [Índice](README.md) · [revisão PR #19](documentation-review-pr19.md) |
 
+A revisão da arquitetura e a correção de identidade dos totais Hub foram verificadas na candidata à PR #22 em A e H descartáveis. O contrato de proveniência apoia o piloto local do OpenCode. Uma ocorrência natural com runtime atualizado e fontes de outros jogos têm aceites independentes. [Fechamento](data-architecture/architecture-discovery-report.md)
+
 ## Próximas frentes
 
 | Ordem | Frente | Estado, dependências e objetivo |

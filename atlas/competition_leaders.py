@@ -31,10 +31,12 @@ def aggregate_competition_players(observed, simulated=(), *, aliases=None):
     result = []
     for player, rows in players.items():
         row = dict(rows[0])
-        names = sorted({str(part['display_name']) for part in rows if part.get('display_name')},
+        hub_rows = [part for part in rows if part.get('stats_origin') == 'fc26_hub']
+        names = sorted({str(part['display_name']) for part in hub_rows or rows if part.get('display_name')},
                        key=lambda name: (name.casefold(), name))
-        if names:
-            row['display_name'] = names[0]
+        if hub_rows or names:
+            row['display_name'] = names[0] if names else None
+        row.pop('stats_origin', None)
         if len(rows) > 1:
             for field in ('appearances', 'goals', 'assists', 'clean_sheets'):
                 values = [parse_fixture_integer(part.get(field)) for part in rows]
@@ -59,9 +61,15 @@ def aggregate_competition_players(observed, simulated=(), *, aliases=None):
     return result
 
 
-def competition_leaders(players):
+def competition_leaders(players, *, hub_overlay=False):
     """Rank known counters independently, retaining zero after participation."""
-    identity = lambda row: (str(row.get('display_name') or ''), int(row['player_ea_id']))
+    def identity(row):
+        player_id = int(row['player_ea_id'])
+        # Live Hub rows can arrive without identity metadata. Keep the
+        # display label out of exact ties in that projection.
+        if hub_overlay:
+            return (player_id,)
+        return (str(row.get('display_name') or ''), player_id)
 
     def count(row, field):
         value = parse_fixture_integer(row.get(field))

@@ -12,6 +12,8 @@ pode limitar uma capacidade opcional sem impedir o desenvolvimento local.
 P3 só autoriza investigar quando o gatilho indicado existir. O custo nas
 justificativas da auditoria é qualitativo e a fila fica sem prazos.
 
+A candidata da PR #22 corrige a leitura de identidade do overlay de totais em A/H. A matriz de proveniência está definida para os campos críticos e alimenta BASE-14. A homologação do runtime publicado e de outros jogos permanece no escopo de suas próprias evidências. [Arquitetura de dados](data-architecture/README.md) · [Regressão Hub](data-architecture/hub-overlay-identity-contract.md)
+
 ### P0 — Integridade e operação
 
 | ID e origem | Problema e resultado esperado | Estado | Dependências | Aceite | Evidência e próxima ação |
