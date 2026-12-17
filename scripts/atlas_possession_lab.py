@@ -103,7 +103,7 @@ def create_possession_lab(representation: str, seed):
         yield root, workspace_id, generation
 
 
-def _lab_database(root: Path, workspace_id: str, epoch: int):
+def _lab_database(root: Path, workspace_id: str, epoch: int, *, allow_missing_journal=False):
     directory = root.resolve(strict=True)
     if (directory != root or directory.parent != Path(gettempdir()).resolve()
             or not directory.name.startswith(_PREFIX) or not workspace_id.startswith(_PREFIX)):
@@ -121,9 +121,40 @@ def _lab_database(root: Path, workspace_id: str, epoch: int):
     if generation.epoch != epoch:
         raise StaleGeneration(f"Expected lab epoch {epoch}, found {generation.epoch}")
     journal = directory / "journal"
-    if journal.resolve(strict=True) != journal or not journal.is_dir():
-        raise ValueError("Unexpected possession lab journal")
+    if os.path.lexists(journal) or not allow_missing_journal:
+        if journal.resolve(strict=True) != journal or not journal.is_dir():
+            raise ValueError("Unexpected possession lab journal")
     return authority.database(generation), journal
+
+
+def _writer_owner(conn) -> str:
+    gates = dict(conn.execute(
+        "SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name IN (?,?,?)", tuple(_LAB_GATES)
+    ))
+    if gates == _LAB_GATES:
+        return "package"
+    if not gates:
+        return "legacy"
+    raise ValueError("Possession lab writer gates are missing or modified")
+
+
+def transfer_possession_writer(root: Path, workspace_id: str, *, epoch: int, expected: str, target: str) -> str:
+    """Atomically change the sole owner of the anchor in a private lab generation."""
+    if {expected, target} != {"legacy", "package"}:
+        raise ValueError("Expected a transfer between legacy and package ownership")
+    db, _ = _lab_database(root, workspace_id, epoch)
+    with db.transaction() as conn:
+        if _writer_owner(conn) != expected:
+            raise ValueError("Unexpected current possession writer")
+        if target == "package":
+            for statement in _LAB_GATES.values():
+                conn.execute(statement)
+        else:
+            for name in _LAB_GATES:
+                conn.execute(f"DROP TRIGGER {name}")
+        if _writer_owner(conn) != target:
+            raise RuntimeError("Possession writer transfer did not take effect")
+    return target
 
 
 def _candidates(packages) -> list[_Candidate]:
@@ -215,11 +246,8 @@ def apply_possession_packages(root: Path, workspace_id: str, *, epoch: int, care
     receipt_path = journal / f"{key}.receipt.json"
     with db.write_guard():
         with db.connect() as conn:
-            gates = dict(conn.execute(
-                "SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name IN (?,?,?)", tuple(_LAB_GATES)
-            ))
-            if gates != _LAB_GATES:
-                raise ValueError("Possession lab writer gates are missing or modified")
+            if _writer_owner(conn) != "package":
+                raise ValueError("The legacy writer owns the possession anchor")
             plan = _plan(conn, candidates, scope)
             if plan["status"] != "planned":
                 return plan
