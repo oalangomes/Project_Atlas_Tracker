@@ -5,6 +5,7 @@
 | Instalar e iniciar | [README e instalação Windows](../README.md#quick-setup) · [exportadores e versões](exporter-operations.md) |
 | Entender os componentes e os contratos | [Mapa da arquitetura](architecture.md) · [mapa lógico de dados](database_map.md) |
 | Rastrear dados do jogo até os consumidores | [Arquitetura de dados e linhagem](data-architecture/README.md) · [contrato do overlay Hub](data-architecture/hub-overlay-identity-contract.md) |
+| Entender a leitura de saves e o desenho da ingestão unificada | [Unified Save Ingestion](unified-ingestion/README.md) |
 | Entender ou operar o Storage V2 | [Referência técnica](storage-v2.md) · [operação, qualificação, backup e reversão](atlas-storage-v2-qualification.md) |
 | Diagnosticar fila, captura ou corte | [Pipeline incremental](incremental-ingestion.md) · [diagnóstico operacional](atlas-storage-v2-qualification.md#monitoramento-e-diagnóstico) · [auditoria de cobertura](coverage-audit.md) |
 | Desenvolver e validar | [Ambiente Windows, comandos e CI](continuous-integration.md) |

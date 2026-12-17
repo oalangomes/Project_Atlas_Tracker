@@ -1,0 +1,41 @@
+# Alternativas e decisões arquiteturais propostas
+
+**Proposta**, sujeita ao ensaio de posse. Avaliação qualitativa baseada na inspeção do fluxo vigente e nas propriedades de cada formato. Performance e volume continuam **decisões pendentes** de medição.
+
+| Critério | A · Persistência direta atual | B · Pacote por arquivos | C · SQLite intermediário | D · Híbrido com codecs por domínio |
+| --- | --- | --- | --- | --- |
+| Complexidade | Caminho curto, coordenação embutida nos leitores | Manifesto, streaming, fila e recibo | DDL intermediário, conexões, checklist de fechamento e importação | Discriminadores, validação e estratégia de retenção por codec |
+| Performance | Uma leitura e acesso direto ao destino, guarda pode cobrir o parse | Escrita/leitura de artefatos e hashes adicionais, streaming fora da guarda | Consulta seletiva/indexação vantajosa em grandes conjuntos, custo de construção de páginas/índices | Pode otimizar por domínio, ao custo de novos caminhos a medir |
+| Auditabilidade | Evidência em linhas e logs, escopos de hash heterogêneos | Manifesto, histórico e registros portáveis auditáveis | Bom para consulta ad hoc, exige ferramentas e verificação de semântica de linhas | Evidência uniforme no manifesto, inspeção depende do codec |
+| Reprocessamento | Depende da fonte binária e do fluxo do Atlas | Reaplica normalização/vínculo pela evidência retida | Reaplica por consulta das tabelas intermediárias | Reaplica enquanto versões dos codecs são aceitas |
+| Compatibilidade | Leitores aderentes a FC26 e SQL Atlas | Versionamento independente por domínio | Mesmo benefício requer schema intermediário próprio e migrações explícitas | Permite formato especializado, amplia matriz de versões |
+| Testabilidade | Há parsers isoláveis, taxa e scan dependem de contexto | Fixtures por fronteira, pacote inspecionável e replay por domínio | Teste de schema/SQL, integridade e snapshots estáticos do artefato | Repetir testes de framing, limites e compatibilidade por codec |
+| Recuperação | Rollback local, scan por gatilho e caches em memória | Diretório publicado, retry de fase e reconferência de recibo/efeito | Atomicidade do artefato SQLite se finalizado corretamente, mesma janela de commit no destino | Retry comum com verificações específicas de cada artefato |
+| Espaço | Sem duplicata de extração, fonte pode precisar ser retida | JSONL pode repetir chaves, particionamento/compressão após medição | Páginas e índices têm overhead, layout tipado pode reduzir repetição | Pode reduzir tamanho de domínios densos, requer transcodificação e retenção |
+| Manutenção | Pouca infraestrutura, mudanças cruzam parsing e SQL | Um formato inicial e um contrato, com ownership por camada | Manter SQLite intermediário independente, limitar extensões e garantir cópia sem WAL pendente | Manutenção proporcional ao número de formatos ativos |
+| Evolução multiplataforma | Gatilho e raiz atuais orientados a Windows/FC26 | Framing portável e adapter isolado | SQLite é portável, artefato correto depende de features e versão | Portabilidade depende de todos os codecs aceitos |
+
+**Recomendação.** Usar B para o piloto com manifesto JSON e registros JSONL particionáveis. Um JSON único é conveniente para a posse mas torna validação, memória e recuperação mais difíceis quando cresce. JSONL separa framing da validação, admite limites por registro e inspeciona um domínio sem carregar o restante. JSONL puro sem manifesto teria pouca capacidade de verificar completude, proveniência e versão por domínio. SQLite intermediário pode valer para leitura seletiva ou volumes em que índices compensem. Exige schema intermediário estável, fechamento/checkpoint e validação da origem. Manter um campo de tipo de artefato no manifesto permite avaliar D depois, com um único codec de registros admitido na v1. [Contrato](extraction-package-contract.md)
+
+A continua como controle operacional durante a migração. Seu acoplamento à transação e ao contexto vivo limita a reaplicação do mesmo resultado de parsing. C e D ficam fora do piloto pelo custo adicional de compatibilidade e validação antes de haver evidência de necessidade. Compressão, container único para transporte e SQLite intermediário são hipóteses para comparar com B ao medir carga representativa. [Piloto](migration-strategy.md)
+
+## Separação entre parsing, extração e normalização
+
+| Opção | Efeito |
+| --- | --- |
+| Extrair bytes de bloco com metadados | Máxima fidelidade de bytes, exige decoder na reaplicação e mantém dependência de layout. Útil como anexo de investigação com retenção própria |
+| Empacotar fatos já reconciliados e formatados como destino | Importador curto. A decisão de fixture, precedência e corte envelhece e reprocessamento depende do contexto capturado |
+| Empacotar evidência interpretada com locators e cobertura | Recomendação. Preserva significado observado e permite reavaliar vínculo. Exige registrar métodos, IDs de origem e dados que a próxima etapa usa como prova |
+
+## ADRs candidatas
+
+Rascunhos conceituais nesta página, com status **proposto**. A decisão fica durável quando houver evidência e aceitação do piloto.
+
+| Decisão | Razão e consequência | Evidência pendente para fechar |
+| --- | --- | --- |
+| Fronteira de autoridade do importador | Separar leitura de bytes das projeções A/H. Preservar `Authority.writer`, guarda, transação e seleção de prova | Paridade A/H, escritor único, casos de epoch, rollback e conflito |
+| Contrato, identidade e versionamento | Chaves distintas de fonte, execução, produtor, pacote e consumo permitem replay e auditoria | Vetores canônicos de hash, replay de pacote antigo, compatibilidade de schemas e locators |
+| Artefato e publicação | JSON/JSONL com manifesto, staging, hash e fechamento auditável, permitindo evoluir o volume por partição | Custos medidos, comportamento de recuperação local e política de retenção |
+| Infraestrutura compartilhada e registro de consumo | Reutilizar inscrição, estabilidade, guardas e chaves. Separar canal de retry técnico da espera por prova | Modelo de diário, consistência após crash e decisão de recibo de produção |
+
+Migração, flags e sequência pertencem ao [plano de transição](migration-strategy.md). Uma ADR adicional só se justifica se a propriedade de escrita escolhida precisar reger permanentemente mais de um produtor.
