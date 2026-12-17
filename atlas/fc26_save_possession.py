@@ -5,7 +5,6 @@ import json
 import logging
 import os
 import sqlite3
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping
@@ -13,7 +12,7 @@ from typing import Any, Mapping
 from .db import Database
 from .fc26_save_career_setup import SavedCareerSetup, persist_save_career_setup, read_saved_career_setup
 from .fc26_save_feed import SavedCareerFeed, persist_save_career_feed, read_saved_career_feed
-from .fc26_save_match import READER_REVISION, read_saved_match
+from .fc26_save_match import READER_REVISION, read_saved_possession_match
 from .fc26_save_participation import SavedParticipation, persist_save_participation, read_saved_participation
 from .fc26_save_transfer_fees import (
     SavedTransferNegotiations, persist_transfer_fees, read_save_transfer_negotiations,
@@ -25,10 +24,12 @@ from .fc26_save_comparison import (
 )
 
 
+from .save_file import MAX_SAVE_BYTES as MAX_SAVE_BYTES, SAVE_SETTLE_NS as SAVE_SETTLE_NS
+from .save_file import read_stable_save, stable_save_signature
+
+
 LOGGER = logging.getLogger(__name__)
 SOURCE = "fc26_save_mxif"
-MAX_SAVE_BYTES = 64 * 1024 * 1024
-SAVE_SETTLE_NS = 1_000_000_000
 
 PASS_METRICS = (
     ("through_passes_attempted", "Ground through pass attempts"),
@@ -87,14 +88,12 @@ class SavedMatchPossession:
 
 def decode_save_possession(data: bytes, *, compare_passing: bool = False,
                            compare_shooting_defending: bool = False) -> SavedMatchPossession | None:
-    fixture = read_saved_match(data, compare_passing=compare_passing,
-                              compare_shooting_defending=compare_shooting_defending)
+    fixture = read_saved_possession_match(data, compare_passing=compare_passing,
+                                          compare_shooting_defending=compare_shooting_defending)
     if fixture is None:
         return None
     home, away = fixture.home, fixture.away
     home_pct, away_pct = home.fields["possession_pct"], away.fields["possession_pct"]
-    if home_pct + away_pct != 100:
-        return None
     home_players = frozenset(player["player_id"] for player in home.players)
     away_players = frozenset(player["player_id"] for player in away.players)
     unique_players = len(home_players | away_players) == len(home.players) + len(away.players)
@@ -184,22 +183,17 @@ class SavePossessionImporter:
                 if path.suffix.casefold() == ".csv":
                     continue
                 try:
-                    before = path.stat()
-                    if (not path.is_file() or not 0 < before.st_size <= MAX_SAVE_BYTES
-                            or time.time_ns() - before.st_mtime_ns < SAVE_SETTLE_NS):
+                    source_signature = stable_save_signature(path)
+                    if source_signature is None:
                         continue
-                    signature = (before.st_size, before.st_mtime_ns, before.st_ino, compare_passing,
-                                 compare_shooting_defending)
+                    signature = (*source_signature, compare_passing, compare_shooting_defending)
                     cached = self._files.get(path)
                     if cached and signature == cached[0]:
                         files[path] = cached
                         continue
-                    with path.open("rb") as save:
-                        data = save.read(MAX_SAVE_BYTES + 1)
-                    after = path.stat()
-                    if signature[:3] == (after.st_size, after.st_mtime_ns, after.st_ino) and after.st_size == len(data):
-                        files[path] = (signature, decode_save_possession(data, compare_passing=compare_passing,
-                                                                       compare_shooting_defending=compare_shooting_defending))
+                    data = read_stable_save(path, source_signature)
+                    files[path] = (signature, decode_save_possession(data, compare_passing=compare_passing,
+                                                                   compare_shooting_defending=compare_shooting_defending))
                 except OSError:
                     # EA may replace or lock the file while saving. The next scan retries.
                     continue
