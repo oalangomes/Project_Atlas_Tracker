@@ -1,10 +1,8 @@
-"""Reconcile accepted club negotiations in a save with an independent history export."""
+"""Reconcile accepted club negotiations in a save with completed roster movements."""
 
 from __future__ import annotations
 
-import csv
 import hashlib
-import io
 import json
 import sqlite3
 from collections import defaultdict
@@ -18,19 +16,14 @@ from .media_utils import season_start_from_date
 
 SOURCE = "fc26_save_transfer_fee"
 EVENT_TYPE = "transfer_fee_observation"
-READER_REVISION = "fc26-club-negotiation-v1"
-MAX_REFERENCE_BYTES = 4 * 1024 * 1024
+READER_REVISION = "fc26-club-negotiation-v2"
+_MAX_NEGOTIATION_BYTES = 4 * 1024 * 1024
 _BLOCK_START = b"\x04\x00\x00\x00mfrt"
 _BLOCK_END = b"\x04\x00\x00\x00mcct"
 _OFFER_SIZE = 41
 _REQUEST_SIZE = 38
 _ACTION_SIZE = 10
 _MAX_ITEMS = 128
-_CSV_FIELDS = (
-    "type", "date", "playerid", "exchangeplayerid", "teamfromid", "teamtoid",
-    "playername", "exchangeplayername", "teamfromname", "teamtoname", "fee", "total_deal_value",
-)
-
 TransferKey = tuple[int, int, int]
 
 
@@ -42,18 +35,24 @@ class AcceptedNegotiation:
 
 
 @dataclass(frozen=True)
-class VerifiedTransferFee:
-    key: TransferKey
-    agreement_day: str
-    club_acceptance_day: str
-    cash: int
+class SavedTransferNegotiations:
+    save_sha256: str
+    block: bytes
 
 
 @dataclass(frozen=True)
-class VerifiedTransferFees:
-    save_sha256: str
-    reference_sha256: str
-    fees: tuple[VerifiedTransferFee, ...]
+class TransferFee:
+    key: TransferKey
+    negotiation: AcceptedNegotiation
+    movement_snapshot_id: int
+
+
+@dataclass(frozen=True)
+class TransferFeeBatch:
+    career_id: int
+    season_index: int
+    observed_date: str
+    fees: tuple[TransferFee, ...]
 
 
 def _day(value: str | int) -> str:
@@ -73,7 +72,15 @@ def _block(data: bytes) -> bytes | None:
         return None
     if data.find(_BLOCK_END) != end or data.find(_BLOCK_END, end + len(_BLOCK_END)) >= 0:
         return None
-    return data[start + len(_BLOCK_START):end]
+    start += len(_BLOCK_START)
+    return data[start:end] if 0 < end - start <= _MAX_NEGOTIATION_BYTES else None
+
+
+def read_save_transfer_negotiations(data: bytes) -> SavedTransferNegotiations | None:
+    block = _block(data)
+    if block is None:
+        return None
+    return SavedTransferNegotiations(hashlib.sha256(data).hexdigest(), block)
 
 
 def _vector(block: bytes, offset: int, width: int) -> range:
@@ -135,95 +142,75 @@ def _negotiations(block: bytes, key: TransferKey) -> list[AcceptedNegotiation]:
     return negotiations
 
 
-def _reference_rows(reference: bytes, fixture_teams: tuple[int, int]) -> dict[TransferKey, set[tuple[str, int, int | None, bool]]]:
-    rows: dict[TransferKey, set[tuple[str, int, int | None, bool]]] = defaultdict(set)
-    try:
-        # Names are not used to match rows. Replacement keeps a non-UTF-8 name
-        # from discarding otherwise valid numeric fields in a legacy export.
-        reader = csv.reader(io.StringIO(reference.decode("utf-8-sig", errors="replace")), strict=True)
-        header = tuple(next(reader, ()))
-        has_confirmation = header == (*_CSV_FIELDS, "fee_confirmed")
-        if header != _CSV_FIELDS and not has_confirmation:
-            return {}
-        for row in reader:
-            # The stock writer does not quote names containing commas. The
-            # first six and the final monetary columns are independent of names.
-            if len(row) < len(header) or row[0].strip().lower() != "transfer":
-                continue
-            try:
-                key = (int(row[2]), int(row[4]), int(row[5]))
-                exchange = int(row[3].strip() or "0")
-                cash, total = map(int, row[-3:-1] if has_confirmation else row[-2:])
-                day = _day(row[1].strip())
-            except ValueError:
-                continue
-            if (not all(0 < value < 2**31 for value in key) or key[1] == key[2]
-                    or (key[1] not in fixture_teams and key[2] not in fixture_teams) or exchange < 0
-                    or not 0 <= cash <= total < 2**31):
-                continue
-            # The stock export can substitute zero for a missing club record.
-            zero_confirmed = has_confirmation and row[-1].strip().lower() == "true"
-            rows[key].add((day, cash, exchange or None, zero_confirmed))
-    except csv.Error:
-        return {}
-    return rows
+def resolve_transfer_fees(conn: sqlite3.Connection, snapshot_id: int, fixture_id: int, match_day: str,
+                          source: SavedTransferNegotiations) -> TransferFeeBatch | None:
+    # Import at the point of use so the save reader and the queries can share
+    # the established movement rules, including loan and identity exclusions.
+    from .server_query_analysis import AnalysisQueryMixin
 
-
-def verify_save_transfer_fees(data: bytes, reference: bytes, fixture_teams: tuple[int, int]) -> VerifiedTransferFees | None:
-    block = _block(data)
-    if block is None or not 0 < len(reference) <= MAX_REFERENCE_BYTES:
-        return None
-    verified = []
-    for key, reference_rows in sorted(_reference_rows(reference, fixture_teams).items()):
-        if len(reference_rows) != 1:
-            continue
-        agreed, cash, exchange, zero_confirmed = next(iter(reference_rows))
-        accepted = [item for item in _negotiations(block, key) if item.day <= agreed]
-        if len(accepted) != 1 or (cash == 0 and not zero_confirmed):
-            continue
-        offer = accepted[0]
-        if (offer.cash, offer.exchange_player) == (cash, exchange):
-            verified.append(VerifiedTransferFee(key, agreed, offer.day, cash))
-    if not verified:
-        return None
-    return VerifiedTransferFees(hashlib.sha256(data).hexdigest(), hashlib.sha256(reference).hexdigest(),
-                                tuple(verified))
-
-
-def persist_transfer_fees(conn: sqlite3.Connection, snapshot_id: int, fixture_id: int, match_day: str,
-                          verified: VerifiedTransferFees) -> int:
     snapshot = conn.execute(
-        """SELECT s.career_id,s.season_index,s.career_date,s.managed_team_ea_id
+        """SELECT s.career_id,s.season_index,s.career_date,s.managed_team_ea_id,s.import_sequence
            FROM snapshots s JOIN fixtures f ON f.career_id=s.career_id
            WHERE s.id=? AND f.id=?""",
         (snapshot_id, fixture_id),
     ).fetchone()
     if snapshot is None:
-        return 0
-    career_id, season, observed, team = snapshot
+        return None
+    career_id, season, observed, team, sequence = snapshot
     season_year = season_start_from_date(observed)
-    if season_year is None or observed < match_day:
-        return 0
+    if season_year is None or observed < match_day or not team:
+        return None
     season_start = date(season_year, 7, 1).isoformat()
+    events = AnalysisQueryMixin()._snapshot_transfer_events(
+        conn, career_id, season, team_id=team, as_of_sequence=sequence,
+    )
+    by_key: dict[TransferKey, list[dict[str, Any]]] = defaultdict(list)
+    for item in events:
+        key = (item["player_ea_id"], item["from_team_ea_id"], item["to_team_ea_id"])
+        if all(type(value) is int and 0 < value < 2**31 for value in key):
+            by_key[key].append(item)
+    fees = []
+    for key, movements in by_key.items():
+        accepted = [entry for entry in _negotiations(source.block, key) if season_start <= entry.day <= observed]
+        if len(accepted) != 1:
+            continue
+        negotiation = accepted[0]
+        # A serialized zero alone does not distinguish a free transfer from
+        # unsupported financial terms. Keep existing confirmed zeros readable.
+        if negotiation.cash == 0:
+            continue
+        candidates = [movement for movement in movements if negotiation.day <= movement["date"]]
+        if len(candidates) == 1:
+            fees.append(TransferFee(key, negotiation, candidates[0]["toSnapshotId"]))
+    return TransferFeeBatch(career_id, season, observed, tuple(fees))
+
+
+def persist_transfer_fees(conn: sqlite3.Connection, snapshot_id: int, fixture_id: int, match_day: str,
+                          source: SavedTransferNegotiations) -> int:
+    batch = resolve_transfer_fees(conn, snapshot_id, fixture_id, match_day, source)
+    if batch is None:
+        return 0
     recorded_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     saved = 0
-    for fee in verified.fees:
+    for fee in batch.fees:
         player, seller, buyer = fee.key
-        if team not in (seller, buyer) or not season_start <= fee.club_acceptance_day <= fee.agreement_day <= observed:
-            continue
+        negotiation = fee.negotiation
         facts = {
-            "snapshot_id": snapshot_id, "fixture_id": fixture_id, "fee": fee.cash, "currency": "EUR",
-            "club_acceptance_date": fee.club_acceptance_day, "save_sha256": verified.save_sha256,
-            "reference_sha256": verified.reference_sha256, "reader_revision": READER_REVISION,
+            "snapshot_id": snapshot_id, "fixture_id": fixture_id, "fee": negotiation.cash, "currency": "EUR",
+            "club_acceptance_date": negotiation.day, "save_sha256": source.save_sha256,
+            "reader_revision": READER_REVISION, "transfer_snapshot_id": fee.movement_snapshot_id,
         }
-        identity = (career_id, snapshot_id, player, seller, buyer, fee.agreement_day, fee.cash)
+        if negotiation.exchange_player is not None:
+            facts["exchange_player_id"] = negotiation.exchange_player
+        identity = (batch.career_id, snapshot_id, player, seller, buyer, negotiation.day, negotiation.cash)
         public_id = f"{SOURCE}:" + hashlib.sha256(json.dumps(identity).encode("ascii")).hexdigest()
         saved += conn.execute(
             """INSERT INTO transfer_market_events
                (public_id,career_id,player_ea_id,event_type,from_team_ea_id,to_team_ea_id,
                 detected_date,effective_date,season_index,source,confidence,facts_json,created_at)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(public_id) DO NOTHING""",
-            (public_id, career_id, player, EVENT_TYPE, seller, buyer, observed, fee.agreement_day, season,
+            (public_id, batch.career_id, player, EVENT_TYPE, seller, buyer, batch.observed_date, negotiation.day,
+             batch.season_index,
              SOURCE, "verified", json.dumps(facts, separators=(",", ":")), recorded_at),
         ).rowcount
     return saved
@@ -253,23 +240,26 @@ def attach_transfer_fees(conn: sqlite3.Connection, career_id: int, season: int, 
     for item in derived:
         key = (item["player_ea_id"], item["from_team_ea_id"], item["to_team_ea_id"])
         by_key[key].append(item)
-    matches: dict[str, list[tuple[int, int, str]]] = defaultdict(list)
+    matches: dict[str, list[tuple[int, int, str, bool]]] = defaultdict(list)
     for player, seller, buyer, agreed, raw, sequence, snapshot_id in rows:
+        facts = json.loads(raw)
+        movement_snapshot = facts.get("transfer_snapshot_id")
         candidates = [item for item in by_key.get((player, seller, buyer), ())
-                      if agreed <= item["date"] and sequences.get(item["toSnapshotId"], sequence + 1) <= sequence]
+                      if agreed <= item["date"] and sequences.get(item["toSnapshotId"], sequence + 1) <= sequence
+                      and (movement_snapshot is None or movement_snapshot == item["toSnapshotId"])]
         if len(candidates) == 1:
-            facts = json.loads(raw)
             fee = facts.get("fee")
             if type(fee) is int and fee >= 0 and facts.get("currency") == "EUR":
-                matches[candidates[0]["eventKey"]].append((fee, snapshot_id, agreed))
+                matches[candidates[0]["eventKey"]].append((fee, snapshot_id, agreed, movement_snapshot is not None))
     for item in derived:
         observations = matches.get(item["eventKey"])
         if not observations:
             continue
-        amounts = {fee for fee, _, _ in observations}
+        amounts = {fee for fee, _, _, _ in observations}
         if len(amounts) != 1 or (item["fee"] is not None and item["fee"] not in amounts):
             item["fee"] = None
             item.pop("feeProvenance", None)
             continue
-        item["fee"], snapshot_id, agreed = observations[0]
-        item["feeProvenance"] = {"kind": SOURCE, "snapshotId": snapshot_id, "agreementDate": agreed}
+        item["fee"], snapshot_id, agreed, from_save = observations[0]
+        date_field = "clubAcceptanceDate" if from_save else "agreementDate"
+        item["feeProvenance"] = {"kind": SOURCE, "snapshotId": snapshot_id, date_field: agreed}

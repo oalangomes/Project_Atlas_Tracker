@@ -1,4 +1,3 @@
-import hashlib
 import os
 import tempfile
 import unittest
@@ -10,14 +9,10 @@ from atlas.career_reset import CareerResetService
 from atlas.db import Database
 from atlas.fc26_save_possession import SavePossessionImporter
 from atlas.fc26_save_transfer_fees import (
-    VerifiedTransferFee, VerifiedTransferFees, persist_transfer_fees, verify_save_transfer_fees,
+    _negotiations, persist_transfer_fees, read_save_transfer_negotiations,
 )
 from atlas.server_http import ApiHandler
 from tests.test_fc26_save_possession import make_save
-
-
-HEADER = ("type,date,playerid,exchangeplayerid,teamfromid,teamtoid,playername,"
-          "exchangeplayername,teamfromname,teamtoname,fee,total_deal_value")
 
 
 def negotiation(key, cash, *, action=0, exchange=-1, day=20260312):
@@ -38,41 +33,22 @@ def with_negotiations(*records):
     return make_save() + b"\x04\0\0\0mfrt" + b"".join(records) + b"\x04\0\0\0mcct"
 
 
-def reference(*rows, confirmation=False):
-    header = HEADER + (",fee_confirmed" if confirmation else "")
-    return ("\n".join((header, *rows)) + "\n").encode()
-
-
 class SaveTransferFeesTests(unittest.TestCase):
-    def test_comparison_uses_accepted_cash_and_preserves_zero_only_with_confirmation(self):
-        source = with_negotiations(negotiation((1000, 555, 1929), 50, exchange=2000),
-                                   negotiation((1001, 1929, 555), 75, action=4),
-                                   negotiation((1002, 555, 1929), 0))
-        rows = (
-            "transfer,20260313,1000,2000,555,1929,Player, with comma,Swap,Seller,Buyer,50,300",
-            "transfer,20260313,1001,,1929,555,P2,,Seller,Buyer,75,75",
-            "transfer,20260313,1002,,555,1929,P3,,Seller,Buyer,0,0",
-        )
-        verified = verify_save_transfer_fees(source, reference(*rows), (1929, 361))
-        self.assertEqual([(entry.key, entry.cash) for entry in verified.fees], [
-            ((1000, 555, 1929), 50), ((1001, 1929, 555), 75),
-        ])
-        verified = verify_save_transfer_fees(source, reference(rows[-1] + ",true", confirmation=True), (1929, 361))
-        self.assertEqual(verified.fees[0].cash, 0)
+    def test_reading_accepted_cash_ignores_other_terms_and_nonfinal_actions(self):
+        incoming, outgoing, pending = (1000, 555, 1929), (1001, 1929, 555), (1002, 555, 1929)
+        data = with_negotiations(negotiation(incoming, 50, exchange=2000),
+                                 negotiation(outgoing, 75, action=4),
+                                 negotiation(pending, 90, action=6))
+        parsed = read_save_transfer_negotiations(data)
+        purchase, = _negotiations(parsed.block, incoming)
+        sale, = _negotiations(parsed.block, outgoing)
+        self.assertEqual((purchase.cash, purchase.exchange_player), (50, 2000))
+        self.assertEqual((sale.cash, sale.exchange_player), (75, None))
+        self.assertEqual(_negotiations(parsed.block, pending), [])
+        self.assertIsNone(read_save_transfer_negotiations(data[:-2]))
+        self.assertIsNone(read_save_transfer_negotiations(data + data))
 
-    def test_different_amount_incomplete_negotiation_malformed_save_and_repeated_pair_are_rejected(self):
-        key = (1000, 555, 1929)
-        row = "transfer,20260313,1000,,555,1929,P1,,Seller,Buyer,50,50"
-        matching = reference(row)
-        for source in (with_negotiations(negotiation(key, 51)), with_negotiations(negotiation(key, 50, action=6)),
-                       with_negotiations(negotiation(key, 50))[:-2],
-                       with_negotiations(negotiation(key, 50), negotiation(key, 50, day=20260311))):
-            self.assertIsNone(verify_save_transfer_fees(source, matching, (1929, 361)))
-        valid = with_negotiations(negotiation(key, 50))
-        self.assertIsNone(verify_save_transfer_fees(valid, reference(row, row.replace(",50,50", ",51,51")), (1929, 361)))
-        self.assertIsNone(verify_save_transfer_fees(valid, matching, (88, 361)))
-
-    def test_save_monitor_and_existing_api_require_reference_and_respect_cut_career_and_conflicts(self):
+    def test_save_monitor_imports_without_csv_and_respects_cut_career_and_conflicts(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             db = Database(root / "atlas.sqlite3")
@@ -108,34 +84,35 @@ class SaveTransferFeesTests(unittest.TestCase):
             handler = ApiHandler.__new__(ApiHandler)
             media = SimpleNamespace(team_brief_many=lambda _: {}, player_media_many=lambda _: {})
             handler.server = SimpleNamespace(state=SimpleNamespace(database=db, media=media))
-            save = with_negotiations(negotiation((1000, 555, 1929), 50))
+            key = (1000, 555, 1929)
+            save = with_negotiations(negotiation(key, 50))
             path = root / "CmMgrTest"
-            path.write_bytes(save)
-            os.utime(path, (1, 1))
             importer = SavePossessionImporter(db, root)
-            importer.scan_once()
-            self.assertIsNone(handler._transfers(3, 1)["own"][0]["fee"])
-            payload = reference("transfer,20260313,1000,,555,1929,Player,,Seller,Buyer,50,50")
-            wrong = root / f"{path.name}.{'0' * 64}.transfer-history.csv"
-            wrong.write_bytes(payload)
-            os.utime(wrong, (1, 1))
-            self.assertEqual(importer.scan_once(), 0)
-            correct = root / f"{path.name}.{hashlib.sha256(save).hexdigest()}.transfer-history.csv"
-            correct.write_bytes(payload)
-            os.utime(correct, (1, 1))
+            for timestamp, unsupported in enumerate((
+                with_negotiations(negotiation(key, 0)),
+                with_negotiations(negotiation(key, 50), negotiation(key, 50, day=20260311)),
+                with_negotiations(negotiation(key, 50, day=20260316)),  # after the observed move
+                with_negotiations(negotiation((1111, 555, 1929), 90)),  # no observed move
+            ), start=1):
+                path.write_bytes(unsupported)
+                os.utime(path, (timestamp, timestamp))
+                importer.scan_once()
+                self.assertIsNone(handler._transfers(3, 1)["own"][0]["fee"])
+            path.write_bytes(save)
+            os.utime(path, (10, 10))
             self.assertEqual(importer.scan_once(), 1)
             self.assertEqual(SavePossessionImporter(db, root).scan_once(), 0)
             result = handler._transfers(3, 1)
             self.assertEqual(len(result["own"]), 1)
             self.assertEqual(result["own"][0]["fee"], 50)
             self.assertEqual(result["own"][0]["feeProvenance"]["snapshotId"], 3)
+            self.assertEqual(result["own"][0]["feeProvenance"]["clubAcceptanceDate"], "2026-03-12")
             self.assertEqual(result["summary"]["knownFees"], 1)
             self.assertIsNone(handler._transfers(2, 1)["own"][0]["fee"])
             self.assertEqual(handler._transfers(4, 2)["summary"]["knownFees"], 0)
             self.assertIsNone(handler._transfers(6, 1)["own"][0]["fee"])
 
-            conflict = VerifiedTransferFees("different-save", "different-export",
-                (VerifiedTransferFee((1000, 555, 1929), "2026-03-13", "2026-03-12", 51),))
+            conflict = read_save_transfer_negotiations(with_negotiations(negotiation(key, 51)))
             with db.transaction() as conn:
                 self.assertEqual(persist_transfer_fees(conn, 7, 9, "2026-03-17", conflict), 1)
             self.assertIsNone(handler._transfers(7, 1)["own"][0]["fee"])
