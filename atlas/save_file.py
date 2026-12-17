@@ -30,3 +30,7 @@ def read_stable_save(path: Path, before: SaveSignature) -> bytes:
     if before != after or len(data) != after[0]:
         raise OSError("Save changed during the read")
     return data
+
+
+class SaveCohortDeferred(OSError):
+    """The watcher must allow the save selection to settle and retry."""

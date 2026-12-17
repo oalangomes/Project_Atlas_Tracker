@@ -7,26 +7,30 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-from dataclasses import replace
+from types import SimpleNamespace
 from threading import Event, Thread
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from atlas.extraction_package import PackageError, publish_package, verify_package
+from atlas.fc26_save_cohort_reader import FC26SaveCohortReader
 from atlas.fc26_save_extraction import extract_save_package, read_save_package
-from atlas.fc26_save_possession import SavePossessionImporter
+from atlas.fc26_save_possession import SavePossessionImporter, persist_linked_save_observations
 from atlas.fc26_save_transfer_fees import _negotiations, read_save_transfer_negotiations
+from atlas.save_cohort_import import commit_cohort
+from atlas.watcher import HotFolderWatcher
 from scripts.atlas_cycle6_hybrid import HybridImporter
 from scripts.atlas_cycle8_reconciliation import copy_database
 from scripts.atlas_cycle9_authority import Authority
 from scripts.atlas_possession_lab import _write_journal
 from scripts.atlas_save_cohort_lab import (
-    PREFIX, _RESOURCES, _apply_cohort, _cut, apply_save_cohort, create_save_cohort_lab, transfer_save_cohort_writer,
+    PREFIX, _RESOURCES, _cut, _owner, apply_save_cohort, create_save_cohort_lab, transfer_save_cohort_writer,
 )
 from tests.test_atlas_possession_lab import seed_fixture
 from tests.test_fc26_save_possession import make_participation_block, make_save
 from tests.test_fc26_save_transfer_fees import negotiation
+from tests import test_save_hub_capture as hub_proof
 
 
 _CHILD = """
@@ -51,6 +55,20 @@ def resources(lab):
         return {table: [tuple(row) for row in conn.execute(f"SELECT * FROM {table} ORDER BY 1")]
                 for table in _RESOURCES}
 
+
+def seed_market_movement(db):
+    seed_fixture(db)
+    importer = HybridImporter(db, None)
+    with db.transaction() as conn:
+        conn.execute("""INSERT INTO snapshots
+            (id,career_id,external_snapshot_id,schema_version,season_index,career_date,career_date_sort,
+             managed_team_ea_id,exported_at_utc,import_sequence,content_hash,import_status,source_path,imported_at)
+            VALUES(1,1,'market-orig','1',1,'2026-03-10',20260310,1929,'',1,'market-orig','imported','','')""")
+        conn.execute("INSERT INTO entities VALUES(1,1,'player','1000',1,2)")
+        for snapshot, team in ((1, 555), (2, 1929)):
+            row = (snapshot, 1, 1000, "Player", team, None, None, None, None, None,
+                   None, None, None, None, "{}")
+            importer._persist_player_states(conn, 1, snapshot, [row])
 
 class SaveCohortLabTests(unittest.TestCase):
     def setUp(self):
@@ -205,7 +223,7 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
     def test_synthetic_adapter_uses_common_envelope_and_admission(self):
         # Synthetic identities are explicitly mapped onto this seeded fixture.
         # The stand-in has no passing, participation, feed, tactics or market feed.
-        fc26, match, mtime, _ = read_save_package(self.package)
+        fc26, _, _, _ = read_save_package(self.package)
         metadata = {key: fc26.manifest[key] for key in (
             "source_size_bytes", "source_file_name", "source_modified_at", "extracted_at",
             "workspace_id", "career_id", "epoch_id", "snapshot_id", "cut", "revision",
@@ -228,44 +246,48 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
                                     [{"original_id": "test/fixture", "share": [46, 54], "unit": "percent"}],
                                     check_records=contract)
 
-        def load(path):
-            package = verify_package(path, check_records=contract)
-            observed = replace(match, home_pct=package.records[0]["share"][0], away_pct=package.records[0]["share"][1],
-                               home_passes=(), away_passes=(), player_passes=(), comparison_json=None,
-                               participation=None, career_feed=None, transfer_negotiations=None)
-            return package, observed, mtime, (False, False)
-
         lab, cut = self.lab()
         self.transfer(lab)
         with self.assertRaises(PackageError):
             self.apply(lab, cut, [synthetic])
-        receipt = _apply_cohort(lab[0], lab[1], epoch=lab[2].epoch, career_id=1, cut=cut,
-                                packages=[synthetic], read_package=load)
+        registered = {("synthetic_football", "conformance", 1): contract}
+        package = verify_package(synthetic, check_records=registered[("synthetic_football", "conformance", 1)])
+        manifest = package.manifest
+
+        def reconcile(conn):
+            fixture = conn.execute("SELECT id FROM fixtures WHERE career_id=1 AND fixture_key='fixture'").fetchone()
+            observation, = package.records
+            self.assertEqual(observation["original_id"], "test/fixture")
+            conn.execute("""CREATE TABLE synthetic_share(
+                fixture_id INTEGER PRIMARY KEY REFERENCES fixtures(id), home_pct INTEGER, away_pct INTEGER,
+                game TEXT, origin TEXT
+            )""")
+            conn.execute("INSERT INTO synthetic_share VALUES (?, ?, ?, ?, ?)",
+                         (fixture[0], *observation["share"], manifest["game"], manifest["source_sha256"]))
+            return {"changed_fixtures": [fixture[0]], "decisions": {manifest["package_id"]: {
+                "source_sha256": manifest["source_sha256"], "producer_version": manifest["producer_version"],
+                "game": manifest["game"], "unavailable_fields": manifest["unavailable_fields"],
+            }}}
+
+        receipt = commit_cohort(
+            database(lab), lab[0] / "journal", workspace=lab[1], epoch=lab[2].epoch, career_id=1,
+            cut=cut, package_ids=[manifest["package_id"]], read_owner=_owner, apply_changes=reconcile,
+        )
         self.assertEqual(receipt["changed_fixtures"], [9])
         decision, = receipt["decisions"].values()
         self.assertEqual(decision["source_sha256"], metadata["source_sha256"])
         self.assertEqual(decision["producer_version"], "synthetic-v1")
-        self.assertEqual(len(resources(lab)["fc26_save_possession"]), 1)
-        self.assertEqual(resources(lab)["fc26_save_passes"], [])
+        self.assertEqual(decision["game"], "synthetic_football")
+        self.assertEqual(decision["unavailable_fields"], ["passes"])
+        with database(lab).connect() as conn:
+            row = conn.execute("SELECT * FROM synthetic_share").fetchone()
+            self.assertEqual(tuple(row), (9, 46, 54, "synthetic_football", metadata["source_sha256"]))
+        self.assertEqual(resources(lab)["fc26_save_possession"], [])
 
 
     def test_market_materializes_same_verified_fee_for_synthetic_h_movement(self):
-        def seed(db):
-            seed_fixture(db)
-            importer = HybridImporter(db, None)
-            with db.transaction() as conn:
-                conn.execute("""INSERT INTO snapshots
-                    (id,career_id,external_snapshot_id,schema_version,season_index,career_date,career_date_sort,
-                     managed_team_ea_id,exported_at_utc,import_sequence,content_hash,import_status,source_path,imported_at)
-                    VALUES(1,1,'market-orig','1',1,'2026-03-10',20260310,1929,'',1,'market-orig','imported','','')""")
-                conn.execute("INSERT INTO entities VALUES(1,1,'player','1000',1,2)")
-                for snapshot, team in ((1, 555), (2, 1929)):
-                    row = (snapshot, 1, 1000, "Player", team, None, None, None, None, None,
-                           None, None, None, None, "{}")
-                    importer._persist_player_states(conn, 1, snapshot, [row])
-
-        legacy = self.enterContext(create_save_cohort_lab(seed))
-        unified = self.enterContext(create_save_cohort_lab(seed))
+        legacy = self.enterContext(create_save_cohort_lab(seed_market_movement))
+        unified = self.enterContext(create_save_cohort_lab(seed_market_movement))
         with database(unified).connect() as conn:
             cut = _cut(conn, 1)
         with patch.dict(os.environ, {"ATLAS_SAVE_PASSING_COMPARISON": "1"}):
@@ -313,3 +335,90 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
                 with database(duplicate).connect() as conn:
                     self.assertEqual([tuple(row) for row in conn.execute("PRAGMA quick_check")], [("ok",)])
                     self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+
+    def cohort_reader(self, lab, checkpoint=lambda _: None):
+        return FC26SaveCohortReader(
+            database(lab), self.root, self.root / "watcher-spool", lab[0] / "journal",
+            workspace=lab[1], career_id=1, read_owner=_owner, checkpoint=checkpoint,
+        )
+
+    def test_watcher_reuses_ready_package_when_hub_proves_fixture_at_same_cut(self):
+        lab = self.enterContext(create_save_cohort_lab(lambda db: seed_fixture(db, "pending")))
+        self.transfer(lab)
+        reader = self.cohort_reader(lab)
+        watcher = HotFolderWatcher(SimpleNamespace(database=database(lab)), save_reader=reader)
+        with patch("atlas.watcher.read_snapshot_root", return_value=None):
+            watcher.scan_once()
+            self.assertEqual(resources(lab)["fc26_save_possession"], [])
+            hub_proof.SaveHubCaptureTests.confirm(SimpleNamespace(db=database(lab)))
+            watcher.match_changed()
+            watcher.scan_once()
+        self.assertEqual(len(resources(lab)["fc26_save_possession"]), 1)
+        self.assertEqual(len(list((reader.spool / "ready").iterdir())), 1)
+        receipts = [json.loads(path.read_text()) for path in (lab[0] / "journal").glob("*.receipt.json")]
+        self.assertEqual(len(receipts), 2)
+        self.assertEqual(len({tuple(receipt["scope"]["cut"]) for receipt in receipts}), 1)
+        self.assertEqual(len({receipt["scope"]["proof_revision"] for receipt in receipts}), 2)
+        self.assertEqual(reader.scan_once(), 0)
+
+    def test_reader_recovers_frozen_selection_after_commit_and_source_replacement(self):
+        lab, _ = self.lab()
+        self.transfer(lab)
+
+        def stop(point):
+            if point == "after_commit":
+                raise RuntimeError("stop after SQL commit")
+
+        reader = self.cohort_reader(lab, checkpoint=stop)
+        with self.assertRaisesRegex(RuntimeError, "stop after SQL"):
+            reader.scan_once()
+        self.path.unlink()
+        restarted = self.cohort_reader(lab)
+        self.assertEqual(restarted.scan_once(), 1)
+        self.assertEqual(restarted.scan_once(), 0)
+        self.assertEqual(len(resources(lab)["fc26_save_possession"]), 1)
+        self.assertEqual(len(list((restarted.spool / "ready").iterdir())), 1)
+
+    def test_fee_provenance_is_stable_for_corroborating_saves_with_same_mxif(self):
+        alternate = self.root / "CmMgrCorroborates"
+        alternate.write_bytes(self.data + b"\0")
+        os.utime(alternate, (1, 1))
+        package = extract_save_package(alternate, self.root / "packages", compare_passing=True)
+        _, first, _, _ = read_save_package(self.package)
+        _, second, _, _ = read_save_package(package)
+        self.assertEqual(first.mxif_sha256, second.mxif_sha256)
+        expected = min(first.transfer_negotiations.save_sha256, second.transfer_negotiations.save_sha256)
+        for ordering in ((first, second), (second, first)):
+            lab = self.enterContext(create_save_cohort_lab(seed_market_movement))
+            with database(lab).transaction() as conn:
+                persist_linked_save_observations(conn, {match: (9, 2) for match in ordering},
+                                                 {match: 10**9 for match in ordering})
+                facts, = conn.execute("SELECT facts_json FROM transfer_market_events").fetchone()
+            self.assertEqual(json.loads(facts)["save_sha256"], expected)
+
+
+    def test_failed_extraction_serialization_and_ready_never_publish_partial_cohort(self):
+        from atlas import extraction_package
+
+        cases = ("atlas.fc26_save_extraction.read_stable_save", "atlas.extraction_package._write_artifact")
+        for operation in cases:
+            with self.subTest(operation=operation), patch(operation, side_effect=OSError("injected fault")):
+                output = self.root / ("fault-" + operation.rsplit(".", 1)[1])
+                with self.assertRaises(OSError):
+                    extract_save_package(self.path, output)
+                self.assertEqual(list((output / "ready").glob("*")), [])
+
+        output = self.root / "fault-ready"
+        write_file = extraction_package._write_file
+
+        def interrupt_ready(path, data):
+            if path.name == "READY":
+                raise OSError("before READY")
+            write_file(path, data)
+
+        with patch("atlas.extraction_package._write_file", side_effect=interrupt_ready):
+            with self.assertRaisesRegex(OSError, "before READY"):
+                extract_save_package(self.path, output)
+        self.assertEqual(list((output / "ready").glob("*")), [])
+        self.assertEqual(list(output.glob(".staging-*")), [])

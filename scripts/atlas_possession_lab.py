@@ -4,13 +4,15 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-import hashlib
-import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory, gettempdir
 from uuid import uuid4
 
+from atlas.ingestion_journal import (
+    digest_journal as _digest, encode_journal as _encode,
+    read_journal as _read_journal, write_journal as _write_journal,
+)
 from atlas.db import Database, StaleGeneration
 from atlas.fc26_possession_extraction import verify_possession_package
 from atlas.possession_link import PossessionEvidence, resolve_possession_link
@@ -39,39 +41,6 @@ class _Candidate:
     mxif_sha256: str
     home_pct: int
     away_pct: int
-
-
-def _encode(data: dict) -> bytes:
-    return (json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
-
-
-def _digest(data: dict) -> str:
-    return hashlib.sha256(_encode(data)).hexdigest()
-
-
-def _write_journal(path: Path, data: dict) -> None:
-    temporary = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
-    try:
-        with temporary.open("xb") as file:
-            file.write(_encode(data))
-            file.flush()
-            os.fsync(file.fileno())
-        temporary.replace(path)
-        if os.name != "nt":
-            descriptor = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-            try:
-                os.fsync(descriptor)
-            finally:
-                os.close(descriptor)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def _read_journal(path: Path) -> dict | None:
-    try:
-        return json.loads(path.read_bytes())
-    except FileNotFoundError:
-        return None
 
 
 @contextmanager
