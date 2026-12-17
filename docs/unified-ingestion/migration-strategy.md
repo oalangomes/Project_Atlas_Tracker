@@ -1,4 +1,8 @@
-# Migração progressiva e piloto de posse
+# Migração progressiva para H
+
+A matriz atual organiza a coorte pela prova de identidade e pelas dependências de escrita. A comparação das fases 4 e 5 usa dois clones equivalentes de H. Os critérios A/H abaixo pertencem ao ensaio histórico de posse. As decisões de adoção sobre H estão no plano de ativação. [Matriz](domain-migration-matrix.md) · [Plano](operational-cutover-plan.md)
+
+## Referência histórica do piloto de posse
 
 **Fase 2A implementada no recorte de extração.** O [piloto explícito](possession-extraction-pilot.md) comprovou os primeiros três critérios e os valores da origem no critério 4, com fixtures sintéticas, incluindo verificações de contagem, integridade e retry de publicação. Os vínculos Atlas e as provas de persistência da matriz abaixo foram exercitados na [bancada da Fase 2B](possession-import-lab.md), com dados sintéticos e sem transferência de propriedade no runtime.
 

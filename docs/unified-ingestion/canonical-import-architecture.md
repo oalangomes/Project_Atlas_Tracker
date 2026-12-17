@@ -73,3 +73,11 @@ sequenceDiagram
 | `verify_evidence` | Verifica escopo e hash da projeção retornada. Rastrear evidência até o pacote depende do recibo e da associação ao fato, sem alterar o cálculo existente nesta fase |
 
 Agentes podem usar natureza, unidade, cobertura, revisão e referências das projeções já suportadas. Qualquer exposição futura de novos domínios ou da linhagem do pacote exige uma decisão de contrato e revisão dos consumidores. [Contrato de qualidade](../data-architecture/data-quality-contracts.md) · [Testes das ferramentas](../../tests/test_atlas_sports_mcp.py)
+
+## Persistência integrada na bancada H
+
+A coorte reusa `resolve_possession_link` e a mesma função de mutação que o scan legado. Os parsers e o Storage V2 se comunicam por evidências versionadas. Nenhuma parte do importador de coorte usa dados binários para resolver a taxa. Ele compara trincas de negociação normalizadas com os movimentos que já eram elegíveis pelas regras de mercado. A tabela canônica continua acessada pela conexão lógica do Storage V2, inclusive a visão de `player_states`.
+
+O identificador de importação sela workspace, época, carreira, corte, revisão do importador e IDs dos pacotes ordenados. A admissão serializa a decisão, escrita e publicação do recibo. O caminho em disco contém intenção e recibo. Um testemunho privado da bancada, na mesma transação dos dados, determina se o commit terminou. Antes do commit, rollback deixa somente a intenção e permite nova tentativa no mesmo corte. Depois do commit, um retry reconstitui o recibo sem nova mutação. O recibo identifica pacotes, hashes, extrações, vínculo e fixtures modificadas. A associação de uma fixture ao lote não atribui a mutação a um pacote específico quando vários pacotes contribuíram.
+
+A troca de escritor instala ou retira as guardas em uma única transação sob admissão e confirma a definição completa. O dono é a presença verificável do conjunto de triggers. Escritores ordinários da coorte em outras conexões ficam bloqueados quando a bancada possui o recurso. Esse teste cobre os caminhos cooperantes; ferramentas com acesso irrestrito ao schema SQLite continuam fora do modelo. A testemunha e as guardas foram instaladas apenas nas cópias da bancada. [Importador](../../scripts/atlas_save_cohort_lab.py) · [Plano de transição](operational-cutover-plan.md)

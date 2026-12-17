@@ -30,3 +30,24 @@ A árvore `.staging-*/package` fica sob o diretório de saída. O produtor fecha
 ## Evolução
 
 `package_version` versiona empacotamento e publicação. `package_schema_version` versiona o envelope. `record_schema_version` versiona a estrutura e a semântica do domínio. `adapter_version` e `producer_version` registram a interpretação de origem. `game_version` identifica um build apenas quando existe evidência suficiente. O v1 usa listas fechadas de campos e versões aceitas explicitamente. Qualquer nova versão estrutural exige suporte expresso de leitura. Novos codecs, partições, envelopes multidomínio e migração de schemas permanecem em desenho. [Alternativas](architecture-decisions.md) · [Ciclo futuro](ingestion-lifecycle.md)
+
+## Coorte FC26 no envelope v1
+
+O adapter `fc26-match-cohort` 1.0.0 usa o domínio de manifesto `fc26_match_cohort`, schema 1 e um único JSONL. Cada registro identifica domínio, schema 1, valor, natureza, unidade e localizador. O manifesto guarda o hash integral, nome, tamanho, mtime arredondado a microssegundos para exibição, versão, identidade da extração e cobertura dos domínios. O registro `match` guarda o mtime exato em nanossegundos como string decimal para usar a mesma ordenação do legado. O arquivo continua limitado a 64 MiB e os limites do envelope se aplicam ao JSONL. O pacote de posse v1 permanece compatível.
+
+| Registro | Campos e tipo | Unidade, natureza e localizador |
+| --- | --- | --- |
+| `match` obrigatório | Data ISO, dois IDs positivos de clubes, dois placares inteiros, percentuais inteiros com soma 100, listas ordenadas de IDs originais e duas flags booleanas | Placar em gols, posse em %, slots candidatos. Observado. Hash MXIF |
+| `team_passing` | Duas listas por lado de pares métrica e contador inteiro, preservando a ordem do parser | Contagem extraída mediante gates de validade. Hash MXIF |
+| `player_passing` | IDs inteiros originais de atleta e clube, pares métrica e contagem inteira | Contagem extraída, sujeita a unicidade, soma e evidência de elenco. Hash MXIF |
+| `comparison` | Objeto JSON legado codificado como string, se selecionado pelas flags | Natureza extraída. A taxa comparável é derivada de numerador e denominador elegíveis. Hash MXIF |
+| `participation` | ID de clube e lista de IDs, status, minutos internos, entrada e código de posição inteiros | Minutos e códigos do save, observados. Hash MFLP |
+| `career_feed` | Lista JSON de categoria, chave e contagem inteira, mais hash do payload | Contagem derivada. Hash da projeção das chaves dos blocos mcos/mvlp |
+| `career_setup` | Clube original, JSON tático v2 e projeção legada do mesmo conjunto | Campos extraídos. Códigos desconhecidos permanecem ausentes ou nulos. Hash da projeção de mPrV/zdMM/emmj |
+| `negotiation` | Trinca de inteiros atleta/vendedor/comprador, data ISO, dinheiro inteiro e eventual ID de troca. Um registro por aceite candidato | EUR conforme mapeamento vigente. Hash mfrt e posição relativa dentro do bloco. A taxa só se confirma com movimento elegível |
+
+A extração conserva zeros observados. Um aceite com dinheiro zero continua insuficiente para provar transferência sem custo. Domínio sem registro aparece como indisponível; isso inclui opção desabilitada e ausência de bloco válido pelos gates atuais. O produtor retém as flags de comparação e o estado de extração completa do envelope. Falhas de leitura ou serialização deixam o pacote fora de READY. Registro ausente, valor nulo e zero observado têm representações distintas. A granularidade da causa de indisponibilidade de cada campo opcional ainda depende de diagnósticos dos parsers.
+
+A chave de pacote combina um manifesto canônico com contagem e SHA-256 do JSONL. Uma nova extração recebe novo ID mesmo com o mesmo hash de origem. Nova versão do contrato exige leitor compatível explícito. O importador da bancada aceita o adapter 1.0.0 e a revisão do parser registrada no código, além de validar a derivação de cobertura do manifesto. Canonicalização e hashes detectam corrupção; autenticidade do produtor depende da origem confiável do diretório de pacotes.
+
+[Produtor e validação](../../atlas/fc26_save_extraction.py) · [Framing comum](../../atlas/extraction_package.py)
