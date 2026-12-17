@@ -37,14 +37,20 @@ class StaleCohort(StaleGeneration):
     """The planned observations or cut changed before this cohort committed."""
 
 
+def require_cohort_binding(db, workspace: str, epoch: int):
+    if db.generation.format != "H" or db.generation.epoch != epoch:
+        raise StaleGeneration("Save cohorts require the admitted H generation")
+    if db.registry.workspace_id() != workspace:
+        raise ValueError("Save cohort belongs to another storage workspace")
+
+
 def commit_cohort(
     db, journal: Path, *, workspace: str, epoch: int, career_id: int, cut,
     package_ids, read_owner, apply_changes, checkpoint=lambda _: None,
     proof_revision=None, read_proof_revision=None,
 ):
     """Commit already validated packages or recover their previous receipt."""
-    if db.generation.format != "H" or db.generation.epoch != epoch:
-        raise StaleGeneration("Save cohorts require the admitted H generation")
+    require_cohort_binding(db, workspace, epoch)
     if not package_ids:
         raise ValueError("Expected a nonempty cohort")
     scope = {"workspace_id": workspace, "epoch": epoch, "career_id": career_id,

@@ -81,3 +81,13 @@ A coorte reusa `resolve_possession_link` e a mesma função de mutação que o s
 O identificador de importação sela workspace, época, carreira, corte, revisão do importador e IDs dos pacotes ordenados. A admissão serializa a decisão, escrita e publicação do recibo. O caminho em disco contém intenção e recibo. Um testemunho privado da bancada, na mesma transação dos dados, determina se o commit terminou. Antes do commit, rollback deixa somente a intenção e permite nova tentativa no mesmo corte. Depois do commit, um retry reconstitui o recibo sem nova mutação. O recibo identifica pacotes, hashes, extrações, vínculo e fixtures modificadas. A associação de uma fixture ao lote não atribui a mutação a um pacote específico quando vários pacotes contribuíram.
 
 A troca de escritor instala ou retira as guardas em uma única transação sob admissão e confirma a definição completa. O dono é a presença verificável do conjunto de triggers. Escritores ordinários da coorte em outras conexões ficam bloqueados quando a bancada possui o recurso. Esse teste cobre os caminhos cooperantes; ferramentas com acesso irrestrito ao schema SQLite continuam fora do modelo. A testemunha e as guardas foram instaladas apenas nas cópias da bancada. [Importador](../../scripts/atlas_save_cohort_lab.py) · [Plano de transição](operational-cutover-plan.md)
+
+## Controlador e versão da prova
+
+A validação do contrato normalizado FC26 é separada do produtor binário. O motor de transação recebe uma decisão de domínio do adapter e a admissão da geração H. O teste sintético usa o mesmo motor para gravar sua própria projeção, com origem, versão e campos indisponíveis explicitados.
+
+O controlador registra a seleção pendente antes da importação. A identidade combina os pacotes, a época, o corte e a revisão da prova de vínculo. Um retry reaplica a seleção congelada ou reconstitui seu recibo a partir da testemunha. A chegada de Hub ou MatchStats no mesmo corte muda a revisão e permite reconciliar as mesmas evidências. Se a prova ou o corte mudar antes de um commit, a seleção anterior fica registrada como superada. Uma seleção confirmada continua recuperável na revisão em que foi admitida.
+
+A ordem entre arquivos com o mesmo MXIF usa o SHA-256 do save para fixar a origem de uma taxa corroborada. O critério vale para inserções novas. As observações históricas continuam a seguir a preservação por identidade que o leitor já usava.
+
+[Controlador FC26](../../atlas/fc26_save_cohort_reader.py) · [Autoridade das tabelas FC26](../../atlas/fc26_save_writer.py) · [Diário e testemunha](../../atlas/save_cohort_import.py)

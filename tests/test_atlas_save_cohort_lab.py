@@ -422,3 +422,31 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
                 extract_save_package(self.path, output)
         self.assertEqual(list((output / "ready").glob("*")), [])
         self.assertEqual(list(output.glob(".staging-*")), [])
+
+    def test_package_binding_rejects_a_different_workspace(self):
+        lab, cut = self.lab()
+        other, _ = self.lab()
+        self.transfer(lab)
+        with self.assertRaisesRegex(ValueError, "another storage workspace"):
+            FC26SaveCohortReader(database(lab), self.root, self.root / "other-spool", lab[0] / "journal",
+                                 workspace=other[1], career_id=1, read_owner=_owner)
+        with self.assertRaisesRegex(ValueError, "another storage workspace"):
+            commit_cohort(database(lab), lab[0] / "journal", workspace=other[1], epoch=lab[2].epoch,
+                          career_id=1, cut=cut, package_ids=[self.package.name], read_owner=_owner,
+                          apply_changes=lambda _: self.fail("Foreign workspace was admitted"))
+        self.assertFalse(list((lab[0] / "journal").iterdir()))
+
+    def test_runtime_can_select_cohort_only_after_writer_handoff(self):
+        from run import build_cohort_save_reader
+
+        lab, _ = self.lab()
+        db = database(lab)
+        with patch.dict(os.environ, {"LOCALAPPDATA": str(self.root)}):
+            with self.assertRaisesRegex(ValueError, "has not been admitted"):
+                build_cohort_save_reader(db, 1)
+            self.assertFalse((lab[0] / "save-ingestion").exists())
+            self.transfer(lab)
+            reader = build_cohort_save_reader(db, 1)
+        self.assertEqual(reader.workspace, lab[1])
+        self.assertEqual(reader.journal, lab[0] / "save-ingestion" / "journal")
+        self.assertFalse(reader.root.exists())

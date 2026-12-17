@@ -63,6 +63,36 @@ def build_core(authority=None) -> tuple[Database, SnapshotImporter]:
     return db, importer_type(db, validator, profile_database=db.profile_database)
 
 
+def build_cohort_save_reader(database, career_id: int):
+    """Connect the watcher to a package writer previously admitted on H."""
+    from atlas.fc26_save_cohort_reader import FC26SaveCohortReader
+    from atlas.fc26_save_writer import read_save_writer
+    from atlas.save_cohort_import import RECEIPTS, read_cohort_cut
+    from atlas.save_file import fc26_save_directory
+
+    if getattr(getattr(database, "generation", None), "format", None) != "H":
+        raise ValueError("The cohort save reader requires an authoritative H generation.")
+    workspace = database.registry.workspace_id()
+    source = fc26_save_directory()
+    if source is None:
+        raise ValueError("A local FC26 save directory could not be resolved.")
+    base = database.registry.directory / "save-ingestion"
+    journal = base / "journal"
+    spool = base / "packages"
+    for path in (base, journal, spool):
+        if path.resolve() != path:
+            raise ValueError("The cohort directories cannot redirect outside the storage authority.")
+    with database.write_guard(), database.connect() as conn:
+        if read_save_writer(conn) != "package":
+            raise ValueError("The H package writer has not been admitted.")
+        read_cohort_cut(conn, career_id)
+        conn.execute(f"SELECT import_id FROM {RECEIPTS} LIMIT 0")
+        journal.mkdir(parents=True, exist_ok=True)
+        spool.mkdir(exist_ok=True)
+    return FC26SaveCohortReader(database, source, spool, journal, workspace=workspace, career_id=career_id,
+                                read_owner=read_save_writer)
+
+
 def find_edge() -> Path | None:
     candidates: list[Path] = []
     for variable in ("PROGRAMFILES(X86)", "PROGRAMFILES", "LOCALAPPDATA"):
@@ -167,7 +197,18 @@ def main() -> int:
                         help="Enable automatic collective reports with an installed local Ollama model")
     parser.add_argument("--enqueue-auto-match", type=int, metavar="FIXTURE_ID",
                         help="Also request the report for one already-linked match")
+    parser.add_argument("--save-reader", choices=("legacy", "cohort"), default="legacy",
+                        help="Use the pre-admitted H cohort writer instead of the legacy reader")
+    parser.add_argument("--save-career-id", type=int,
+                        help="Atlas career ID for --save-reader cohort")
     args = parser.parse_args()
+    if args.save_reader == "cohort":
+        if args.save_career_id is None or args.save_career_id <= 0:
+            parser.error("--save-reader cohort requires a positive --save-career-id")
+        if args.verify_storage or args.ensure_running or args.import_snapshot:
+            parser.error("--save-reader cohort requires an explicit watcher session or scan")
+    elif args.save_career_id is not None:
+        parser.error("--save-career-id requires --save-reader cohort")
     if args.enqueue_auto_match is not None and not args.enable_auto_match_analysis:
         parser.error("--enqueue-auto-match requires --enable-auto-match-analysis")
     if args.verify_storage and (args.authority_lab or args.scan or args.import_snapshot or args.desktop
@@ -215,6 +256,8 @@ def main() -> int:
         from scripts.atlas_cycle9_authority import Authority
 
         authority = Authority.for_workspace(database_path().parent, workspace_id)
+    if args.save_reader == "cohort" and (authority is None or authority.current().format != "H"):
+        parser.error("--save-reader cohort requires an authoritative H workspace")
     if args.verify_storage:
         if authority is None:
             parser.error("The workspace has no bound storage authority.")
@@ -258,6 +301,7 @@ def main() -> int:
         log(f"Workspace: {workspace_id}")
         log(f"Python: {sys.version.split()[0]} · {sys.executable}")
         db, importer = build_core(authority) if authority is not None else build_core()
+        save_reader = build_cohort_save_reader(db, args.save_career_id) if args.save_reader == "cohort" else None
         scan_guard = db.write_guard if authority is not None else nullcontext
         activate_automatic_match_reports(db, local_model=args.enable_auto_match_analysis,
                                          fixture_id=args.enqueue_auto_match)
@@ -270,7 +314,7 @@ def main() -> int:
             from atlas.storage_import_worker import StorageImportWorker
 
             snapshot_worker = StorageImportWorker(db, workspace_id, CONTRACT_PATH)
-        watcher = HotFolderWatcher(importer, scan_guard=scan_guard,
+        watcher = HotFolderWatcher(importer, scan_guard=scan_guard, save_reader=save_reader,
                                   snapshot_scan=snapshot_worker.scan if snapshot_worker else None)
         if args.scan:
             watcher.match_stats_importer = MatchStatsImporter(db)

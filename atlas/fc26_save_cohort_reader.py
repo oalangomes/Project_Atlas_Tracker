@@ -11,7 +11,7 @@ from .fc26_save_comparison import (
 )
 from .fc26_save_extraction import UnsupportedSave, extract_save_package
 from .ingestion_journal import digest_journal, read_journal, write_journal
-from .save_cohort_import import StaleCohort, read_cohort_cut
+from .save_cohort_import import StaleCohort, read_cohort_cut, require_cohort_binding
 from .save_file import MAX_SAVE_BYTES, SaveCohortDeferred, stable_save_signature
 
 
@@ -27,8 +27,7 @@ class FC26SaveCohortReader:
 
     def __init__(self, database, root: Path, spool: Path, journal: Path, *,
                  workspace: str, career_id: int, read_owner, checkpoint=lambda _: None):
-        if database.generation.format != "H":
-            raise ValueError("Package scans require Storage V2 H")
+        require_cohort_binding(database, workspace, database.generation.epoch)
         self.database = database
         self.root = root
         self.spool = spool

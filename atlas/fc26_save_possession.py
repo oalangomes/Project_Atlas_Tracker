@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import sqlite3
 from pathlib import Path
 from typing import Any, Mapping
@@ -26,7 +25,7 @@ from .fc26_save_comparison import (
 )
 from .possession_link import PossessionEvidence, resolve_possession_link
 from .save_file import MAX_SAVE_BYTES as MAX_SAVE_BYTES, SAVE_SETTLE_NS as SAVE_SETTLE_NS
-from .save_file import read_stable_save, stable_save_signature
+from .save_file import fc26_save_directory, read_stable_save, stable_save_signature
 
 
 LOGGER = logging.getLogger(__name__)
@@ -36,10 +35,7 @@ SOURCE = "fc26_save_mxif"
 class SavePossessionImporter:
     def __init__(self, database: Database, root: Path | None = None) -> None:
         self.database = database
-        local_app_data = os.environ.get("LOCALAPPDATA")
-        self.root = root if root is not None else (
-            Path(local_app_data) / "EA SPORTS FC 26" / "settings" if local_app_data else None
-        )
+        self.root = root if root is not None else fc26_save_directory()
         self._files: dict[Path, tuple[tuple[int, int, int, bool, bool], SavedMatchPossession | None]] = {}
         self._last_scan: tuple[tuple, frozenset[SavedMatchPossession],
                                frozenset[tuple[SavedMatchPossession, int]]] | None = None

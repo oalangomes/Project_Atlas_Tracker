@@ -15,6 +15,11 @@ def _signature(stat: os.stat_result) -> SaveSignature:
     return stat.st_size, stat.st_mtime_ns, stat.st_ino
 
 
+def fc26_save_directory() -> Path | None:
+    app_data = os.environ.get("LOCALAPPDATA")
+    return Path(app_data) / "EA SPORTS FC 26" / "settings" if app_data else None
+
+
 def stable_save_signature(path: Path) -> SaveSignature | None:
     before = path.stat()
     if (not path.is_file() or not 0 < before.st_size <= MAX_SAVE_BYTES

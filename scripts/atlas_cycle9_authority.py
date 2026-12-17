@@ -126,6 +126,15 @@ class Authority:
         with closing(self._connect(read_only=True)) as conn:
             return self._current(conn)
 
+    def workspace_id(self) -> str:
+        """Return the immutable scoped identity of an admitted workspace registry."""
+        with closing(self._connect(read_only=True)) as conn:
+            if conn.execute("SELECT 1 FROM sqlite_schema WHERE name='workspace_scope'").fetchone():
+                row = conn.execute("SELECT workspace_id FROM workspace_scope WHERE id=1").fetchone()
+                if row:
+                    return row[0]
+        raise ValueError("The storage registry has no workspace binding")
+
     @contextmanager
     def writer(self, expected):
         with closing(self._connect()) as conn:
