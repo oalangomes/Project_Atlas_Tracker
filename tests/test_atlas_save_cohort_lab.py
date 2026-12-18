@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from threading import Event, Thread
 import unittest
@@ -505,3 +506,52 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
         superseded, = list((lab[0] / "journal").glob("*.selection.json"))
         self.assertEqual(json.loads(superseded.read_text())["status"], "superseded")
         self.assertEqual(len(resources(lab)["fc26_save_possession"]), 1)
+
+    def test_same_workspace_serializes_imports_and_separate_workspaces_can_commit(self):
+        for independent in (False, True):
+            with self.subTest(independent=independent), ThreadPoolExecutor(max_workers=2) as workers:
+                first, cut = self.lab()
+                self.transfer(first)
+                second = first
+                if independent:
+                    second, second_cut = self.lab()
+                    self.assertEqual(second_cut, cut)
+                    self.transfer(second)
+                held, release, second_started, second_done = (Event() for _ in range(4))
+
+                def wait_for_release(point):
+                    if point == "before_commit":
+                        held.set()
+                        if not release.wait(15):
+                            raise TimeoutError("First writer was never released")
+
+                def admit_competitor():
+                    second_started.set()
+                    try:
+                        return self.apply(second, cut)
+                    finally:
+                        second_done.set()
+
+                active = workers.submit(
+                    apply_save_cohort, first[0], first[1], epoch=first[2].epoch, career_id=1, cut=cut,
+                    packages=[self.package], checkpoint=wait_for_release,
+                )
+                try:
+                    self.assertTrue(held.wait(10))
+                    competing = workers.submit(admit_competitor)
+                    self.assertTrue(second_started.wait(5))
+                    if independent:
+                        self.assertTrue(second_done.wait(8))
+                    else:
+                        self.assertFalse(second_done.wait(0.2))
+                finally:
+                    release.set()
+
+                initial = active.result(timeout=20)
+                following = competing.result(timeout=20)
+                if independent:
+                    self.assertNotEqual(initial["import_id"], following["import_id"])
+                else:
+                    self.assertEqual(initial, following)
+                self.assertEqual(len(list((first[0] / "journal").glob("*.receipt.json"))), 1)
+                self.assertEqual(resources(first), resources(second))
