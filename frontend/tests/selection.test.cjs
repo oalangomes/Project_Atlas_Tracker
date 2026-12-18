@@ -366,7 +366,8 @@ for (const [language, title, events, pending, sourceScope] of [
         for (const label of [title,events,pending,sourceScope,'source_code','raw-id','&lt;source message&gt;','&lt;root&gt;','&lt;pulse&gt;']) assert.ok(page.innerHTML.includes(label),label);
         assert.match(page.innerHTML,/datetime="2026-01-01T00:30:00Z" title="2026-01-01T00:30:00Z"/);
         assert.match(page.innerHTML,/<td class="num">0<\/td><td class="num">–<\/td>/);
-        for (const selector of ['data-action="scan"','data-reset-target','data-reset-delete-files','data-reset-career']) assert.ok(page.innerHTML.includes(selector));
+        assert.match(page.innerHTML, /data-action="scan"/);
+        assert.doesNotMatch(page.innerHTML, /data-reset-(target|delete-files|career)/);
         assert.equal(run('state.snapshotId'),113);assert.equal(run('state.careerId'),1);
         assert.equal(run('state.careerClock.source'),'transfer_pulse');
         assert.equal(requests.length,2);

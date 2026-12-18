@@ -5,9 +5,9 @@ O Atlas acompanha carreiras do FC26 em workspaces locais. O exportador Lua produ
 | Fronteira | Responsabilidade e entrada no código |
 | --- | --- |
 | FC26 e sistema de arquivos | O AutoCapture coordena recibos Hub, MatchStats e snapshots completos. O [contrato do manifesto](../schemas/FC26_CareerTracker_Snapshot_Contract_v1.2.0.json) descreve o snapshot. O [guia do exportador](exporter-operations.md#snapshot-completo-recibo-e-detalhe-são-artefatos-diferentes) descreve os três artefatos. |
-| Perfil e launcher | [`run.py`](../run.py), [paths](../atlas/paths.py) e [workspaces](../atlas/workspaces.py) resolvem perfil, exportação e banco. O runtime HTTP escuta no loopback. O vínculo de autoridade é opt-in por workspace. |
+| Perfil e launcher | [`run.py`](../run.py), [paths](../atlas/paths.py) e [workspaces](../atlas/workspaces.py) resolvem perfil, exportação e banco. O runtime HTTP escuta no loopback. A abertura normal usa uma autoridade H por workspace. |
 | Ingestão e persistência | A thread [HotFolderWatcher](../atlas/watcher.py) coordena a varredura. No launcher H normal, [StorageImportWorker](../atlas/storage_import_worker.py) é o processo filho que roda o [importador de snapshots](../atlas/importer.py). O [importador de MatchStats e recibos Hub](../atlas/match_stats_importer.py) roda no processo principal. [Fluxo incremental](incremental-ingestion.md) |
-| Armazenamento | A usa o esquema canônico. H usa projeções compatíveis sobre a representação física compactada. O [registro](../scripts/atlas_cycle9_authority.py) controla admissão de escritores e publicação de gerações. [Storage V2](storage-v2.md) |
+| Armazenamento | H usa projeções compatíveis com o esquema canônico sobre uma representação física compactada. A aparece na migração de arquivos antigos e nas bancadas históricas. O [registro](../scripts/atlas_cycle9_authority.py) controla admissão de escritores e publicação de gerações. [Storage V2](storage-v2.md) |
 | Entrega | A [API](../atlas/server_http.py) compartilha a geração anexada ao [AppState](../atlas/server_state.py) com os módulos locais. O launcher serve [o bundle](../atlas/static/app.js) do checkout, produzido pelo [build do frontend](../tools/build_frontend.mjs). Um cliente externo inicia o Sports MCP por stdio com caminho e escopo explícitos. |
 
 ## Configuração e ciclo de vida
@@ -16,9 +16,9 @@ O Atlas acompanha carreiras do FC26 em workspaces locais. O exportador Lua produ
    registrado como ativo em `workspaces.json` e abre o banco. A configuração
    resolve `snapshotRoot` por workspace e o launcher normal espelha a raiz
    no `export_path.txt` lido pelo Lua. No diretório de dados do workspace,
-   `storage-authority.json` é o vínculo opcional com o registro de gerações.
+   `storage-authority.json` vincula a autoridade do workspace à geração H.
    [Launcher](../run.py#L196) · [paths](../atlas/paths.py) · [autoridade](../scripts/atlas_cycle9_authority.py#L41)
-2. `build_core` escolhe `SnapshotImporter` para A e `HybridImporter` para H.
+2. O launcher normal abre `HybridImporter` na geração H. A opção de laboratório preserva os ensaios de autoridade históricos.
    O launcher constrói `AppState`, sobe o HTTP em `127.0.0.1` e inicia as
    threads de varredura, mídia e relatórios automáticos no processo principal.
    Em H normal, o filho de snapshots é iniciado quando recebe a primeira

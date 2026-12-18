@@ -49,15 +49,14 @@ def available_port(preferred: int) -> int:
     raise RuntimeError("No available local port was found.")
 
 
-def build_core(authority=None) -> tuple[Database, SnapshotImporter]:
+def build_core(authority, *, allow_legacy_lab: bool = False) -> tuple[Database, SnapshotImporter]:
     contract = SnapshotContract(CONTRACT_PATH)
     validator = SnapshotValidator(contract)
-    if authority is None:
-        db = Database(database_path())
-        return db, SnapshotImporter(db, validator)
     from scripts.atlas_cycle6_hybrid import HybridImporter
 
     db = authority.database()
+    if db.generation.format != "H" and not allow_legacy_lab:
+        raise ValueError("The operational runtime requires Layout H.")
     db.profile_database = database_path()
     importer_type = HybridImporter if db.generation.format == "H" else SnapshotImporter
     return db, importer_type(db, validator, profile_database=db.profile_database)
@@ -268,7 +267,7 @@ def main() -> int:
         return 2
     atexit.register(instance_lock.release)
 
-    workspace_id = initialize_workspace_context(args.workspace, sync_export_config=not args.verify_storage)
+    workspace_id = initialize_workspace_context(args.workspace, sync_export_config=False)
     if authority is not None:
         write_snapshot_root(authority.directory / "watch")
     else:
@@ -317,7 +316,19 @@ def main() -> int:
         log(f"Project Atlas Tracker v{__version__}")
         log(f"Workspace: {workspace_id}")
         log(f"Python: {sys.version.split()[0]} · {sys.executable}")
-        db, importer = build_core(authority) if authority is not None else build_core()
+        if args.authority_lab is None:
+            profile_db = database_path()
+            if authority is None:
+                if profile_db.exists():
+                    raise ValueError("Layout A is offline. Migrate with "
+                                     f"python -m scripts.atlas_layout_a_retirement --workspace {workspace_id} --offline")
+                from scripts.atlas_layout_a_retirement import publish_workspace_h
+
+                authority = publish_workspace_h(profile_db.parent, workspace_id)
+            if authority.current().format != "H":
+                raise ValueError("The operational runtime requires Layout H. Migrate the A authority with Storage V2.")
+            initialize_workspace_context(workspace_id)
+        db, importer = build_core(authority, allow_legacy_lab=args.authority_lab is not None)
         scan_guard = db.write_guard if authority is not None else nullcontext
         save_reader = (None if args.import_snapshot else
                        build_cohort_save_reader(db, args.save_career_id, required=explicit_save_ingestion))

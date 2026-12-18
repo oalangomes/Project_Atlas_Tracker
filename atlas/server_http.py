@@ -711,36 +711,9 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 self._json(self.state.commercial.cancel_contract(career_id, contract_id))
             return
 
-        match = re.fullmatch(r"/api/careers/(\d+)/reset", path)
-        if match:
-            career_id = int(match.group(1))
-            snapshot_id = as_int(payload.get("snapshotId"))
-            if snapshot_id is None:
-                raise ValueError("Snapshot ID is missing.")
-            delete_raw = input_bool(payload.get("deleteRawFiles"), "Permanently delete raw files", default=False)
-            # Prevent the hot-folder watcher from immediately re-importing a package
-            # while the database is being reset and raw folders are being archived.
-            self.state.watcher.stop()
-            try:
-                try:
-                    result = self.state.career_reset.reset_to_snapshot(
-                        career_id, snapshot_id, delete_raw_files=delete_raw
-                    )
-                except Exception as exc:
-                    try:
-                        with self.state.database.transaction() as conn:
-                            conn.execute(
-                                "INSERT INTO import_events(occurred_at,level,code,message,snapshot_external_id,details_json) VALUES(?,?,?,?,?,?)",
-                                (datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"), "error", "career_reset_failed",
-                                 f"Career reset failed for snapshot {snapshot_id}: {exc}",
-                                 None, json.dumps({"careerId": career_id, "snapshotId": snapshot_id, "error": str(exc)}, separators=(",", ":"))),
-                            )
-                    except Exception:
-                        pass
-                    raise
-            finally:
-                self.state.watcher.start()
-            self._json(result)
+        if re.fullmatch(r"/api/careers/\d+/reset", path):
+            self._json({"error": "Career reset was retired with Layout A.", "status": "retired"},
+                       HTTPStatus.GONE)
             return
 
         match = re.fullmatch(r"/api/careers/(\d+)/match-stats/link", path)

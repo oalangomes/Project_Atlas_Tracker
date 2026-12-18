@@ -1,5 +1,6 @@
 """Writable B/TEXT + ATJ/zlib within one disposable Atlas SQLite database."""
 from contextlib import closing, contextmanager
+from hashlib import sha256
 from itertools import zip_longest
 import sqlite3
 
@@ -28,15 +29,23 @@ def _views(conn):
 
 
 def install_database(path, *, source=None, static=None, packed=None):
-    """Create a new path. Seeded conversion reuses an already validated Cycle 5 generation."""
+    """Create H at a new path, using staged artifacts or converting one native copy."""
+    if (static is None) != (packed is None) or (static is not None and source is None):
+        raise ValueError("Both staged artifacts require the same native source.")
+    direct = source is not None and static is None
     path.parent.mkdir(parents=True, exist_ok=True)
     path.touch(exist_ok=False)
-    if source is None:
-        Database(path)
+    if source is not None:
+        with closing(sqlite3.connect(source.resolve(strict=True).as_uri() + "?mode=ro", uri=True)) as original:
+            if original.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone():
+                raise ValueError("Only a native Layout A source can be converted to H.")
+            with closing(sqlite3.connect(path)) as target:
+                original.backup(target)
+    if direct or source is None:
+        # The legacy source remains intact during an offline conversion.
+        Database(path, backup_before_schema_upgrade=not direct)
     with closing(sqlite3.connect(path.as_uri(), uri=True)) as dest:
-        if source is not None:
-            with closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as original:
-                original.backup(dest)
+        if static is not None:
             dest.execute("ATTACH DATABASE ? AS staged", (static.as_uri() + "?mode=ro&immutable=1",))
             dest.execute("ATTACH DATABASE ? AS encoded", (packed.as_uri() + "?mode=ro&immutable=1",))
         dest.execute("PRAGMA journal_mode=WAL")
@@ -47,7 +56,11 @@ def install_database(path, *, source=None, static=None, packed=None):
             _schema(dest, True, False, integrated=True)
             dest.execute("CREATE TABLE hybrid_writes (id INTEGER PRIMARY KEY CHECK(id=1), epoch INTEGER NOT NULL)")
             dest.execute("INSERT INTO hybrid_writes VALUES(1,0)")
-            if source is not None:
+            original_signature = None
+            if direct:
+                original_signature = _logical_signatures(dest)
+                _convert_native_rows(dest)
+            if static is not None:
                 dest.execute("INSERT INTO cuts SELECT snapshot_id,career_id,sequence,complete_rows FROM staged.cuts")
                 dest.execute("INSERT INTO versions SELECT * FROM staged.versions")
                 dest.execute("INSERT INTO observations SELECT * FROM staged.observations")
@@ -63,6 +76,7 @@ def install_database(path, *, source=None, static=None, packed=None):
                             raise ValueError(f"Writable conversion differs in {table}")
                 dest.execute("DROP VIEW temp.player_states")
                 dest.execute("DROP VIEW temp.player_dynamic_states")
+            if source is not None:
                 trigger = dest.execute("SELECT sql FROM sqlite_schema WHERE name='immutable_player_states_delete'").fetchone()
                 if trigger:
                     dest.execute("DROP TRIGGER immutable_player_states_delete")
@@ -77,11 +91,53 @@ def install_database(path, *, source=None, static=None, packed=None):
                 dest.execute(f"""CREATE TRIGGER hybrid_dynamic_{event.lower()} BEFORE {event} ON main.player_dynamic_states
                     WHEN typeof(NEW.stats_json)<>'blob' OR typeof(NEW.breakdown_json)<>'blob'
                     BEGIN SELECT RAISE(ABORT,'Use the hybrid dynamic codec'); END""")
+            if direct:
+                _views(dest)
+                if _logical_signatures(dest) != original_signature:
+                    raise ValueError("Single-file conversion differs from the upgraded native data")
+                dest.execute("DROP VIEW temp.player_states")
+                dest.execute("DROP VIEW temp.player_dynamic_states")
             if dest.execute("PRAGMA foreign_key_check").fetchone() is not None:
                 raise ValueError("Writable conversion has foreign key violations")
         if source is not None:
             dest.execute("VACUUM")
     return HybridDatabase(path)
+
+
+def _logical_signatures(conn):
+    excluded = {"cuts", "versions", "observations", "experiment", "hybrid_writes"}
+    tables = conn.execute("SELECT name FROM main.sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+    hashes = {}
+    for (table,) in tables:
+        if table in excluded:
+            continue
+        quoted = '"' + table.replace('"', '""') + '"'
+        keys = sorted((r[5], r[1]) for r in conn.execute(f"PRAGMA main.table_info({quoted})") if r[5])
+        order = ",".join('"' + name.replace('"', '""') + '"' for _, name in keys) or "rowid"
+        digest = sha256()
+        for row in conn.execute(f"SELECT * FROM {quoted} ORDER BY {order}"):
+            digest.update(repr(tuple(row)).encode("utf-8") + b"\n")
+        hashes[table] = digest.hexdigest()
+    return hashes
+
+
+def _convert_native_rows(conn):
+    identities, versions = {}, RecentVersions()
+    scopes = {}
+    for snapshot, career, sequence, content_hash in conn.execute(
+        "SELECT id,career_id,import_sequence,content_hash FROM snapshots ORDER BY career_id,import_sequence,id"
+    ):
+        conn.execute("INSERT INTO cuts VALUES(?,?,?,0)", (snapshot, career, sequence))
+        rows = _source_cut(conn, snapshot, career, identities, True)
+        counters = dict(hashes=0, versionLookups=0, newVersions=0, unchanged=0)
+        count = append_identity_batches(conn, rows, snapshot, career, versions, counters)
+        conn.execute("UPDATE cuts SET complete_rows=? WHERE snapshot_id=?", (count, snapshot))
+        scopes.setdefault(career, []).append((snapshot, content_hash))
+    for career, prefix in scopes.items():
+        save_identity_checkpoint(conn, career, prefix, identities)
+    conn.create_function("atlas_pack", 1, pack_json_text, deterministic=True)
+    conn.execute("""UPDATE main.player_dynamic_states
+                     SET stats_json=atlas_pack(stats_json), breakdown_json=atlas_pack(breakdown_json)""")
 
 
 class HybridDatabase(Database):

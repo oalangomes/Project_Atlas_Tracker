@@ -262,17 +262,6 @@ const importViewLabels = {
     level: ["Nível", "Level", "Nivel"],
     code: ["Código", "Code", "Código"],
     message: ["Mensagem", "Message", "Mensaje"],
-    reset: ["Redefinir dados da carreira", "Reset career data", "Restablecer datos de la carrera"],
-    resetHelp: ["Para testes ou retomada a partir de um snapshot completo anterior.", "For testing or a clean restart from an earlier full snapshot.", "Para pruebas o para empezar desde un snapshot completo anterior."],
-    destructive: ["Destrutivo", "Destructive", "Destructivo"],
-    resetScope: ["A redefinição mantém os snapshots completos até o alvo selecionado, inclusive. Snapshots posteriores, pulsos, MatchStats e dados do Atlas específicos da carreira são removidos. Configurações globais, referências e mídia são mantidas. O Atlas cria um backup do banco antes de cada redefinição.", "A hard reset keeps all full snapshots up to and including the selected target. Later snapshots, daily/transfer pulses, MatchStats and career-specific Tracker state are removed. Global settings, reference data and media are retained. Tracker creates a database backup before every reset.", "El restablecimiento conserva los snapshots completos hasta el destino seleccionado, inclusive. Se eliminan los snapshots posteriores, pulsos, MatchStats y datos de Atlas específicos de la carrera. Se conservan los ajustes globales, las referencias y los archivos multimedia. Atlas crea una copia de seguridad del banco antes de cada restablecimiento."],
-    target: ["Manter estado de destino", "Keep target state", "Conservar estado de destino"],
-    first: ["primeiro snapshot", "first snapshot", "primer snapshot"],
-    deleteFiles: ["Excluir arquivos brutos permanentemente", "Permanently delete raw files", "Eliminar archivos originales permanentemente"],
-    archive: ["Por padrão, o Atlas move os exports removidos para um arquivo de redefinição e os retira apenas da carreira ativa.", "By default, Tracker moves removed export folders into a reset archive and only removes them from the active career.", "Por defecto, Atlas mueve los exports eliminados a un archivo de restablecimiento y los retira solo de la carrera activa."],
-    resetWarning: ["Redefinição definitiva", "Hard reset", "Restablecimiento definitivo"],
-    recovery: ["Os dados do Atlas específicos da carreira criados após a importação selecionada também são redefinidos. A recuperação depende do backup automático do banco ou do arquivo de redefinição.", "Career-specific Tracker data created after the selected import is also reset. Recovery is possible only from the automatic database backup or the reset archive.", "También se restablecen los datos de Atlas específicos de la carrera creados después de la importación seleccionada. La recuperación depende de la copia de seguridad automática del banco o del archivo de restablecimiento."],
-    resetButton: ["Redefinir até o snapshot selecionado", "Reset to selected snapshot", "Restablecer hasta el snapshot seleccionado"],
 } as const;
 function importViewText(key: keyof typeof importViewLabels): string {
     return importViewLabels[key][atlasLanguage() === "en-GB" ? 1 : atlasLanguage() === "es-ES" ? 2 : 0];
@@ -291,8 +280,6 @@ async function renderImports(isCurrent: () => boolean) {
         : clock?.source === "snapshot" ? t("full") : t("unknown");
     const roots = (ms.roots || []).map((root: string) => `<code>${esc(root)}</code>`).join("<br>") || "–";
     const pulses = clock?.recentPulses || [];
-    const resetSnapshots = state.snapshots.slice().sort((a: any, b: any) => a.import_sequence - b.import_sequence);
-    const resetOptions = resetSnapshots.map((s: any) => `<option value="${s.id}">${dateText(s.career_date)} · Snapshot #${num(s.import_sequence)}${s.import_sequence === 1 ? ` · ${t("first")}` : ""}</option>`).join("");
     content.innerHTML = `<div class="content-inner">${pageHead(t("title"), t("subtitle"), `<button class="button primary" data-action="scan">${t("scan")}</button>`)}
       <p class="data-note">${t("scope")}</p>
       <div class="grid metrics">${metric(t("careerDate"), clock?.careerDate ? dateText(clock.careerDate) : "–", clockNote, "green")}
@@ -307,11 +294,7 @@ async function renderImports(isCurrent: () => boolean) {
         : `<div class="card-body muted">${pulseCount === 0 ? t("empty") : t("unknown")}</div>`}</section>
       <section class="card"><header class="card-header"><h2>${t("events")}</h2></header><p class="chart-note" style="padding:0 18px">${t("timeNote")}</p>${table([
         {label: t("time")}, {label: t("level")}, {label: t("code")}, {label: t("message")}, {label: "Snapshot"},
-      ], rows.map((e: any) => `<tr>${dateTimeCell(e.occurred_at)}<td>${statusBadge(e.level, e.level === "error" ? "bad" : e.level === "info" ? "good" : "")}</td><td class="mono">${esc(e.code)}</td><td>${esc(e.message)}</td><td class="mono">${esc(e.snapshot_external_id || "–")}</td></tr>`))}</section>
-      <section class="card pad" style="margin-top:14px"><div class="card-title-row"><div><h3 class="card-title">${t("reset")}</h3><span>${t("resetHelp")}</span></div>${statusBadge(t("destructive"), "warn")}</div>
-        <p class="chart-note">${t("resetScope")}</p><div class="grid two-col" style="margin-top:12px"><label><span class="card-title">${t("target")}</span><select class="filter-select" style="width:100%;margin-top:6px" data-reset-target>${resetOptions}</select></label>
-        <label class="setting-toggle" style="margin-top:18px"><input type="checkbox" data-reset-delete-files><span><strong>${t("deleteFiles")}</strong><small>${t("archive")}</small></span></label></div>
-        <div class="workspace-warning" style="margin-top:12px"><strong>${t("resetWarning")}:</strong> ${t("recovery")}</div><div class="page-actions" style="margin-top:12px"><button class="button danger" data-reset-career>${t("resetButton")}</button></div></section></div>`;
+      ], rows.map((e: any) => `<tr>${dateTimeCell(e.occurred_at)}<td>${statusBadge(e.level, e.level === "error" ? "bad" : e.level === "info" ? "good" : "")}</td><td class="mono">${esc(e.code)}</td><td>${esc(e.message)}</td><td class="mono">${esc(e.snapshot_external_id || "–")}</td></tr>`))}</section></div>`;
     const metrics = content.querySelector<HTMLElement>(".grid.metrics");
     if (metrics && state.careerId && state.snapshotId) {
         metrics.insertAdjacentHTML("afterend", '<section class="card pad" data-capture-diagnostics-panel></section>');

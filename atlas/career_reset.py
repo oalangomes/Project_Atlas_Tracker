@@ -1,3 +1,4 @@
+"""Historical Layout A reset retained for the legacy recovery harness."""
 from __future__ import annotations
 
 import json

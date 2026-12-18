@@ -13,6 +13,8 @@ from atlas.settings import SettingsService
 from scripts.atlas_cycle5_publication import Publication
 from scripts.atlas_cycle6_hybrid import DirectPublication, HybridImporter, install_database
 from scripts.atlas_cycle6_write import verify
+from scripts.atlas_cycle9_authority import Authority
+from scripts.atlas_layout_a_retirement import migrate_archived_workspace
 from tests import test_operational_recovery as samples
 
 
@@ -27,6 +29,38 @@ class HybridTests(unittest.TestCase):
     @staticmethod
     def load(importer, package):
         return importer.import_validated(package, root=None, move_after=False)
+
+    def test_migrates_archived_native_workspace_without_opening_it(self):
+        profile = self.root / "archived"
+        source = Database(profile / "atlas_tracker.sqlite3")
+        importer = SnapshotImporter(source, None)
+        for day in (1, 2):
+            self.assertEqual(self.load(importer, self.fixture.package("archive", day)).status, "imported")
+        PlayerDynamicsService(source).ensure_snapshot(2)
+        with source.transaction() as conn:
+            conn.execute("UPDATE app_meta SET value='1' WHERE key='schema_version'")
+        workspace_registry = profile / "workspaces.json"
+        document = {"activeWorkspaceId": "active", "workspaces": [
+            {"id": "main", "archived": True, "dataDir": "."},
+            {"id": "active", "archived": False, "dataDir": "workspaces/active"},
+        ]}
+        workspace_registry.write_text(json.dumps(document), encoding="utf-8")
+
+        proof = migrate_archived_workspace(profile, "main")
+        self.assertTrue(proof["converted"])
+        self.assertEqual((proof["format"], proof["careers"], proof["snapshots"]), ("H", 1, 2))
+        self.assertFalse(migrate_archived_workspace(profile, "main")["converted"])
+        self.assertEqual(json.loads(workspace_registry.read_text(encoding="utf-8")), document)
+        with source.connect() as before, Authority.for_workspace(profile, "main").database().connect() as after:
+            self.assertEqual(before.execute("SELECT value FROM app_meta WHERE key='schema_version'").fetchone()[0], "1")
+            for table, order in (("player_states", "snapshot_id,ea_player_id"),
+                                 ("player_dynamic_states", "id"),
+                                 ("derived_generation_receipts", "snapshot_id,kind")):
+                query = f"SELECT * FROM {table} ORDER BY {order}"
+                self.assertEqual(before.execute(query).fetchall(), after.execute(query).fetchall())
+        self.assertEqual(list(profile.rglob("atlas_manual_*.sqlite3")), [])
+        with self.assertRaisesRegex(ValueError, "outside the active career"):
+            migrate_archived_workspace(profile, "active")
 
     def test_historical_reuse_duplicate_and_rollback(self):
         db = install_database(self.root / "hybrid.sqlite3")

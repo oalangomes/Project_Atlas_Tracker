@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 from atlas.db import ClosingConnection
 from atlas.workspaces import WorkspaceManager
+from scripts.atlas_cycle9_authority import Authority
+from scripts.atlas_layout_a_retirement import publish_workspace_h
 
 
 class WorkspaceDatabasePathTests(unittest.TestCase):
@@ -43,19 +45,20 @@ class WorkspaceDatabasePathTests(unittest.TestCase):
                     manager.delete(workspace_id)
                 remove.assert_not_called()
 
-    def test_new_and_cloned_profiles_use_runtime_database_filename(self):
+    def test_new_and_branched_profiles_use_h(self):
         new_id = "ws_111111111111"
         clone_id = "ws_222222222222"
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            source = root / "source.sqlite3"
-            with sqlite3.connect(source, factory=ClosingConnection) as conn:
-                conn.executescript("""CREATE TABLE careers(id INTEGER PRIMARY KEY,
-                    fingerprint_candidate TEXT,display_name TEXT,manager_name TEXT,initial_team_name TEXT);
-                    CREATE TABLE snapshots(id INTEGER PRIMARY KEY,career_date TEXT,managed_team_name TEXT,imported_at TEXT);
-                    INSERT INTO careers VALUES(1,'fixture','Manager','Manager','Plymouth Argyle');""")
+            source_profile = root / "workspaces" / "main"
+            source_profile.mkdir(parents=True)
+            source = publish_workspace_h(source_profile, "main")
+            with source.database().transaction() as conn:
+                conn.execute("""INSERT INTO careers
+                    (id,public_id,fingerprint_candidate,display_name,created_at,updated_at)
+                    VALUES(1,'fixture','fingerprint','Atlas Club','','')""")
             manager = object.__new__(WorkspaceManager)
-            manager.database_path = source
+            manager.database_path = source.current().path
             registry = {"activeWorkspaceId": "main", "workspaces": [
                 {"id": "main", "name": "Main", "kind": "main", "careerFingerprint": "fixture"}]}
             with patch("atlas.workspaces.app_data_dir", return_value=root), \
@@ -66,12 +69,22 @@ class WorkspaceDatabasePathTests(unittest.TestCase):
                  patch("atlas.workspaces.save_workspace_registry"), \
                  patch("atlas.workspaces._workspace_id", side_effect=[new_id, clone_id]):
                 created = manager.create_empty("New career")
-                self.assertEqual(created["databasePath"], str(root / "workspaces" / new_id / "atlas_tracker.sqlite3"))
+                new_profile = root / "workspaces" / new_id
+                authority = Authority.for_workspace(new_profile, new_id)
+                self.assertEqual(authority.current().format, "H")
+                self.assertEqual(created["databasePath"], str(authority.current().path))
+                self.assertFalse((new_profile / "atlas_tracker.sqlite3").exists())
                 cloned = manager.clone_current("Small pilot")
-                self.assertEqual(cloned["databasePath"], str(root / "workspaces" / clone_id / "atlas_tracker.sqlite3"))
+                clone_profile = root / "workspaces" / clone_id
+                branch_authority = Authority.for_workspace(clone_profile, clone_id)
+                self.assertEqual(branch_authority.current().format, "H")
+                self.assertEqual(cloned["databasePath"], str(branch_authority.current().path))
+                self.assertFalse((clone_profile / "atlas_tracker.sqlite3").exists())
                 self.assertEqual(cloned["careerCount"], 1)
                 self.assertFalse((root / "workspaces" / new_id / "atlas_core.sqlite3").exists())
                 self.assertFalse((root / "workspaces" / clone_id / "atlas_core.sqlite3").exists())
+                self.assertTrue(manager.delete(new_id)["ok"])
+                self.assertFalse(new_profile.exists())
 
 
 if __name__ == "__main__":

@@ -23,7 +23,6 @@ from .reference import ReferenceImporter
 from .watcher import HotFolderWatcher
 from .match_stats_importer import MatchStatsImporter
 from .workspaces import WorkspaceManager
-from .career_reset import CareerResetService
 from .llm_credentials import initialize_storage
 from .save_playstyles_report import SavePlayStylesReader
 
@@ -46,7 +45,6 @@ class AppState:
     settings: SettingsService | None = None
     match_stats: MatchStatsImporter | None = None
     workspaces: WorkspaceManager | None = None
-    career_reset: CareerResetService | None = None
     save_playstyles_reader: SavePlayStylesReader | None = None
     authority_lab: Path | None = None
 
@@ -84,8 +82,6 @@ class AppState:
             self.match_stats = MatchStatsImporter(self.database)
         if self.workspaces is None:
             self.workspaces = WorkspaceManager(self.database.path)
-        if self.career_reset is None:
-            self.career_reset = CareerResetService(self.database)
         self.watcher.match_stats_importer = self.match_stats
         if getattr(self.player_dynamics, "world", None) is not None:
             self.player_dynamics.world.settings = self.settings

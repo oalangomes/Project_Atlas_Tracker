@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from contextlib import closing
 import re
 import shutil
 import sqlite3
@@ -10,7 +9,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .db import Database
 from .career_identity import CareerIdentityGuard
 from .paths import (
     app_data_dir,
@@ -180,9 +178,10 @@ class WorkspaceManager:
         relative_dir = Path("workspaces") / workspace_id
         target_dir = app_data_dir() / relative_dir
         target_dir.mkdir(parents=True, exist_ok=False)
-        target_db = target_dir / "atlas_tracker.sqlite3"
+        from scripts.atlas_layout_a_retirement import publish_workspace_h
+
         try:
-            Database(target_db).initialize()
+            publish_workspace_h(target_dir, workspace_id)
         except Exception:
             shutil.rmtree(target_dir, ignore_errors=True)
             raise
@@ -228,32 +227,31 @@ class WorkspaceManager:
         save_workspace_registry(registry)
         return self._workspace_stats(dict(target))
     def clone_current(self, name: str) -> dict[str, Any]:
+        from scripts.atlas_cycle9_authority import Authority
+        from scripts.atlas_layout_a_retirement import publish_workspace_h
+
         name = _safe_name(name)
-        with closing(sqlite3.connect(self.database_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
-            if conn.execute("SELECT 1 FROM sqlite_schema WHERE name='hybrid_writes'").fetchone():
-                raise ValueError("Reconcile the hybrid generation to A before cloning the workspace.")
+        source_id = current_workspace_id()
+        source_authority = Authority.for_workspace(workspace_data_dir(source_id), source_id)
+        if source_authority is None:
+            raise ValueError("Migrate the source workspace to Layout H before branching.")
+        published = source_authority.current()
+        if published.path != self.database_path.resolve():
+            raise ValueError("Storage authority changed. Restart before branching the workspace.")
+        if published.format != "H":
+            raise ValueError("Migrate the source workspace to Layout H before branching.")
         registry = load_workspace_registry()
         if any(str(item.get("name") or "").casefold() == name.casefold() for item in registry.get("workspaces", []) if isinstance(item, dict)):
             raise ValueError("A workspace with this name already exists.")
-        source_id = current_workspace_id()
         workspace_id = _workspace_id()
         relative_dir = Path("workspaces") / workspace_id
         target_dir = app_data_dir() / relative_dir
         target_dir.mkdir(parents=True, exist_ok=False)
-        target_db = target_dir / "atlas_tracker.sqlite3"
-
-        source = sqlite3.connect(self.database_path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30.0)
-        destination = sqlite3.connect(target_db, timeout=30.0)
         try:
-            source.backup(destination)
+            publish_workspace_h(target_dir, workspace_id, source_authority=source_authority)
         except Exception:
-            destination.close()
-            source.close()
             shutil.rmtree(target_dir, ignore_errors=True)
             raise
-        else:
-            destination.close()
-            source.close()
 
         source_record = next((x for x in registry.get("workspaces", []) if isinstance(x, dict) and str(x.get("id")) == source_id), {})
         source_identity = copy.deepcopy(source_record.get("careerIdentity")) if isinstance(source_record.get("careerIdentity"), dict) else None
@@ -303,6 +301,13 @@ class WorkspaceManager:
             raise ValueError("Workspace not found.")
         if bool(target.get("archived")):
             raise ValueError("An archived career save must be restored before it can be opened.")
+        from scripts.atlas_cycle9_authority import Authority
+
+        profile = workspace_data_dir(workspace_id)
+        authority = Authority.for_workspace(profile, workspace_id)
+        native = authority.current().format == "A" if authority else (profile / "atlas_tracker.sqlite3").exists()
+        if native:
+            raise ValueError("Migrate this workspace to Layout H before selecting it.")
         registry["activeWorkspaceId"] = workspace_id
         save_workspace_registry(registry)
         return {
@@ -321,9 +326,19 @@ class WorkspaceManager:
         target = next((item for item in registry.get("workspaces", []) if isinstance(item, dict) and str(item.get("id")) == workspace_id), None)
         if target is None:
             raise ValueError("Workspace not found.")
-        binding = workspace_data_dir(workspace_id) / "storage-authority.json"
+        profile = workspace_data_dir(workspace_id).resolve()
+        binding = profile / "storage-authority.json"
         if binding.exists() or binding.is_symlink():
-            raise ValueError("Archive a workspace using storage authority; its generations must be retained.")
+            from scripts.atlas_cycle9_authority import Authority
+
+            authority = Authority.for_workspace(profile, workspace_id)
+            generation = authority.current()
+            if (authority.directory != profile / "storage-v2" or generation.format != "H"
+                    or generation.epoch != 1):
+                raise ValueError("Archive a workspace using storage authority; its generations must be retained.")
+            with authority.database(generation).connect() as conn:
+                if conn.execute("SELECT 1 FROM careers LIMIT 1").fetchone():
+                    raise ValueError("A career save with imported data cannot be deleted for safety. Archive it instead.")
         stats = self._workspace_stats(dict(target))
         if str(target.get("kind")) not in {"branch", "sandbox"} and int(stats.get("careerCount") or 0) > 0:
             raise ValueError("A career save with imported data cannot be deleted for safety. Archive it instead.")

@@ -468,37 +468,6 @@ function bindContent() {
     $$<HTMLButtonElement>('[data-season-report-csv]',content).forEach(button=>button.onclick=()=>exportSeasonReportCsv());
     $$<HTMLButtonElement>('[data-season-report-image]',content).forEach(button=>button.onclick=()=>exportSeasonInfographic(button.dataset.seasonReportImage==='square'?'square':'portrait'));
 
-    const resetCareerButton=$<HTMLButtonElement>('[data-reset-career]',content);
-    if(resetCareerButton)resetCareerButton.onclick=async()=>{
-        const targetSelect=$<HTMLSelectElement>('[data-reset-target]',content);
-        const deleteFiles=$<HTMLInputElement>('[data-reset-delete-files]',content);
-        const targetId=Number(targetSelect?.value||0);
-        const target=state.snapshots.find((item:any)=>Number(item.id)===targetId);
-        if(!targetId||!target)return;
-        const mode=deleteFiles?.checked?'permanently delete':'archive';
-        const warning=`Reset this career to ${dateText(target.career_date)} (Snapshot #${num(target.import_sequence)})?\n\nAll later snapshots, MatchStats, transfer pulses and derived career state will be removed. Raw export folders inside the configured export locations will be ${mode}d. Files outside those locations are preserved. A database backup is created first.`;
-        if(!confirm(warning))return;
-        resetCareerButton.disabled=true;
-        resetCareerButton.textContent='Resetting…';
-        try{
-            const result=await api<JsonRecord>(`/api/careers/${state.careerId}/reset`,{method:'POST',body:JSON.stringify({snapshotId:targetId,deleteRawFiles:Boolean(deleteFiles?.checked)})});
-            clearApiCache();
-            state.snapshotId=targetId;
-            await refreshCareerBootstrap(true);
-            fillSelectors();updateSystemUi();
-            const rawWarnings=Array.isArray(result.rawFileWarnings)?result.rawFileWarnings.length:0;
-            toast(`Career reset · ${num(result.removedSnapshots)} later snapshot${Number(result.removedSnapshots)===1?'':'s'} removed${rawWarnings?` · ${num(rawWarnings)} raw-file warning${rawWarnings===1?'':'s'}`:''}`);
-            await render();
-        }catch(error:any){
-            const message=String(error?.message||error||'Unknown reset error');
-            toast(`Reset failed: ${message}`);
-            alert(`Career reset failed.\n\n${message}\n\nThe database backup was kept and the live career was not changed.`);
-        }finally{
-            resetCareerButton.disabled=false;
-            resetCareerButton.textContent='Reset to selected snapshot';
-        }
-    };
-
     $$('[data-analysis-tab]',content).forEach((n:any)=>n.onclick=(e:any)=>{e.stopPropagation();state.analysisTab=n.dataset.analysisTab||'overview';void render();});
     $$('[data-commission-ollama]',content).forEach((n:any)=>n.onclick=async()=>{const out=$('[data-commission-ai-output]',content);n.disabled=true;n.textContent='Analyzing locally…';if(out)out.textContent='Waiting for the local model. The Atlas panel remains available.';try{const result:any=await api(`/api/careers/${state.careerId}/commission/ollama`,{method:'POST',body:JSON.stringify({snapshot_id:Number(n.dataset.snapshotId)})});if(out){const notes=result.observations||[];out.innerHTML=notes.length?notes.map((item:any)=>`<p><strong>EA ID ${esc(item.player_ea_id)}</strong> ${esc(item.text)}<small class="table-subline">Evidence: ${esc(item.evidence.join(' · '))}</small></p>`).join(''):esc(result.message||'No additional observations returned.');}n.textContent=result.fallback?'Try local analysis again':'Refresh local analysis';}catch(error:any){if(out)out.textContent=`Local analysis failed. The Atlas statistics remain available. ${String(error?.message||error)}`;n.textContent='Try local analysis again';}finally{n.disabled=false;}});
     bindCommissionReportActions(content);

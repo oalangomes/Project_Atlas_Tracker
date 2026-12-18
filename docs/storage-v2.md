@@ -1,15 +1,15 @@
 # Storage V2
 
-O Storage V2 reduz a ocupação do histórico sem descartar observações. A representação H combina observações estáticas que referenciam versões deduplicadas e dois campos JSON de dinâmica codificados com ATJ/zlib. A decisão aproveita um único SQLite gravável, com leituras lógicas compatíveis e reversão materializada para SQLite A. [Estratégia e medições](atlas-long-term-storage-strategy.md) · [implementação](../scripts/atlas_cycle6_hybrid.py) · [codec](../atlas/json_storage_codec.py)
+O Storage V2 reduz a ocupação do histórico sem descartar observações. A representação H combina observações estáticas que referenciam versões deduplicadas e dois campos JSON de dinâmica codificados com ATJ/zlib. A decisão aproveita um único SQLite gravável em H por workspace, com leituras lógicas compatíveis. A reversão materializada para A pertence ao histórico da migração. [Estratégia e medições](atlas-long-term-storage-strategy.md) · [implementação](../scripts/atlas_cycle6_hybrid.py) · [codec](../atlas/json_storage_codec.py)
 
 ## Representação e autoridade
 
 | Conceito | Contrato |
 | --- | --- |
-| A | SQLite canônico com estados estáticos por corte e JSON de dinâmica em texto. Perfis sem vínculo seguem a resolução legada. |
+| A | SQLite canônico com estados estáticos por corte e JSON de dinâmica em texto. Arquivo histórico. O launcher normal exige H para abrir um workspace existente. |
 | H | SQLite com `cuts`, `observations` e `versions` para estados estáticos. As projeções temporárias `player_states` e `player_dynamic_states` são instaladas por conexão. A tabela estática canônica fica vazia e protegida contra escrita direta. Triggers exigem BLOB nos dois campos dinâmicos codificados. |
 | Workspace | `storage-authority.json` fica no perfil e aponta para o diretório absoluto do registro. O ID do vínculo e `workspace_scope` devem coincidir. Arquivos de geração são locais, no volume do registro, com caminhos distintos e de uso único. |
-| Época | `authority.sqlite3` escolhe a linha de maior época em `generations`. O primeiro A registrado abre a época 1. A publicação bem-sucedida alterna A/H e acrescenta uma época. O marcador interno `hybrid_writes.epoch` é um contador de transações do adaptador H. |
+| Época | `authority.sqlite3` escolhe a linha de maior época em `generations`. Um workspace criado em H já abre na época 1. A autoridade preserva as épocas históricas e as ferramentas de bancada ainda exercitam transições entre os formatos. O marcador interno `hybrid_writes.epoch` é um contador de transações do adaptador H. |
 | Escritores e leitores | Com `Authority.writer`, escritores cooperantes adquirem a vaga do registro antes de abrir a transação de dados e são recusados se a geração anexada perdeu autoridade. Conexões sem admissão abrem em leitura. Um processo já anexado pode continuar lendo a geração anterior até reabrir. |
 
 Fontes dos contratos: [registro e admissão](../scripts/atlas_cycle9_authority.py) · [implementação de A e leitor lógico](../atlas/db.py) · [implementação de H](../scripts/atlas_cycle6_hybrid.py) · [testes de autoridade](../tests/test_atlas_cycle9_authority.py).
@@ -28,11 +28,19 @@ Fontes dos contratos: [registro e admissão](../scripts/atlas_cycle9_authority.p
 
 [Pipeline incremental](incremental-ingestion.md) · [contratos dos consumidores](architecture.md#contratos-de-integração) · [amostra operacional](evidence-index.md#operação-no-workspace)
 
-## Publicação, recuperação e reversão
+## Publicação e recuperação
+
+Workspaces novos são provisionados em H. A abertura normal exige uma geração H vinculada. Uma instalação com um banco nativo sem registro pode convertê-lo com `python -m scripts.atlas_layout_a_retirement --workspace <id> --offline`, com o Atlas encerrado. Para um workspace arquivado e fora da seleção ativa, omita `--offline`. A conversão usa uma única base candidata, aplica a atualização ordinária do esquema, compara os dados lógicos antes e depois da transformação H, verifica os cortes, a integridade e as chaves estrangeiras e vincula a geração apenas após o aceite. A seleção e o estado arquivado são preservados. Autoridades preexistentes em A usam o procedimento de publicação de Storage V2.
+
+A clonagem explícita de um workspace H parte da geração admitida e publica um workspace independente em H. A cópia preserva as provas já gravadas no diário e nos pacotes. O próximo scan usa a identidade do novo workspace. Um lote de save pendente precisa chegar a um estado terminal antes da clonagem.
+
+Para recuperação operacional do ARGILA, use H e o checkpoint único validado. Consulte o [guia de operação](unified-ingestion/save-ingestion-operations.md#checkpoint-único-e-testes-de-argila).
+
+### Procedimentos históricos de migração e reversão
 
 `catch-up` e `sync-frozen-a` atualizam a candidata a partir de A, incluindo gravações fora da importação a cada corte. `Authority.switch` serializa a publicação, exige a geração esperada, confere mudança concorrente da origem e formato/path da candidata, executa a comparação lógica e confirma a nova época. A primeira vinculação do workspace é uma operação separada no sistema de arquivos. [Sincronização](../scripts/atlas_storage_v2_delta.py) · [comparador integral](../scripts/atlas_cycle8_reconciliation.py) · [sequência operacional](atlas-storage-v2-qualification.md#sincronização-e-publicação)
 
-Use checkpoint independente para recuperação de um ponto existente. Para **reverter preservando gravações em H**, materialize um novo A a partir do H congelado, verifique paridade, copie para um novo destino no volume do registro e publique outra época. Recuperar backup e reverter formato são decisões diferentes. O [guia operacional](atlas-storage-v2-qualification.md#reversão-para-sqlite-a) registra as condições de parada, o tratamento da virada interrompida e as verificações antes de reabrir escritores.
+A qualificação histórica materializou A a partir de H congelado em bancada, comparou a paridade e publicou outra época. O [registro de qualificação](atlas-storage-v2-qualification.md#reversão-para-sqlite-a) conserva esse procedimento e seus limites.
 
 ## Decisões e trade-offs
 
@@ -45,8 +53,8 @@ Use checkpoint independente para recuperação de um ponto existente. Para **rev
 
 ## Limites e evidência
 
-O preflight congelado no corte 166 registrou paridade de 99 tabelas canônicas e economia física de 55,46% na janela medida. A evidência posterior registra H na época 2 e o corte 168 importado com Hub e MatchStats. O aviso histórico de 78 índices de lucratividade fora da faixa permaneceu preservado. A primeira abertura do Perfil segue como observação de desempenho. Reset e clonagem de H exigem reconciliar para A. A reversão após gravações tem cobertura em bancada e procedimento definido. [Qualificação, operação registrada e verificações](evidence-index.md)
+O preflight congelado no corte 166 registrou paridade de 99 tabelas canônicas e economia física de 55,46% na janela medida. A evidência posterior registra H na época 2 e o corte 168 importado com Hub e MatchStats. O aviso histórico de 78 índices de lucratividade fora da faixa permaneceu preservado. A primeira abertura do Perfil segue como observação de desempenho. A clonagem normal usa H diretamente. A interface de importação deixa de oferecer o reset de carreira de A. A antiga rota responde HTTP 410. Os reparos de derivados exclusivos de A ficam restritos ao acervo de engenharia e seus ensaios históricos. A recuperação operacional usa o checkpoint H. A reversão para A após gravações tem evidência histórica em bancada. [Qualificação, operação registrada e verificações](evidence-index.md)
 
 ## Geração operacional para ingestão de saves
 
-H é o destino operacional da ingestão. Os contratos de leitura lógica e a guarda de admissão da época continuam válidos. O retorno entre modos de ingestão conserva H e usa transferência de autoridade do conjunto de recursos. A reversão física e a publicação A→H são procedimentos históricos ou de recuperação condicionada; sua permanência como operação de produto será decidida no backlog de aposentadoria de A. [Arquitetura de importação](unified-ingestion/canonical-import-architecture.md) · [Backlog](backlog-consolidado.md#aposentadoria-do-layout-a)
+H é o destino operacional da ingestão. Os contratos de leitura lógica e a guarda de admissão da época continuam válidos. O escritor de pacotes usa exclusivamente H. A recuperação de software e de armazenamento preserva H. A publicação A→H permanece para entradas legadas e a reversão física fica no histórico de qualificação. [Arquitetura de importação](unified-ingestion/architecture.md) · [Backlog](backlog-consolidado.md#aposentadoria-do-layout-a)

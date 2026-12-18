@@ -1490,8 +1490,9 @@ def open_logical_read(path: Path, *, immutable: bool = False, timeout: float = 3
 
 
 class Database:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, backup_before_schema_upgrade: bool = True):
         self.path = path
+        self._backup_before_schema_upgrade = backup_before_schema_upgrade
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # All services in one Atlas process share this Database instance. SQLite
         # permits only one writer at a time; without an application-level mutex,
@@ -1544,7 +1545,7 @@ class Database:
                         existing_schema_version = 0
             finally:
                 probe.close()
-        if 0 < existing_schema_version < SCHEMA_VERSION:
+        if self._backup_before_schema_upgrade and 0 < existing_schema_version < SCHEMA_VERSION:
             # P07 adds manual observations and derived estimates. Back up
             # editable context without copying multi-GB immutable exports.
             if SCHEMA_VERSION in (2, 3, 4, 5):

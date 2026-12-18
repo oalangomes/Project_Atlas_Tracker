@@ -57,3 +57,21 @@ Após a limpeza autorizada, medir espaço livre de C:, D: e F:, recalcular a res
 Em 11/12/2026, foram excluídos os **61.345 arquivos e 3.284 diretórios vazios** do manifesto B. A alocação dos arquivos removidos era de 19.486.128.496 bytes. O ganho medido em C: foi de **19.504.705.536 bytes**, com espaço livre de 52.427.395.072 para 71.932.100.608 bytes. D: e F: tiveram variação zero durante a exclusão. A comparação de inventário confirmou somente os cinco arquivos retidos em `artifacts/`. Os cinco e o acervo privado conservaram seus SHA-256. A bancada antiga, os arquivos de reversão, o novo backup auditado e `scouting-2026-27/` foram conferidos antes e depois da exclusão. Execução e hashes (`backups/atlas-storage-retirement-2026-12-11/clean-executed.json`).
 
 Após a limpeza, o ARGILA respondeu no corte 151 e o watcher avançou com fila de snapshots `ready` vazia. O último pacote foi importado pelo fluxo natural. O status `degraded` registra o aviso sobre 78 valores de `Profitability` fora da faixa, preservados no formato original. O diagnóstico confirmou o export 85 completo e vinculado ao corte 151. O bundle servido manteve seu SHA-256 e a Comissão entregou o relatório publicado testado. [Procedimento de recuperação seletiva](atlas-cycle11-operations.md#recuperação-seletiva-de-derivados). A prévia e o ensaio do corte 151 estão no acervo privado.
+
+
+## Aposentadoria do Layout A nos workspaces locais
+
+Em 18/12/2026, o inventário de `workspaces.json` encontrou dois workspaces. ARGILA (`ws_f5151a33099c`) já era H, época 2, e permaneceu ativo. Sheffield Utd (`main`) estava arquivado em A, com uma carreira e 14 snapshots. A conversão offline produziu H, época 1, em `%LOCALAPPDATA%/ProjectAtlasTracker/storage-v2/atlas_storage_v2.sqlite3`. A operação atualizou o vínculo de Sheffield. Seu estado arquivado e a seleção do ARGILA foram preservados.
+
+A conversão criou um único arquivo candidato permanente. A normalização de esquema ocorreu na candidata. A verificação comparou todas as tabelas lógicas antes e depois da mudança de representação, preservou as identidades dos 14 cortes e aprovou `quick_check` e `foreign_key_check`. A origem A de Sheffield e seus arquivos auxiliares foram retirados mediante autorização após o aceite. O registro local é `storage-v2/layout-a-retirement.json`, com os caminhos e 2.243.727.360 bytes removidos. O H resultante ocupa 1.035.780.096 bytes. O checkpoint H/179 do ARGILA conserva sua retenção própria.
+
+| Superfície | Classificação da dependência de A |
+| --- | --- |
+| Launcher, seleção e criação | O launcher exige autoridade H na abertura normal, impede selecionar A antes da migração e cria perfis novos diretamente em H. |
+| Clonagem explícita | A clonagem ramifica H diretamente e mantém o vínculo próprio do novo workspace. |
+| Inventário de workspaces | A leitura de metadados nativos relaciona arquivos ainda por migrar. |
+| `Database`, `FencedA` e alternância do registro | Formato de entrada para migração e infraestrutura de laboratório. As guardas da geração H continuam compartilhadas. |
+| `catch-up`, `sync-frozen-a` e reversão física | Entrada de migração para autoridades A remanescentes e evidência histórica de publicação ou reversão. A recuperação do ARGILA usa H. |
+| Reset e reparos de derivados | O reset saiu da interface operacional e sua rota retorna HTTP 410 antes de parar o watcher ou abrir o banco. `CareerResetService` e os reparos que só operam em A ficam no acervo de engenharia e nos testes históricos. A recuperação operacional usa o checkpoint de H. |
+
+[Backlog LA-01 a LA-08](backlog-consolidado.md#aposentadoria-do-layout-a) · [Storage V2](storage-v2.md)

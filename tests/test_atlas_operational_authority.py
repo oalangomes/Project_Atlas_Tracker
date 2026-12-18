@@ -100,6 +100,33 @@ else:
 
 
 class OperationalAuthorityTests(unittest.TestCase):
+    def test_normal_launcher_uses_h_for_fresh_profiles_and_refuses_native_ones(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy), TemporaryDirectory(prefix="atlas-layout-policy-") as directory:
+                root = Path(directory).resolve()
+                local = root / "local"
+                profile = local / "ProjectAtlasTracker"
+                profile.mkdir(parents=True)
+                native = profile / "atlas_tracker.sqlite3"
+                if legacy:
+                    Database(native)
+                    original = native.read_bytes()
+                env = {**os.environ, "LOCALAPPDATA": str(local), "USERPROFILE": str(root / "user"),
+                       "ATLAS_AUTO_MATCH_ANALYSIS": "0"}
+                result = subprocess.run([sys.executable, "-B", str(ROOT / "run.py"), "--scan", "--no-browser"],
+                                        cwd=ROOT, env=env, capture_output=True, text=True, timeout=25)
+                authority = Authority.for_workspace(profile, "main")
+                if legacy:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("Layout A is offline", result.stdout + result.stderr)
+                    self.assertIsNone(authority)
+                    self.assertEqual(native.read_bytes(), original)
+                    self.assertFalse((profile / "export_path.txt").exists())
+                else:
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual(authority.current().format, "H")
+                    self.assertFalse(native.exists())
+
     def test_normal_launcher_routes_workspace_and_worker_to_hybrid(self):
         root = Path(self.enterContext(TemporaryDirectory(prefix="atlas-workspace-h-")))
         appdata = root / "local" / "ProjectAtlasTracker"
@@ -150,10 +177,19 @@ class OperationalAuthorityTests(unittest.TestCase):
             with urlopen(Request(url + "api/import/scan", data=b"{}",
                                  headers={"Content-Type": "application/json"}), timeout=15) as response:
                 self.assertEqual(response.status, 200)
+            legacy_reset = Request(url + "api/careers/1/reset", data=b'{"snapshotId":1,"deleteRawFiles":true}',
+                                   headers={"Content-Type": "application/json"})
+            with self.assertRaises(HTTPError) as denied:
+                urlopen(legacy_reset, timeout=5)
+            with denied.exception as response:
+                self.assertEqual(response.code, 410)
+                self.assertEqual(json.load(response)["status"], "retired")
+            self.assertEqual(list(generations.rglob("*reset*.sqlite3")), [])
             with urlopen(url + "api/status", timeout=5) as response:
                 info = json.load(response)
             self.assertEqual(info["workspace"]["id"], workspace)
             self.assertEqual(info["storageAuthority"]["format"], "H")
+            self.assertTrue(info["watcherActive"])
             self.assertEqual(Path(info["snapshotRoot"]), ready.parent)
             self.assertEqual(info["snapshotCount"], 1, log.read_text(errors="replace"))
             with closing(authority.database().connect()) as conn, legacy.connect() as original:
