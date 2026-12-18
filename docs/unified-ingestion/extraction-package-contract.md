@@ -51,3 +51,5 @@ A extração conserva zeros observados. Um aceite com dinheiro zero continua ins
 A chave de pacote combina um manifesto canônico com contagem e SHA-256 do JSONL. Uma nova extração recebe novo ID mesmo com o mesmo hash de origem. Nova versão do contrato exige leitor compatível explícito. O importador da bancada aceita o adapter 1.0.0 e a revisão do parser registrada no código, além de validar a derivação de cobertura do manifesto. Canonicalização e hashes detectam corrupção; autenticidade do produtor depende da origem confiável do diretório de pacotes.
 
 [Produtor](../../atlas/fc26_save_extraction.py) · [Validação FC26](../../atlas/fc26_save_package.py) · [Framing comum](../../atlas/extraction_package.py)
+
+A seleção persistida vincula a versão do adapter e do parser ao conjunto de fontes. Uma versão nova reextrai as fontes estáveis de uma seleção confirmada quando o binário estiver disponível. Os recibos e efeitos históricos conservam as versões originais. A instalação de uma versão incompatível exige drenar seleções pendentes com um leitor compatível antes da troca. Pacote de revisão desconhecida é recusado antes de qualquer escrita de domínio.

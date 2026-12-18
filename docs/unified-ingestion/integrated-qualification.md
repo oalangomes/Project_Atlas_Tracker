@@ -1,6 +1,6 @@
 # Homologação integrada no Layout H
 
-**Homologação integrada incompleta.** As duas entradas executaram com evidência real e cópias integrais descartáveis. O par H do corte 166 passou na comparação canônica e nas verificações globais de SQLite. A cobertura de cenários e consumidores mantém pendências. O resultado da bancada não autoriza a Fase 6.
+**Homologação integrada incompleta.** As duas entradas executaram com evidência real e cópias integrais descartáveis. A comparação canônica passou nos cortes 166 e 167. As verificações SQLite do corte 166 passaram e a auditoria de integridade do corte 167 tem resultado próprio. O resultado da bancada não autoriza a Fase 6.
 
 ## Ambiente e origem
 
@@ -63,3 +63,11 @@ As duas cópias receberam o snapshot arquivado do Norwich pelo importador H. O s
 Depois de avançar, o recibo confirmado no corte 166 continuou recuperável. A seleção pendente do corte 166 foi recusada ao tentar gravar com sua identidade antiga. A nova seleção no corte avançado preservou todos os recursos já materializados. Uma interrupção após o commit deixou a testemunha do corte 167 gravada e o recibo em disco pendente. Esse ponto foi escolhido para testar restauração coordenada.
 
 A conferência contra a base selada preservou as 28 âncoras de posse exatamente. Foram inseridas duas comparações e 16 taxas, com atualização de uma tática. Passes coletivos, passes individuais, participação e feed conservaram os registros. As seis ferramentas do Sports MCP no recorte avançado retornaram resultados iguais entre os clones. `verify_evidence` validou a referência do Norwich.
+
+O comparador trata como metadados de execução um horário de atualização da carreira, um horário de importação do snapshot, um horário do log incremental, um horário de importação do MatchStats e os 16 horários de gravação das taxas. Em cada uma dessas tabelas, a conferência literal confirmou as mesmas chaves e identificou apenas os campos de horário indicados.
+
+A restauração coordenada copiou 12.634.595.328 bytes de H no corte 167, em 752,007 s sob a carga do ensaio. Foram preservados o registro de autoridade e sua época, a seleção de três pacotes, o diário e a confirmação transacional sem recibo. O SQLite restaurado reconstituiu o recibo a partir da confirmação. A nova tentativa devolveu o mesmo recibo e preservou o estado das oito tabelas de ingresso. A suíte de regressão também cobre admissões concorrentes em uma autoridade e em autoridades independentes. Na mesma autoridade, a segunda tentativa esperou a confirmação e recuperou o mesmo recibo. Em autoridades independentes, cada tentativa confirmou seu próprio lote.
+
+Na comparação integral do corte avançado, as 99 relações foram equivalentes em 2.549,529 s sob carga concorrente. A leitura via contrato lógico H incluiu 3.550.124 estados de jogadores e 3.335.409 estados dinâmicos decodificados. A execução avançada da comparação foi concluída antes da interrupção dos PRAGMAs posteriores. A primeira verificação da cópia restaurada concluiu `foreign_key_check` em 1.099,090 s sem violações. As verificações reiniciadas após a sessão interrompida são registradas separadamente.
+
+A guarda do mercado foi testada com a autoridade de pacotes ativa. Uma conexão H ordinária inseriu, atualizou e removeu um evento de origem distinta. A guarda recusou uma tentativa pela mesma conexão de inserir taxas do save ou mudar a origem de um evento para a fonte reservada. O pacote continua sendo o escritor autorizado para essas taxas.
