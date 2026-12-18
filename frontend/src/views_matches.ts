@@ -253,6 +253,11 @@ function lineupLabels() {
             knockout_phase: "Fase eliminatória registrada", top_six_match: "Confronto entre equipes do G6",
             domestic_knockout_cup: "Copa eliminatória",
             short_interval: "Até três dias entre os jogos do calendário", standard: "Forma recente, posição e XI gravado",
+            confirmed_final: "Final confirmada", final_priority: "Rotação seletiva pela final",
+            opponent_overall: "Adversário com GER superior", own_overall: "Vantagem no GER do elenco",
+            opponent_team_form: "Adversário em melhor sequência", own_team_form: "Seu clube em melhor sequência",
+            recentLoadWindow: "min registrados nos jogos recentes", finalLoadWindow: "min registrados na final",
+            out: "Sai", in: "Entra", unchangedXI: "XI de referência mantido. Nenhuma troca atende aos critérios de minutagem e posição.",
             sample: "Minutos nos últimos jogos do clube. A nota pondera até cinco atuações próprias, com pelo menos três jogos e 180 minutos com nota para influenciar a escolha.",
             scope: "Sugestão para o calendário conhecido neste corte. Minutos e forma não projetam jogos ainda não realizados. Confira a disponibilidade no FC26.",
         },
@@ -267,6 +272,11 @@ function lineupLabels() {
             knockout_phase: "Recorded knockout stage", top_six_match: "Match between top-six teams",
             domestic_knockout_cup: "Knockout cup",
             short_interval: "Up to three days between fixtures", standard: "Recent form, positions and saved XI",
+            confirmed_final: "Confirmed final", final_priority: "Selective rotation around the final",
+            opponent_overall: "Opponent has the stronger squad OVR", own_overall: "Higher squad OVR",
+            opponent_team_form: "Opponent in better form", own_team_form: "Your club is in better form",
+            recentLoadWindow: "min recorded in recent matches", finalLoadWindow: "min recorded in the final",
+            out: "Out", in: "In", unchangedXI: "Reference XI stays in place. No change meets the minutes and position criteria.",
             sample: "Minutes in the club's latest games. Ratings weight up to five individual appearances, with at least three games and 180 rated minutes to influence selection.",
             scope: "A suggestion for the calendar known at this cutoff. Minutes and form do not project unplayed games. Check availability in FC26.",
         },
@@ -281,6 +291,11 @@ function lineupLabels() {
             knockout_phase: "Fase eliminatoria registrada", top_six_match: "Partido entre equipos de los seis primeros",
             domestic_knockout_cup: "Copa eliminatoria",
             short_interval: "Hasta tres días entre partidos", standard: "Forma reciente, posición y once guardado",
+            confirmed_final: "Final confirmada", final_priority: "Rotación selectiva por la final",
+            opponent_overall: "Rival con mayor GRL", own_overall: "Ventaja en el GRL de la plantilla",
+            opponent_team_form: "Rival en mejor racha", own_team_form: "Tu club en mejor racha",
+            recentLoadWindow: "min registrados en los últimos partidos", finalLoadWindow: "min registrados en la final",
+            out: "Sale", in: "Entra", unchangedXI: "Se mantiene el once de referencia. Ningún cambio cumple los criterios de minutos y posición.",
             sample: "Minutos en los últimos partidos del club. La nota pondera hasta cinco actuaciones, con un mínimo de tres partidos y 180 minutos con nota para influir en la selección.",
             scope: "Sugerencia para el calendario conocido en este corte. Los minutos y la forma no proyectan partidos aún no jugados. Comprueba la disponibilidad en FC26.",
         },
@@ -294,11 +309,15 @@ function suggestedLineupMarkup(lineup: any, context: any, ai = false): string {
     const matches = context?.recent_team_game_count || 0;
     return `<section class="lineup-suggestion"><h3 class="card-title">${ai ? labels.ai : labels.atlas}</h3>
       ${lineup ? `<p><strong>${esc(lineup.shape)} · ${esc(label(lineup.approach))}</strong>${lineup.factor ? ` · ${esc(label(lineup.factor))}` : ""}</p>
+        ${lineup.factor === "final_priority" && !lineup.rotation_changes?.length ? `<p class="data-note">${esc(labels.unchangedXI)}</p>` : ""}
         ${table([
             {label: labels.slot}, {label: labels.player}, {label: labels.saved}, {label: `${labels.minutes} · ${num(matches)} ${labels.games}`},
             {label: labels.rating}, {label: labels.reason},
         ], lineup.players.map((p: any) => {
-            const compare = p.load_reference
+            const change = p.rotation_change;
+            const compare = change
+                ? `${labels.out} ${change.out_name || change.out_id} (${num(change.out_minutes)}) · ${labels.in} ${change.in_name || change.in_id} (${num(change.in_minutes)}) · ${change.load_window === "final" ? labels.finalLoadWindow : labels.recentLoadWindow}`
+                : p.load_reference
                 ? `${p.load_reference.name || p.load_reference.player_ea_id} · ${num(p.load_reference.recorded_minutes_last_team_games)} min`
                 : p.form_reference
                     ? `${p.form_reference.name || p.form_reference.player_ea_id} · ${num(p.form_reference.recent_average_rating, 2)}` : "";
@@ -323,6 +342,8 @@ function previewLabels() {
             dataThrough:"Classificação em", noRank:"Tabela sem cobertura suficiente", noPhase:"Rodada ou fase sem registro",
             noRivalry:"Rivalidade sem registro", recentSample:"resultados no Atlas", pastPending:"Resultado indisponível no corte",
             decision:"Orientação para a escalação",
+            overallGap:"Diferença de GER médio", sameOverall:"Mesmo GER médio", lowForm:"Amostra insuficiente para comparar a forma",
+            formPoints:"pontos de forma", beforeLeague:"antes do jogo de liga", afterLeague:"depois do jogo de liga",
             venueUnknown:"Estádio de referência do mandante", results:"Histórico de resultados",
         },
         "en-GB": {
@@ -333,6 +354,8 @@ function previewLabels() {
             dataThrough:"Standings as of", noRank:"Insufficient league coverage", noPhase:"Round or stage unavailable",
             noRivalry:"Rivalry unavailable", recentSample:"results in Atlas", pastPending:"Result unavailable at this cutoff",
             decision:"Line-up approach",
+            overallGap:"Average OVR difference", sameOverall:"Same average OVR", lowForm:"Too few results to compare form",
+            formPoints:"form points", beforeLeague:"before the league match", afterLeague:"after the league match",
             venueUnknown:"Home club's reference stadium", results:"Result history",
         },
         "es-ES": {
@@ -343,6 +366,8 @@ function previewLabels() {
             dataThrough:"Clasificación a", noRank:"Cobertura de liga insuficiente", noPhase:"Jornada o fase sin registro",
             noRivalry:"Rivalidad sin registro", recentSample:"resultados en Atlas", pastPending:"Resultado no disponible en este corte",
             decision:"Criterio para la alineación",
+            overallGap:"Diferencia de GRL medio", sameOverall:"Mismo GRL medio", lowForm:"Muestra insuficiente para comparar la forma",
+            formPoints:"puntos de forma", beforeLeague:"antes del partido de liga", afterLeague:"después del partido de liga",
             venueUnknown:"Estadio de referencia del club local", results:"Historial de resultados",
         },
     };
@@ -361,6 +386,7 @@ interface PreviewResult {
     away_score: number;
     home_penalties: number | null;
     away_penalties: number | null;
+    outcome?: -1 | 0 | 1;
 }
 
 function previewMatchContext(d: any, snapshotId: number, ownName: string, rivalName: string): string {
@@ -369,7 +395,7 @@ function previewMatchContext(d: any, snapshotId: number, ownName: string, rivalN
     const fixtureInfo = (row: any, title: string, gap: number | null) => row ? `<div class="preview-calendar-row">
         <span>${esc(title)}${gap == null ? "" : ` · ${num(gap)} ${words.days}`}</span>
         ${matchLink(row.fixture_id, `${row.home_team_name} × ${row.away_team_name}`, snapshotId)}
-        <small>${dateText(row.date)} · ${esc(row.competition_name || "–")}${row.is_completed === 1 ? ` · ${esc(words.completed)}` : row.is_completed === 0 ? ` · ${esc(row.date < d.snapshot?.career_date ? words.pastPending : words.scheduled)}` : ""}</small>
+        <small>${dateText(row.date)} · ${esc(row.competition_name || "–")}${row.phase ? ` · ${esc(row.phase)}` : ""}${row.is_completed === 1 ? ` · ${esc(words.completed)}` : row.is_completed === 0 ? ` · ${esc(row.date < d.snapshot?.career_date ? words.pastPending : words.scheduled)}` : ""}</small>
     </div>` : "";
     const team = (name: string, league: string, table: any, overall: number | null) => `<div class="preview-standing">
         <b>${esc(name)}</b>
@@ -381,7 +407,15 @@ function previewMatchContext(d: any, snapshotId: number, ownName: string, rivalN
     </div>`;
     const phase = [context?.official_round, context?.phase].filter((value, i, values) => value && values.indexOf(value) === i).join(" · ");
     const order = context?.league_calendar_order;
-    const recommendation = d.preMatch?.suggestedLineup;
+    const recommendation = d.preMatch?.recommendation || d.preMatch?.suggestedLineup;
+    const overall = recommendation?.opponent_overall_gap;
+    const form = recommendation?.team_form;
+    const final = recommendation?.priority_final;
+    const overallText = overall == null ? "" : overall === 0 ? words.sameOverall
+        : `${words.overallGap} · ${overall > 0 ? rivalName : ownName} +${num(Math.abs(overall), 1)}`;
+    const formText = !form ? "" : form.own_points == null ? `${words.lowForm} (${num(form.own_count)} × ${num(form.opponent_count)})`
+        : `${ownName} ${num(form.own_points)} × ${num(form.opponent_points)} ${rivalName} · ${words.formPoints} · ${num(form.sample)} ${labels.games}`;
+    const finalText = final ? `${labels.confirmed_final} · ${final.competition_name || final.phase} · ${num(final.days)} ${words.days} ${final.side === "before" ? words.beforeLeague : words.afterLeague}` : "";
     const previous = fixtureInfo(context?.previous_fixture, words.previous, context?.days_since_previous_game);
     const following = fixtureInfo(context?.following_fixture, words.following, context?.days_until_following_game);
     return `<section class="card preview-context" id="preview-context"><header class="card-header"><h2>${words.context}</h2></header>
@@ -391,8 +425,9 @@ function previewMatchContext(d: any, snapshotId: number, ownName: string, rivalN
                 <small>${esc(phase || (order != null ? `${num(order)}${words.calendarOrder}` : words.noPhase))}</small>
                 <small>${context?.registered_rivalry ? esc(context.registered_rivalry) : words.noRivalry}</small>
                 ${recommendation ? `<div class="preview-decision"><small>${words.decision}</small>
-                    <b>${esc(labels[recommendation.approach as keyof typeof labels])}</b>
-                    <small>${esc(labels[recommendation.factor as keyof typeof labels] || "")}</small></div>` : ""}
+                    <b>${esc(labels[(final ? "final_priority" : recommendation.approach) as keyof typeof labels])}</b>
+                    ${[finalText || labels[recommendation.factor as keyof typeof labels], overallText, formText].filter(Boolean)
+                        .map(reason => `<small>${esc(reason)}</small>`).join("")}</div>` : ""}
             </div>
             ${context ? `<div class="preview-context-block"><h3>${words.standings}</h3><div class="preview-standings">
                 ${team(ownName, context.own_league, context.own_table, context.own_squad_overall)}
@@ -413,7 +448,7 @@ function previewResults(rows: PreviewResult[], snapshotId: number, perspective?:
         const home = perspective === row.home_team_ea_id;
         const difference = (row.home_score - row.away_score)
             || (row.home_penalties != null && row.away_penalties != null ? row.home_penalties - row.away_penalties : 0);
-        const outcome = Math.sign(home ? difference : -difference);
+        const outcome = row.outcome ?? Math.sign(home ? difference : -difference);
         const [symbol, description] = outcomes[outcome + 1];
         const badge = perspective == null ? "" : `<span class="preview-outcome ${outcome > 0 ? "won" : outcome < 0 ? "lost" : "drawn"}" aria-label="${description}">${symbol}</span>`;
         const score = `${row.home_team_name} ${num(row.home_score)} × ${num(row.away_score)} ${row.away_team_name}`;

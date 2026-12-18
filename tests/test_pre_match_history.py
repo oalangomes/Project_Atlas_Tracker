@@ -2,6 +2,7 @@ import sqlite3
 import unittest
 
 from atlas.server_query_matches import pre_match_history
+from atlas.pre_match_selection import _team_form
 
 
 class PreMatchHistoryTests(unittest.TestCase):
@@ -53,3 +54,18 @@ class PreMatchHistoryTests(unittest.TestCase):
         self.assertEqual(history["meetings"], [])
         self.assertEqual([r["fixture_id"] for r in history["opponentRecent"]], [1])
         self.assertNotIn("savedSquad", history)
+
+    def test_comparison_uses_equal_samples_and_the_displayed_penalty_outcome(self):
+        self.add_result(1, '2026-03-23', 20, 10, score=(1, 1))
+        self.db.execute('UPDATE fixture_observations SET home_penalties=3,away_penalties=4 WHERE fixture_id=1')
+        self.add_result(2, '2026-03-22', 10, 20, score=(0, 0))
+        self.add_result(3, '2026-03-21', 10, 20, score=(0, 2))
+        self.add_result(4, '2026-03-20', 10, 30, score=(5, 0))
+        self.add_result(5, '2026-03-24', 20, 30, score=(-1, 0))
+        history = pre_match_history(self.db, self.snap, self.target)
+        self.assertEqual([row['outcome'] for row in history['recent']], [1, 0, -1, 1])
+        self.assertEqual([row['outcome'] for row in history['opponentRecent']], [-1, 0, 1])
+        self.assertEqual(_team_form(history), {'sample': 3, 'own_count': 4, 'opponent_count': 3,
+                                               'own_points': 4, 'opponent_points': 4})
+        history['opponentRecent'].pop()
+        self.assertIsNone(_team_form(history)['own_points'])

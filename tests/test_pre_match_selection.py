@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from atlas.commission import get_commission_report
 from atlas.commission_prompt_policy import FORMATION_SLOTS
-from atlas.pre_match_selection import _match_approach, suggest_lineup, validate_lineup
+from atlas.pre_match_selection import _match_approach, match_recommendation, suggest_lineup, validate_lineup
 
 
 def lineup_evidence():
@@ -28,6 +28,57 @@ def match_evidence(**changes):
 
 
 class PreMatchSelectionTests(unittest.TestCase):
+    def test_ger_and_team_form_change_the_recommendation(self):
+        opponent_form = {'own_points': 3, 'opponent_points': 10}
+        own_form = {'own_points': 10, 'opponent_points': 3}
+        close = match_evidence(own_squad_overall=69, opponent_squad_overall=71)
+        self.assertEqual(_match_approach({**close, 'team_form': opponent_form}), ('continuity', 'opponent_team_form'))
+        self.assertEqual(_match_approach({**close, 'team_form': own_form}), ('balanced', 'own_team_form'))
+        burnley = {**close, 'opponent_squad_overall': 73.1, 'own_squad_overall': 68.6, 'own_rank': 1,
+                   'opponent_rank': 2, 'days_since_previous_game': 3, 'days_until_following_game': 6}
+        decision = match_recommendation({**burnley, 'team_form': own_form})
+        self.assertEqual((decision['approach'], decision['opponent_overall_gap']), ('continuity', 4.5))
+        congested = {**burnley, 'own_rank': 8}
+        self.assertEqual(_match_approach({**congested, 'team_form': own_form}), ('balanced', 'opponent_overall'))
+        self.assertEqual(_match_approach({**congested, 'team_form': opponent_form}), ('continuity', 'opponent_overall'))
+
+    def test_final_rotation_caps_and_explains_changes_from_the_reference_xi(self):
+        squad = lineup_evidence()[:11]
+        for starter in squad:
+            starter.update(recent_average_rating=7)
+        squad.extend({**starter, 'player_ea_id': 100 + starter['player_ea_id'], 'saved_group': 'bench',
+                      'recorded_minutes_last_team_games': 140, 'recent_average_rating': 6}
+                     for starter in squad[1:6])
+        context = match_evidence(own_rank=1, opponent_rank=2)
+        baseline = suggest_lineup(squad, context)
+        for before in (False, True):
+            final = {'days': 3, 'side': 'before' if before else 'after', 'is_completed': int(before)}
+            result = suggest_lineup(squad, {**context, 'nearby_final': final})
+            self.assertEqual(result['factor'], 'final_priority')
+            self.assertEqual(result['shape'], baseline['shape'])
+            changes = result['rotation_changes']
+            self.assertEqual(len(changes), 3)
+            baseline_ids = {p['player_ea_id'] for p in baseline['players']}
+            result_ids = {p['player_ea_id'] for p in result['players']}
+            self.assertEqual(baseline_ids - result_ids, {change['out_id'] for change in changes})
+            self.assertEqual(result_ids - baseline_ids, {change['in_id'] for change in changes})
+            self.assertTrue(all(c['out_minutes'] == 410 and c['in_minutes'] == 140 for c in changes))
+            self.assertEqual(result, suggest_lineup(list(reversed(squad)), {**context, 'nearby_final': final}))
+
+        for player in squad[11:]:
+            player['recorded_minutes_last_team_games'] = None
+        result = suggest_lineup(squad, {**context, 'nearby_final': final})
+        self.assertEqual(result['rotation_changes'], [])
+        self.assertEqual([p['player_ea_id'] for p in result['players']], [p['player_ea_id'] for p in baseline['players']])
+
+        squad[1]['recorded_final_load'] = {'minutes': 95, 'source': 'match_stats'}
+        squad[11]['recorded_final_load'] = {'minutes': 20, 'source': 'match_history'}
+        result = suggest_lineup(squad, {**context, 'nearby_final': final})
+        change, = result['rotation_changes']
+        self.assertEqual((change['out_id'], change['in_id'], change['load_window']), (2, 102, 'final'))
+        self.assertEqual((change['out_minutes'], change['in_minutes']), (95, 20))
+        self.assertEqual((change['out_source'], change['in_source']), ('match_stats', 'match_history'))
+
     def test_earns_a_start_against_a_peer_with_more_minutes(self):
         squad = lineup_evidence()
         context = match_evidence(days_until_following_game=3)

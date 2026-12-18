@@ -74,6 +74,19 @@ def pre_match_division_context(conn: Any, snapshot: Any, match_date: str,
             "sourceSnapshotId": prior["id"], "sourceDate": prior["career_date"], "source": "prior_career_snapshot"}
 
 
+def observed_competition_phase(fixture_raw: str | None) -> str | None:
+    try:
+        raw = json.loads(fixture_raw or "{}")
+    except (TypeError, ValueError):
+        return None
+    if isinstance(raw, dict):
+        for key in ("round_name", "stage_name", "phase_name"):
+            phase = raw.get(key)
+            if isinstance(phase, str) and 2 <= len(phase.strip()) <= 80 and not phase.strip().isdigit():
+                return phase.strip()
+    return None
+
+
 def pre_match_competitive_context(conn: Any, career_id: int, snapshot: Any,
                                   match_date: str, managed_team_id: int,
                                   opponent_team_id: int, fixture_raw: str | None = None, *,
@@ -164,16 +177,7 @@ def pre_match_competitive_context(conn: Any, career_id: int, snapshot: Any,
     result["league_levels_comparable"] = bool(
         managed["league_country_id"] is not None
         and managed["league_country_id"] == opponent["league_country_id"])
-    try:
-        raw = json.loads(fixture_raw or "{}")
-    except (TypeError, ValueError):
-        raw = {}
-    if isinstance(raw, dict):
-        for key in ("round_name", "stage_name", "phase_name"):
-            phase = raw.get(key)
-            if isinstance(phase, str) and 2 <= len(phase.strip()) <= 80 and not phase.strip().isdigit():
-                result["competition_phase"] = phase.strip()
-                break
+    result["competition_phase"] = observed_competition_phase(fixture_raw)
     result["available"] = bool(opponent["league_name"] or opponent["squad_average_overall"] is not None
                                or result["competition_phase"])
     result["source_note"] = ("Live career-save club and available roster state from the last same-season snapshot "
