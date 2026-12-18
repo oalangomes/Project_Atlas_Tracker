@@ -2,8 +2,9 @@
 import json
 import sqlite3
 import unittest
+from unittest.mock import patch
 
-from atlas.pre_match_selection import selection_evidence
+from atlas.pre_match_selection import match_recommendation, selection_evidence
 
 
 class PreMatchEvidenceTests(unittest.TestCase):
@@ -14,7 +15,8 @@ class PreMatchEvidenceTests(unittest.TestCase):
         self.db.executescript('''
             CREATE TABLE fixtures(id,career_id,fixture_key,home_team_ea_id,away_team_ea_id);
             CREATE TABLE fixture_observations(snapshot_id,fixture_id,date,time,competition_name,
-                managed_team_involved,is_completed,home_team_name,away_team_name);
+                managed_team_involved,is_completed,home_team_name,away_team_name,raw_json,
+                home_score INTEGER,away_score INTEGER,home_penalties INTEGER,away_penalties INTEGER);
             CREATE TABLE player_match_performances(snapshot_id,player_ea_id,minutes_played,rating,
                 fixture_key,date,artificial_key,raw_json,actual_position,actual_position_source);
             CREATE TABLE roster_states(snapshot_id,team_ea_id,player_ea_id,teamsheet_slot_raw,primary_position);
@@ -23,13 +25,15 @@ class PreMatchEvidenceTests(unittest.TestCase):
             INSERT INTO player_states VALUES(7,42,'Selected','CAM',70),(7,43,'No history','ST',60);
         ''')
         self.snapshot = {'id': 7, 'career_id': 1, 'career_date': '2026-03-26', 'managed_team_ea_id': 10}
-        self.target = {'date': '2026-04-01', 'competition_name': 'League', 'home_team_ea_id': 10,
+        self.target = {'fixture_id': 99, 'date': '2026-04-01', 'time': '15:00', 'competition_name': 'League', 'home_team_ea_id': 10,
                        'away_team_ea_id': 20, 'raw_json': '{}'}
+        self.league = {'managed_team': {'league_name': 'League'}, 'opponent': {'league_name': 'League'}}
 
-    def fixture(self, fid, day, completed=1, snapshot=7, career=1, involved=1):
+    def fixture(self, fid, day, completed=1, snapshot=7, career=1, involved=1, raw=None, competition='League',
+                time='12:00'):
         self.db.execute('INSERT INTO fixtures VALUES(?,?,?,?,?)', (fid, career, f'key-{fid}', 10, 20))
-        self.db.execute('INSERT INTO fixture_observations VALUES(?,?,?,\'12:00\',\'League\',?,?,\'Club\',\'Rival\')',
-                        (snapshot, fid, day, involved, completed))
+        self.db.execute('INSERT INTO fixture_observations VALUES(?,?,?,?,?,?,?,\'Club\',\'Rival\',?,1,0,NULL,NULL)',
+                        (snapshot, fid, day, time, competition, involved, completed, json.dumps(raw or {})))
 
     def appearance(self, fid, day, minutes, rating, snapshot=7, team=10, player=42, position='CM',
                    provenance='career_playermatchratinghistory_position'):
@@ -90,8 +94,56 @@ class PreMatchEvidenceTests(unittest.TestCase):
         self.appearance(1, '2026-03-25', 30, 7)
         self.db.execute('''CREATE VIEW current_fixture_observations AS
             SELECT snapshot_id,fixture_id,date,time,competition_name,managed_team_involved,
-                1 is_completed,home_team_name,away_team_name FROM fixture_observations''')
+                1 is_completed,home_team_name,away_team_name,raw_json,home_score,away_score,home_penalties,away_penalties
+            FROM fixture_observations''')
         squad, context = selection_evidence(self.db, self.snapshot, self.target, competitive={})
         self.assertEqual(squad[0]['recorded_minutes_last_team_games'], 30)
         self.assertEqual(context['previous_fixture']['is_completed'], 1)
         self.assertEqual(self.db.execute('SELECT is_completed FROM fixture_observations').fetchone()[0], 0)
+
+    def test_final_evidence_uses_the_calendar_at_the_cutoff(self):
+        self.fixture(1, '2026-03-31', completed=0, competition='Cup', raw={'phase_name': 'Semi-final'})
+        self.fixture(2, '2026-03-29', completed=0, competition='Cup', raw={'phase_name': 'Final'})
+        self.fixture(3, '2026-04-02', completed=0, snapshot=8, competition='Cup', raw={'round_name': 'Final'})
+        self.fixture(4, '2026-04-02', completed=0, competition='Cup', raw={'match_group_id': 7, 'stage_id': 3})
+        self.fixture(5, '2026-04-05', completed=0, competition='Cup', raw={'stage_name': 'Final'})
+        self.fixture(6, '2026-04-03', completed=0, career=2, competition='Cup', raw={'stage_name': 'Final'})
+        self.fixture(7, '2026-04-02', completed=1, competition='Cup', raw={'stage_name': 'Final'})
+        squad, context = selection_evidence(self.db, self.snapshot, self.target, self.league)
+        self.assertEqual(context['previous_fixture']['fixture_id'], 1)
+        self.assertEqual(context['following_fixture']['fixture_id'], 4)
+        self.assertEqual(context['nearby_final']['fixture_id'], 2)
+        self.assertEqual(context['nearby_final']['days'], 3)
+        self.assertIsNone(squad[0]['recorded_final_load'])
+        self.assertEqual(match_recommendation(context)['factor'], 'final_priority')
+        self.db.execute('DELETE FROM fixture_observations WHERE fixture_id=2')
+        _, context = selection_evidence(self.db, self.snapshot, self.target, self.league)
+        self.assertIsNone(context['nearby_final'])
+        self.assertEqual(match_recommendation(context)['factor'], 'short_interval')
+
+    def test_final_on_same_day_when_kickoff_order_is_known(self):
+        self.fixture(1, '2026-04-01', completed=0, competition='Cup', raw={'phase_name': 'Final'}, time='19:00')
+        _, context = selection_evidence(self.db, self.snapshot, self.target, self.league)
+        self.assertEqual((context['nearby_final']['side'], context['nearby_final']['days']), ('after', 0))
+
+    def test_completed_final_minutes_are_linked_to_the_fixture(self):
+        self.snapshot['career_date'] = '2026-03-31'
+        self.fixture(1, '2026-03-29', competition='Cup', raw={'round_name': 'Final'})
+        self.appearance(1, '2026-03-29', 85, 7)
+        self.fixture(2, '2026-03-31')
+        self.appearance(2, '2026-03-31', 20, 8)
+        squad, context = selection_evidence(self.db, self.snapshot, self.target, self.league)
+        self.assertEqual(context['nearby_final']['side'], 'before')
+        self.assertEqual(squad[0]['recorded_final_load'], {'minutes': 85, 'source': 'match_history'})
+        self.assertEqual(squad[0]['recorded_minutes_last_team_games'], 105)
+        self.assertIsNone(squad[1]['recorded_final_load'])
+
+        self.snapshot.update(import_sequence=13, season_index=2)
+        details = {'teams': [{'teamEaId': 10, 'teamIndex': 0}, {'teamEaId': 20, 'teamIndex': 1}],
+                   'players': [{'playerEaId': 42, 'teamIndex': 0, 'stats': {'minutes_played': 87}},
+                               {'playerEaId': 43, 'teamIndex': 1, 'stats': {'minutes_played': 90}}]}
+        with patch('atlas.pre_match_selection.detailed_match', return_value=details) as read:
+            squad, _ = selection_evidence(self.db, self.snapshot, self.target, self.league)
+        read.assert_called_once_with(self.db, 1, career_id=1, as_of_import_sequence=13, season_index=2)
+        self.assertEqual(squad[0]['recorded_final_load'], {'minutes': 87, 'source': 'match_stats'})
+        self.assertIsNone(squad[1]['recorded_final_load'])

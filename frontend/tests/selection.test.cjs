@@ -12,6 +12,31 @@ const sources = files.filter(file => file !== "src/app.ts")
     .map(file => fs.readFileSync(path.join(root, file), "utf8")).join("\n");
 const {outputText} = ts.transpileModule(sources, {compilerOptions: {target: ts.ScriptTarget.ES2022}});
 
+test("pre-match explains the GER, comparable form and the actual XI change around a final", () => {
+    const {run} = app();
+    const context = {league_calendar_order: 22};
+    const recommendation = {approach: 'rotation', factor: 'final_priority', opponent_overall_gap: 4.5,
+        team_form: {sample: 4, own_points: 10, opponent_points: 4},
+        priority_final: {competition_name: 'Carabao Cup', days: 3, side: 'after'}};
+    const data = {match: {competition_name: 'EFL Championship'}, preMatch: {selectionContext: context,
+        recommendation, suggestedLineup: null}};
+    const preview = run(`previewMatchContext(${JSON.stringify(data)},120,"Plymouth","Burnley")`);
+    assert.match(preview, /Rotação seletiva pela final/);
+    assert.match(preview, /Final confirmada · Carabao Cup · 3 dias depois do jogo de liga/);
+    assert.match(preview, /Burnley \+4,5/);
+    assert.match(preview, /Plymouth 10 × 4 Burnley · pontos de forma · 4 jogos/);
+    const change = {out_id: 4, out_name: 'Titular <4>', in_id: 8, in_name: 'Reserva',
+        out_minutes: 90, in_minutes: 20, load_window: 'final'};
+    const xi = {shape: '4-3-3', approach: 'rotation', factor: 'final_priority', rotation_changes: [change],
+        players: [{player_ea_id: 8, name: 'Reserva', slot: 'CM', reason: 'recent_load', rotation_change: change}]};
+    const lineup = run(`suggestedLineupMarkup(${JSON.stringify(xi)},${JSON.stringify(context)})`);
+    assert.match(lineup, /Sai Titular &lt;4&gt; \(90\) · Entra Reserva \(20\) · min registrados na final/);
+    assert.doesNotMatch(lineup, /XI de referência mantido/);
+    xi.rotation_changes = [];
+    xi.players[0].rotation_change = undefined;
+    assert.match(run(`suggestedLineupMarkup(${JSON.stringify(xi)},{})`), /XI de referência mantido/);
+});
+
 test("performance records preview and complete frames separately and cancels stale frame attribution", () => {
     const {run} = app();
     run(`let perfTime=0; const frames=[];

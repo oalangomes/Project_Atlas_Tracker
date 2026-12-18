@@ -16,7 +16,7 @@ from .match_lineups import match_lineup_phases, save_match_formation_estimates
 from .goalkeeper_metrics import fixture_goalkeepers
 from .fc26_save_comparison import fixture_save_stat_sources
 from .fc26_save_participation import fixture_save_participation
-from .pre_match_selection import fixture_calendar_source, selection_evidence, suggest_lineup
+from .pre_match_selection import match_recommendation, pre_match_results, selection_evidence, suggest_lineup
 from .fc26_save_possession import fixture_save_player_passes, snapshot_save_passes, snapshot_save_possession
 from .metric_evidence import fixture_evidence, snapshot_fixture_evidence
 from .positions import trusted_actual_position
@@ -100,30 +100,7 @@ def pre_match_history(conn: sqlite3.Connection, snapshot: sqlite3.Row, fixture: 
     home, away = fixture["home_team_ea_id"], fixture["away_team_ea_id"]
     managed = snapshot["managed_team_ea_id"]
     is_managed_match = managed is not None and managed in (home, away)
-    team = managed if is_managed_match else home
-    opponent = away if team == home else home
-    calendar_source = fixture_calendar_source(conn)
-    results = conn.execute(
-        f"""SELECT fo.fixture_id,fo.date,fo.competition_name,fo.home_team_name,fo.away_team_name,
-                  fo.home_score,fo.away_score,fo.home_penalties,fo.away_penalties,
-                  f.home_team_ea_id,f.away_team_ea_id
-           FROM {calendar_source} fo JOIN fixtures f ON f.id=fo.fixture_id
-           WHERE fo.snapshot_id=? AND f.career_id=? AND fo.fixture_id<>? AND fo.is_completed=1
-             AND fo.home_score IS NOT NULL AND fo.away_score IS NOT NULL
-             AND fo.date<>'' AND fo.date<? AND fo.date<=?
-             AND (f.home_team_ea_id IN (?,?) OR f.away_team_ea_id IN (?,?))
-           ORDER BY fo.date DESC,fo.time DESC,fo.fixture_id DESC""",
-        (snapshot["id"], snapshot["career_id"], fixture["fixture_id"], fixture["date"],
-         snapshot["career_date"], home, away, home, away),
-    ).fetchall()
-    pair = {home, away}
-    meetings = [dict(row) for row in results if None not in pair and {row["home_team_ea_id"], row["away_team_ea_id"]} == pair]
-    def form(club_id: int | None) -> list[dict[str, Any]]:
-        if club_id is None:
-            return []
-        return [dict(row) for row in results if club_id in (row["home_team_ea_id"], row["away_team_ea_id"])][:5]
-
-    history: dict[str, Any] = {"meetings": meetings, "recent": form(team), "opponentRecent": form(opponent)}
+    history: dict[str, Any] = pre_match_results(conn, snapshot, fixture)
     if is_managed_match:
         history["savedSquad"] = rows_to_dicts(conn.execute(
             """SELECT r.teamsheet_slot_raw,r.player_ea_id ea_player_id,p.display_name
@@ -188,9 +165,11 @@ class MatchQueryMixin:
             row.update(observed_fixture_metadata(parse_raw(row.get("raw_json"))))
             pre_match = pre_match_history(conn, snap, row) if not row["is_completed"] else None
             if pre_match is not None and "savedSquad" in pre_match and row["date"] and row["date"] >= snap["career_date"]:
-                squad, selection_context = selection_evidence(conn, snap, row)
+                squad, selection_context = selection_evidence(conn, snap, row, results=pre_match)
                 pre_match["selectionContext"] = selection_context
-                pre_match["suggestedLineup"] = suggest_lineup(squad, selection_context)
+                recommendation = match_recommendation(selection_context)
+                pre_match["recommendation"] = recommendation
+                pre_match["suggestedLineup"] = suggest_lineup(squad, selection_context, recommendation=recommendation)
             save_possession = snapshot_save_possession(conn, dict(snap), fixture_id).get(fixture_id)
             save_passes = snapshot_save_passes(conn, dict(snap), fixture_id).get(fixture_id)
             player_save_passes = fixture_save_player_passes(conn, dict(snap), fixture_id)
