@@ -7,12 +7,11 @@ from types import SimpleNamespace
 
 from atlas.career_reset import CareerResetService
 from atlas.db import Database
-from atlas.fc26_save_possession import SavePossessionImporter
 from atlas.fc26_save_transfer_fees import (
     _negotiations, persist_transfer_fees, read_save_transfer_negotiations,
 )
 from atlas.server_http import ApiHandler
-from tests.test_fc26_save_possession import make_save
+from tests.test_fc26_save_possession import FixtureSaveReconciler, make_save
 
 
 def negotiation(key, cash, *, action=0, exchange=-1, day=20260312):
@@ -87,7 +86,7 @@ class SaveTransferFeesTests(unittest.TestCase):
             key = (1000, 555, 1929)
             save = with_negotiations(negotiation(key, 50))
             path = root / "CmMgrTest"
-            importer = SavePossessionImporter(db, root)
+            importer = FixtureSaveReconciler(db, root)
             for timestamp, unsupported in enumerate((
                 with_negotiations(negotiation(key, 0)),
                 with_negotiations(negotiation(key, 50), negotiation(key, 50, day=20260311)),
@@ -101,7 +100,7 @@ class SaveTransferFeesTests(unittest.TestCase):
             path.write_bytes(save)
             os.utime(path, (10, 10))
             self.assertEqual(importer.scan_once(), 1)
-            self.assertEqual(SavePossessionImporter(db, root).scan_once(), 0)
+            self.assertEqual(FixtureSaveReconciler(db, root).scan_once(), 0)
             result = handler._transfers(3, 1)
             self.assertEqual(len(result["own"]), 1)
             self.assertEqual(result["own"][0]["fee"], 50)

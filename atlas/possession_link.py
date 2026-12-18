@@ -1,4 +1,4 @@
-"""Fixture proof shared by the legacy save scan and the lab importer."""
+"""Fixture proof shared by FC26 package reconciliation and the historical possession lab."""
 from __future__ import annotations
 
 from dataclasses import dataclass

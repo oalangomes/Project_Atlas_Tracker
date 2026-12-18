@@ -117,9 +117,7 @@ def worker(authority, action, arguments):
         validator = SnapshotValidator(SnapshotContract(CONTRACT))
         kind = HybridImporter if generation.format == "H" else SnapshotImporter
         watcher = HotFolderWatcher(kind(db, validator))
-        with patch("atlas.watcher.read_snapshot_root", return_value=root), patch.object(
-            watcher.save_possession, "scan_once", return_value=[]
-        ):
+        with patch("atlas.watcher.read_snapshot_root", return_value=root):
             results = watcher.scan_once(read_save=False)
         if len(results) != 1 or results[0].status != "imported":
             raise RuntimeError(f"Watcher did not import: {[item.status for item in results]}")

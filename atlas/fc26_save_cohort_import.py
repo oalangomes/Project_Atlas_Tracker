@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from .fc26_save_package import read_save_package
-from .fc26_save_possession import SavePossessionImporter, persist_linked_save_observations
+from .fc26_save_reconciliation import link_revision, linked_observation, persist_linked_save_observations
 from .ingestion_journal import digest_journal
 from .save_cohort_import import commit_cohort
 
@@ -13,7 +13,7 @@ def reconcile_fc26_cohort(writer, decoded, career_id):
     decisions = {}
     linked_fixtures = {}
     for package_id, (manifest, match, mtime) in sorted(decoded.items()):
-        link = SavePossessionImporter._linked_observation(writer, match)
+        link = linked_observation(writer, match)
         if link is not None:
             linked_career = writer.execute("SELECT career_id FROM snapshots WHERE id=?", (link[1],)).fetchone()[0]
             if linked_career != career_id:
@@ -32,7 +32,7 @@ def reconcile_fc26_cohort(writer, decoded, career_id):
 
 
 def fc26_proof_revision(conn):
-    return digest_journal(SavePossessionImporter._link_revision(conn))
+    return digest_journal(link_revision(conn))
 
 
 def import_fc26_cohort(db, journal, *, workspace, epoch, career_id, cut, packages,

@@ -12,7 +12,7 @@ from atlas.save_cohort_import import (
     initialize_cohort_witness, read_cohort_cut as _cut,
 )
 from atlas.fc26_save_writer import (
-    RESOURCES as _RESOURCES, read_save_writer as _owner, transfer_save_writer,
+    RESOURCES as _RESOURCES, read_save_writer as _owner, admit_save_writer,
 )
 from scripts.atlas_cycle6_hybrid import install_database
 from scripts.atlas_cycle9_authority import Authority
@@ -69,9 +69,9 @@ def _lab_database(root, workspace, epoch):
     return authority.database(generation), journal
 
 
-def transfer_save_cohort_writer(root, workspace, *, epoch, expected, target, checkpoint=lambda _: None):
+def admit_save_cohort_writer(root, workspace, *, epoch, checkpoint=lambda _: None):
     db, _ = _lab_database(root, workspace, epoch)
-    return transfer_save_writer(db, expected=expected, target=target, checkpoint=checkpoint)
+    admit_save_writer(db, checkpoint=checkpoint)
 
 
 def apply_save_cohort(root, workspace, *, epoch, career_id, cut, packages, checkpoint=lambda _: None):

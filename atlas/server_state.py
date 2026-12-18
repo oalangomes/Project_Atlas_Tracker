@@ -100,6 +100,8 @@ class AppState:
                 "SELECT COUNT(*) FROM import_events WHERE level='error'"
             ).fetchone()[0]
             newest = conn.execute("SELECT MAX(imported_at) FROM snapshots").fetchone()[0]
+            save_reader = getattr(self.watcher, "save_reader", None)
+            save_ingestion = save_reader.status(conn) if save_reader else {"state": "inactive"}
         ready_count = 0
         if root and (root / "ready").is_dir():
             ready_count = sum(
@@ -127,6 +129,7 @@ class AppState:
             "readyCount": ready_count,
             "watcherActive": not authority_details.get("storageAuthority", {}).get("restartRequired", False),
             "lastScanAt": self.watcher.last_scan_at,
+            "saveIngestion": save_ingestion,
             "lastImportAt": newest,
             "media": self.media.status(),
             "reference": self.reference.status(),

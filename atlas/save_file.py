@@ -1,4 +1,4 @@
-"""Shared acquisition guards for the legacy save scan and the explicit pilot."""
+"""Shared acquisition guards for FC26 save extraction and live reads."""
 from __future__ import annotations
 
 import os

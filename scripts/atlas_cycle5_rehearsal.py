@@ -12,7 +12,6 @@ import shutil
 import sqlite3
 import sys
 import time
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from atlas.importer import SnapshotImporter
@@ -65,7 +64,6 @@ def run(lab, packages, *, resume=False):
     db = publication.database
     watcher = HotFolderWatcher(SnapshotImporter(db, SnapshotValidator(SnapshotContract(CONTRACT))))
     # Native archive import uses no live save. All moves are inside the lab.
-    watcher.save_possession.root = None
     report = json.loads((lab / "evidence.json").read_text(encoding="utf-8")) if resume else {}
 
     def save(name, value):
@@ -75,8 +73,7 @@ def run(lab, packages, *, resume=False):
 
     def scan(package):
         shutil.copytree(package, export / "ready" / package.name)
-        with patch.object(watcher.save_possession, "scan_once", return_value=[]):
-            result, = watcher.scan_once(read_save=False)
+        result, = watcher.scan_once(read_save=False)
         assert result.status == "imported", result
         return result.database_snapshot_id
 

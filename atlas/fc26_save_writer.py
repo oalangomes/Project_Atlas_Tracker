@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from .db import StaleGeneration
 from .fc26_save_transfer_fees import EVENT_TYPE, SOURCE
-from .save_cohort_import import RECEIPTS
+from .save_cohort_import import RECEIPTS, initialize_cohort_witness
 
 
 RESOURCES = (
@@ -36,27 +36,20 @@ def read_save_writer(conn):
     if gates == _GATES:
         return "package"
     if not gates:
-        return "legacy"
+        return "unadmitted"
     raise ValueError("The save cohort writer gates are incomplete or modified")
 
 
-
-def transfer_save_writer(db, *, expected, target, checkpoint=lambda _: None):
-    """Change the writer in one admitted H transaction."""
+def admit_save_writer(db, *, checkpoint=lambda _: None):
+    """Install package-only gates atomically on an explicitly selected H."""
     if db.generation.format != "H":
-        raise StaleGeneration("Save writer transfer requires Storage V2 H")
-    if {expected, target} != {"legacy", "package"}:
-        raise ValueError("Expected a transfer between the two save cohort writers")
+        raise StaleGeneration("Save writer admission requires Storage V2 H")
     with db.transaction() as conn:
-        if read_save_writer(conn) != expected:
-            raise ValueError("Unexpected save cohort writer")
-        if target == "package":
-            for ddl in _GATES.values():
-                conn.execute(ddl)
-        else:
-            for name in _GATES:
-                conn.execute(f"DROP TRIGGER {name}")
-        if read_save_writer(conn) != target:
-            raise RuntimeError("Save cohort writer transfer did not take effect")
-        checkpoint("before_transfer_commit")
-    return target
+        if read_save_writer(conn) == "package":
+            return
+        initialize_cohort_witness(conn)
+        for ddl in _GATES.values():
+            conn.execute(ddl)
+        if read_save_writer(conn) != "package":
+            raise RuntimeError("Save cohort writer admission did not take effect")
+        checkpoint("before_admission_commit")

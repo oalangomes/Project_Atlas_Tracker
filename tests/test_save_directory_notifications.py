@@ -33,7 +33,7 @@ class SaveDirectoryNotificationsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)
             watcher = HotFolderWatcher(SimpleNamespace(database=None), interval=1)
-            watcher.save_possession = SimpleNamespace(root=path)
+            watcher.save_reader = SimpleNamespace(root=path)
             watchdog = threading.Event()
             original_changed = watcher._save_changed
 
