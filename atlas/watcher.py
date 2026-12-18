@@ -136,14 +136,15 @@ class HotFolderWatcher:
                 pass
         imported_snapshot = any(result.status == "imported" for result in self.last_results)
         save_changed = self._save_update_ready()
-        if read_save or imported_snapshot or linked or save_changed:
-            try:
+        pending = getattr(self.save_possession, "has_pending_selection", None)
+        try:
+            if read_save or imported_snapshot or linked or save_changed or (pending is not None and pending()):
                 # Fixture proof must be available before reading save evidence.
                 self.save_possession.scan_once()
-            except SaveCohortDeferred:
-                self._save_changed()
-            except Exception:
-                LOGGER.exception("FC26 save possession scan failed")
+        except SaveCohortDeferred:
+            self._save_changed()
+        except Exception:
+            LOGGER.exception("FC26 save scan failed")
         if linked and self.on_match_stats:
             self.on_match_stats(linked)
         self.last_scan_at = time.time()

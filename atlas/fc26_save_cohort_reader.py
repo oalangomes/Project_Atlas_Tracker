@@ -84,6 +84,10 @@ class FC26SaveCohortReader:
             write_journal(self._state, {**plan, "status": "confirmed"})
         return len(receipt["changed_fixtures"])
 
+    def has_pending_selection(self) -> bool:
+        plan = read_journal(self._state)
+        return plan is not None and plan["status"] == "pending"
+
     def scan_once(self) -> int:
         with self.database.write_guard(), self.database.connect() as conn:
             if self.read_owner(conn) != "package":

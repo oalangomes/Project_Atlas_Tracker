@@ -20,12 +20,13 @@ from atlas.fc26_save_possession import SavePossessionImporter, persist_linked_sa
 from atlas.fc26_save_transfer_fees import _negotiations, read_save_transfer_negotiations
 from atlas.save_cohort_import import commit_cohort
 from atlas.watcher import HotFolderWatcher
-from scripts.atlas_cycle6_hybrid import HybridImporter
+from scripts.atlas_cycle6_hybrid import HybridImporter, install_database
 from scripts.atlas_cycle8_reconciliation import copy_database
 from scripts.atlas_cycle9_authority import Authority
 from scripts.atlas_possession_lab import _write_journal
 from scripts.atlas_save_cohort_lab import (
-    PREFIX, _RESOURCES, _cut, _owner, apply_save_cohort, create_save_cohort_lab, transfer_save_cohort_writer,
+    PREFIX, _RESOURCES, _cut, _owner, apply_save_cohort, create_save_cohort_lab,
+    initialize_save_cohort_lab, transfer_save_cohort_writer,
 )
 from tests.test_atlas_possession_lab import seed_fixture
 from tests.test_fc26_save_possession import make_participation_block, make_save
@@ -375,7 +376,11 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
             reader.scan_once()
         self.path.unlink()
         restarted = self.cohort_reader(lab)
-        self.assertEqual(restarted.scan_once(), 1)
+        self.assertTrue(restarted.has_pending_selection())
+        watcher = HotFolderWatcher(SimpleNamespace(database=database(lab)), save_reader=restarted)
+        with patch("atlas.watcher.read_snapshot_root", return_value=None):
+            watcher.scan_once(read_save=False)
+        self.assertFalse(restarted.has_pending_selection())
         self.assertEqual(restarted.scan_once(), 0)
         self.assertEqual(len(resources(lab)["fc26_save_possession"]), 1)
         self.assertEqual(len(list((restarted.spool / "ready").iterdir())), 1)
@@ -450,3 +455,34 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
         self.assertEqual(reader.workspace, lab[1])
         self.assertEqual(reader.journal, lab[0] / "save-ingestion" / "journal")
         self.assertFalse(reader.root.exists())
+
+    def test_launcher_scan_keeps_legacy_default_and_runs_explicit_h_cohort(self):
+        project = Path(__file__).resolve().parents[1]
+        artifacts = project / "artifacts"
+        artifacts.mkdir(exist_ok=True)
+        observations = []
+        for mode in ("legacy", "cohort"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory(prefix=PREFIX, dir=artifacts) as directory:
+                root = Path(directory).resolve()
+                seed_fixture(install_database(root / "generation-h.sqlite3"))
+                with patch("scripts.atlas_save_cohort_lab.gettempdir", return_value=str(artifacts)):
+                    workspace, generation = initialize_save_cohort_lab(root)
+                    if mode == "cohort":
+                        self.transfer((root, workspace, generation))
+                settings = root / "local" / "EA SPORTS FC 26" / "settings"
+                settings.mkdir(parents=True)
+                save = settings / self.path.name
+                save.write_bytes(make_save())
+                os.utime(save, (1, 1))
+                command = [sys.executable, "-B", "run.py", "--authority-lab", str(root), "--scan", "--no-browser"]
+                if mode == "cohort":
+                    command += ["--save-reader", "cohort", "--save-career-id", "1"]
+                run = subprocess.run(command, cwd=project, capture_output=True, text=True, timeout=45)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                rows = resources((root, workspace, generation))["fc26_save_possession"]
+                self.assertEqual(len(rows), 1, run.stdout + run.stderr)
+                receipts = list((root / "save-ingestion" / "journal").glob("*.receipt.json"))
+                self.assertEqual(len(receipts), 1 if mode == "cohort" else 0)
+                observations.append(rows)
+        self.assertEqual(len(observations), 2)
+        self.assertEqual(observations[0], observations[1])
