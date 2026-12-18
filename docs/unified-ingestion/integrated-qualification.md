@@ -25,7 +25,9 @@
 
 A validação Python completa executou 964 testes do código candidato, com 940 aprovados e 24 pulados. O teste adicional de restauração foi exercitado depois na suíte da coorte, com oito aprovados. A regressão focada anterior passou em 81 testes, incluindo Storage V2 e Sports MCP. O frontend teve 186 testes aprovados, TypeScript estrito e bundle verificados. Os links locais e diagramas Mermaid passaram nas verificações.
 
-A restauração coordenada em cópia integral com revisão avançada, a automação de retenção e o controlador operacional de coortes seguem pendentes. As seis operações do Sports MCP foram comparadas sobre o par real. A jornada integrada de Dashboard, Hub, ficha, Elenco, mercado e relatórios exige aceite próprio. Também falta uma segunda origem elegível em corte posterior para provar retomada e reordenação com fontes reais.
+Depois do ensaio inicial, o lançamento por `run.py --scan` exercitou os dois modos em cópias H sintéticas. O padrão legado materializou a mesma âncora do modo `cohort`. O modo coorte publicou o recibo. Os testes verificaram a recusa antes da transferência, a retomada pelo watcher com a origem indisponível e a promoção da prova Hub no mesmo corte. A seleção explícita continua sujeita ao plano de ativação aprovado.
+
+No par real H/166, coincidiram as seis operações do Sports MCP e as projeções de Dashboard, Hub, ficha, MatchStats, Elenco, Competições, Histórico, Mercado, Relatório de temporada, Perfil armazenado e Comissão determinística. As leituras usaram mídia simulada. O recorte de Elenco excluiu finanças e a Comissão usou seu caminho de leitura sem geração externa. Esses testes exercitam os modelos de leitura no SQLite; a visualização e a geração operacional pertencem ao aceite do futuro cutover.
 
 ## Medição exploratória
 
@@ -39,3 +41,25 @@ Retry do pacote confirmado de 0,0264 s. Pacote real de 60.811 bytes, intenção 
 Uma medição aquecida de cinco execuções do mesmo save registrou mediana de 61,494 ms para aquisição e parse do legado e 168,627 ms para o braço que também normaliza, publica e valida o pacote. As medianas por etapa do Unified foram 0,188 ms para estabilidade, 16,930 ms para leitura, 41,105 ms para parsing, 35,033 ms para normalização e 48,234 ms para publicação, incluindo 9,234 ms de JSONL e 28,732 ms de validação em staging. A validação no leitor de pacotes adicionou 14,191 ms. A reconciliação e a gravação do recibo entram no total de importação da tabela acima. As etapas inclusivas se sobrepõem. O tempo de clonagem ficou fora do custo de ingestão.
 
 [Dependências e semântica](domain-migration-matrix.md) · [Testes da bancada](../../tests/test_atlas_save_cohort_lab.py) · [Plano de cutover](operational-cutover-plan.md)
+
+## Coorte de múltiplos saves reais
+
+Em um segundo par H/166 integral, com o mesmo selo de origem, foram processados três saves arquivados de 15.274.941 bytes cada. As duas observações de Plymouth 2 × 0 Middlesbrough vincularam à fixture 468294 e ao snapshot 157. Plymouth 4 × 0 Leicester vinculou à fixture 468319 e ao snapshot 165.
+
+| Save | SHA-256 |
+| --- | --- |
+| Middlesbrough, primeira observação arquivada | `df9750ed322144831d9c47a43bd667160ebeb9e7bf23b661968e693086014061` |
+| Middlesbrough, segunda observação arquivada | `55a908955222bcdc2464e4ec08f704fae8022d3a7c6029846613c09d695f7a9c` |
+| Leicester | `759a8047848ba8e144b244af5fa5394d529bc1850d75c9f97ae65b9f39fb5484` |
+
+O primeiro ensaio encontrou oito origens divergentes nas taxas corroboradas por dois saves com o mesmo MXIF. Os valores e identidades das taxas coincidiam. Após ordenar os candidatos pela identidade estável da fonte, o replay em outro par H comparou integralmente as oito tabelas do domínio e confirmou igualdade das 16 taxas, incluindo a proveniência. Horários de gravação são metadados de execução. O legado e o Unified registraram mudanças nas duas fixtures. A ordem inversa dos pacotes repetiu o recibo do mesmo lote.
+
+Nesta execução, o legado levou 15,702 s e o Unified levou 0,630 s para extração e READY e 0,971 s para importação. As fases do Unified incluíram 0,519 s de aplicação e SQL, 0,147 s de commit SQLite e 0,042 s de publicação do recibo. O replay confirmado levou 0,040 s e o scan legado aquecido levou 0,020 s. A ordem fixa e o cache do disco compartilhado limitam a comparação de latência. O pico acumulado de working set no processo foi de 118.231.040 bytes. Os contadores de I/O do processo registraram 205.432 bytes de escrita no legado, 180.872 na extração e 223.753 na importação. Esses valores incluem I/O lógico; a instrumentação não mede gravações físicas no dispositivo.
+
+## Mudança de corte com evidência do Norwich
+
+As duas cópias receberam o snapshot arquivado do Norwich pelo importador H. O snapshot entrou localmente como 167, sequência 166, com hash `0883353507d10e9d2a7dd70234db9c18efe12d9a90d896c74a188b36c7d8b9aa`. O MatchStats arquivado vinculou à fixture 468344 nos dois fluxos. O save binário de Norwich não foi identificado no acervo ensaiado. A prova dessa partida usa snapshot e MatchStats.
+
+Depois de avançar, o recibo confirmado no corte 166 continuou recuperável. A seleção pendente do corte 166 foi recusada ao tentar gravar com sua identidade antiga. A nova seleção no corte avançado preservou todos os recursos já materializados. Uma interrupção após o commit deixou a testemunha do corte 167 gravada e o recibo em disco pendente. Esse ponto foi escolhido para testar restauração coordenada.
+
+A conferência contra a base selada preservou as 28 âncoras de posse exatamente. Foram inseridas duas comparações e 16 taxas, com atualização de uma tática. Passes coletivos, passes individuais, participação e feed conservaram os registros. As seis ferramentas do Sports MCP no recorte avançado retornaram resultados iguais entre os clones. `verify_evidence` validou a referência do Norwich.
