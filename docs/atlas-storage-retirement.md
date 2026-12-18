@@ -75,3 +75,9 @@ A conversão criou um único arquivo candidato permanente. A normalização de e
 | Reset e reparos de derivados | O reset saiu da interface operacional e sua rota retorna HTTP 410 antes de parar o watcher ou abrir o banco. `CareerResetService` e os reparos que só operam em A ficam no acervo de engenharia e nos testes históricos. A recuperação operacional usa o checkpoint de H. |
 
 [Backlog LA-01 a LA-08](backlog-consolidado.md#aposentadoria-do-layout-a) · [Storage V2](storage-v2.md)
+
+## Aceite operacional do LA-08
+
+Em 18/12/2026, o ARGILA encerrou normalmente e reiniciou a revisão `463a585` a partir de um worktree limpo. O runtime abriu o mesmo SQLite H, época 2, sem troca de autoridade. Duas varreduras foram observadas, a seleção ficou `confirmed` e a fila de snapshots estava vazia.
+
+O corte 179, os 10 recibos conciliados com o diário e a testemunha SQL e as 34 âncoras foram preservados. A consulta da fixture 573819 no corte 179 confirmou MatchStats disponível. O arquivo H e o manifesto do checkpoint H/179 conservaram suas identidades. Nenhuma cópia SQLite foi criada na janela. O registro local do ensaio é `la08-20261218T205220Z`, com estados anterior e posterior, logs de startup e prova do consumidor. [Recuperação do ARGILA](unified-ingestion/save-ingestion-operations.md#aceite-do-base-03-em-argila)

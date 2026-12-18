@@ -55,7 +55,7 @@ A Fase 6 registrou o cutover e o aceite operacional em ARGILA/H, época 2. A PR 
 
 ## Storage V2 e Layout A
 
-O cutover de Storage V2 para H e a autoridade de H estão estabelecidos no ARGILA. Inventário da compatibilidade residual, classificação da publicação A→H e eventual aposentadoria de A seguem na frente LA-01 a LA-08. O quick_check histórico interrompido permanece inconclusivo. [Backlog de aposentadoria](backlog-consolidado.md#aposentadoria-do-layout-a)
+Os dois workspaces da instalação local estão em H. O ARGILA passou no aceite operacional de `463a585` e o LA-08 foi concluído nesse escopo. A compatibilidade de migração e o `quick_check` histórico inconclusivo permanecem registrados em LA-05. [Aceite operacional](atlas-storage-retirement.md#aceite-operacional-do-la-08) · [Backlog de aposentadoria](backlog-consolidado.md#aposentadoria-do-layout-a)
 
 ## Outros estados com evidência
 
