@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
 from collections import Counter, defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from struct import unpack_from
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import sqlite3
+
 
 from .fc26_save_match import SavedMatch
 from .positions import POSITION_BY_ID, trusted_actual_position
@@ -169,6 +172,8 @@ def persist_save_participation(conn: sqlite3.Connection, fixture_id: int, snapsh
 
 def fixture_save_participation(conn: sqlite3.Connection, snapshot: Mapping[str, Any],
                                fixture_id: int) -> dict[str, Any] | None:
+    from sqlite3 import OperationalError
+
     try:
         row = conn.execute(
             """SELECT p.snapshot_id,p.mxif_sha256,m.team_ea_id,m.mflp_sha256,m.players_json
@@ -177,7 +182,7 @@ def fixture_save_participation(conn: sqlite3.Connection, snapshot: Mapping[str, 
                WHERE p.fixture_id=? AND s.career_id=? AND s.season_index=? AND s.import_sequence<=?""",
             (fixture_id, snapshot["career_id"], snapshot["season_index"], snapshot["import_sequence"]),
         ).fetchone()
-    except sqlite3.OperationalError as exc:
+    except OperationalError as exc:
         if str(exc) == "no such table: fc26_save_participation":
             return None
         raise

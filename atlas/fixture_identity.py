@@ -6,8 +6,10 @@ from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 import json
 import re
-import sqlite3
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import sqlite3
 
 KEY_FIELDS = ('competition_object_id', 'date_raw', 'home_team_id', 'away_team_id', 'match_group_id', 'fixture_id')
 SHARED_FIELDS = {'competition_object_id': 'competition_object_id',

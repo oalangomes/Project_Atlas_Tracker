@@ -4,10 +4,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
+
+if TYPE_CHECKING:
+    import sqlite3
+
 
 
 _FEED_BLOCKS = ((b"mcos", b"momp", {b"Social", b"News"}),

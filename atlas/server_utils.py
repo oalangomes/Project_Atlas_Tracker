@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 from collections import Counter, defaultdict
 from datetime import date, datetime
-from typing import Any, Iterable
+from typing import TYPE_CHECKING, Any, Iterable
+
+if TYPE_CHECKING:
+    import sqlite3
 
 from .media_utils import competition_name_key
 from .fixture_identity import parse_fixture_integer

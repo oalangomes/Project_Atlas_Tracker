@@ -46,3 +46,7 @@ Use checkpoint independente para recuperação de um ponto existente. Para **rev
 ## Limites e evidência
 
 O preflight congelado no corte 166 registrou paridade de 99 tabelas canônicas e economia física de 55,46% na janela medida. A evidência posterior registra H na época 2 e o corte 168 importado com Hub e MatchStats. O aviso histórico de 78 índices de lucratividade fora da faixa permaneceu preservado. A primeira abertura do Perfil segue como observação de desempenho. Reset e clonagem de H exigem reconciliar para A. A reversão após gravações tem cobertura em bancada e procedimento definido. [Qualificação, operação registrada e verificações](evidence-index.md)
+
+## Geração operacional para ingestão de saves
+
+H é o destino operacional da ingestão. Os contratos de leitura lógica e a guarda de admissão da época continuam válidos. O retorno entre modos de ingestão conserva H e usa transferência de autoridade do conjunto de recursos. A reversão física e a publicação A→H são procedimentos históricos ou de recuperação condicionada; sua permanência como operação de produto será decidida no backlog de aposentadoria de A. [Arquitetura de importação](unified-ingestion/canonical-import-architecture.md) · [Backlog](backlog-consolidado.md#aposentadoria-do-layout-a)

@@ -91,8 +91,13 @@ class Authority:
             raise ValueError("A generation may not be shared through a hard link.")
         return candidate
 
-    def initialize(self, path, *, workspace_id=None):
+    def initialize(self, path, *, workspace_id=None, representation="A"):
         candidate = self._database_path(path)
+        if representation not in ("A", "H"):
+            raise ValueError("Unknown initial storage representation.")
+        if representation == "H":
+            # Bind a closed, pre-existing H generation. This is not a format switch.
+            HybridDatabase(candidate)
         self.registry.touch(exist_ok=False)
         with closing(self._connect()) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
@@ -102,8 +107,8 @@ class Authority:
                     epoch INTEGER PRIMARY KEY,
                     format TEXT NOT NULL CHECK(format IN ('A','H')),
                     path TEXT NOT NULL UNIQUE) STRICT""")
-                conn.execute("INSERT INTO generations VALUES(1,'A',?)",
-                             (candidate.relative_to(self.directory).as_posix(),))
+                conn.execute("INSERT INTO generations VALUES(1,?,?)",
+                             (representation, candidate.relative_to(self.directory).as_posix()))
                 if workspace_id is not None:
                     conn.execute("""CREATE TABLE workspace_scope(
                         id INTEGER PRIMARY KEY CHECK(id=1), workspace_id TEXT NOT NULL) STRICT""")
@@ -120,6 +125,15 @@ class Authority:
     def current(self):
         with closing(self._connect(read_only=True)) as conn:
             return self._current(conn)
+
+    def workspace_id(self) -> str:
+        """Return the immutable scoped identity of an admitted workspace registry."""
+        with closing(self._connect(read_only=True)) as conn:
+            if conn.execute("SELECT 1 FROM sqlite_schema WHERE name='workspace_scope'").fetchone():
+                row = conn.execute("SELECT workspace_id FROM workspace_scope WHERE id=1").fetchone()
+                if row:
+                    return row[0]
+        raise ValueError("The storage registry has no workspace binding")
 
     @contextmanager
     def writer(self, expected):

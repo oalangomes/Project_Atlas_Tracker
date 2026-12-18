@@ -86,6 +86,7 @@ class SavedMatchSide:
     goals: int
     fields: dict[str, int]
     players: list[dict[str, int]]
+    possession_offset: int
 
 
 @dataclass(frozen=True)
@@ -145,6 +146,15 @@ def read_saved_match(data: bytes, *, compare_passing: bool = False,
     return SavedMatch(day, home, away, hashlib.sha256(memoryview(data)[start:end]).hexdigest())
 
 
+def read_saved_possession_match(data: bytes, *, compare_passing: bool = False,
+                                 compare_shooting_defending: bool = False) -> SavedMatch | None:
+    match = read_saved_match(data, compare_passing=compare_passing,
+                             compare_shooting_defending=compare_shooting_defending)
+    if match is None or match.home.fields["possession_pct"] + match.away.fields["possession_pct"] != 100:
+        return None
+    return match
+
+
 def _read_history_score(data: bytes, after_facts: int, clubs: tuple[int, int]) -> tuple[int, int] | None:
     start = data.find(_HISTORY_MARKER, after_facts)
     if start < 0 or len(data) < start + _HISTORY_RECORDS_START:
@@ -176,4 +186,5 @@ def _read_side(data: bytes, start: int, team_id: int, goals: int,
             fields_by_player = {name: _u32(data, offset + field) for name, field in player_fields.items()}
             fields_by_player["player_id"] = player_id
             players.append(fields_by_player)
-    return SavedMatchSide(team_id, goals, fields, players)
+    possession_offset = team + _TEAM_FIELDS["possession_pct"] * 4
+    return SavedMatchSide(team_id, goals, fields, players, possession_offset)

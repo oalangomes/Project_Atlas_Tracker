@@ -10,6 +10,7 @@ from typing import Callable
 from .fc26_save_possession import SAVE_SETTLE_NS, SavePossessionImporter
 from .importer import ImportResult, SnapshotImporter
 from .paths import read_snapshot_root
+from .save_file import SaveCohortDeferred
 
 LOGGER = logging.getLogger(__name__)
 SAVE_NOTIFICATION_RETRY_SECONDS = 15.0
@@ -18,9 +19,9 @@ SAVE_NOTIFICATION_RETRY_SECONDS = 15.0
 class HotFolderWatcher:
     """Polling watcher. Filesystem events are only triggers in the contract; validation remains authoritative."""
 
-    def __init__(self, importer: SnapshotImporter, interval: float = 3.0, on_results: Callable[[list[ImportResult]], None] | None = None, match_stats_importer=None, on_match_stats: Callable[[list[dict[str, int]]], None] | None = None, *, scan_guard=nullcontext, snapshot_scan=None):
+    def __init__(self, importer: SnapshotImporter, interval: float = 3.0, on_results: Callable[[list[ImportResult]], None] | None = None, match_stats_importer=None, on_match_stats: Callable[[list[dict[str, int]]], None] | None = None, *, scan_guard=nullcontext, snapshot_scan=None, save_reader=None):
         self.importer = importer
-        self.save_possession = SavePossessionImporter(importer.database)
+        self.save_possession = save_reader if save_reader is not None else SavePossessionImporter(importer.database)
         self.interval = max(1.0, interval)
         self.on_results = on_results
         self.match_stats_importer = match_stats_importer
@@ -105,7 +106,7 @@ class HotFolderWatcher:
         """A manual fixture link committed outside the watcher."""
         self._save_changed()
 
-    def scan_once(self, *, read_save: bool = True) -> list[ImportResult]:
+    def scan_once(self, *, read_save: bool = True, strict_save: bool = False) -> list[ImportResult]:
         with self._scan_lock:
             root = read_snapshot_root()
             # The separate process needs its own authority admission. Holding
@@ -115,12 +116,12 @@ class HotFolderWatcher:
                 self.importer.database.automatic_reports_wake.set()
             with self._scan_guard():
                 with self.importer.database.defer_automatic_reports_wake():
-                    results = self._scan_once(root=root, read_save=read_save, imported=imported)
+                    results = self._scan_once(root=root, read_save=read_save, imported=imported, strict_save=strict_save)
                 if results and self.on_results:
                     self.on_results(results)
                 return results
 
-    def _scan_once(self, *, root, read_save: bool, imported=None) -> list[ImportResult]:
+    def _scan_once(self, *, root, read_save: bool, imported=None, strict_save: bool = False) -> list[ImportResult]:
         self.last_results = []
         if root is not None:
             for name in ("incoming", "ready", "imported", "failed"):
@@ -135,12 +136,19 @@ class HotFolderWatcher:
                 pass
         imported_snapshot = any(result.status == "imported" for result in self.last_results)
         save_changed = self._save_update_ready()
-        if read_save or imported_snapshot or linked or save_changed:
-            try:
+        pending = getattr(self.save_possession, "has_pending_selection", None)
+        try:
+            if read_save or imported_snapshot or linked or save_changed or (pending is not None and pending()):
                 # Fixture proof must be available before reading save evidence.
                 self.save_possession.scan_once()
-            except Exception:
-                LOGGER.exception("FC26 save possession scan failed")
+        except SaveCohortDeferred:
+            if strict_save:
+                raise
+            self._save_changed()
+        except Exception:
+            if strict_save:
+                raise
+            LOGGER.exception("FC26 save scan failed")
         if linked and self.on_match_stats:
             self.on_match_stats(linked)
         self.last_scan_at = time.time()

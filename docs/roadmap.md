@@ -32,6 +32,14 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 
 [Dependências para OpenCode](backlog-closure-audit.md#dependências-para-opencode) · [Experimentos e critérios](atlas-agentic-intelligence.md) · [Comissão nativa](comissao-tecnica-atlas.md)
 
+## Unified Save Ingestion
+
+O [PR #23](https://github.com/oalangomes/Project_Atlas_Tracker/pull/23) reúne o discovery e o contrato mínimo v1 com o [produtor explícito de posse FC26](unified-ingestion/possession-extraction-pilot.md). A [Fase 2B](unified-ingestion/possession-import-lab.md) validou recuperação após commit, escritor único e paridade A/H em cópias sintéticas descartáveis. A [Fase 3](unified-ingestion/possession-journal-handoff.md) estende o ensaio ao backup e à restauração do diário, com troca de escritor nas cópias reais. A Fase 4 migrou os domínios persistidos pelo scan e preparou o modo explícito de coortes sobre H. A Fase 5 compara legado e pacotes sobre H, com paridade em 99 relações nos cortes 166 e 167, recuperação de recibo em cópia integral e provas de concorrência. A homologação integrada foi aprovada com ressalvas, com integridade confirmada nas cópias, inclusive a restauração do corte 167. As limitações de corpus, desempenho e primeira jornada operacional constam na evidência. O cutover, a aposentadoria do Save Reader legado e a consolidação/merge têm marcos separados e continuam pendentes. [Migração](unified-ingestion/domain-migration-matrix.md) · [Homologação](unified-ingestion/integrated-qualification.md) · [Plano de ativação](unified-ingestion/operational-cutover-plan.md)
+
+## Storage V2 e Layout A
+
+O cutover de Storage V2 para H e a autoridade de H estão estabelecidos no ARGILA. Inventário da compatibilidade residual, classificação da publicação A→H e eventual aposentadoria de A seguem na frente LA-01 a LA-08. O quick_check histórico interrompido permanece inconclusivo. [Backlog de aposentadoria](backlog-consolidado.md#aposentadoria-do-layout-a)
+
 ## Outros estados com evidência
 
 | Item | Estado e recorte |
