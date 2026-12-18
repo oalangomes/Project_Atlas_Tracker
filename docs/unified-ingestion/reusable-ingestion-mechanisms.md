@@ -1,5 +1,7 @@
 # Mecanismos reutilizáveis
 
+> Registro histórico do descoberta das fases anteriores. O comportamento atual está na [arquitetura consolidada](architecture.md) e no [guia operacional](save-ingestion-operations.md).
+
 **Fato comprovado** nas duas primeiras colunas. O destino indicado para cada mecanismo é uma proposta, com os recortes já compartilhados explicitados abaixo.
 
 | Mecanismo | Implementação atual | Dependência FC26 | Potencial de reutilização |

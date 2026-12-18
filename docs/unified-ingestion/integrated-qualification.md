@@ -93,3 +93,17 @@ No launcher, o scan avulso com `--save-reader cohort` retorna erro se a seleçã
 - **Governança.** A aposentadoria do Layout A e a aposentadoria do Save Reader legado são frentes distintas. A aceitação desta bancada mantém o quick_check histórico A→H inconclusivo, em LA-05. Os procedimentos de ativação e retorno usam a mesma geração física H. As escritas ficaram restritas a cópias e autoridades descartáveis. Os arquivos de origem foram lidos e preservados.
 
 [Matriz de migração](domain-migration-matrix.md) · [Ativação e retorno](operational-cutover-plan.md) · [Aposentadoria de A](../backlog-consolidado.md#aposentadoria-do-layout-a)
+
+## Qualificação complementar da aposentadoria
+
+A candidata parte de `0b185d6`, que inclui o merge da PR #23. As 99 relações canônicas dos cortes 166/167 e as jornadas dos cortes 176/179 são evidências das fases anteriores. O novo ensaio cobre o ponto de recuperação depois da admissão e o entrypoint sem seleção de escritor.
+
+| Verificação | Resultado |
+| --- | --- |
+| Extração real sem SQLite | Save retido de Southampton 0–1 Plymouth. O pacote contém 17 registros nos oito domínios. O SHA-256 integral e o MXIF foram conferidos, e o MXIF coincide com a evidência histórica de posse 52–48. |
+| Checkpoint em H descartável | Fronteiras antes da transação e depois do commit. Registro, H, journal e spool selados e restaurados antes de retirar o save de entrada. Um recibo e uma âncora após a recuperação em cada fronteira. Intenção e recibo coincidem com o testemunho SQL. `quick_check` retornou `ok` e `foreign_key_check` retornou zero linhas. |
+| Autoridade | Admissão transacional em sentido único, bloqueio de gravação por conexão comum em H restaurado e preservação das fontes independentes do mercado. |
+| Runtime | Dois ciclos de inicialização e encerramento via HTTP em H descartável. O watcher rearmou e manteve um recibo e um pacote pronto. A opção legada é rejeitada e a opção de coorte antiga produz aviso. |
+| Corrupção e reinício | READY inválido faz o scan avulso falhar preservando o estado do banco. Alteração na intenção dentro de uma cópia do arquivo selado é recusada na verificação SHA-256. |
+
+O teste da recuperação usa fixtures em H e não representa um reinício ou uma restauração de ARGILA. BASE-03 preserva o aceite operacional. [Runbook](save-ingestion-operations.md) · [Testes de coorte e recuperação](../../tests/test_atlas_save_cohort_lab.py)

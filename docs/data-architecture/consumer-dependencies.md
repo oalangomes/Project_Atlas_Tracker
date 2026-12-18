@@ -32,6 +32,8 @@ Estado observado antes da correção. As consultas de produto agora recebem iden
 
 ## Sports MCP e OpenCode
 
+As seis operações usam as projeções do Storage V2 no corte e na carreira admitidos. A ingestão de saves FC26 materializa seus fatos em H pela coorte de pacotes e mantém a proveniência dessas projeções. Um pacote e um recibo de ingestão têm escopo distinto do comprovante de consulta do MCP. [Arquitetura da ingestão](../unified-ingestion/architecture.md)
+
 | Ferramenta atual | Dependência e saída observável |
 | --- | --- |
 | `career_context` | Snapshot, data de jogo, clube gerenciado e contagem de fixtures. |

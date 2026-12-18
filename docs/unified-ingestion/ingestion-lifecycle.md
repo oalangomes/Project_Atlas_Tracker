@@ -1,5 +1,7 @@
 # Ciclo de vida proposto
 
+> Registro histórico do ciclo proposto na Fase 1. O comportamento atual está na [arquitetura consolidada](architecture.md) e no [guia operacional](save-ingestion-operations.md).
+
 **Recorte implementado.** A Fase 2A grava, valida e publica um pacote completo a partir de staging mediante rename. READY é o último arquivo escrito. O fluxo de fila, leases e aplicação representado abaixo é um desenho posterior. [Publicação v1](extraction-package-contract.md#publicação)
 
 **Proposta.** A fila guarda o estado durável de cada trabalho e tentativa. `Extracting`, `Validating` e `Importing` são atividades sob lease com token de tentativa. `Extracted` é a existência de artefato publicado, representada em `Validating`. `Retry Pending` cobre falhas recuperáveis e espera por prova, com razões distintas. `Failed` é falha técnica esgotada. `Rejected` registra decisão determinística de incompatibilidade. `Quarantined` isola evidência íntegra com conflito a revisar ou artefato com integridade comprometida.

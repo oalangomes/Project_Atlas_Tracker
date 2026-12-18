@@ -1,4 +1,21 @@
-# Arquitetura de adapters por jogo
+# Guia para adapters por jogo
+
+| Produtor | Suporte comprovado |
+| --- | --- |
+| FC26 | Adapter operacional de coortes, homologado nos layouts e domínios registrados na [matriz](domain-migration-matrix.md). |
+| Adapter sintético | Teste executável do envelope, admissão e projeção lógica mínima com proveniência. |
+| Outros FIFA e EA FC | Extensões futuras, com compatibilidade a verificar por versão e plataforma. |
+
+## Como implementar e qualificar
+
+1. Reúna amostras autorizadas e fixe a matriz de revisão, plataforma, estrutura e cobertura. Identifique o layout com marcadores positivos e invariantes. Emita diagnóstico explícito diante de evidência insuficiente, estrutura truncada ou layouts candidatos incompatíveis.
+2. Implemente parsing e extração com interfaces de bytes ou arquivo estável. O pacote precisa ser produzido e validado com SQLite indisponível. Declare capacidades por versão e preencha `available_fields`, `unavailable_fields` e avisos coerentes com o conteúdo. Os estados de cobertura abaixo são conceitos de homologação do contrato v1.
+3. Normalize fatos com IDs de origem, unidade, natureza e localizador. Preserve o hash integral da fonte, a revisão do adapter/parser e, quando aplicável, o hash do bloco. Mantenha valores ausentes, nulos ou zero conforme o significado da origem. Publique pelo helper comum com staging e READY. [Contrato de extração](extraction-package-contract.md)
+4. Crie um validador de domínio que confira cobertura e recuse versões, invariantes ou unidades desconhecidas. A decisão de fixture, carreira, corte e precedência pertence à ingestão. Teste por meio da conexão lógica e da admissão H, usando o motor para intenção, transação, testemunha e recibo. A integração do adapter atualmente é explícita: o runtime chama o FC26.
+5. Teste vetores conhecidos, limites, truncamentos e versões antigas, ausência de campos, pacote adulterado, conflito de identidade, retry pré/pós-commit, regressão de consumidores e integridade do H em cópias descartáveis. Compare valores canônicos e cobertura por versão. Declare suporte ao recorte demonstrado. [Teste sintético e FC26](../../tests/test_atlas_save_cohort_lab.py)
+6. Versione separadamente envelope, schema do registro, adapter e produtor. Registros opcionais novos exigem semântica e leitura compatíveis testadas. Quando schema ou semântica forem incompatíveis, publique outra revisão e mantenha um leitor compatível com pacotes pendentes durante a transição. Drene essas seleções antes de remover o suporte.
+
+## Detecção e catálogo futuro
 
 **Proposta.** Um catálogo futuro escolhe adapter por evidência positiva de formato e capacidade. A CLI da Fase 2A seleciona explicitamente o adapter de posse FC26 e recusa os layouts incompatíveis com o parser atual. [Piloto](possession-extraction-pilot.md) Configuração do operador restringe candidatos. Caminho e nome de save ajudam descoberta. Marcador, layout, relações de tamanho, versão ou descritores válidos sustentam a escolha. Choque de detectores, geração desconhecida e layout não homologado produzem diagnóstico explícito. A lista FIFA Legacy, FIFA 23, FC24, FC25 e FC27 ilustra possíveis produtores futuros. Nesta fase só os recortes observados dos leitores FC26 têm evidência. [Leitores existentes](reader-inventory.md) · [Compatibilidade atual](../data-architecture/version-compatibility.md)
 

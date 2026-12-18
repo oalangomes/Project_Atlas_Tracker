@@ -1,5 +1,7 @@
 # Arquitetura atual dos leitores de save
 
+> Registro histórico do arquitetura examinada no discovery. O comportamento atual está na [arquitetura consolidada](architecture.md) e no [guia operacional](save-ingestion-operations.md).
+
 **Fato comprovado por código.** O caminho automático é um enriquecimento da última partida do save. O mesmo scan coordena posse, passes, comparações opcionais, participação, feed, tática e taxas. PlayStyles tem uma aquisição independente, sob demanda. As auditorias recebem bytes de entradas explícitas. A Fase 2A também disponibiliza um [produtor de posse sob demanda](possession-extraction-pilot.md), com geração de artefato independente da prova de fixture. A matriz documenta as validações de cada bloco. [Watcher](../../atlas/watcher.py#L18) · [Orquestrador](../../atlas/fc26_save_possession.py#L166) · [Inventário](reader-inventory.md)
 
 ```mermaid

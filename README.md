@@ -65,7 +65,7 @@ shows a local output path for career exports.
 
 - Fixes a post-match AutoCapture deadlock where a newly completed fixture could remain pending forever if no second CareerModeEvent occurred at least four seconds later. A genuine increase in completed managed-team fixtures now triggers the paired snapshot immediately.
 - MatchStats packages that Atlas has consumed are moved from `MatchStats\ready` to `MatchStats\imported`; malformed packages are moved to `MatchStats\failed` when possible.
-- `scan_now_windows.bat` / `run.py --scan` now scans MatchStats as well as snapshots.
+- `scan_now_windows.bat` / `run.py --scan` scans snapshots, MatchStats and unified FC26 save packages in an admitted H workspace. [Configuration and recovery](docs/unified-ingestion/save-ingestion-operations.md)
 - Bundled AutoCapture is `FC26_AutoCapture_v1.1.1.lua`; standalone Snapshot and MatchStats exporters remain v1.1.0 because their capture format did not change.
 
 

@@ -1,5 +1,7 @@
 # Inventário dos leitores binários
 
+> Registro histórico do inventário das fases anteriores. O comportamento atual está na [arquitetura consolidada](architecture.md) e no [guia operacional](save-ingestion-operations.md).
+
 **Fato comprovado por código.** O levantamento de base segue 15 entradas de arquivo, leitores e auxiliares de decodificação existentes antes da migração. A coorte acrescenta um produtor, um leitor de pacotes e um controlador de varredura. A matriz registra o caminho de cada grupo até a persistência. Os nomes `fc26_save_passes`, `fc26_save_player_passes` e `fc26_save_passing_comparison` identificam tabelas. Os dois primeiros têm leitores de consulta em `fc26_save_possession.py`. O terceiro é consumido por `fc26_save_comparison.py`. [DDL](../../atlas/db.py) · [Consultas](../../atlas/fc26_save_possession.py#L269) · [Comparações](../../atlas/fc26_save_comparison.py#L128) · [Controle por coorte](domain-migration-matrix.md)
 
 | Leitor e classificação | Domínio | Fonte | Parsing e gates | Saída e evidência | Persistência | Dependências |
