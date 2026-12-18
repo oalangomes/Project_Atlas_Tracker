@@ -4,6 +4,7 @@ Projeto técnico da Fase 1 do Atlas, em 17/12/2026. A descoberta toma como refer
 
 | Consulta | Documento |
 | --- | --- |
+| Ativação e aceite operacional em ARGILA/H, com evidências dos cortes 176 e 179 | [Estabilização operacional](post-cutover-stabilization.md) |
 | Resultado, lacunas e condições para avançar | [Parecer executivo](unified-ingestion-discovery-report.md) |
 | Entrada, validação, vínculo, escrita e recuperação atuais | [Arquitetura atual](current-save-reader-architecture.md) |
 | Decodificadores, auxiliares e saídas por domínio | [Inventário](reader-inventory.md) |
@@ -19,7 +20,7 @@ Projeto técnico da Fase 1 do Atlas, em 17/12/2026. A descoberta toma como refer
 | Comparação de alternativas e registros de decisão | [Decisões arquiteturais](architecture-decisions.md) |
 | Contratos, recursos e ordem de migração | [Matriz de coortes em H](domain-migration-matrix.md) |
 | Provas, medições e pendências da homologação | [Qualificação integrada H](integrated-qualification.md) |
-| Futura ativação, retorno e retenção | [Plano de cutover](operational-cutover-plan.md) |
+| Procedimento de ativação, retorno e retenção | [Plano de cutover](operational-cutover-plan.md) |
 
 **Fato comprovado** identifica comportamento sustentado pelo código ou pelo contrato da base examinada. **Observado** identifica resultado medido nesta fase. **Hipótese** exige evidência adicional. **Proposta** descreve um desenho para validação. **Decisão pendente** identifica o que depende de evidência ou aprovação posterior.
 
