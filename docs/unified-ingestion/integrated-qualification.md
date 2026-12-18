@@ -106,4 +106,4 @@ A candidata parte de `0b185d6`, que inclui o merge da PR #23. As 99 relações c
 | Runtime | Dois ciclos de inicialização e encerramento via HTTP em H descartável. O watcher rearmou e manteve um recibo e um pacote pronto. A opção legada é rejeitada e a opção de coorte antiga produz aviso. |
 | Corrupção e reinício | READY inválido faz o scan avulso falhar preservando o estado do banco. Alteração na intenção dentro de uma cópia do arquivo selado é recusada na verificação SHA-256. |
 
-O teste da recuperação usa fixtures em H e não representa um reinício ou uma restauração de ARGILA. BASE-03 preserva o aceite operacional. [Runbook](save-ingestion-operations.md) · [Testes de coorte e recuperação](../../tests/test_atlas_save_cohort_lab.py)
+O teste da recuperação usa fixtures em H e não representa um reinício ou uma restauração de ARGILA. O aceite operacional ocorreu posteriormente em 18/12/2026. [Aceite do BASE-03](save-ingestion-operations.md#aceite-do-base-03-em-argila) · [Testes de coorte e recuperação](../../tests/test_atlas_save_cohort_lab.py)

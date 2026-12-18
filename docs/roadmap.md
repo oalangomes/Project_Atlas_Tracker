@@ -38,7 +38,7 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 
 O [PR #23](https://github.com/oalangomes/Project_Atlas_Tracker/pull/23) reúne o discovery e o contrato mínimo v1 com o [produtor explícito de posse FC26](unified-ingestion/possession-extraction-pilot.md). A [Fase 2B](unified-ingestion/possession-import-lab.md) validou recuperação após commit, escritor único e paridade A/H em cópias sintéticas descartáveis. A [Fase 3](unified-ingestion/possession-journal-handoff.md) estende o ensaio ao backup e à restauração do diário, com troca de escritor nas cópias reais. A Fase 4 migrou os domínios persistidos pelo scan e preparou o modo explícito de coortes sobre H. A Fase 5 compara legado e pacotes sobre H, com paridade em 99 relações nos cortes 166 e 167, recuperação de recibo em cópia integral e provas de concorrência. A homologação integrada foi aprovada com ressalvas, com integridade confirmada nas cópias, inclusive a restauração do corte 167. As limitações de corpus, desempenho e primeira jornada operacional constam na evidência. [Migração](unified-ingestion/domain-migration-matrix.md) · [Homologação](unified-ingestion/integrated-qualification.md) · [Plano de ativação](unified-ingestion/operational-cutover-plan.md)
 
-A Fase 6 registrou o cutover e o aceite operacional em ARGILA/H, época 2. A PR #23 foi integrada à `master` em `56a7787`. As Fases 7 e 8 seguem na nova PR, com validações desta candidata e aceite operacional em janela própria. [Estabilização operacional](unified-ingestion/post-cutover-stabilization.md)
+A Fase 6 registrou o cutover e o aceite operacional em ARGILA/H, época 2. A PR #23 foi integrada à `master` em `56a7787`. As Fases 7 e 8 foram integradas na PR #24 em `9e909cd`. O reinício em produção e a recuperação coordenada de H foram aceitos no BASE-03. [Estabilização operacional](unified-ingestion/post-cutover-stabilization.md)
 
 | Fase | Estado |
 | --- | --- |
@@ -48,8 +48,8 @@ A Fase 6 registrou o cutover e o aceite operacional em ARGILA/H, época 2. A PR 
 | 4 · Migração dos domínios | Concluída e integrada na PR #23. |
 | 5 · Homologação integrada | Concluída no escopo aprovado. Evidência no H descartável e limitações registradas na PR #23. |
 | 6 · Cutover e estabilização | Ativada e aceita no ARGILA. A PR #23 integrou após esse aceite. |
-| 7 · Aposentadoria do escritor direto | Implementada na candidata. Gate técnico com restauração e replay isolados. Implantação separada e BASE-03 operacional em aberto. |
-| 8 · Consolidação | Arquitetura, contratos, guia e procedimentos consolidados na candidata. Revisão, checks da PR e integração têm estados próprios. |
+| 7 · Aposentadoria do escritor direto | Integrada na PR #24. O ARGILA usa exclusivamente H com ingestão unificada. Reinício e recuperação coordenada aceitos no BASE-03. |
+| 8 · Consolidação | Arquitetura, contratos, guia e procedimentos integrados na PR #24. |
 
 [Inventário das Fases 7 e 8](unified-ingestion/legacy-retirement-inventory.md) · [Arquitetura consolidada](unified-ingestion/architecture.md) · [Operação e recuperação](unified-ingestion/save-ingestion-operations.md)
 
@@ -61,7 +61,8 @@ O cutover de Storage V2 para H e a autoridade de H estão estabelecidos no ARGIL
 
 | Item | Estado e recorte |
 | --- | --- |
-| Amplitude da captura e restauração | **IMPLEMENTADO — HOMOLOGAÇÃO PENDENTE**, em BASE-02 e BASE-03. A captura ponta a ponta do Norwich está concluída no caso registrado. A atualização visual, novos cenários, o reinício em produção e a restauração de um checkpoint operacional pós-transferência mantêm aceites próprios. A nova restauração em bancada já cobre pacote pendente e recibo após commit. [Evidência operacional](evidence-index.md#operação-no-workspace) · [Recuperação](unified-ingestion/post-cutover-stabilization.md#recuperação-e-idempotência) |
+| Amplitude da captura · BASE-02 | **IMPLEMENTADO — HOMOLOGAÇÃO PENDENTE**. A captura ponta a ponta do Norwich está concluída no caso registrado. A atualização visual e os novos cenários mantêm aceites próprios. [Evidência operacional](evidence-index.md#operação-no-workspace) |
+| Recuperação de ARGILA · BASE-03 | **CONCLUÍDO**. Reinício em `cohort` e restauração isolada de H/179 com 34 âncoras, 10 recibos e replay idempotente. H/179 é o único checkpoint validado desta consolidação. [Aceite](unified-ingestion/save-ingestion-operations.md#aceite-do-base-03-em-argila) |
 | Perfil em H | **IMPLEMENTADO — HOMOLOGAÇÃO PENDENTE** para a abrangência da abertura fria, BASE-04. H-RUNTIME registra acesso. [Medições](atlas-read-performance.md) |
 | Pilotos ACP, memória mediada e fundamentação | **CONCLUÍDO** no recorte experimental. Integração e comparação A/B/C equivalente têm aceites em BASE-14/15/16. [Ensaios agênticos](atlas-agentic-intelligence.md) |
 | Publicações de bancada retiradas | **DESCONTINUADO** para os registros isolados aposentados em 11/12. O registro do H operacional pertence ao workspace. [Histórico de retenção](atlas-storage-retirement.md) |

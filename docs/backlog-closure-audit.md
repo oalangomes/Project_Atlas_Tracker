@@ -1,5 +1,7 @@
 # Fechamento do backlog e nova linha de base do Atlas Tracker
 
+> Esta auditoria preserva os estados da linha de base. O BASE-03 foi concluído em 18/12/2026. Consulte o [aceite operacional](unified-ingestion/save-ingestion-operations.md#aceite-do-base-03-em-argila) e o [backlog vigente](backlog-consolidado.md#estado-vigente).
+
 ## Resumo executivo
 
 **BACKLOG RECONCILIADO COM RESSALVAS.** O ciclo anterior pode ser encerrado.

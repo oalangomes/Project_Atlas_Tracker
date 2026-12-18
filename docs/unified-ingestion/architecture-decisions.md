@@ -6,7 +6,7 @@
 
 O fallback antigo exigia remover as triggers que protegem os oito recursos. As evidências de coortes recuperadas antes da transação e após o commit em H descartável permitem retirar esse fallback do runtime. Preservar os nomes e o SQL das triggers permite abrir H já admitido e mantém a barreira contra conexões antigas. Preservar a revisão do importador mantém o vínculo com as testemunhas anteriores.
 
-A operação retém pacotes e diário para recuperação e seleciona uma carreira validada quando houver ambiguidade. Layout A continua com a política independente de Storage V2. O reinício real e o checkpoint operacional posterior ao cutover permanecem em BASE-03. [Arquitetura](architecture.md) · [Operação](save-ingestion-operations.md) · [Inventário](legacy-retirement-inventory.md)
+A operação retém pacotes e diário para recuperação e seleciona uma carreira validada quando houver ambiguidade. Layout A continua com a política independente de Storage V2. O reinício real e a recuperação do checkpoint coordenado H/179 foram aceitos no BASE-03. A retenção em ARGILA conserva um único checkpoint validado. [Arquitetura](architecture.md) · [Operação](save-ingestion-operations.md) · [Inventário](legacy-retirement-inventory.md)
 
 ## Alternativas avaliadas nas fases anteriores
 
