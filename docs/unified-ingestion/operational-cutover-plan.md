@@ -1,13 +1,15 @@
-# Plano de ativação e retorno sobre H
+# Plano histórico do cutover sobre H
 
-Plano para uma futura Fase 6. O watcher aceita o controlador de coortes sob seleção explícita. O runtime exige uma geração H vinculada, a autoridade previamente transferida e uma carreira identificada. A configuração padrão continua sendo o leitor legado. Fixar o SHA aprovado, a versão dos contratos e o ponto de restauração antes de escolher a janela.
+> Registro histórico da Fase 6, concluída na PR #23. Consulte as instruções vigentes de [operação e recuperação](save-ingestion-operations.md).
+
+O plano da Fase 6 foi escrito antes da janela de ativação. O watcher aceita o controlador de coortes sob seleção explícita. O runtime exige uma geração H vinculada, a autoridade previamente transferida e uma carreira identificada. A configuração padrão continua sendo o leitor legado. Fixar o SHA aprovado, a versão dos contratos e o ponto de restauração antes de escolher a janela.
 
 ## Pré-condições
 
 1. Obter aprovação da Fase 5 e autorização operacional explícita. Registrar workspace, carreira, época, corte, revisão, versão do código e opções de comparação.
 2. Confirmar H como geração atual, conferir o ponto independente de recuperação e provar em cópia a restauração coordenada do banco, testemunhos, diário e registro de autoridade.
 3. Provar paridade de coortes completas com fontes retidas, incluindo valores complementares e conflitos, e recuperar um lote que permaneceu pendente durante a troca. Definir limite de latência, disco e memória usando as medições da homologação.
-4. No runtime aprovado, usar o modo `legacy` ou `cohort`. Em uma manutenção autorizada, abrir a autoridade vinculada ao workspace, conferir H, preparar a testemunha com `initialize_cohort_witness` e chamar `transfer_save_writer(db, expected="legacy", target="package")`. Esse procedimento exige a guarda da geração vigente. Incluir resets e demais operações que alteram âncoras na drenagem. Os testes desta preparação usam o binding privado da bancada.
+4. A janela histórica partiu do escritor direto e instalou as triggers do escritor de pacotes. A transferência foi feita na mesma geração e incluiu a drenagem de operações que alteravam âncoras.
 
 ## Sequência de ativação
 
@@ -20,7 +22,7 @@ Plano para uma futura Fase 6. O watcher aceita o controlador de coortes sob sele
 
 ## Retorno ao leitor legado
 
-Drenar o importador, suspender novas admissões e fechar intenções a partir do testemunho da mesma transação. Preservar pacotes, diário, recibos e efeitos válidos já materializados. Sob a mesma admissão de H, chamar `transfer_save_writer(db, expected="package", target="legacy")` e confirmar a recusa de um novo pacote. Reiniciar com `--save-reader legacy` ou a opção padrão. O primeiro scan legado deve respeitar as âncoras existentes e produzir apenas enriquecimentos elegíveis. Verificar consumidores e a cadeia de versões. A eventual intervenção no formato físico é tratada pelo plano independente de recuperação de Storage V2.
+O plano original previa retirar as triggers de admissão para voltar ao escritor direto da então vigente aplicação. Esse procedimento ficou restrito ao cutover histórico. Na arquitetura consolidada, as triggers permanecem aplicadas e a recuperação usa uma revisão unificada compatível ou um checkpoint coordenado. [Runbook vigente](save-ingestion-operations.md#regressão-de-software)
 
 ## Retenção proposta
 

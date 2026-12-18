@@ -6,7 +6,8 @@ from unittest.mock import patch
 from types import SimpleNamespace
 
 from tests import test_fc26_save_possession as fixtures
-from atlas.fc26_save_possession import SavePossessionImporter, decode_save_possession, snapshot_save_passes
+from atlas.fc26_save_possession import decode_save_possession, snapshot_save_passes
+from atlas.fc26_save_reconciliation import linked_observation
 from atlas.fc26_save_participation import PlayerParticipation, SavedParticipation, persist_save_participation
 from atlas.watcher import HotFolderWatcher
 
@@ -48,7 +49,7 @@ class SaveHubCaptureTests(unittest.TestCase):
         self.assertEqual(self.importer.scan_once(),1)
         self.assertEqual(self.importer.scan_once(),0)
         with self.db.connect() as conn:
-            self.assertEqual(SavePossessionImporter._linked_observation(conn,self.match),(9,2))
+            self.assertEqual(linked_observation(conn,self.match),(9,2))
             snapshot=dict(conn.execute('SELECT * FROM snapshots WHERE id=2').fetchone())
             self.assertEqual(snapshot_save_passes(conn,snapshot,9)[9]['home']['through_passes_completed'],32)
             self.assertEqual(conn.execute('SELECT is_completed FROM fixture_observations').fetchone()[0],0)
@@ -83,15 +84,15 @@ class SaveHubCaptureTests(unittest.TestCase):
             for (sql,) in changes:
                 with self.subTest(sql=sql):
                     conn.execute('SAVEPOINT control');conn.execute(sql)
-                    self.assertIsNone(SavePossessionImporter._linked_observation(conn,self.match))
+                    self.assertIsNone(linked_observation(conn,self.match))
                     conn.execute('ROLLBACK TO control');conn.execute('RELEASE control')
 
     def test_conflicting_raw_score_or_other_career_is_not_overridden(self):
         self.confirm()
         self.fixture.add_observation(snapshot=3,score=9)
-        with self.db.connect() as conn:self.assertIsNone(SavePossessionImporter._linked_observation(conn,self.match))
+        with self.db.connect() as conn:self.assertIsNone(linked_observation(conn,self.match))
         self.fixture.add_observation(career=2,snapshot=4,fixture=10)
-        with self.db.connect() as conn:self.assertIsNone(SavePossessionImporter._linked_observation(conn,self.match))
+        with self.db.connect() as conn:self.assertIsNone(linked_observation(conn,self.match))
 
     def test_historical_cutoff_does_not_expose_later_save_anchor(self):
         self.confirm();self.importer.scan_once()
@@ -116,7 +117,7 @@ class SaveHubCaptureTests(unittest.TestCase):
         snapshot_importer=SimpleNamespace(database=self.db)
         ms=SimpleNamespace(scan_once=lambda:(events.append('matchstats'),self.confirm()),last_linked_matches=[])
         watcher=HotFolderWatcher(snapshot_importer,match_stats_importer=ms)
-        watcher.save_possession=self.importer
+        watcher.save_reader=self.importer
         with patch('atlas.watcher.read_snapshot_root',return_value=None):watcher.scan_once()
         with self.db.connect() as conn:self.assertEqual(conn.execute('SELECT COUNT(*) FROM fc26_save_possession').fetchone()[0],1)
 
@@ -124,7 +125,7 @@ class SaveHubCaptureTests(unittest.TestCase):
         links = SimpleNamespace(scan_once=lambda: None, last_linked_matches=[])
         watcher = HotFolderWatcher(SimpleNamespace(database=self.db), match_stats_importer=links)
         reads = []
-        watcher.save_possession = SimpleNamespace(scan_once=lambda: reads.append("read"))
+        watcher.save_reader = SimpleNamespace(scan_once=lambda: reads.append("read"), has_pending_selection=lambda: False)
         with patch('atlas.watcher.read_snapshot_root', return_value=None):
             watcher.scan_once(read_save=False)
             watcher.scan_once(read_save=False)
@@ -144,7 +145,7 @@ class SaveHubCaptureTests(unittest.TestCase):
     def test_startup_rechecks_an_existing_save_after_the_settle_interval(self):
         self.confirm()
         watcher = HotFolderWatcher(SimpleNamespace(database=self.db))
-        watcher.save_possession = self.importer
+        watcher.save_reader = self.importer
         with patch('atlas.watcher.threading.Thread'), \
              patch('atlas.save_directory_notifications.SaveDirectoryNotifications'), \
              patch('atlas.watcher.read_snapshot_root', return_value=None):

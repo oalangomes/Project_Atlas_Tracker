@@ -13,7 +13,7 @@ from atlas.fc26_save_match import read_saved_match
 from atlas.fc26_save_participation import fixture_save_participation
 from atlas.fc26_save_comparison import fixture_save_stat_sources
 from atlas.fc26_save_possession import (
-    SavePossessionImporter, decode_save_possession, fixture_save_player_passes,
+    decode_save_possession, fixture_save_player_passes,
     snapshot_save_passes, snapshot_save_possession,
 )
 from atlas.importer import SnapshotImporter
@@ -84,13 +84,51 @@ def make_participation_block(count, *, overlap=False):
     return bytes(block) + b"mglp"
 
 
+class FixtureSaveReconciler:
+    """Unit fixture for materialization against logical tables without runtime admission."""
+
+    def __init__(self, database, root):
+        self.database = database
+        self.root = root
+
+    def has_pending_selection(self):
+        return False
+
+    def scan_once(self):
+        from atlas.fc26_save_cohort_import import reconcile_fc26_cohort
+        from atlas.fc26_save_comparison import (
+            save_passing_comparison_enabled, save_shooting_defending_comparison_enabled,
+            save_shooting_defending_fallback_enabled,
+        )
+        from atlas.fc26_save_extraction import UnsupportedSave, extract_save_package
+        from atlas.fc26_save_package import read_save_package
+
+        decoded = {}
+        for source in sorted(self.root.glob("CmMgr*")):
+            try:
+                package = extract_save_package(
+                    source, self.root / "fixture-packages",
+                    compare_passing=save_passing_comparison_enabled(),
+                    compare_shooting_defending=(save_shooting_defending_comparison_enabled()
+                                                or save_shooting_defending_fallback_enabled()),
+                )
+            except (OSError, UnsupportedSave):
+                continue
+            payload, match, mtime, _ = read_save_package(package)
+            decoded[package.name] = (payload.manifest, match, mtime)
+
+        with self.database.transaction() as conn:
+            careers = conn.execute("SELECT DISTINCT career_id FROM snapshots ORDER BY career_id").fetchall()
+            return sum(len(reconcile_fc26_cohort(conn, decoded, row[0])["changed_fixtures"]) for row in careers)
+
+
 class SavePossessionTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         self.db = Database(self.root / "atlas.sqlite3")
-        self.importer = SavePossessionImporter(self.db, self.root)
+        self.importer = FixtureSaveReconciler(self.db, self.root)
 
     def write_save(self, name="CmMgrC1", **kwargs):
         path = self.root / name
@@ -152,7 +190,7 @@ class SavePossessionTests(unittest.TestCase):
                 pack_into("<I", damaged, offset, value)
                 self.assertIsNone(decode_save_possession(bytes(damaged)))
 
-    def test_watcher_reads_distinct_careers_and_layouts_from_the_same_folder(self):
+    def test_separate_cohorts_reconcile_distinct_careers_and_layouts(self):
         self.add_observation()
         self.write_save(history_records=1)
         clubs = (723, 1561)
@@ -177,7 +215,7 @@ class SavePossessionTests(unittest.TestCase):
         schemas = Path(__file__).resolve().parents[1] / "schemas"
         contract = SnapshotContract(schemas / "FC26_CareerTracker_Snapshot_Contract_v1.2.0.json")
         watcher = HotFolderWatcher(SnapshotImporter(self.db, SnapshotValidator(contract)))
-        watcher.save_possession = self.importer
+        watcher.save_reader = self.importer
         status = MatchStatsImporter(self.db)
         before = status.status()
         with patch("atlas.watcher.read_snapshot_root", return_value=None):
@@ -356,7 +394,7 @@ class SavePossessionTests(unittest.TestCase):
             conn.execute("UPDATE fc26_save_career_setup SET payload_json=? WHERE snapshot_id=2", (legacy,))
             conn.commit()
         # Re-observing the same save enriches the historic payload once.
-        importer = SavePossessionImporter(self.db, self.root)
+        importer = FixtureSaveReconciler(self.db, self.root)
         self.assertEqual(importer.scan_once(), 1)
         self.assertEqual(importer.scan_once(), 0)
         with self.db.connect() as conn:
@@ -364,7 +402,7 @@ class SavePossessionTests(unittest.TestCase):
             conn.execute("UPDATE fc26_save_career_setup SET payload_json=? WHERE snapshot_id=2",
                          (legacy.replace("Alternativa", "Conflito"),))
             conn.commit()
-        self.assertEqual(SavePossessionImporter(self.db, self.root).scan_once(), 0)
+        self.assertEqual(FixtureSaveReconciler(self.db, self.root).scan_once(), 0)
     def test_refuses_wrong_scores_players_ambiguous_careers_and_conflicting_saves(self):
         self.add_observation(players=range(1000, 1010))
         self.write_save()
@@ -415,9 +453,9 @@ class SavePossessionTests(unittest.TestCase):
                          ('{"1000":{"teamEaId":1929,"through_passes_completed":2}}',))
         status = MatchStatsImporter(self.db)
         before = status.status()["revision"]
-        self.assertEqual(SavePossessionImporter(self.db, self.root).scan_once(), 1)
+        self.assertEqual(FixtureSaveReconciler(self.db, self.root).scan_once(), 1)
         self.assertNotEqual(status.status()["revision"], before)
-        self.assertEqual(SavePossessionImporter(self.db, self.root).scan_once(), 0)
+        self.assertEqual(FixtureSaveReconciler(self.db, self.root).scan_once(), 0)
         with self.db.connect() as conn:
             snapshot = dict(conn.execute("SELECT * FROM snapshots WHERE id=2").fetchone())
             self.assertEqual(snapshot_save_passes(conn, snapshot, 9)[9]["home"]["lobbed_passes_completed"], 2)
@@ -659,7 +697,7 @@ class SavePossessionTests(unittest.TestCase):
             conn.execute("DELETE FROM fc26_save_player_passes")
         status = MatchStatsImporter(self.db)
         before = status.status()["revision"]
-        self.assertEqual(SavePossessionImporter(self.db, self.root).scan_once(), 1)
+        self.assertEqual(FixtureSaveReconciler(self.db, self.root).scan_once(), 1)
         self.assertNotEqual(status.status()["revision"], before)
         with self.db.connect() as conn:
             self.assertEqual(tuple(conn.execute("SELECT * FROM fc26_save_passes").fetchone()), collective)

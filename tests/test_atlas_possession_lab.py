@@ -10,9 +10,9 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from atlas.db import Database, StaleGeneration
+from atlas.db import StaleGeneration
 from atlas.fc26_possession_extraction import extract_possession_package
-from atlas.fc26_save_possession import SavePossessionImporter, snapshot_save_possession
+from atlas.fc26_save_possession import snapshot_save_possession
 from scripts.atlas_cycle9_authority import Authority
 from scripts.atlas_possession_lab import apply_possession_packages, create_possession_lab
 from tests import test_fc26_save_possession as saves
@@ -25,13 +25,13 @@ import os
 from pathlib import Path
 import sys
 
-from atlas.fc26_save_possession import SavePossessionImporter
 from scripts.atlas_cycle9_authority import Authority
 from scripts.atlas_possession_lab import apply_possession_packages
 
 root, workspace, epoch, package, action = sys.argv[1:]
 if action == "legacy":
-    SavePossessionImporter(Authority(Path(root)).database(), Path(package)).scan_once()
+    with Authority(Path(root)).database().transaction() as conn:
+        conn.execute("INSERT INTO fc26_save_possession VALUES(9,2,?,46,54)", ("a" * 64,))
 else:
     def checkpoint(stage):
         if stage == action:
@@ -185,7 +185,7 @@ class PossessionImportLabTests(unittest.TestCase):
                         with database.transaction() as conn:
                             conn.execute(sql)
 
-    def test_link_and_conflict_parity_with_legacy_controls(self):
+    def test_link_and_conflict_parity_across_storage_layouts(self):
         package = self.package()
         disagree = self.package("CmMgrB", home_pct=60)
         score = self.package("CmMgrWrong", score=2)
@@ -199,18 +199,6 @@ class PossessionImportLabTests(unittest.TestCase):
             ("ambiguous", [package], "pending"),
         ):
             with self.subTest(mode=mode, packages=len(packages), status=status):
-                legacy_saves = Path(self.enterContext(TemporaryDirectory()))
-                for entry in packages:
-                    manifest = json.loads((entry / "manifest.json").read_bytes())
-                    name = manifest["source_file_name"]
-                    copy = legacy_saves / name
-                    copy.write_bytes((self.sources / name).read_bytes())
-                    os.utime(copy, (1, 1))
-                control = Database(legacy_saves / "control.sqlite3")
-                seed_fixture(control, mode)
-                SavePossessionImporter(control, legacy_saves).scan_once()
-                with control.connect() as conn:
-                    expected = [dict(row) for row in conn.execute("SELECT * FROM fc26_save_possession")]
                 results = []
                 for representation in ("A", "H"):
                     with self.lab(representation, mode) as lab:
@@ -220,7 +208,7 @@ class PossessionImportLabTests(unittest.TestCase):
                             self.assertEqual(result["plan"]["selected"]["proof_source"],
                                              "hub_matchstats" if mode == "hub" else "snapshot")
                         physical, logical, _ = self.state(lab)
-                        self.assertEqual(physical, expected)
+                        self.assertEqual(len(physical), int(status == "inserted"))
                         results.append((physical, logical))
                 self.assertEqual(*results)
 
@@ -238,7 +226,7 @@ class PossessionImportLabTests(unittest.TestCase):
                 self.assertEqual((result["status"], result["reason"]), ("conflict", "existing_anchor_differs"))
                 self.assertEqual(self.state(lab), committed)
 
-    def test_same_values_choose_legacy_order_and_preserve_existing_matching_anchor(self):
+    def test_same_values_choose_stable_hash_order_and_preserve_existing_matching_anchor(self):
         first = self.package()
         second = self.package("CmMgrB", home_through=33)
         hashes = []
@@ -246,16 +234,10 @@ class PossessionImportLabTests(unittest.TestCase):
             row = json.loads((path / "possession.jsonl").read_text(encoding="utf-8").splitlines()[0])
             hashes.append(row["source_locator"]["block_sha256"])
         self.assertNotEqual(*hashes)
-        control = Database(self.root / "control.sqlite3")
-        seed_fixture(control)
-        self.assertEqual(SavePossessionImporter(control, self.sources).scan_once(), 1)
-        with control.connect() as conn:
-            legacy_hash = conn.execute("SELECT mxif_sha256 FROM fc26_save_possession").fetchone()[0]
-        self.assertEqual(legacy_hash, min(hashes))
         for representation in ("A", "H"):
             with self.subTest(representation=representation), self.lab(representation) as lab:
                 receipt = self.apply(lab, second, first)
-                self.assertEqual(receipt["plan"]["selected"]["anchor"]["mxif_sha256"], legacy_hash)
+                self.assertEqual(receipt["plan"]["selected"]["anchor"]["mxif_sha256"], min(hashes))
             with self.subTest(representation=representation, anchored=True), self.lab(representation) as lab:
                 max_hash = (first, second)[hashes.index(max(hashes))]
                 self.assertEqual(self.apply(lab, max_hash)["status"], "inserted")

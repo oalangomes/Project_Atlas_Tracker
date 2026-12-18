@@ -92,8 +92,7 @@ class FixtureIdentityIngestionTests(unittest.TestCase):
         matchstats = MatchStatsImporter(self.db)
         watcher = HotFolderWatcher(self.importer, match_stats_importer=matchstats)
         with patch('atlas.watcher.read_snapshot_root', return_value=snapshot_root), \
-                patch.object(matchstats, 'roots', return_value=[match_ready]), \
-                patch.object(watcher.save_possession, 'scan_once'):
+                patch.object(matchstats, 'roots', return_value=[match_ready]):
             self.assertEqual(watcher.scan_once(read_save=False), [])
             with self.db.connect() as conn:
                 original = conn.execute(

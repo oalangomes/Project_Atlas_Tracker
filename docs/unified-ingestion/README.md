@@ -1,27 +1,22 @@
 # Unified Save Ingestion
 
-Projeto técnico da Fase 1 do Atlas, em 17/12/2026. A descoberta toma como referência a `master` remota após a integração da [PR #22](https://github.com/oalangomes/Project_Atlas_Tracker/pull/22). A Fase 2A acrescenta o contrato v1 executável e a extração explícita de posse. A Fase 2B acrescenta o importador de posse em cópias de bancada A/H. A [Fase 3](possession-journal-handoff.md) amplia a bancada para restauração do diário e transferência de escritor com evidência real. A adoção operacional mantém aceites próprios.
+A arquitetura usa a ingestão unificada para saves FC26 e o Storage V2 H como destino operacional. A [PR #23](https://github.com/oalangomes/Project_Atlas_Tracker/pull/23) integrou as Fases 1–6 após o aceite em ARGILA. A candidata das Fases 7–8 retira a escrita direta e consolida o procedimento de configuração, checkpoint e recuperação. O [roadmap](../roadmap.md#unified-save-ingestion) acompanha publicação, aprovação e implantação.
 
-| Consulta | Documento |
+| Consulta atual | Documento |
 | --- | --- |
-| Ativação e aceite operacional em ARGILA/H, com evidências dos cortes 176 e 179 | [Estabilização operacional](post-cutover-stabilization.md) |
-| Resultado, lacunas e condições para avançar | [Parecer executivo](unified-ingestion-discovery-report.md) |
-| Entrada, validação, vínculo, escrita e recuperação atuais | [Arquitetura atual](current-save-reader-architecture.md) |
-| Decodificadores, auxiliares e saídas por domínio | [Inventário](reader-inventory.md) |
-| Proteções existentes e fronteiras de reúso | [Mecanismos reutilizáveis](reusable-ingestion-mechanisms.md) |
-| Manifesto, conteúdo, integridade e identidades | [Contrato do pacote](extraction-package-contract.md) |
-| Como gerar, validar e comparar os pacotes de posse | [Piloto de extração](possession-extraction-pilot.md) |
-| Estados, retry, quarentena e retenção | [Ciclo de vida](ingestion-lifecycle.md) |
-| Importadores, Storage V2 e consumidores | [Importação canônica](canonical-import-architecture.md) |
-| Recuperação, escritor único e paridade A/H | [Bancada de importação de posse](possession-import-lab.md) |
-| Backup, restauração e transferência do escritor | [Homologação em cópias reais](possession-journal-handoff.md) |
-| Compatibilidade semântica e homologação por versão | [Adapters por jogo](game-adapter-architecture.md) |
-| Piloto de posse e transição | [Migração](migration-strategy.md) |
-| Comparação de alternativas e registros de decisão | [Decisões arquiteturais](architecture-decisions.md) |
-| Contratos, recursos e ordem de migração | [Matriz de coortes em H](domain-migration-matrix.md) |
-| Provas, medições e pendências da homologação | [Qualificação integrada H](integrated-qualification.md) |
-| Procedimento de ativação, retorno e retenção | [Plano de cutover](operational-cutover-plan.md) |
+| Fluxo, persistência e fronteiras de autoridade | [Arquitetura](architecture.md) |
+| Ativação após aprovação, operação e recuperação | [Guia operacional](save-ingestion-operations.md) |
+| Inventário de responsabilidades e riscos | [Aposentadoria do escritor](legacy-retirement-inventory.md) |
+| Manifesto, JSONL, validação e identidades | [Contrato do pacote](extraction-package-contract.md) |
+| Domínios persistidos e exclusões | [Matriz do FC26](domain-migration-matrix.md) |
+| Compatibilidade e homologação de futuros jogos | [Guia de adapters](game-adapter-architecture.md) |
+| Decisão de arquitetura e antecedentes | [Decisões](architecture-decisions.md) |
 
-**Fato comprovado** identifica comportamento sustentado pelo código ou pelo contrato da base examinada. **Observado** identifica resultado medido nesta fase. **Hipótese** exige evidência adicional. **Proposta** descreve um desenho para validação. **Decisão pendente** identifica o que depende de evidência ou aprovação posterior.
+## Registros históricos
 
-Os contratos existentes de [arquitetura de dados](../data-architecture/README.md), [linhagem](../data-architecture/source-lineage.md), [qualidade](../data-architecture/data-quality-contracts.md), [ingestão incremental](../incremental-ingestion.md) e [Storage V2](../storage-v2.md) são referências normativas para o desenho.
+- Fase 1 — [Discovery](unified-ingestion-discovery-report.md), [arquitetura do leitor original](current-save-reader-architecture.md), [inventário de origem](reader-inventory.md) e [mecanismos reutilizáveis](reusable-ingestion-mechanisms.md).
+- Fases 2 e 3 — [Extração de posse](possession-extraction-pilot.md), [bancada de importação de posse](possession-import-lab.md), [restauração do diário e transferência](possession-journal-handoff.md) e [desenho inicial de importação](canonical-import-architecture.md).
+- Fases 4 e 5 — [Estratégia de migração](migration-strategy.md), [desenho do ciclo de vida](ingestion-lifecycle.md) e [qualificação integrada em H](integrated-qualification.md).
+- Fase 6 — [Plano histórico de cutover](operational-cutover-plan.md) e [estabilização aceita, cortes 176 e 179](post-cutover-stabilization.md).
+
+Os contratos de [arquitetura de dados](../data-architecture/README.md), [linhagem](../data-architecture/source-lineage.md), [qualidade](../data-architecture/data-quality-contracts.md), [ingestão incremental](../incremental-ingestion.md) e [Storage V2](../storage-v2.md) continuam referências das demais fontes.

@@ -1,5 +1,7 @@
 # Estabilização operacional da Unified Save Ingestion
 
+> Evidência operacional da Fase 6, integrada na PR #23. A qualificação isolada posterior e o tratamento atual de BASE-03 estão no [guia de recuperação](save-ingestion-operations.md#evidências-e-limite-operacional).
+
 **18/12/2026 · ARGILA · Storage V2 H, época 2 · carreira 1.** A Fase 6 concluiu a ativação e verificou a primeira captura natural no corte 176. O operador aprovou o aceite operacional da demanda de estabilização com a captura completa do Forest no corte 179. [PR #23](https://github.com/oalangomes/Project_Atlas_Tracker/pull/23)
 
 ## Estado observado

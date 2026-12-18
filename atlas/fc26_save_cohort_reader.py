@@ -12,7 +12,7 @@ from .fc26_save_comparison import (
 from .fc26_save_extraction import UnsupportedSave, extract_save_package
 from .fc26_save_package import SAVE_PACKAGE_PRODUCER
 from .ingestion_journal import digest_journal, read_journal, write_journal
-from .save_cohort_import import StaleCohort, read_cohort_cut, require_cohort_binding
+from .save_cohort_import import RECEIPTS, StaleCohort, read_cohort_cut, require_cohort_binding
 from .save_file import MAX_SAVE_BYTES, SaveCohortDeferred, stable_save_signature
 
 
@@ -20,11 +20,7 @@ _PACKAGE_ID = re.compile(r"[0-9a-f]{64}")
 
 
 class FC26SaveCohortReader:
-    """Freeze one selection under the workspace's existing writer admission.
-
-    The caller supplies an explicit H binding and the current owner reader.
-    The normal watcher continues constructing its legacy reader by default.
-    """
+    """Freeze and replay selections under the workspace's H writer admission."""
 
     def __init__(self, database, root: Path, spool: Path, journal: Path, *,
                  workspace: str, career_id: int, read_owner, checkpoint=lambda _: None):
@@ -88,6 +84,18 @@ class FC26SaveCohortReader:
     def has_pending_selection(self) -> bool:
         plan = read_journal(self._state)
         return plan is not None and plan["status"] == "pending"
+
+    def status(self, conn) -> dict:
+        plan = read_journal(self._state)
+        return {
+            "state": plan["status"] if plan else "idle",
+            "careerId": self.career_id,
+            "epoch": self._binding["epoch"],
+            "selectionPackageCount": len(plan["package_ids"]) if plan else 0,
+            "retainedPackageCount": sum(1 for path in (self.spool / "ready").glob("*")
+                                        if _PACKAGE_ID.fullmatch(path.name) and (path / "READY").is_file()),
+            "workspaceReceiptCount": conn.execute(f"SELECT count(*) FROM {RECEIPTS}").fetchone()[0],
+        }
 
     def scan_once(self) -> int:
         with self.database.write_guard(), self.database.connect() as conn:

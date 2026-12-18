@@ -1,4 +1,4 @@
-"""Exercise the same save cohort through both writers on disposable H."""
+"""Exercise unified save ingestion on disposable H."""
 import hashlib
 import json
 import os
@@ -7,17 +7,19 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from threading import Event, Thread
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.request import Request, urlopen
 
 from atlas.extraction_package import PackageError, publish_package, verify_package
 from atlas.fc26_save_cohort_reader import FC26SaveCohortReader
 from atlas.fc26_save_extraction import extract_save_package, read_save_package
-from atlas.fc26_save_possession import SavePossessionImporter, persist_linked_save_observations
+from atlas.fc26_save_reconciliation import persist_linked_save_observations
 from atlas.fc26_save_transfer_fees import _negotiations, read_save_transfer_negotiations
 from atlas.save_cohort_import import commit_cohort
 from atlas.watcher import HotFolderWatcher
@@ -25,9 +27,10 @@ from scripts.atlas_cycle6_hybrid import HybridImporter, install_database
 from scripts.atlas_cycle8_reconciliation import copy_database
 from scripts.atlas_cycle9_authority import Authority
 from scripts.atlas_possession_lab import _write_journal
+from scripts.atlas_save_checkpoint import capture_save_checkpoint, restore_save_checkpoint, verify_save_checkpoint
 from scripts.atlas_save_cohort_lab import (
     PREFIX, _RESOURCES, _cut, _owner, apply_save_cohort, create_save_cohort_lab,
-    initialize_save_cohort_lab, transfer_save_cohort_writer,
+    initialize_save_cohort_lab, admit_save_cohort_writer,
 )
 from tests.test_atlas_possession_lab import seed_fixture
 from tests.test_fc26_save_possession import make_participation_block, make_save
@@ -88,8 +91,8 @@ class SaveCohortLabTests(unittest.TestCase):
             cut = _cut(conn, 1)
         return lab, cut
 
-    def transfer(self, lab, expected="legacy", target="package", **kwargs):
-        return transfer_save_cohort_writer(lab[0], lab[1], epoch=lab[2].epoch, expected=expected, target=target, **kwargs)
+    def admit(self, lab, **kwargs):
+        admit_save_cohort_writer(lab[0], lab[1], epoch=lab[2].epoch, **kwargs)
 
     def apply(self, lab, cut, packages=None):
         return apply_save_cohort(lab[0], lab[1], epoch=lab[2].epoch, career_id=1, cut=cut,
@@ -114,28 +117,28 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
         subprocess.run([sys.executable, "-B", "-c", code, str(self.path), str(self.root / "without-storage")],
                        check=True, timeout=30)
 
-    def test_legacy_and_package_parity_and_handoff(self):
-        legacy, _ = self.lab()
-        unified, cut = self.lab()
-        with patch.dict(os.environ, {"ATLAS_SAVE_PASSING_COMPARISON": "1"}):
-            self.assertEqual(SavePossessionImporter(database(legacy), self.root).scan_once(), 1)
-            self.transfer(unified)
-            with self.assertRaisesRegex(sqlite3.IntegrityError, "belongs to the package importer"):
-                SavePossessionImporter(database(unified), self.root).scan_once()
-            receipt = self.apply(unified, cut)
-            self.assertEqual(receipt["changed_fixtures"], [9])
-            self.assertEqual(self.apply(unified, cut), receipt)
-            self.assertEqual(resources(legacy), resources(unified))
-            self.transfer(unified, "package", "legacy")
-            with self.assertRaisesRegex(ValueError, "not admitted"):
-                self.apply(unified, cut)
-            self.assertEqual(SavePossessionImporter(database(unified), self.root).scan_once(), 0)
+    def test_gate_preserves_existing_anchor_and_idempotent_receipt(self):
+        lab, cut = self.lab()
+        _, match, _, _ = read_save_package(self.package)
+        db = database(lab)
+        with db.transaction() as conn:
+            conn.execute("INSERT INTO fc26_save_possession VALUES(9,2,?,46,54)", (match.mxif_sha256,))
+        before = resources(lab)["fc26_save_possession"]
+        self.admit(lab)
+        self.admit(lab)
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "belongs to the package importer"):
+            with db.transaction() as conn:
+                conn.execute("UPDATE fc26_save_possession SET home_pct=50")
+        receipt = self.apply(lab, cut)
+        self.assertEqual(receipt["changed_fixtures"], [9])
+        self.assertEqual(self.apply(lab, cut), receipt)
+        self.assertEqual(resources(lab)["fc26_save_possession"], before)
 
     def test_process_recovery_before_transaction_through_receipt(self):
         for point in ("before_transaction", "before_commit", "after_commit", "after_receipt"):
             with self.subTest(point=point):
                 lab, cut = self.lab()
-                self.transfer(lab)
+                self.admit(lab)
                 result = subprocess.run(
                     [sys.executable, "-B", "-c", _CHILD, str(lab[0]), lab[1], str(lab[2].epoch),
                      str(self.package), json.dumps(cut), point], capture_output=True, timeout=30,
@@ -149,17 +152,17 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
                 self.assertEqual(self.apply(lab, cut), receipt)
                 self.assertEqual(len(list((lab[0] / "journal").glob("*.receipt.json"))), 1)
 
-    def test_transfer_rollback_hash_and_conflict(self):
+    def test_admission_rollback_hash_and_conflict(self):
         lab, cut = self.lab()
 
         def fail(_):
-            raise RuntimeError("injected transfer interruption")
+            raise RuntimeError("injected admission interruption")
 
         with self.assertRaisesRegex(RuntimeError, "injected"):
-            self.transfer(lab, checkpoint=fail)
+            self.admit(lab, checkpoint=fail)
         with self.assertRaisesRegex(ValueError, "not admitted"):
             self.apply(lab, cut)
-        self.transfer(lab)
+        self.admit(lab)
         conflict_source = self.root / "CmMgrDisagreement"
         conflict_source.write_bytes(make_save(home_pct=51))
         os.utime(conflict_source, (1, 1))
@@ -174,53 +177,25 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
 
 
 
-    def test_transfer_waits_for_existing_admission(self):
-        import_started = Event()
-        release = Event()
-        transfer_started = Event()
-        transferred = Event()
-        errors = []
+    def test_admission_waits_for_an_active_storage_writer(self):
+        started = Event()
         lab, cut = self.lab()
-        self.transfer(lab)
 
-        def checkpoint(point):
-            if point == "before_commit":
-                import_started.set()
-                if not release.wait(10):
-                    raise TimeoutError("Import admission not released")
+        def admit():
+            started.set()
+            self.admit(lab)
 
-        def import_cohort():
-            try:
-                apply_save_cohort(lab[0], lab[1], epoch=lab[2].epoch, career_id=1, cut=cut,
-                                  packages=[self.package], checkpoint=checkpoint)
-            except Exception as exc:
-                errors.append(exc)
-
-        def handoff():
-            try:
-                transfer_started.set()
-                self.transfer(lab, "package", "legacy")
-                transferred.set()
-            except Exception as exc:
-                errors.append(exc)
-
-        importing, transferring = Thread(target=import_cohort), Thread(target=handoff)
-        importing.start()
-        try:
-            self.assertTrue(import_started.wait(10))
-            transferring.start()
-            self.assertTrue(transfer_started.wait(10))
-            self.assertFalse(transferred.wait(0.25))
-        finally:
-            release.set()
-            importing.join(10)
-            if transferring.ident is not None:
-                transferring.join(10)
-        self.assertEqual(errors, [])
-        self.assertTrue(transferred.is_set())
-        self.assertEqual(len(resources(lab)["fc26_save_possession"]), 1)
-        with self.assertRaisesRegex(ValueError, "not admitted"):
-            self.apply(lab, cut)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with database(lab).write_guard():
+                future = executor.submit(admit)
+                self.assertTrue(started.wait(10))
+                with self.assertRaises(TimeoutError):
+                    future.result(timeout=0.25)
+                with database(lab).connect() as conn:
+                    self.assertEqual(_owner(conn), "unadmitted")
+            future.result(timeout=10)
+        receipt = self.apply(lab, cut)
+        self.assertEqual(receipt["changed_fixtures"], [9])
 
     def test_synthetic_adapter_uses_common_envelope_and_admission(self):
         # Synthetic identities are explicitly mapped onto this seeded fixture.
@@ -249,7 +224,7 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
                                     check_records=contract)
 
         lab, cut = self.lab()
-        self.transfer(lab)
+        self.admit(lab)
         with self.assertRaises(PackageError):
             self.apply(lab, cut, [synthetic])
         registered = {("synthetic_football", "conformance", 1): contract}
@@ -287,30 +262,21 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
         self.assertEqual(resources(lab)["fc26_save_possession"], [])
 
 
-    def test_market_materializes_same_verified_fee_for_synthetic_h_movement(self):
-        legacy = self.enterContext(create_save_cohort_lab(seed_market_movement))
-        unified = self.enterContext(create_save_cohort_lab(seed_market_movement))
-        with database(unified).connect() as conn:
+    def test_market_materializes_verified_fee_for_synthetic_h_movement(self):
+        lab = self.enterContext(create_save_cohort_lab(seed_market_movement))
+        with database(lab).connect() as conn:
             cut = _cut(conn, 1)
-        with patch.dict(os.environ, {"ATLAS_SAVE_PASSING_COMPARISON": "1"}):
-            self.assertEqual(SavePossessionImporter(database(legacy), self.root).scan_once(), 1)
-            self.transfer(unified)
-            self.assertEqual(self.apply(unified, cut)["changed_fixtures"], [9])
-        old = resources(legacy)["transfer_market_events"]
-        new = resources(unified)["transfer_market_events"]
-        self.assertEqual(len(old), len(new))
-        expected, = old
-        actual, = new
-        self.assertEqual(expected[:-1], actual[:-1])  # created_at is execution metadata
+        self.admit(lab)
+        self.assertEqual(self.apply(lab, cut)["changed_fixtures"], [9])
+        actual, = resources(lab)["transfer_market_events"]
         self.assertEqual(json.loads(actual[-3])["fee"], 75)
         self.assertEqual(json.loads(actual[-3])["transfer_snapshot_id"], 2)
-
 
     def test_restores_h_checkpoint_and_journal_at_commit_boundaries(self):
         for stage in ("before_commit", "after_commit", "after_receipt"):
             with self.subTest(stage=stage):
                 lab, cut = self.lab()
-                self.transfer(lab)
+                self.admit(lab)
 
                 def stop(point):
                     if point == stage:
@@ -347,7 +313,7 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
 
     def test_watcher_reuses_ready_package_when_hub_proves_fixture_at_same_cut(self):
         lab = self.enterContext(create_save_cohort_lab(lambda db: seed_fixture(db, "pending")))
-        self.transfer(lab)
+        self.admit(lab)
         reader = self.cohort_reader(lab)
         watcher = HotFolderWatcher(SimpleNamespace(database=database(lab)), save_reader=reader)
         with patch("atlas.watcher.read_snapshot_root", return_value=None):
@@ -364,27 +330,80 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
         self.assertEqual(len({receipt["scope"]["proof_revision"] for receipt in receipts}), 2)
         self.assertEqual(reader.scan_once(), 0)
 
-    def test_reader_recovers_frozen_selection_after_commit_and_source_replacement(self):
-        lab, _ = self.lab()
-        self.transfer(lab)
+    def test_reopens_post_admission_checkpoint_without_original_save(self):
+        for boundary in ("before_transaction", "after_commit"):
+            with self.subTest(boundary=boundary), tempfile.TemporaryDirectory() as inputs, \
+                    tempfile.TemporaryDirectory(prefix=PREFIX) as destination:
+                source = Path(inputs)
+                save = source / self.path.name
+                shutil.copy2(self.path, save)
+                lab, _ = self.lab()
+                self.admit(lab)
+                db = database(lab)
+                checkpoint_path = Path(destination).resolve() / "sealed"
+                restored = checkpoint_path.with_name("restored")
+                base = lab[0] / "save-ingestion"
+                journal = base / "journal"
+                journal.mkdir(parents=True)
 
-        def stop(point):
-            if point == "after_commit":
-                raise RuntimeError("stop after SQL commit")
+                def stop(point):
+                    if point == boundary:
+                        raise RuntimeError("pause at coordinated checkpoint boundary")
 
-        reader = self.cohort_reader(lab, checkpoint=stop)
-        with self.assertRaisesRegex(RuntimeError, "stop after SQL"):
-            reader.scan_once()
-        self.path.unlink()
-        restarted = self.cohort_reader(lab)
-        self.assertTrue(restarted.has_pending_selection())
-        watcher = HotFolderWatcher(SimpleNamespace(database=database(lab)), save_reader=restarted)
-        with patch("atlas.watcher.read_snapshot_root", return_value=None):
-            watcher.scan_once(read_save=False)
-        self.assertFalse(restarted.has_pending_selection())
-        self.assertEqual(restarted.scan_once(), 0)
-        self.assertEqual(len(resources(lab)["fc26_save_possession"]), 1)
-        self.assertEqual(len(list((restarted.spool / "ready").iterdir())), 1)
+                reader = FC26SaveCohortReader(
+                    db, source, base / "packages", journal,
+                    workspace=lab[1], career_id=1, read_owner=_owner, checkpoint=stop,
+                )
+                with self.assertRaisesRegex(RuntimeError, "coordinated checkpoint"):
+                    reader.scan_once()
+                self.assertTrue(reader.has_pending_selection())
+                before = resources(lab)
+                self.assertEqual(len(before["fc26_save_possession"]), int(boundary == "after_commit"))
+                manifest = capture_save_checkpoint(lab[0], checkpoint_path)
+                self.assertEqual(restore_save_checkpoint(checkpoint_path, restored), manifest)
+                save.unlink()
+
+                authority = Authority(restored)
+                self.assertEqual(authority.current().epoch, lab[2].epoch)
+                self.assertEqual(authority.workspace_id(), lab[1])
+                reopened = authority.database()
+                with reopened.connect() as conn:
+                    self.assertEqual(_owner(conn), "package")
+                self.assertEqual(resources((restored, lab[1], authority.current())), before)
+                new_base = restored / base.name
+                restarted = FC26SaveCohortReader(
+                    reopened, source, new_base / "packages", new_base / "journal",
+                    workspace=lab[1], career_id=1, read_owner=_owner,
+                )
+                watcher = HotFolderWatcher(SimpleNamespace(database=reopened), save_reader=restarted)
+                with patch("atlas.watcher.read_snapshot_root", return_value=None):
+                    watcher.scan_once(read_save=False, strict_save=True)
+                self.assertFalse(restarted.has_pending_selection())
+                self.assertEqual(restarted.scan_once(), 0)
+                package, = (restarted.spool / "ready").iterdir()
+                verified = verify_package(package)
+                intent, = restarted.journal.glob("*.intent.json")
+                receipt, = restarted.journal.glob("*.receipt.json")
+                with reopened.connect() as conn:
+                    witness, = conn.execute("SELECT receipt_json FROM lab_save_cohort_receipts").fetchone()
+                    document = json.loads(receipt.read_text(encoding="utf-8"))
+                    self.assertEqual(document, json.loads(witness))
+                    self.assertEqual(document["scope"], json.loads(intent.read_text(encoding="utf-8")))
+                    self.assertEqual(document["scope"]["package_ids"], [verified.manifest["package_id"]])
+                    self.assertEqual(conn.execute("SELECT count(*) FROM fc26_save_possession").fetchone()[0], 1)
+                    self.assertEqual([tuple(row) for row in conn.execute("PRAGMA quick_check")], [("ok",)])
+                    self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "belongs to the package importer"):
+                    with reopened.transaction() as writer:
+                        writer.execute("UPDATE fc26_save_possession SET home_pct=50")
+
+                self.assertEqual(verify_save_checkpoint(checkpoint_path), manifest)
+                tampered = restored.with_name("tampered")
+                shutil.copytree(checkpoint_path, tampered)
+                with next((tampered / "save-ingestion" / "journal").glob("*.intent.json")).open("ab") as stream:
+                    stream.write(b" ")
+                with self.assertRaisesRegex(ValueError, "SHA-256"):
+                    verify_save_checkpoint(tampered)
 
     def test_fee_provenance_is_stable_for_corroborating_saves_with_same_mxif(self):
         alternate = self.root / "CmMgrCorroborates"
@@ -432,7 +451,7 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
     def test_package_binding_rejects_a_different_workspace(self):
         lab, cut = self.lab()
         other, _ = self.lab()
-        self.transfer(lab)
+        self.admit(lab)
         with self.assertRaisesRegex(ValueError, "another storage workspace"):
             FC26SaveCohortReader(database(lab), self.root, self.root / "other-spool", lab[0] / "journal",
                                  workspace=other[1], career_id=1, read_owner=_owner)
@@ -442,62 +461,134 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
                           apply_changes=lambda _: self.fail("Foreign workspace was admitted"))
         self.assertFalse(list((lab[0] / "journal").iterdir()))
 
-    def test_runtime_can_select_cohort_only_after_writer_handoff(self):
+    def test_runtime_requires_package_writer_admission(self):
         from run import build_cohort_save_reader
 
         lab, _ = self.lab()
         db = database(lab)
         with patch.dict(os.environ, {"LOCALAPPDATA": str(self.root)}):
             with self.assertRaisesRegex(ValueError, "has not been admitted"):
-                build_cohort_save_reader(db, 1)
+                build_cohort_save_reader(db, 1, required=True)
+            self.assertIsNone(build_cohort_save_reader(db))
             self.assertFalse((lab[0] / "save-ingestion").exists())
-            self.transfer(lab)
-            reader = build_cohort_save_reader(db, 1)
+            self.admit(lab)
+            with db.transaction() as conn:
+                conn.execute("INSERT INTO careers(id,public_id,fingerprint_candidate,display_name,created_at,updated_at)"
+                             " VALUES(2,'second','second','Second','','')")
+                conn.execute("""INSERT INTO snapshots
+                    (id,career_id,external_snapshot_id,schema_version,season_index,career_date,career_date_sort,
+                     managed_team_ea_id,exported_at_utc,import_sequence,content_hash,import_status,source_path,imported_at)
+                    SELECT 3,2,'second',schema_version,season_index,career_date,career_date_sort,
+                           managed_team_ea_id,exported_at_utc,3,'second',import_status,source_path,imported_at
+                    FROM snapshots WHERE id=2""")
+            with self.assertRaisesRegex(ValueError, "multiple careers"):
+                build_cohort_save_reader(db)
+            base = lab[0] / "save-ingestion"
+            base.mkdir()
+            (base / "career.json").write_text('{"careerId": 1}', encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "conflicts"):
+                build_cohort_save_reader(db, 2)
+            reader = build_cohort_save_reader(db)
         self.assertEqual(reader.workspace, lab[1])
         self.assertEqual(reader.journal, lab[0] / "save-ingestion" / "journal")
         self.assertFalse(reader.root.exists())
 
-    def test_launcher_scan_keeps_legacy_default_and_runs_explicit_h_cohort(self):
+    def test_launcher_uses_admitted_h_and_rejects_retired_writer(self):
         project = Path(__file__).resolve().parents[1]
         artifacts = project / "artifacts"
         artifacts.mkdir(exist_ok=True)
-        observations = []
-        for mode in ("legacy", "cohort"):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory(prefix=PREFIX, dir=artifacts) as directory:
-                root = Path(directory).resolve()
-                seed_fixture(install_database(root / "generation-h.sqlite3"))
-                with patch("scripts.atlas_save_cohort_lab.gettempdir", return_value=str(artifacts)):
-                    workspace, generation = initialize_save_cohort_lab(root)
-                    if mode == "cohort":
-                        self.transfer((root, workspace, generation))
-                settings = root / "local" / "EA SPORTS FC 26" / "settings"
-                settings.mkdir(parents=True)
-                save = settings / self.path.name
-                save.write_bytes(make_save())
-                os.utime(save, (1, 1))
-                command = [sys.executable, "-B", "run.py", "--authority-lab", str(root), "--scan", "--no-browser"]
-                if mode == "cohort":
-                    command += ["--save-reader", "cohort", "--save-career-id", "1"]
-                run = subprocess.run(command, cwd=project, capture_output=True, text=True, timeout=45)
-                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
-                rows = resources((root, workspace, generation))["fc26_save_possession"]
-                self.assertEqual(len(rows), 1, run.stdout + run.stderr)
-                receipts = list((root / "save-ingestion" / "journal").glob("*.receipt.json"))
-                self.assertEqual(len(receipts), 1 if mode == "cohort" else 0)
-                observations.append(rows)
-                if mode == "cohort":
-                    package, = (root / "save-ingestion" / "packages" / "ready").iterdir()
-                    (package / "READY").write_text("invalid", encoding="ascii")
-                    retry = subprocess.run(command, cwd=project, capture_output=True, text=True, timeout=45)
-                    self.assertNotEqual(retry.returncode, 0, retry.stdout + retry.stderr)
-                    self.assertIn("PackageError", retry.stdout)
-                    self.assertEqual(resources((root, workspace, generation))["fc26_save_possession"], rows)
-        self.assertEqual(len(observations), 2)
-        self.assertEqual(observations[0], observations[1])
+        with tempfile.TemporaryDirectory(prefix=PREFIX, dir=artifacts) as directory:
+            root = Path(directory).resolve()
+            seed_fixture(install_database(root / "generation-h.sqlite3"))
+            with patch("scripts.atlas_save_cohort_lab.gettempdir", return_value=str(artifacts)):
+                workspace, generation = initialize_save_cohort_lab(root)
+                self.admit((root, workspace, generation))
+            lab = (root, workspace, generation)
+            settings = root / "local" / "EA SPORTS FC 26" / "settings"
+            settings.mkdir(parents=True)
+            save = settings / self.path.name
+            save.write_bytes(make_save())
+            os.utime(save, (1, 1))
+            command = [sys.executable, "-B", "run.py", "--authority-lab", str(root), "--scan", "--no-browser"]
+
+            def run(*options):
+                return subprocess.run(command + list(options), cwd=project, capture_output=True, text=True, timeout=45)
+
+            retired = run("--save-reader", "legacy")
+            self.assertEqual(retired.returncode, 2, retired.stdout + retired.stderr)
+            self.assertIn("has been retired", retired.stderr)
+            self.assertEqual(resources(lab)["fc26_save_possession"], [])
+
+            initial = run()
+            self.assertEqual(initial.returncode, 0, initial.stdout + initial.stderr)
+            rows = resources(lab)["fc26_save_possession"]
+            self.assertEqual(len(rows), 1)
+            receipts = list((root / "save-ingestion" / "journal").glob("*.receipt.json"))
+            self.assertEqual(len(receipts), 1)
+            retry = run("--save-reader", "cohort", "--save-career-id", "1")
+            self.assertEqual(retry.returncode, 0, retry.stdout + retry.stderr)
+            self.assertIn("deprecated", retry.stderr)
+            self.assertEqual(list((root / "save-ingestion" / "journal").glob("*.receipt.json")), receipts)
+
+            package, = (root / "save-ingestion" / "packages" / "ready").iterdir()
+            (package / "READY").write_text("invalid", encoding="ascii")
+            invalid = run()
+            self.assertNotEqual(invalid.returncode, 0, invalid.stdout + invalid.stderr)
+            self.assertIn("PackageError", invalid.stdout)
+            self.assertEqual(resources(lab)["fc26_save_possession"], rows)
+
+    def test_normal_runtime_rearms_and_shuts_down_without_reimporting(self):
+        project = Path(__file__).resolve().parents[1]
+        artifacts = project / "artifacts"
+        artifacts.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=PREFIX, dir=artifacts) as directory:
+            root = Path(directory).resolve()
+            seed_fixture(install_database(root / "generation-h.sqlite3"))
+            with patch("scripts.atlas_save_cohort_lab.gettempdir", return_value=str(artifacts)):
+                workspace, generation = initialize_save_cohort_lab(root)
+                self.admit((root, workspace, generation))
+            inputs = root / "local" / "EA SPORTS FC 26" / "settings"
+            inputs.mkdir(parents=True)
+            save = inputs / self.path.name
+            shutil.copy2(self.path, save)
+            runtime = root / "local" / "ProjectAtlasTracker" / "runtime_state.json"
+            command = [sys.executable, "-B", "run.py", "--authority-lab", str(root), "--no-browser",
+                       "--port", "19583"]
+            log = root / "runtime.log"
+            for _ in range(2):
+                with log.open("ab") as output:
+                    with subprocess.Popen(command, cwd=project, stdout=output, stderr=subprocess.STDOUT) as process:
+                        try:
+                            until = time.monotonic() + 15
+                            while time.monotonic() < until and process.poll() is None:
+                                try:
+                                    url = json.loads(runtime.read_text(encoding="utf-8"))["url"]
+                                    with urlopen(url + "api/status", timeout=1) as response:
+                                        status = json.load(response)["saveIngestion"]
+                                    if status["state"] == "confirmed":
+                                        break
+                                except (OSError, ValueError):
+                                    pass
+                                time.sleep(0.05)
+                            else:
+                                self.fail(log.read_text(encoding="utf-8", errors="replace"))
+                            self.assertEqual(status["workspaceReceiptCount"], 1)
+                            self.assertEqual(status["retainedPackageCount"], 1)
+                            self.assertEqual(status["careerId"], 1)
+                            request = Request(url + "api/shutdown", data=b"{}",
+                                              headers={"Content-Type": "application/json"})
+                            with urlopen(request, timeout=3) as response:
+                                self.assertEqual(response.status, 200)
+                            self.assertEqual(process.wait(timeout=12), 0)
+                        finally:
+                            if process.poll() is None:
+                                process.kill()
+                runtime.unlink()
+            self.assertEqual(len(resources((root, workspace, generation))["fc26_save_possession"]), 1)
 
     def test_reader_keeps_superseded_selection_and_reuses_package_on_restart(self):
         lab = self.enterContext(create_save_cohort_lab(lambda db: seed_fixture(db, "pending")))
-        self.transfer(lab)
+        self.admit(lab)
 
         def stop(point):
             if point == "before_transaction":
@@ -518,12 +609,12 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
         for independent in (False, True):
             with self.subTest(independent=independent), ThreadPoolExecutor(max_workers=2) as workers:
                 first, cut = self.lab()
-                self.transfer(first)
+                self.admit(first)
                 second = first
                 if independent:
                     second, second_cut = self.lab()
                     self.assertEqual(second_cut, cut)
-                    self.transfer(second)
+                    self.admit(second)
                 held, release, second_started, second_done = (Event() for _ in range(4))
 
                 def wait_for_release(point):
@@ -566,7 +657,7 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
 
     def test_package_gate_allows_other_market_sources_on_h(self):
         lab, _ = self.lab()
-        self.transfer(lab)
+        self.admit(lab)
         db = database(lab)
         insert = (
             "INSERT INTO transfer_market_events "
@@ -593,7 +684,7 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
 
     def test_producer_upgrade_reextracts_stable_sources_and_rejects_unsupported_packages(self):
         lab, cut = self.lab()
-        self.transfer(lab)
+        self.admit(lab)
         reader = self.cohort_reader(lab)
         self.assertEqual(reader.scan_once(), 1)
         original = resources(lab)

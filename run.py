@@ -63,34 +63,52 @@ def build_core(authority=None) -> tuple[Database, SnapshotImporter]:
     return db, importer_type(db, validator, profile_database=db.profile_database)
 
 
-def build_cohort_save_reader(database, career_id: int):
-    """Connect the watcher to a package writer previously admitted on H."""
+def build_cohort_save_reader(database, career_id: int | None = None, *, required: bool = False):
+    """Attach the sole supported save producer to a previously admitted H."""
     from atlas.fc26_save_cohort_reader import FC26SaveCohortReader
     from atlas.fc26_save_writer import read_save_writer
     from atlas.save_cohort_import import RECEIPTS, read_cohort_cut
     from atlas.save_file import fc26_save_directory
 
     if getattr(getattr(database, "generation", None), "format", None) != "H":
-        raise ValueError("The cohort save reader requires an authoritative H generation.")
-    workspace = database.registry.workspace_id()
-    source = fc26_save_directory()
-    if source is None:
-        raise ValueError("A local FC26 save directory could not be resolved.")
+        if required:
+            raise ValueError("Save ingestion requires an authoritative H generation.")
+        return None
+
     base = database.registry.directory / "save-ingestion"
     journal = base / "journal"
     spool = base / "packages"
-    for path in (base, journal, spool):
+    settings = base / "career.json"
+    for path in (base, journal, spool, settings):
         if path.resolve() != path:
-            raise ValueError("The cohort directories cannot redirect outside the storage authority.")
+            raise ValueError("Save ingestion paths cannot redirect outside the storage authority.")
     with database.write_guard(), database.connect() as conn:
         if read_save_writer(conn) != "package":
-            raise ValueError("The H package writer has not been admitted.")
-        read_cohort_cut(conn, career_id)
+            if required:
+                raise ValueError("The H package writer has not been admitted.")
+            return None
+        source = fc26_save_directory()
+        if source is None:
+            raise ValueError("A local FC26 save directory could not be resolved.")
         conn.execute(f"SELECT import_id FROM {RECEIPTS} LIMIT 0")
+        if settings.is_file():
+            config = json.loads(settings.read_text(encoding="utf-8"))
+            configured_id = config.get("careerId") if isinstance(config, dict) else None
+            if type(configured_id) is not int or configured_id <= 0:
+                raise ValueError("save-ingestion/career.json requires a positive integer careerId.")
+            if career_id is not None and configured_id != career_id:
+                raise ValueError("--save-career-id conflicts with save-ingestion/career.json.")
+            career_id = configured_id
+        if career_id is None:
+            careers = conn.execute("SELECT DISTINCT career_id FROM snapshots ORDER BY career_id LIMIT 2").fetchall()
+            if len(careers) != 1:
+                raise ValueError("Select a career in save-ingestion/career.json when H has zero or multiple careers.")
+            career_id = careers[0][0]
+        read_cohort_cut(conn, career_id)
         journal.mkdir(parents=True, exist_ok=True)
         spool.mkdir(exist_ok=True)
-    return FC26SaveCohortReader(database, source, spool, journal, workspace=workspace, career_id=career_id,
-                                read_owner=read_save_writer)
+    return FC26SaveCohortReader(database, source, spool, journal, workspace=database.registry.workspace_id(),
+                                career_id=career_id, read_owner=read_save_writer)
 
 
 def find_edge() -> Path | None:
@@ -197,18 +215,19 @@ def main() -> int:
                         help="Enable automatic collective reports with an installed local Ollama model")
     parser.add_argument("--enqueue-auto-match", type=int, metavar="FIXTURE_ID",
                         help="Also request the report for one already-linked match")
-    parser.add_argument("--save-reader", choices=("legacy", "cohort"), default="legacy",
-                        help="Use the pre-admitted H cohort writer instead of the legacy reader")
-    parser.add_argument("--save-career-id", type=int,
-                        help="Atlas career ID for --save-reader cohort")
+    parser.add_argument("--save-reader", choices=("legacy", "cohort"), help=argparse.SUPPRESS)
+    parser.add_argument("--save-career-id", type=int, help="Atlas career ID for unified save ingestion on H")
     args = parser.parse_args()
+    if args.save_reader == "legacy":
+        parser.error("The legacy save writer has been retired. Use an admitted H workspace.")
+    if args.save_career_id is not None and args.save_career_id <= 0:
+        parser.error("--save-career-id must be positive")
+    explicit_save_ingestion = args.save_reader == "cohort" or args.save_career_id is not None
+    if explicit_save_ingestion and (args.verify_storage or args.import_snapshot):
+        parser.error("Save ingestion options require a watcher session or scan")
     if args.save_reader == "cohort":
-        if args.save_career_id is None or args.save_career_id <= 0:
-            parser.error("--save-reader cohort requires a positive --save-career-id")
-        if args.verify_storage or args.ensure_running or args.import_snapshot:
-            parser.error("--save-reader cohort requires an explicit watcher session or scan")
-    elif args.save_career_id is not None:
-        parser.error("--save-career-id requires --save-reader cohort")
+        print("--save-reader cohort is deprecated. Admitted H workspaces use unified save ingestion automatically.",
+              file=sys.stderr, flush=True)
     if args.enqueue_auto_match is not None and not args.enable_auto_match_analysis:
         parser.error("--enqueue-auto-match requires --enable-auto-match-analysis")
     if args.verify_storage and (args.authority_lab or args.scan or args.import_snapshot or args.desktop
@@ -256,8 +275,6 @@ def main() -> int:
         from scripts.atlas_cycle9_authority import Authority
 
         authority = Authority.for_workspace(database_path().parent, workspace_id)
-    if args.save_reader == "cohort" and (authority is None or authority.current().format != "H"):
-        parser.error("--save-reader cohort requires an authoritative H workspace")
     if args.verify_storage:
         if authority is None:
             parser.error("The workspace has no bound storage authority.")
@@ -301,8 +318,9 @@ def main() -> int:
         log(f"Workspace: {workspace_id}")
         log(f"Python: {sys.version.split()[0]} · {sys.executable}")
         db, importer = build_core(authority) if authority is not None else build_core()
-        save_reader = build_cohort_save_reader(db, args.save_career_id) if args.save_reader == "cohort" else None
         scan_guard = db.write_guard if authority is not None else nullcontext
+        save_reader = (None if args.import_snapshot else
+                       build_cohort_save_reader(db, args.save_career_id, required=explicit_save_ingestion))
         activate_automatic_match_reports(db, local_model=args.enable_auto_match_analysis,
                                          fixture_id=args.enqueue_auto_match)
         if args.import_snapshot:
@@ -310,6 +328,10 @@ def main() -> int:
                 result = importer.import_folder(args.import_snapshot, move_after=False)
             log(str(result))
             return 0 if result.status in {"imported", "duplicate"} else 1
+        if save_reader is None:
+            log("Binary save ingestion inactive: workspace has no admitted H package writer.")
+        else:
+            log(f"Unified save ingestion active for career {save_reader.career_id}, epoch {db.generation.epoch}.")
         if authority is not None and args.authority_lab is None and db.generation.format == "H" and not args.scan:
             from atlas.storage_import_worker import StorageImportWorker
 

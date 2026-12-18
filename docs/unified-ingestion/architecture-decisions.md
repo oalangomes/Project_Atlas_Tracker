@@ -1,4 +1,14 @@
-# Alternativas e decisões arquiteturais propostas
+# Decisões arquiteturais e alternativas históricas
+
+## Fases 7 e 8 — Escrita de saves por pacotes em H
+
+**Decisão adotada na candidata.** O processo normal usa a admissão H, com gates de escrita exclusivos dos pacotes. O runtime recusa a seleção do escritor antigo. A recuperação de software preserva a autoridade com uma revisão unificada compatível. A recuperação de armazenamento usa checkpoint coordenado e replay com testemunha.
+
+O fallback antigo exigia remover as triggers que protegem os oito recursos. As evidências de coortes recuperadas antes da transação e após o commit em H descartável permitem retirar esse fallback do runtime. Preservar os nomes e o SQL das triggers permite abrir H já admitido e mantém a barreira contra conexões antigas. Preservar a revisão do importador mantém o vínculo com as testemunhas anteriores.
+
+A operação retém pacotes e diário para recuperação e seleciona uma carreira validada quando houver ambiguidade. Layout A continua com a política independente de Storage V2. O reinício real e o checkpoint operacional posterior ao cutover permanecem em BASE-03. [Arquitetura](architecture.md) · [Operação](save-ingestion-operations.md) · [Inventário](legacy-retirement-inventory.md)
+
+## Alternativas avaliadas nas fases anteriores
 
 **Avaliação do desenho.** A opção B foi exercitada na extração de posse da Fase 2A. A comparação de importadores, volume e desempenho segue como hipótese. Avaliação qualitativa baseada na inspeção do fluxo vigente e nas propriedades de cada formato. Performance e volume continuam **decisões pendentes** de medição.
 

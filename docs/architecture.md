@@ -46,4 +46,4 @@ Preserve a identidade da carreira e a origem do dado ao propagar um corte entre 
 
 ## Ingestão de evidências de save
 
-A fronteira de extração usa adapters por jogo, aquisição estável, pacote JSON/JSONL versionado e publicação com READY. O importador reconcilia a coorte por fixture e corte e usa o Storage V2 H como destino operacional. O leitor de saves legado continua responsável no runtime vigente. A bancada demonstra a nova fronteira em clones privados antes de qualquer ativação. [Unified Save Ingestion](unified-ingestion/README.md) · [Mapa de dependências](unified-ingestion/domain-migration-matrix.md)
+A fronteira de extração usa o adapter FC26, aquisição estável, pacote JSON/JSONL e READY. O importador admitido reconcilia a coorte por fixture e corte, grava as projeções lógicas em H e publica o recibo a partir da testemunha da transação. Snapshots e MatchStats fornecem evidências complementares. [Arquitetura de ingestão](unified-ingestion/architecture.md) · [Matriz de domínios](unified-ingestion/domain-migration-matrix.md)

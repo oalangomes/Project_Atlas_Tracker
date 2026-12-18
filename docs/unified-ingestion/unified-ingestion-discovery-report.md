@@ -1,5 +1,7 @@
 # Parecer da descoberta arquitetural
 
+> Registro histórico do parecer da Fase 1. O comportamento atual está na [arquitetura consolidada](architecture.md) e no [guia operacional](save-ingestion-operations.md).
+
 **ARQUITETURA DEFINIDA COM RESSALVAS.** Recomenda-se separar aquisição verificada, extração versionada, pacote verificável e importação sob autoridade. O primeiro contrato usa manifesto JSON e registros JSONL, com um piloto de posse em A/H descartáveis. A escolha de formato é proporcional ao volume da posse e permite medir partições futuras. Os pontos que condicionam adoção são recibo durável, paridade das provas de vínculo e conflitos, custo de I/O e propriedade da âncora compartilhada com os demais domínios. [Contrato](extraction-package-contract.md) · [Alternativas](architecture-decisions.md) · [Piloto](migration-strategy.md)
 
 ## Fase 3 no PR #23

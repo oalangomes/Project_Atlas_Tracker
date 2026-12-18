@@ -1,5 +1,7 @@
 # Migração progressiva para H
 
+> Registro histórico do estratégia das fases anteriores. O comportamento atual está na [arquitetura consolidada](architecture.md) e no [guia operacional](save-ingestion-operations.md).
+
 A matriz atual organiza a coorte pela prova de identidade e pelas dependências de escrita. A comparação das fases 4 e 5 usa dois clones equivalentes de H. Os critérios A/H abaixo pertencem ao ensaio histórico de posse. As decisões de adoção sobre H estão no plano de ativação. [Matriz](domain-migration-matrix.md) · [Plano](operational-cutover-plan.md)
 
 ## Referência histórica do piloto de posse

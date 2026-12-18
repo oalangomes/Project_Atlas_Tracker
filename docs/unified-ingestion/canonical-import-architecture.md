@@ -1,5 +1,7 @@
 # Importação canônica e Storage V2
 
+> Registro histórico do desenho das Fases 2 a 5. O comportamento atual está na [arquitetura consolidada](architecture.md) e no [guia operacional](save-ingestion-operations.md).
+
 **Recorte implementado na Fase 2B.** Um [importador de posse em cópias descartáveis](possession-import-lab.md) reusa a admissão do Storage V2 e a prova do leitor legado. O diário externo conserva a intenção e permite confirmar o efeito após encerramento do processo. A solução de escritor único usa triggers instalados só nas cópias da bancada. O desenho de adoção operacional abaixo permanece condicionado à homologação.
 
 **Proposta.** As quatro fronteiras conceituais são suficientes como componentes. Duas interfaces precisam ficar explícitas: aquisição de bytes verificados antes do extrator e aplicação ao Storage após normalizar e reconciliar. A validação estrutural pertence ao contrato compartilhado. A verificação dos invariantes da evidência, como dois percentuais de posse que somam 100, antecede a publicação do pacote. As regras de vínculo e a autoridade para aplicar o pacote pertencem ao importador. Auditorias podem consumir pacotes sem serem escritoras.

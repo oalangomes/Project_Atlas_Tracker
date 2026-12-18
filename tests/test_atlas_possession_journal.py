@@ -12,7 +12,6 @@ import unittest
 from unittest.mock import patch
 
 from atlas.fc26_possession_extraction import extract_possession_package
-from atlas.fc26_save_possession import SavePossessionImporter
 from scripts.atlas_cycle9_authority import Authority
 from scripts.atlas_possession_journal import backup_possession_journal, restore_possession_journal
 from scripts.atlas_possession_lab import apply_possession_packages, create_possession_lab, transfer_possession_writer
@@ -32,6 +31,20 @@ def checkpoint(stage):
 apply_possession_packages(Path(root), workspace, epoch=int(epoch), career_id=1,
                           packages=[Path(package)], checkpoint=checkpoint)
 """
+
+
+def insert_historical_anchor(db, root):
+    # Minimal SQL fixture for the Phase 3 archive tests. It models the old row,
+    # including conflict handling and the ordinary connection's lack of admission.
+    from atlas.fc26_save_observations import decode_save_possession
+
+    source, = root.glob("CmMgr*")
+    match = decode_save_possession(source.read_bytes())
+    with db.transaction() as conn:
+        return conn.execute(
+            "INSERT INTO fc26_save_possession VALUES(9,2,?,?,?) ON CONFLICT(fixture_id) DO NOTHING",
+            (match.mxif_sha256, match.home_pct, match.away_pct),
+        ).rowcount
 
 
 class PossessionJournalAndHandoffTests(unittest.TestCase):
@@ -113,7 +126,7 @@ class PossessionJournalAndHandoffTests(unittest.TestCase):
             self.assertEqual(restore_possession_journal(root, workspace, epoch=epoch, archive=backup), 1)
             transfer_possession_writer(root, workspace, epoch=epoch, expected="package", target="legacy")
             db = Authority(root).database()
-            self.assertEqual(SavePossessionImporter(db, self.root).scan_once(), 1)
+            self.assertEqual(insert_historical_anchor(db, self.root), 1)
             live.rename(root / "held-new")
             with self.assertRaisesRegex(ValueError, "scope differs"):
                 restore_possession_journal(root, workspace, epoch=epoch, archive=backup)
@@ -173,7 +186,7 @@ transfer_possession_writer(Path(root), workspace, epoch=int(epoch), expected="le
                     self.assertTrue((root / "attempt").exists())
                     with self.assertRaises(subprocess.TimeoutExpired):
                         process.wait(timeout=0.3)
-                    self.assertEqual(SavePossessionImporter(database, self.root).scan_once(), 1)
+                    self.assertEqual(insert_historical_anchor(database, self.root), 1)
                 _, errors = process.communicate(timeout=20)
                 self.assertEqual(process.returncode, 0, errors)
             finally:
@@ -182,7 +195,7 @@ transfer_possession_writer(Path(root), workspace, epoch=int(epoch), expected="le
                     process.communicate()
             before = self.state(root)
             with self.assertRaisesRegex(sqlite3.OperationalError, "atlas_possession_lab_writer"):
-                SavePossessionImporter(database, self.root).scan_once()
+                insert_historical_anchor(database, self.root)
             self.assertEqual(self.applied(root, workspace, epoch)["status"], "verified_existing_effect")
             self.assertEqual(self.state(root), before)
 
@@ -194,7 +207,7 @@ transfer_possession_writer(Path(root), workspace, epoch=int(epoch), expected="le
                 self.assertEqual(transfer_possession_writer(root, workspace, epoch=epoch,
                                                            expected="package", target="legacy"), "legacy")
                 db = Authority(root).database()
-                self.assertEqual(SavePossessionImporter(db, self.root).scan_once(), 1)
+                self.assertEqual(insert_historical_anchor(db, self.root), 1)
                 before, _ = self.state(root)
                 with self.assertRaisesRegex(ValueError, "legacy writer owns"):
                     self.applied(root, workspace, epoch)
@@ -204,9 +217,9 @@ transfer_possession_writer(Path(root), workspace, epoch=int(epoch), expected="le
                     transfer_possession_writer(root, workspace, epoch=epoch, expected="legacy", target="package")
                 self.assertEqual(self.applied(root, workspace, epoch)["status"], "verified_existing_effect")
                 with self.assertRaisesRegex(sqlite3.OperationalError, "atlas_possession_lab_writer"):
-                    SavePossessionImporter(db, self.root).scan_once()
+                    insert_historical_anchor(db, self.root)
                 self.assertEqual(self.state(root)[0], before)
                 self.assertEqual(transfer_possession_writer(root, workspace, epoch=epoch,
                                                            expected="package", target="legacy"), "legacy")
-                self.assertEqual(SavePossessionImporter(db, self.root).scan_once(), 0)
+                self.assertEqual(insert_historical_anchor(db, self.root), 0)
                 self.assertEqual(self.state(root)[0], before)
