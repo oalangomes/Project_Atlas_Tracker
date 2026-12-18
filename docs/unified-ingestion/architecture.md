@@ -2,6 +2,14 @@
 
 A partir das Fases 7 e 8, a ingestão de saves do Atlas usa pacotes FC26 validados e um escritor admitido em H. A Fase 6 qualificou essa cadeia no ARGILA. Os importadores de snapshot e MatchStats ainda fornecem cortes e prova de fixture e mantêm seus próprios formatos e contratos. A fronteira de leitura viva de PlayStyles e os diagnósticos de binário têm escopo explícito na [matriz](domain-migration-matrix.md).
 
+## Premissa de exportação dos dados do save
+
+**Tudo o que o Save Reader extrair do save e disponibilizar ao Atlas deve ir para os exports do workspace.** Isso vale também para dados hoje lidos sob demanda, como PlayStyles. Cada observação entregue a um consumidor deve ter um artefato de exportação rastreável, com origem no save, versão do leitor, identificação do workspace e da carreira e vínculo ao corte ou à partida quando comprovado.
+
+A ingestão em H e as projeções da interface devem usar os dados exportados. A publicação usa o contrato de pacotes com manifesto, payload e marcador `READY`. A premissa cobre os dados extraídos e disponibilizados. O save binário permanece como fonte.
+
+Esta é uma premissa de evolução. Hoje os pacotes da ingestão unificada ficam em `save-ingestion/packages`, junto à autoridade de storage, e PlayStyles ainda tem leitura direta documentada. A publicação na raiz de exports e a migração dos leitores sob demanda ficam para a implementação, com testes de proveniência e reprocessamento. [Contrato de pacotes](extraction-package-contract.md) · [Matriz de domínios](domain-migration-matrix.md)
+
 ## Fluxo e responsabilidades
 
 ```mermaid

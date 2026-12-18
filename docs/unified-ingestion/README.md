@@ -4,7 +4,7 @@ A arquitetura usa a ingestão unificada para saves FC26 e o Storage V2 H como de
 
 | Consulta atual | Documento |
 | --- | --- |
-| Fluxo, persistência e fronteiras de autoridade | [Arquitetura](architecture.md) |
+| Fluxo, persistência e fronteiras de autoridade | [Arquitetura](architecture.md) · [Premissa de exportação dos dados do save](architecture.md#premissa-de-exportação-dos-dados-do-save) |
 | Ativação após aprovação, operação e recuperação | [Guia operacional](save-ingestion-operations.md) |
 | Inventário de responsabilidades e riscos | [Aposentadoria do escritor](legacy-retirement-inventory.md) |
 | Manifesto, JSONL, validação e identidades | [Contrato do pacote](extraction-package-contract.md) |
