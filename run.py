@@ -318,7 +318,7 @@ def main() -> int:
                                   snapshot_scan=snapshot_worker.scan if snapshot_worker else None)
         if args.scan:
             watcher.match_stats_importer = MatchStatsImporter(db)
-            results = watcher.scan_once()
+            results = watcher.scan_once(strict_save=save_reader is not None)
             for result in results:
                 log(str(result))
             return 0 if all(r.status != "failed" for r in results) else 1

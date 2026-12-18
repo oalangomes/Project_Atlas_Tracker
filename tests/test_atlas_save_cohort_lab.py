@@ -485,6 +485,13 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
                 receipts = list((root / "save-ingestion" / "journal").glob("*.receipt.json"))
                 self.assertEqual(len(receipts), 1 if mode == "cohort" else 0)
                 observations.append(rows)
+                if mode == "cohort":
+                    package, = (root / "save-ingestion" / "packages" / "ready").iterdir()
+                    (package / "READY").write_text("invalid", encoding="ascii")
+                    retry = subprocess.run(command, cwd=project, capture_output=True, text=True, timeout=45)
+                    self.assertNotEqual(retry.returncode, 0, retry.stdout + retry.stderr)
+                    self.assertIn("PackageError", retry.stdout)
+                    self.assertEqual(resources((root, workspace, generation))["fc26_save_possession"], rows)
         self.assertEqual(len(observations), 2)
         self.assertEqual(observations[0], observations[1])
 

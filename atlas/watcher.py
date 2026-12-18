@@ -106,7 +106,7 @@ class HotFolderWatcher:
         """A manual fixture link committed outside the watcher."""
         self._save_changed()
 
-    def scan_once(self, *, read_save: bool = True) -> list[ImportResult]:
+    def scan_once(self, *, read_save: bool = True, strict_save: bool = False) -> list[ImportResult]:
         with self._scan_lock:
             root = read_snapshot_root()
             # The separate process needs its own authority admission. Holding
@@ -116,12 +116,12 @@ class HotFolderWatcher:
                 self.importer.database.automatic_reports_wake.set()
             with self._scan_guard():
                 with self.importer.database.defer_automatic_reports_wake():
-                    results = self._scan_once(root=root, read_save=read_save, imported=imported)
+                    results = self._scan_once(root=root, read_save=read_save, imported=imported, strict_save=strict_save)
                 if results and self.on_results:
                     self.on_results(results)
                 return results
 
-    def _scan_once(self, *, root, read_save: bool, imported=None) -> list[ImportResult]:
+    def _scan_once(self, *, root, read_save: bool, imported=None, strict_save: bool = False) -> list[ImportResult]:
         self.last_results = []
         if root is not None:
             for name in ("incoming", "ready", "imported", "failed"):
@@ -142,8 +142,12 @@ class HotFolderWatcher:
                 # Fixture proof must be available before reading save evidence.
                 self.save_possession.scan_once()
         except SaveCohortDeferred:
+            if strict_save:
+                raise
             self._save_changed()
         except Exception:
+            if strict_save:
+                raise
             LOGGER.exception("FC26 save scan failed")
         if linked and self.on_match_stats:
             self.on_match_stats(linked)
