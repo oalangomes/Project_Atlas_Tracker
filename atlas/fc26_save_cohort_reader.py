@@ -109,11 +109,12 @@ class FC26SaveCohortReader:
             try:
                 signatures = self._signatures()
                 selection = digest_journal([(path.name, signature, flags) for path, signature in signatures.items()])
-                if (prior is not None and prior["status"] == "confirmed" and prior["cut"] == cut
-                        and prior["proof_revision"] == revision and prior["source_selection"] == selection):
+                same_sources = prior is not None and prior["source_selection"] == selection
+                if (same_sources and prior["status"] == "confirmed"
+                        and prior["cut"] == cut and prior["proof_revision"] == revision):
                     self._finish(prior)
                     return changed
-                package_ids = self._extract(signatures, flags)
+                package_ids = prior["package_ids"] if same_sources else self._extract(signatures, flags)
                 if signatures != self._signatures():
                     raise SaveCohortDeferred("The source selection changed during extraction")
             except OSError as error:

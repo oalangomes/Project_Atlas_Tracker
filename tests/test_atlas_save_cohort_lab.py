@@ -486,3 +486,22 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
                 observations.append(rows)
         self.assertEqual(len(observations), 2)
         self.assertEqual(observations[0], observations[1])
+
+    def test_reader_keeps_superseded_selection_and_reuses_package_on_restart(self):
+        lab = self.enterContext(create_save_cohort_lab(lambda db: seed_fixture(db, "pending")))
+        self.transfer(lab)
+
+        def stop(point):
+            if point == "before_transaction":
+                raise RuntimeError("pause after intent")
+
+        reader = self.cohort_reader(lab, checkpoint=stop)
+        with self.assertRaisesRegex(RuntimeError, "pause after intent"):
+            reader.scan_once()
+        hub_proof.SaveHubCaptureTests.confirm(SimpleNamespace(db=database(lab)))
+        reopened = self.cohort_reader(lab)
+        self.assertEqual(reopened.scan_once(), 1)
+        self.assertEqual(len(list((reader.spool / "ready").iterdir())), 1)
+        superseded, = list((lab[0] / "journal").glob("*.selection.json"))
+        self.assertEqual(json.loads(superseded.read_text())["status"], "superseded")
+        self.assertEqual(len(resources(lab)["fc26_save_possession"]), 1)
