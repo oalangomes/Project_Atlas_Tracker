@@ -10,6 +10,7 @@ from .fc26_save_comparison import (
     save_shooting_defending_fallback_enabled,
 )
 from .fc26_save_extraction import UnsupportedSave, extract_save_package
+from .fc26_save_package import SAVE_PACKAGE_PRODUCER
 from .ingestion_journal import digest_journal, read_journal, write_journal
 from .save_cohort_import import StaleCohort, read_cohort_cut, require_cohort_binding
 from .save_file import MAX_SAVE_BYTES, SaveCohortDeferred, stable_save_signature
@@ -57,7 +58,7 @@ class FC26SaveCohortReader:
     def _extract(self, signatures, flags):
         updated = {}
         for path, signature in signatures.items():
-            cache_key = (*signature, *flags)
+            cache_key = (*signature, *flags, *SAVE_PACKAGE_PRODUCER)
             cached = self._cache.get(path)
             if cached and cached[0] == cache_key:
                 package = cached[1]
@@ -108,7 +109,10 @@ class FC26SaveCohortReader:
                      or save_shooting_defending_fallback_enabled())
             try:
                 signatures = self._signatures()
-                selection = digest_journal([(path.name, signature, flags) for path, signature in signatures.items()])
+                selection = digest_journal({
+                    "producer": SAVE_PACKAGE_PRODUCER, "flags": flags,
+                    "files": [(path.name, signature) for path, signature in signatures.items()],
+                })
                 same_sources = prior is not None and prior["source_selection"] == selection
                 if (same_sources and prior["status"] == "confirmed"
                         and prior["cut"] == cut and prior["proof_revision"] == revision):

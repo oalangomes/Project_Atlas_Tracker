@@ -19,6 +19,7 @@ from .fc26_save_transfer_fees import AcceptedNegotiation, LocatedNegotiation, Tr
 _DOMAIN = "fc26_match_cohort"
 _ADAPTER = ("ea_fc_26", "fc26-match-cohort", "career_save")
 _VERSION = "1.0.0"
+SAVE_PACKAGE_PRODUCER = (_VERSION, READER_REVISION)
 _CONTEXT = ("workspace_id", "career_id", "epoch_id", "snapshot_id", "cut", "revision")
 _DOMAINS = {
     "match": ("MXIF", "observed", "mixed"),

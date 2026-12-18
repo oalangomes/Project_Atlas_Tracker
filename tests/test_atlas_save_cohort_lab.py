@@ -120,7 +120,7 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
         with patch.dict(os.environ, {"ATLAS_SAVE_PASSING_COMPARISON": "1"}):
             self.assertEqual(SavePossessionImporter(database(legacy), self.root).scan_once(), 1)
             self.transfer(unified)
-            with self.assertRaises(sqlite3.OperationalError):
+            with self.assertRaisesRegex(sqlite3.IntegrityError, "belongs to the package importer"):
                 SavePossessionImporter(database(unified), self.root).scan_once()
             receipt = self.apply(unified, cut)
             self.assertEqual(receipt["changed_fixtures"], [9])
@@ -555,3 +555,54 @@ extract_save_package(Path(sys.argv[1]), Path(sys.argv[2]), compare_passing=True)
                     self.assertEqual(initial, following)
                 self.assertEqual(len(list((first[0] / "journal").glob("*.receipt.json"))), 1)
                 self.assertEqual(resources(first), resources(second))
+
+
+    def test_package_gate_allows_other_market_sources_on_h(self):
+        lab, _ = self.lab()
+        self.transfer(lab)
+        db = database(lab)
+        insert = (
+            "INSERT INTO transfer_market_events "
+            "(public_id,career_id,player_ea_id,event_type,source,detected_date,confidence,created_at) "
+            "VALUES (?,1,1000,?,?,'2026-03-17','verified','2026-03-17')"
+        )
+        with db.transaction() as conn:
+            conn.execute(insert, ("independent", "transfer", "manual"))
+            conn.execute("UPDATE transfer_market_events SET confidence='observed' WHERE public_id='independent'")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "belongs to the package importer"):
+            with db.transaction() as conn:
+                conn.execute(insert, ("save-fee", "transfer_fee_observation", "fc26_save_transfer_fee"))
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "belongs to the package importer"):
+            with db.transaction() as conn:
+                conn.execute(
+                    "UPDATE transfer_market_events SET event_type='transfer_fee_observation', "
+                    "source='fc26_save_transfer_fee' WHERE public_id='independent'"
+                )
+        with db.transaction() as conn:
+            self.assertEqual(conn.execute("SELECT source, confidence FROM transfer_market_events").fetchone()[:],
+                             ("manual", "observed"))
+            self.assertEqual(conn.execute("DELETE FROM transfer_market_events").rowcount, 1)
+
+
+    def test_producer_upgrade_reextracts_stable_sources_and_rejects_unsupported_packages(self):
+        lab, cut = self.lab()
+        self.transfer(lab)
+        reader = self.cohort_reader(lab)
+        self.assertEqual(reader.scan_once(), 1)
+        original = resources(lab)
+        with patch("atlas.fc26_save_cohort_reader.SAVE_PACKAGE_PRODUCER", ("test-version", "test-parser")):
+            self.assertEqual(reader.scan_once(), 0)
+        self.assertEqual(len(list((reader.spool / "ready").iterdir())), 2)
+        self.assertEqual(resources(lab), original)
+        self.assertEqual(len(list((lab[0] / "journal").glob("*.receipt.json"))), 2)
+
+        verified, _, _, _ = read_save_package(self.package)
+        allocated = {"package_version", "package_schema_version", "package_id", "status",
+                     "record_count", "artifact_files"}
+        metadata = {key: value for key, value in verified.manifest.items() if key not in allocated}
+        metadata["producer_version"] = "unsupported-test-parser"
+        package = publish_package(self.root / "unsupported-version", metadata, verified.records,
+                                  check_records=lambda *_: None)
+        with self.assertRaises(PackageError):
+            self.apply(lab, cut, [package])
+        self.assertEqual(resources(lab), original)

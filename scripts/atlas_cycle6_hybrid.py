@@ -102,6 +102,10 @@ class HybridDatabase(Database):
             read_only = conn.execute("PRAGMA query_only").fetchone()[0]
             if read_only:
                 conn.execute("PRAGMA query_only=OFF")
+            # SQLite resolves functions used by a trigger before evaluating
+            # its WHEN predicate. Ordinary H writers must resolve the guard,
+            # even when the row is outside the save cohort's resources.
+            conn.create_function("atlas_save_cohort_writer", 0, lambda: 0)
             _views(conn)
             if read_only:
                 conn.execute("PRAGMA query_only=ON")
