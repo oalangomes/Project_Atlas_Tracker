@@ -1,0 +1,207 @@
+from contextlib import closing
+from dataclasses import replace
+from hashlib import file_digest
+import io
+import json
+import sqlite3
+from threading import Event
+import unittest
+from unittest.mock import patch
+
+from jsonschema import Draft202012Validator
+
+from scripts.atlas_cycle6_hybrid import install_database
+from scripts.atlas_cycle8_reconciliation import copy_database
+from scripts.atlas_cycle9_authority import Authority
+from scripts.atlas_recovery_rehearsal import readonly
+from scripts.atlas_sports_knowledge import ReadOnlyAuthority, SportsKnowledge, TOOLS
+from scripts.atlas_sports_mcp import MAX_LINE, SportsTools, Stdio, ToolError, encode, open_read, tool_result
+from scripts.storage_codec_prototype import copy_all, create_variant
+from scripts.storage_player_state_migration import stage
+from tests import test_atlas_sports_mcp as legacy_tests
+
+
+class SportsKnowledgeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        sample = cls.sample = legacy_tests.SportsMcpTests()
+        sample.setUp()
+        cls.addClassCleanup(sample.doCleanups)
+        with sample.db.transaction() as conn:
+            cls.future = conn.execute("INSERT INTO fixtures(career_id,fixture_key,home_team_ea_id,away_team_ea_id) "
+                                      "VALUES(?,'future',10,20)", (sample.career,)).lastrowid
+            foreign = cls.foreign = conn.execute("INSERT INTO fixtures(career_id,fixture_key,home_team_ea_id,away_team_ea_id) "
+                                                "VALUES(?,'foreign',10,20)", (sample.fixture.b1.career_id,)).lastrowid
+            conn.executemany("""INSERT INTO fixture_observations(snapshot_id,fixture_id,fixture_key,date,
+                is_completed,home_score,away_score,managed_team_involved,raw_json)
+                VALUES(?,?,?,?,1,9,8,1,'{}')""", [(sample.cut, cls.future, "future", "2099-01-01"),
+                                                   (sample.cut, foreign, "foreign", "2026-01-02")])
+        root = sample.fixture.root
+        sealed = root / "sealed-v2.sqlite3"
+        copy_database(sample.db.path, sealed)
+        static = stage(sealed, root / "v2-static")
+        packed = root / "packed-v2.sqlite3"
+        with readonly(sealed) as source, closing(create_variant(packed, True)) as target:
+            copy_all(source, target, compressed=True)
+        cls.path = install_database(root / "hybrid-v2.sqlite3", source=sealed, static=static, packed=packed).path
+        cls.args = sample.args
+
+    def open_catalog(self, **controls):
+        return self.enterContext(closing(SportsKnowledge(SportsTools(self.path, "lab", self.sample.career,
+                                                                     self.sample.cut, **controls))))
+
+    def call(self, name, **args):
+        value = self.api.call(name, self.args | args, Event())
+        Draft202012Validator(self.api.describe(name)["outputSchema"]).validate(value)
+        return value
+
+    def setUp(self):
+        self.api = self.open_catalog(immutable=True)
+
+    def test_exact_active_scope_and_future_only_schedule(self):
+        ctx = self.api.call("get_career_context", {"workspace": "lab", "career_id": self.sample.career}, Event())
+        self.assertEqual(ctx["context"]["data_revision"], self.call("get_career_context")["context"]["data_revision"])
+        self.assertEqual(self.call("get_career_context", workspace="elsewhere")["error"]["code"], "scope_denied")
+        self.assertEqual(self.call("get_career_context", snapshot_id=self.sample.fixture.b1.database_snapshot_id)
+                         ["error"]["code"], "cut_unavailable")
+        scheduled = self.call("list_matches", from_date="2099-01-01", through_date="2099-01-01")["data"]["items"]
+        self.assertEqual([(r["value"]["fixture_id"], r["value"]["fixture_state"], r["value"]["home_score"])
+                          for r in scheduled], [(self.future, "scheduled", None)])
+        self.assertEqual(self.call("get_match_statistics", fixture_id=self.future)["status"], "unavailable")
+        self.assertEqual(self.call("get_match_details", fixture_id=self.foreign)["error"]["code"], "entity_not_found")
+        self.assertEqual(self.call("get_team_performance", through_date="2099-01-01")["error"]["code"], "invalid_period")
+        comparison = self.call("get_team_performance", team_id=10, other_team_id=20,
+                               from_date="2026-01-02", through_date="2026-01-02")
+        self.assertEqual([row["value"]["team_id"] for row in comparison["data"]["items"]], [10, 20])
+        self.assertEqual(comparison["quality"]["observed_delta_right_minus_left"]["goals_for"], -1)
+
+    def test_page_revision_zero_and_verifiable_filtered_reference(self):
+        page = self.call("get_match_statistics", fixture_id=self.sample.match, limit=1)
+        next_page = self.call("get_match_statistics", fixture_id=self.sample.match, cursor=page["data"]["next_cursor"])
+        first, second = (p["data"]["items"][0]["value"]["metrics"] for p in (page, next_page))
+        self.assertEqual(first["passes"], 0)
+        self.assertNotIn("passes", second)
+        proof = {k: page["provenance"][0][k] for k in ("item_id", "reference_id")} | {
+            "tool": "get_match_statistics", "data_revision": page["context"]["data_revision"],
+            "query_parameters": page["context"]["query_parameters"],
+        }
+        self.assertTrue(self.api.call("get_data_provenance", proof, Event())["data"]["verified"])
+        changed = proof | {"query_parameters": proof["query_parameters"] | {"fixture_id": self.future}}
+        self.assertFalse(self.api.call("get_data_provenance", changed, Event())["data"]["verified"])
+        self.assertEqual(self.call("get_match_statistics", fixture_id=self.sample.match, limit=51)["error"]["code"],
+                         "invalid_arguments")
+        self.assertEqual(self.call("get_match_statistics", fixture_id=self.sample.match, expected_revision="0" * 64)
+                         ["error"]["code"], "revision_changed")
+
+    def test_host_only_private_and_player_scope(self):
+        self.assertNotIn("get_player_financial_profile", self.api.tool_names)
+        with closing(SportsKnowledge(self.api.legacy, private_fields=True)) as private:
+            self.assertIn("get_player_financial_profile", private.tool_names)
+        bound = self.open_catalog(immutable=True, player=7)
+        self.assertIn("player_dossier", bound.tool_names)
+        self.assertNotIn("get_current_squad", bound.tool_names)
+        self.assertNotIn("compare_players", bound.tool_names)
+        self.assertEqual(bound.call("get_player_profile", self.args | {"player_id": 999}, Event())["error"]["code"],
+                         "scope_denied")
+        self.assertEqual(self.call("search_players", query="' OR 1=1 --")["status"], "empty")
+        flat = SportsTools(self.sample.db.path, "lab", self.sample.career, self.sample.cut, immutable=True)
+        with self.assertRaisesRegex(ToolError, "layout_h_required"):
+            SportsKnowledge(flat)
+
+    def test_mutable_source_requires_published_h_and_detects_revision_and_epoch(self):
+        directory = self.sample.fixture.root / "authority-v2"
+        directory.mkdir()
+        profile = directory / "profile"
+        profile.mkdir()
+        copy = directory / "active.sqlite3"
+        copy_database(self.path, copy)
+        authority = Authority(directory)
+        generation = authority.initialize(copy, workspace_id="lab", representation="H")
+        (profile / "storage-authority.json").write_text(json.dumps({"workspaceId": "lab", "directory": str(directory)}),
+                                                        encoding="utf-8")
+        published = ReadOnlyAuthority.for_workspace(profile, "lab")
+        tools = SportsTools(copy, "lab", self.sample.career, self.sample.cut)
+        with self.assertRaisesRegex(ToolError, "authority_required"):
+            SportsKnowledge(tools)
+        with closing(SportsKnowledge(tools, authority=published)) as catalog:
+            before = catalog.call("get_career_context", self.args, Event())["context"]
+            self.assertEqual(before["epoch"], generation.epoch)
+            with authority.database(generation).transaction() as conn:
+                conn.execute("INSERT INTO app_meta VALUES('sports_mcp_control_revision','changed')")
+            rejected = catalog.call("get_career_context", self.args | {"expected_revision": before["data_revision"]}, Event())
+            self.assertEqual(rejected["error"]["code"], "revision_changed")
+            with patch.object(published, "current", return_value=type(generation)(2, "H", copy)):
+                self.assertEqual(catalog.call("get_career_context", self.args, Event())["error"]["code"], "generation_changed")
+
+    def test_no_write_cancel_and_time_budget(self):
+        with self.path.open("rb") as stream:
+            before = file_digest(stream, "sha256").digest()
+        self.call("get_data_quality_report")
+        with closing(open_read(self.path, Event(), immutable=True)) as conn:
+            with self.assertRaisesRegex(sqlite3.DatabaseError, "not authorized"):
+                conn.execute("DELETE FROM snapshots")
+        cancelled = Event()
+        cancelled.set()
+        self.assertEqual(self.api.call("get_career_context", self.args, cancelled)["error"]["code"], "cancelled")
+        def slow_reader(_legacy, conn, _cut, _args, _offset, _size):
+            conn.execute("""WITH RECURSIVE sequence(i) AS (VALUES(1) UNION ALL
+                SELECT i+1 FROM sequence WHERE i<10000) SELECT sum(i) FROM sequence""").fetchone()
+            raise AssertionError("SQLite did not interrupt the expensive query")
+
+        slow = replace(TOOLS["get_data_quality_report"], reader=slow_reader)
+        with patch.dict(TOOLS, {"get_data_quality_report": slow}):
+            with patch("scripts.atlas_sports_mcp.time.monotonic", side_effect=[0, 21]):
+                response = self.api.call("get_data_quality_report", self.args, Event())
+        self.assertEqual(response["error"]["code"], "budget_exceeded")
+        with self.path.open("rb") as stream:
+            self.assertEqual(file_digest(stream, "sha256").digest(), before)
+
+    def test_size_budget_returns_a_cursor_or_safe_error(self):
+        name = "get_match_statistics"
+        full = self.call(name, fixture_id=self.sample.match)
+        self.assertEqual(len(full["data"]["items"]), 2)
+        with patch("scripts.atlas_sports_knowledge.MAX_RESPONSE", len(encode(tool_result(full))) - 1):
+            limited = self.call(name, fixture_id=self.sample.match)
+        self.assertEqual(len(limited["data"]["items"]), 1)
+        self.assertTrue(limited["data"]["next_cursor"])
+        with patch("scripts.atlas_sports_knowledge.MAX_RESPONSE", 100):
+            self.assertEqual(self.call(name, fixture_id=self.sample.match)["error"]["code"], "payload_too_large")
+
+    def test_transport_rejects_oversized_input_and_a_second_active_call(self):
+        output = io.BytesIO()
+        transport = Stdio(self.api, output, self.api.tool_names)
+        ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+        transport.serve(io.BytesIO(b" " * (MAX_LINE + 1) + b"\n" + encode(ping) + b"\n"))
+        rejected, ordinary = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(rejected["error"]["code"], -32600)
+        self.assertEqual(ordinary["result"], {})
+        transport.message({"jsonrpc": "2.0", "method": "initialize", "id": 2,
+                           "params": {"protocolVersion": "2025-11-25"}})
+        transport.message({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        started, release = Event(), Event()
+        original = self.api.call
+
+        def blocking_call(*args):
+            started.set()
+            if not release.wait(3):
+                raise RuntimeError("The test did not release the first call")
+            return original(*args)
+
+        request = {"jsonrpc": "2.0", "method": "tools/call", "id": 3,
+                   "params": {"name": "get_career_context", "arguments": self.args}}
+        with patch.object(self.api, "call", side_effect=blocking_call):
+            transport.message(request)
+            thread = transport.pending[2]
+            try:
+                self.assertTrue(started.wait(3))
+                transport.message(request | {"id": 4})
+            finally:
+                release.set()
+                thread.join(timeout=3)
+        replies = {reply["id"]: reply for reply in map(json.loads, output.getvalue().splitlines())}
+        self.assertEqual(replies[4]["error"]["code"], -32000)
+        self.assertFalse(replies[3]["result"]["isError"])
+
+
+if __name__ == "__main__":
+    unittest.main()

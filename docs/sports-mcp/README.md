@@ -1,8 +1,10 @@
 # Atlas Sports MCP
 
-Auditoria da interface esportiva v1 e proposta de expansão para o Atlas Intelligence. A operação e a homologação propostas usam exclusivamente o Layout H. Os contratos publicados continuam definidos pelo código atual.
+O Sports MCP oferece o catálogo padrão v1 e o catálogo `evolution` por opção do processo hospedeiro. Evolution foi qualificado em bancada no Layout H. Os contratos e as permissões seguem o catálogo anunciado em `tools/list`.
 
 O [Player Analyst do marco 1](../atlas-intelligence-m1.md) usa o modo vinculado a um jogador e snapshot. Nesse modo, o dossiê acrescenta perfil, atributos, evolução e desempenho individual com referências verificáveis. O catálogo padrão mantém as seis ferramentas da v1.
+
+Comece pelo [contrato implementado](response-contract.md#contrato-evolution-20), pela [matriz final](capability-matrix.md#matriz-final-evolution) ou pela [homologação em H/179](evolution-qualification.md). O [inventário Evolution](tool-inventory.md#catálogo-evolution) descreve as operações, filtros e seções disponíveis.
 
 | Documento | Conteúdo |
 | --- | --- |

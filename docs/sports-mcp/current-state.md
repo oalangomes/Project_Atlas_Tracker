@@ -1,6 +1,14 @@
 # Arquitetura atual
 
-## Execução
+## Seleção Evolution
+
+`--catalog evolution` adiciona os leitores v2 ao stdio. Em operação, o host passa `--authority-profile`, o banco selecionado, o workspace, a carreira e o teto. A inicialização usa `Authority.for_workspace` e exige coincidência de workspace, arquivo e geração H publicada. O backup de bancada pode ser aberto via `--immutable`, com época `null` e aviso explícito de que a época não foi aferida pelo registro.
+
+Cada consulta abre uma transação SQLite lógica em leitura. A API valida a geração antes e depois da transação. Em geração ativa, `PRAGMA data_version` numa conexão observadora detecta commits de outras conexões sem manter transação aberta. O identificador da sessão faz revisões ativas perderem validade ao reiniciar o processo. No checkpoint a revisão depende da identidade e do estado do arquivo e do corte. Em ambos, consultas relacionadas usam o mesmo `expected_revision`. Se a geração ou revisão divergir, o consumidor reabre a seleção e refaz o conjunto afetado.
+
+`(import_sequence,id)` delimita o teto. Consultas factuais também respeitam a data no jogo. A agenda pode mostrar datas futuras já capturadas, com placar e conclusão protegidos. A temporada é explicitamente validada para cada snapshot. O histórico de jogador filtra observações com a mesma encarnação. Para uma análise vinculada a jogador, o catálogo e os sujeitos dos leitores disponíveis são restringidos pelo processo hospedeiro. [Contrato](response-contract.md#contrato-evolution-20) · [Segurança](security-and-governance.md#controles-do-evolution).
+
+## Execução v1
 
 O cliente inicia um processo Python a partir de um ambiente que consiga importar o pacote local. `main` exige `--database`, `--workspace`, `--career-id` e `--through-snapshot`. O caminho do arquivo precisa existir e ser legível pelo processo. `--immutable` destina-se a uma cópia estática e checkpointada. A checagem de sidecars não certifica por si só consistência ou estabilidade do arquivo. A execução normal abre o SQLite em `mode=ro`. O processo termina no EOF de stdin e cancela a chamada pendente. [Entrada e ciclo de vida](../../scripts/atlas_sports_mcp.py#L456).
 

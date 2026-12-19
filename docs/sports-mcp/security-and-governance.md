@@ -1,5 +1,13 @@
 # Segurança e governança
 
+## Controles do Evolution
+
+- A geração ativa tem vínculo `Authority.for_workspace` com formato H e caminho conferidos. O checkpoint isolado tem modo imutável, guardas de arquivo/sidecars e época explicitamente desconhecida. Mudança de geração encerra a continuidade da sessão.
+- A conexão lógica usa `mode=ro`, `query_only` e authorizer SQLite com operações estritas de leitura. O consumidor envia parâmetros tipados. Filtros são vinculados às consultas e a busca usa correspondência literal.
+- O catálogo vinculado limita o jogador e o teto. Busca se restringe ao jogador autorizado, referências revalidam o mesmo filtro e operações coletivas detalhadas ficam fora do catálogo vinculado. Contagens agregadas da qualidade continuam disponíveis. Os dois leitores financeiros são opt-in do host exclusivamente no escopo sem vínculo. Salários observados trazem somente o campo registrado e cobertura. Na distribuição pública, a governança editorial continua pendente.
+- Cada resposta tem contexto da revisão. Envie `expected_revision` para manter a continuidade. Paginação assinada liga filtros e revisão ao processo. A verificação de referência confere novamente escopo, filtros, revisão e item.
+- Stdio permite uma consulta ativa, com cancelamento a pedido ou no EOF. Limites de entrada, resposta, candidatos e interrupção constam no [relatório de homologação](evolution-qualification.md). Erros devolvem códigos sem exibir caminhos, SQL, credenciais e linhas brutas.
+
 ## Controles observados em v1
 
 | Controle | Comportamento e limite |

@@ -1,0 +1,366 @@
+"""Versioned Sports MCP catalog for a pinned, authorized Layout H source."""
+from contextlib import closing
+from dataclasses import dataclass
+import re
+import secrets
+import sqlite3
+from threading import Event
+
+from atlas.player_attributes import VALUE_KEYS
+from scripts import atlas_sports_domains as domain
+from scripts import atlas_sports_readers as read
+from scripts.atlas_cycle9_authority import Authority
+from scripts.atlas_sports_readers import QueryError
+from scripts.atlas_sports_mcp import (MAX_RESPONSE, PAGE, POSITIVE, SCOPED, SEASON, TEXT,
+                                      ToolError, digest, encode, object_schema, open_read, tool_description,
+                                      tool_result, validate)
+
+
+VERSION = "2.0"
+DATE = {"type": "string", "minLength": 10, "maxLength": 10}
+PERIOD = {"from_date": DATE, "through_date": DATE}
+FIXTURE_FILTERS = {**PERIOD, "team_id": POSITIVE, "competition_id": POSITIVE}
+WINDOWS = {f"{prefix}_{key}": spec for prefix in ("left", "right") for key, spec in PERIOD.items()}
+MAX_OFFSET = 5_000
+REVISION = {"type": "string", "minLength": 64, "maxLength": 64, "pattern": "^[a-f0-9]{64}$"}
+TEAM_PERIOD = {**PERIOD, "team_id": POSITIVE, "competition_id": POSITIVE}
+PLAYER_PERIOD = {**PERIOD, "player_id": POSITIVE, "competition_id": POSITIVE}
+SEARCH = {"query": {**TEXT, "minLength": 2}, "team_id": POSITIVE}
+POSITION = {"type": "string", "minLength": 1, "maxLength": 12}
+
+
+def choice(*values):
+    return {"type": "string", "enum": list(values)}
+
+
+@dataclass(frozen=True)
+class Tool:
+    description: str
+    reader: object
+    filters: dict
+    required: tuple = ()
+    paged: bool = False
+    discover: bool = False
+
+    def schema(self):
+        scoped = SCOPED if not self.discover else {**SCOPED, "mode": choice("exact", "active")}
+        required = tuple(SCOPED) if not self.discover else ("workspace", "career_id")
+        return object_schema({**scoped, **self.filters, "expected_revision": REVISION,
+                              **(PAGE if self.paged else {})}, required + self.required)
+
+
+TOOLS = {
+    "get_career_context": Tool("Read career and club context. Active means the authorized ceiling.",
+                               read.career_context, {}, discover=True),
+    "list_available_snapshots": Tool("List dated snapshots at or below the authorized cut.",
+                                     read.snapshots, {**PERIOD, "target_season": SEASON}, paged=True, discover=True),
+    "list_matches": Tool("List calendar and results by fixture, team, competition and date.",
+                         read.matches, FIXTURE_FILTERS, paged=True),
+    "get_match_details": Tool("Read calendar, result provenance and MatchStats availability for one fixture.",
+                               read.match_details, {"fixture_id": POSITIVE}, ("fixture_id",)),
+    "get_match_statistics": Tool("Read complete or explicitly partial team metrics, or complete participant rows.",
+                                  read.match_statistics, {"fixture_id": POSITIVE, "player_id": POSITIVE,
+                                                          "section": choice("teams", "participants")},
+                                  ("fixture_id",), paged=True),
+    "search_players": Tool("Find players by literal name fragment in a snapshot and optional team.",
+                          read.search_players, SEARCH,
+                          ("query",), paged=True),
+    "get_player_profile": Tool("Read a player's recorded overall, potential and profile at this snapshot. "
+                               "Use section attributes for the recorded attribute fields.",
+                               read.profile, {"player_id": POSITIVE, "section": choice("profile", "attributes")},
+                               ("player_id",)),
+    "get_player_history": Tool("Read ratings, clubs, attributes or observed academy and senior stages of one incarnation.",
+                               read.history, {**PERIOD, "player_id": POSITIVE,
+                                              "section": choice("profile", "attributes", "development")},
+                               ("player_id",), paged=True),
+    "get_player_performance": Tool("Read appearances or aggregates. Observed fixtures combine history and MatchStats; "
+                                   "fixtures_with_matchstats counts only participants from complete MatchStats.",
+                                   read.performance, {**PLAYER_PERIOD,
+                                                       "section": choice("summary", "appearances")},
+                                   ("player_id",), paged=True),
+    "compare_player_periods": Tool("Compare metrics and denominators for one player in two non-overlapping periods.",
+                                   read.compare_periods, {**WINDOWS, "player_id": POSITIVE, "competition_id": POSITIVE},
+                                   ("player_id", *WINDOWS)),
+    "get_data_quality_report": Tool("Measure MatchStats coverage by state on completed managed fixtures.",
+                                    read.quality_report, {}),
+    "compare_players": Tool("Compare two players using identical managed-club fixture filters and units.",
+                            read.compare_players, {**PLAYER_PERIOD, "other_player_id": POSITIVE},
+                            ("player_id", "other_player_id")),
+    "compare_snapshots": Tool("Compare one player's recorded overall, potential or attribute across two cuts.",
+                              read.compare_snapshots, {"player_id": POSITIVE, "earlier_snapshot_id": POSITIVE,
+                                                       "metric": choice(*VALUE_KEYS)}, ("player_id", "earlier_snapshot_id")),
+    "compare_matches": Tool("Return comparably sourced scores and complete team statistics for two fixtures.",
+                            read.compare_matches, {"fixture_id": POSITIVE, "other_fixture_id": POSITIVE},
+                            ("fixture_id", "other_fixture_id")),
+    "get_current_squad": Tool("Read recorded squad positions and slots, or composition by age and position.",
+                              read.squad, {"team_id": POSITIVE, "position": POSITION,
+                                           "section": choice("registrations", "composition", "depth")}, paged=True),
+    "get_team_performance": Tool("Aggregate results and complete team MatchStats by period. Optionally compare two teams.",
+                                  read.team_performance, {**TEAM_PERIOD, "other_team_id": POSITIVE}),
+    "compare_team_periods": Tool("Compare two ordered, disjoint periods for one team and optional competition.",
+                                 read.compare_team_periods, {**WINDOWS, "team_id": POSITIVE, "competition_id": POSITIVE},
+                                 tuple(WINDOWS)),
+    "get_team_trends": Tool("Read monthly performance within one season cut with empty months retained.",
+                            read.team_trends, TEAM_PERIOD, tuple(PERIOD), paged=True),
+    "get_competition_context": Tool("List captured competition object IDs and managed-club stage observations.",
+                                    domain.competition_context, {"competition_id": POSITIVE}, paged=True),
+    "get_competition_standings": Tool("Read the table captured for a league ID, distinct from competition ID.",
+                                      domain.standings, {"league_id": POSITIVE}, ("league_id",), paged=True),
+    "get_competition_performance": Tool("Aggregate recorded team results in one competition object.",
+                                        domain.competition_performance, TEAM_PERIOD, ("competition_id",)),
+    "get_competition_player_rankings": Tool("Read the top five on observed goals, assists or eligible match rating.",
+                                            domain.rankings, {"competition_id": POSITIVE, "team_id": POSITIVE,
+                                                              "metric": choice("goals", "assists", "average_rating")},
+                                            ("competition_id",), paged=True),
+    "get_tactical_metrics": Tool("Read validated career-file possession by match or period, with coverage.",
+                                 domain.tactics, {**TEAM_PERIOD, "fixture_id": POSITIVE}),
+    "search_transfer_targets": Tool("Screen observed senior registrations by name, team, position and potential.",
+                                     read.search_players, {**SEARCH, "position": POSITION,
+                                                           "minimum_potential": {"type": "integer", "minimum": 0,
+                                                                                 "maximum": 99}}, paged=True),
+    "get_transfer_history": Tool("Read player transfer events backed by a source cut and classified by origin.",
+                                  domain.transfer_history, {**PERIOD, "player_id": POSITIVE}, ("player_id",), paged=True),
+    "get_youth_squad": Tool("Read registrations and optional observed attributes in the youth academy.",
+                            domain.youth, {"section": choice("registrations", "attributes")}, paged=True),
+    "get_player_financial_profile": Tool("Read authorized imported contract fields for one player.",
+                                           domain.contracts, {"player_id": POSITIVE}, ("player_id",)),
+    "get_squad_financial_summary": Tool("Read authorized wage coverage for the club's recorded registrations.",
+                                        domain.squad_finance, {"team_id": POSITIVE}),
+}
+BOUND = {"get_career_context", "list_available_snapshots", "search_players", "get_player_profile", "get_player_history",
+         "get_player_performance", "compare_player_periods", "compare_snapshots", "get_data_quality_report"}
+PRIVATE = {"get_player_financial_profile", "get_squad_financial_summary"}
+PROVENANCE = "get_data_provenance"
+PROOF_FIELDS = {
+    "tool": {"type": "string", "minLength": 1, "maxLength": 80},
+    "item_id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "reference_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "data_revision": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "query_parameters": {"type": "object"},
+}
+OUTPUT = {
+    "type": "object", "required": ["schema_version", "status", "context", "data", "provenance", "quality", "warnings"],
+    "additionalProperties": False,
+    "properties": {
+        "schema_version": {"const": VERSION}, "status": choice("ok", "empty", "partial", "unavailable", "error"),
+        "context": {"type": ["object", "null"]}, "data": {"type": ["object", "null"]},
+        "provenance": {"type": "array", "items": {"type": "object"}},
+        "quality": {"type": "object"}, "warnings": {"type": "array", "items": {"type": "string"}},
+        "error": {"type": "object"},
+    },
+}
+
+
+def envelope(status, *, context=None, data=None, provenance=(), quality=None, warnings=()):
+    return {"schema_version": VERSION, "status": status, "context": context, "data": data,
+            "provenance": list(provenance), "quality": quality or {}, "warnings": list(warnings)}
+
+
+def failed(code):
+    return envelope("error") | {"error": {"code": code,
+                                          "retryable": code in {"source_read_failed", "source_busy", "revision_changed"}}}
+
+
+class ReadOnlyAuthority(Authority):
+    def _connect(self, *, read_only=False):
+        if not read_only:
+            raise ToolError("scope_denied")
+        # The writer registry can wait for maintenance; the MCP reader has the
+        # same short lock budget on the registry as on the sports database.
+        return sqlite3.connect(self.registry.as_uri() + "?mode=ro", uri=True, timeout=1)
+
+
+class SportsKnowledge:
+    """Share the v1 access guard and transport while exposing additive contracts."""
+
+    server_version = "2.0.0"
+
+    def __init__(self, legacy, *, authority=None, private_fields=False):
+        self.legacy = legacy
+        self.database = legacy.database
+        self.authority = authority
+        self.published = None
+        self.observer = None
+        self.selection = self._file_identity()
+        self.session = secrets.token_hex(16)
+        if authority is not None:
+            self.published = authority.current()
+            if (authority.workspace_id() != legacy.workspace or self.published.format != "H"
+                    or self.published.path != self.database):
+                raise ToolError("scope_denied")
+        elif not legacy.immutable:
+            raise ToolError("authority_required")
+        with closing(open_read(self.database, Event(), immutable=legacy.immutable)) as conn:
+            relations = {r[0] for r in conn.execute("SELECT name FROM main.sqlite_schema WHERE type='table'")}
+            if not {"hybrid_writes", "cuts", "observations", "versions"} <= relations:
+                raise ToolError("layout_h_required")
+        if not legacy.immutable:
+            # No read transaction remains open between calls. data_version is
+            # scoped to this observer and detects commits from other connections.
+            self.observer = sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True, timeout=1,
+                                            check_same_thread=False)
+        enabled = (name for name in TOOLS if (legacy.player is None or name in BOUND)
+                   and (private_fields or name not in PRIVATE))
+        self.tool_names = (*legacy.tool_names, *enabled, PROVENANCE)
+
+    def close(self):
+        if self.observer is not None:
+            self.observer.close()
+
+    def _file_identity(self):
+        stat = self.database.stat()
+        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+    def _witness(self):
+        self.legacy._check_immutable()
+        if self.authority is not None and self.authority.current() != self.published:
+            raise QueryError("generation_changed")
+        identity = self._file_identity()
+        if (identity != self.selection if self.legacy.immutable else identity[:2] != self.selection[:2]):
+            raise QueryError("generation_changed")
+        if self.observer is not None:
+            return [self.session, self.observer.execute("PRAGMA data_version").fetchone()[0]]
+        return self.selection
+
+    def describe(self, name):
+        if name == PROVENANCE:
+            schema = object_schema(PROOF_FIELDS, PROOF_FIELDS)
+            description = "Revalidate one v2 evidence reference using its original context and query parameters."
+        elif name in TOOLS:
+            tool = TOOLS[name]
+            schema, description = tool.schema(), tool.description
+        else:
+            return tool_description(name, self.legacy.tool_names)
+        return {"name": name, "description": description, "inputSchema": schema, "outputSchema": OUTPUT,
+                "annotations": {"readOnlyHint": True, "destructiveHint": False}}
+
+    def _query(self, conn, tool, args, witness):
+        if not validate(args, tool.schema()):
+            raise QueryError("invalid_arguments")
+        if (args["workspace"], args["career_id"]) != (self.legacy.workspace, self.legacy.career):
+            raise QueryError("scope_denied")
+        args = {k: v for k, v in args.items() if k not in PAGE}
+        expected_revision = args.pop("expected_revision", None)
+        if expected_revision is not None and re.fullmatch("[a-f0-9]{64}", expected_revision) is None:
+            raise QueryError("invalid_arguments")
+        if tool.discover:
+            mode = args.pop("mode", "exact" if "snapshot_id" in args else "active")
+            if mode == "active":
+                if "snapshot_id" in args or "season_index" in args:
+                    raise QueryError("invalid_arguments")
+                cut = conn.execute("SELECT season_index FROM snapshots WHERE id=? AND career_id=?",
+                                   (self.legacy.through_snapshot, self.legacy.career)).fetchone()
+                if cut is None:
+                    raise QueryError("cut_unavailable")
+                args.update(snapshot_id=self.legacy.through_snapshot, season_index=cut[0])
+            elif not {"snapshot_id", "season_index"} <= args.keys():
+                raise QueryError("invalid_arguments")
+        cut = self.legacy._scope(conn, args)
+        if self.legacy.player is not None and (cut["id"] != self.legacy.through_snapshot
+                                                or args.get("player_id", self.legacy.player) != self.legacy.player):
+            raise QueryError("scope_denied")
+        epoch = self.published.epoch if self.published is not None else None
+        revision = digest([VERSION, args["workspace"], args["career_id"], epoch, cut["id"],
+                           cut["content_hash"], cut["import_sequence"], witness])
+        if expected_revision is not None and expected_revision != revision:
+            raise QueryError("revision_changed")
+        context = {k: args[k] for k in SCOPED} | {
+            "layout": "H", "epoch": epoch, "career_date": cut["career_date"],
+            "import_sequence": cut["import_sequence"], "data_revision": revision, "query_parameters": args,
+        }
+        return cut, args, context
+
+    @staticmethod
+    def _reference(name, args, revision, row):
+        return {"reference_id": digest([VERSION, name, args, revision, row]),
+                "item_id": row["item_id"], "source": row["source"]}
+
+    def _page(self, name, args, conn, witness):
+        tool = TOOLS[name]
+        cut, query, context = self._query(conn, tool, args, witness)
+        revision = context["data_revision"]
+        key = digest([name, query])
+        offset = self.legacy._offset(args["cursor"], key, revision) if "cursor" in args else 0
+        if offset > MAX_OFFSET:
+            raise QueryError("budget_exceeded")
+        size = args.get("limit", 20)
+        rows, quality, warnings = tool.reader(self.legacy, conn, cut, query, offset, size)
+        if context["epoch"] is None:
+            warnings.append("authority_epoch_unavailable_on_checkpoint")
+        status = ("unavailable" if quality.get("unavailable") else "empty" if not rows else
+                  "partial" if any(row["coverage"] != "available" for row in rows) else "ok")
+        data = {"items": [], "next_cursor": None}
+        reply = envelope(status, context=context, data=data, quality=quality, warnings=warnings)
+        for row in rows[:size]:
+            reference = self._reference(name, query, revision, row)
+            data["items"].append({k: v for k, v in row.items() if k != "source"}
+                                 | {"reference_id": reference["reference_id"]})
+            reply["provenance"].append(reference)
+        while True:
+            at = offset + len(data["items"])
+            data["next_cursor"] = self.legacy._cursor(key, revision, at) if at < offset + len(rows) else None
+            if len(encode(tool_result(reply))) <= MAX_RESPONSE:
+                return reply
+            if len(data["items"]) <= 1:
+                raise QueryError("payload_too_large")
+            data["items"].pop()
+            reply["provenance"].pop()
+
+    def _verify(self, args, conn, witness):
+        if (not isinstance(args, dict) or args.keys() != PROOF_FIELDS.keys()
+                or not all(validate(args[k], PROOF_FIELDS[k]) for k in ("tool", "item_id"))
+                or any(not isinstance(args[key], str) or re.fullmatch("[a-f0-9]{64}", args[key]) is None
+                       for key in ("reference_id", "data_revision"))
+                or not isinstance(args["query_parameters"], dict)):
+            raise QueryError("invalid_arguments")
+        name = args["tool"]
+        if name not in self.tool_names or name not in TOOLS:
+            raise QueryError("invalid_reference")
+        tool = TOOLS[name]
+        cut, query, context = self._query(conn, tool, args["query_parameters"], witness)
+        revision = context["data_revision"]
+        if revision != args["data_revision"]:
+            raise QueryError("revision_changed")
+        for offset in range(0, MAX_OFFSET + 1, 50):
+            rows, _, _ = tool.reader(self.legacy, conn, cut, query, offset, 50)
+            for row in rows[:50]:
+                if row["item_id"] == args["item_id"]:
+                    reference = self._reference(name, query, revision, row)
+                    valid = reference["reference_id"] == args["reference_id"]
+                    return envelope("ok", context=context, data={"verified": valid},
+                                    provenance=[reference] if valid else [])
+            if len(rows) <= 50 or not tool.paged:
+                return envelope("ok", context=context, data={"verified": False})
+        raise QueryError("budget_exceeded")
+
+    def call(self, name, args, cancelled):
+        try:
+            if name not in self.tool_names:
+                raise QueryError("invalid_arguments")
+            if cancelled.is_set():
+                raise QueryError("cancelled")
+            witness = self._witness()
+            if name in self.legacy.tool_names:
+                value = self.legacy.call(name, args, cancelled)
+            else:
+                with closing(open_read(self.database, cancelled, immutable=self.legacy.immutable)) as conn:
+                    value = (self._verify(args, conn, witness) if name == PROVENANCE
+                             else self._page(name, args, conn, witness))
+            if cancelled.is_set():
+                raise QueryError("cancelled")
+            if witness != self._witness():
+                raise QueryError("revision_changed")
+            return value
+        except (QueryError, ToolError) as exc:
+            if name in self.legacy.tool_names:
+                raise ToolError(str(exc)) from None
+            return failed(str(exc))
+        except sqlite3.OperationalError as exc:
+            code = getattr(exc, "sqlite_errorcode", None)
+            return failed("cancelled" if cancelled.is_set() else
+                          "budget_exceeded" if code == sqlite3.SQLITE_INTERRUPT else
+                          "source_busy" if code in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED} else "source_read_failed")
+        except OSError:
+            return failed("source_read_failed")
+        except (sqlite3.DatabaseError, ValueError, RuntimeError):
+            return failed("source_read_failed")

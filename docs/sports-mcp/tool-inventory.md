@@ -1,6 +1,23 @@
 # Inventário das seis ferramentas v1
 
-## Schemas compartilhados
+## Catálogo Evolution
+
+As seis operações abaixo do inventário v1 continuam no catálogo padrão. O processo `--catalog evolution` adiciona os leitores desta tabela e anuncia os filtros tipados e `outputSchema` por `tools/list`. O escopo comum tem `workspace`, `career_id`, `season_index`, `snapshot_id` e, opcionalmente, `expected_revision`. Leituras de descoberta aceitam `mode=active` para resolver o teto configurado. Listas usam `limit` e `cursor`.
+
+| Operação | Filtros e projeções principais |
+| --- | --- |
+| `get_career_context`, `list_available_snapshots` | Corte explícito ou teto. A lista filtra temporada de destino e datas. |
+| `list_matches`, `get_match_details`, `get_match_statistics`, `compare_matches` | Calendário por datas, time e competição. Detalhe, estatísticas por equipe ou participantes de um fixture e comparação entre dois fixtures. |
+| `search_players`, `get_player_profile`, `get_player_history` | Nome literal e time. Ficha ou atributos. Série de cortes pela mesma encarnação. |
+| `get_player_performance`, `compare_player_periods`, `compare_players`, `compare_snapshots` | Atuações ou agregado, competição e datas. Comparação de janelas, de dois jogadores ou de um atributo registrado em dois cortes. |
+| `get_current_squad` | Clube, posição nominal, composição, inscrições ou profundidade nominal. |
+| `get_team_performance`, `compare_team_periods`, `get_team_trends`, `get_tactical_metrics` | Clube, competição e intervalo. Comparação opcional de dois clubes sob os mesmos filtros. Posse validada por jogo ou período. |
+| `get_competition_context`, `get_competition_standings`, `get_competition_performance`, `get_competition_player_rankings` | ID de objeto para competição, ID de liga para tabela, filtros de time e métrica nos líderes. |
+| `search_transfer_targets`, `get_transfer_history`, `get_youth_squad` | Nome, posição, clube e potencial na população profissional observada. Trilhas datadas de transferência. Registros e atributos da base. |
+| `get_player_financial_profile`, `get_squad_financial_summary` | Campos contratuais e cobertura salarial habilitados pelo host via `--private-fields` em escopo sem vínculo a jogador. |
+| `get_data_quality_report`, `get_data_provenance` | Denominadores do corte, cobertura de MatchStats e revalidação de item com consulta original. |
+
+## Schemas compartilhados da v1
 
 Cada `inputSchema` é um objeto fechado com `workspace` (string de 1–128 caracteres), `career_id` e `snapshot_id` (inteiros de 1 a 2⁵³−1) e `season_index` (inteiro de 0 a 2⁵³−1). Todos são obrigatórios. Booleanos ficam fora dos inteiros. As cinco consultas aceitam `limit` opcional de 1–50, com padrão 20, e `cursor` opcional de 1–512 caracteres. `fixture_id` e `player_id` usam a faixa de inteiros positivos. O catálogo anuncia `readOnlyHint:true` e `destructiveHint:false`. [Schemas](../../scripts/atlas_sports_mcp.py#L23).
 

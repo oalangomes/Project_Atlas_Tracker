@@ -30,7 +30,8 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 | --- | --- | --- |
 | 1 | **Player Analyst · Marco 1** · BASE-14/15 | Integração local em bancada comprovada com OpenCode CLI, Sports MCP e ai-memory. [Homologação](atlas-intelligence-m1.md#homologação) |
 | 2 | **Player Analyst · Marco 2** · BASE-16 | Qualificação metodológica em bancada, comparação com a Comissão e revisão esportiva humana pendente. [Rubrica e evidências](atlas-agentic-intelligence.md#marco-2--qualificação-do-player-analyst) |
-| 3 | **Match Analyst · Marco 3** | Planejado. As lacunas de recortes por partida seguem a matriz do Sports MCP. [Matriz](sports-mcp/capability-matrix.md) |
+| 3 | **Sports MCP Evolution** | Catálogo v2 qualificado em bancada para as consultas prioritárias e os recortes com fonte disponível. [Homologação](sports-mcp/evolution-qualification.md) · [Matriz](sports-mcp/capability-matrix.md#matriz-final-evolution) |
+| 4 | **Match Analyst · Marco 3 e novos agentes** | Pausados. A retomada depende da decisão sobre a expansão do MCP e dos gates de qualificação de cada agente. [Roadmap MCP](sports-mcp/implementation-roadmap.md#execução-evolution) |
 
 [Dependências para OpenCode](backlog-closure-audit.md#dependências-para-opencode) · [Experimentos e critérios](atlas-agentic-intelligence.md) · [Comissão nativa](comissao-tecnica-atlas.md)
 

@@ -1,6 +1,6 @@
 # MCP Capability Matrix
 
-A classificação avalia a superfície **Sports MCP v1**. Leitores da API Atlas e consultas do Sheffield aparecem como evidência de viabilidade e duplicidade. Cada uma das 38 capacidades recebe um estado principal.
+A primeira tabela preserva a classificação da auditoria de **Sports MCP v1** integrada pelo PR #25. A matriz final compara as mesmas 38 capacidades com o catálogo Evolution qualificado em bancada.
 
 O Player Analyst tem um modo vinculado a uma identidade e corte que cobre parte de C, D, H, I, J e K no `player_dossier`. Ele inclui ficha, posição nominal, slot gravado, data contratual registrada, evolução intratemporada e uma amostra MatchStats individual. Os estados abaixo continuam referidos ao catálogo padrão, e a cobertura do modo vinculado consta no [Marco 2](../atlas-agentic-intelligence.md#metodologia-e-lacunas).
 
@@ -65,3 +65,50 @@ Ver também [inventário v1](tool-inventory.md), [fontes e leitores](data-source
 - Proveniência anexada ao dado na leitura. Consulta separada serve para revalidar referência ou explicar linhagem. Relatório de qualidade agrega cobertura sem repetir toda a fonte.
 
 `verify_evidence` já atende diretamente à revalidação de uma referência v1 dentro do seu escopo. Seu equivalente futuro deve preservar a validação de referências antigas. Nenhuma ferramenta de IA generativa é necessária para fechar estas operações. [Contrato proposto](response-contract.md).
+
+## Matriz final Evolution
+
+**Homologada** indica que o recorte descrito tem dados reais no checkpoint H/179 e contrato verificado. **Parcial** indica que o recorte disponível foi exercitado e que parte da capacidade continua limitada pelas fontes ou pela política. **Disponível nos dados** indica trabalho de composição ou derivação residual com fonte identificada. As chaves na coluna Evidência localizam cenários do [relatório de homologação](evolution-qualification.md). Contrato, segurança, temporalidade e paginação têm testes transversais de fixture em `test_atlas_sports_knowledge.py`.
+
+| Capacidade | Estado anterior | Estado atual | Fonte | Ferramenta | Testes | Evidência H/179 | Limitação |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| A `get_career_context` | Parcial | Homologada | Carreira, corte, metadados | `get_career_context` | Escopo e igualdade ativo/exato | `active` | Versões de pacote observadas. Outros jogos não foram validados. |
+| A `get_active_snapshot` | Ausente | Homologada | Teto de sessão, autoridade H | `get_career_context(mode=active)` | Binding, época, revisão | `active` | Época disponível somente em fonte vinculada. |
+| A `list_available_snapshots` | Ausente | Homologada | Snapshots | `list_available_snapshots` | Corte, cursor | `snapshots` | Metadados no universo observado. |
+| B `list_matches` | Parcial | Homologada | Fixtures, agenda e resultado | `list_matches` | Agenda futura, placar vedado, carreira | `calendar`, `future` | Apenas agenda conhecida no corte. |
+| B `get_match_details` | Parcial | Homologada | Observação, resultado e vínculo | `get_match_details` | Existência e isolamento | `result` | Participantes têm consulta própria. |
+| B `get_match_statistics` | Parcial | Parcial | MatchStats e recuperação parcial | `get_match_statistics` | Zero, ausência, cursor | `teams`, `participants` | Eventos minuto a minuto e métricas ausentes não são preenchidos. |
+| B `compare_matches` | Composição | Parcial | Placares e MatchStats completos | `compare_matches` | Janela e mesmo corte | `matches` | Projeta dois jogos com o time e a fonte. Delta exige alinhar o sujeito. |
+| C `search_players` | Ausente | Parcial | `player_states` | `search_players` | Busca literal, escopo vinculado | `search` | Cadastro profissional. A base tem leitura própria. |
+| C `get_player_profile` | Ausente | Homologada | `player_states`, encarnação | `get_player_profile` | Isolamento de jogador | `profile` | Requer presença da encarnação no corte. |
+| C `get_player_attributes` | Ausente | Homologada | `player_states.raw_json` | `get_player_profile(section=attributes)` | Leitor canônico de atributos | `attributes` | Campos desconhecidos como `null`. |
+| C `get_player_performance` | Ausente | Parcial | Histórico e MatchStats completos | `get_player_performance` | Comparação com Comissão | `performance`, `appearances` | Jogos geridos observados no corte. Titularidade requer fonte própria. |
+| C `get_player_history` | Parcial | Homologada | Snapshots e encarnação | `get_player_history` | Revisão e paginação | `history` | Sem interpolação. |
+| C `get_player_longitudinal_profile` | Ausente | Parcial | Estado e partições por fixture | Perfil, histórico, desempenho e `compare_player_periods` | Paridade e corte | `history`, `player_periods` | Composição explícita com revisão comum. |
+| D `get_current_squad` | Ausente | Homologada | `roster_states` | `get_current_squad` | Escopo e privacidade | `squad`, `depth` | Slot gravado só descreve o estado observado. |
+| D `get_squad_composition` | Ausente | Parcial | Elenco, posição e nascimento | `get_current_squad(section=composition)` | Denominador da composição | `squad` | Idades só com data registrada. Distribuição de atributos ainda depende de composição dos leitores. |
+| D `get_squad_depth` | Ausente | Parcial | Posição nominal e slot | `get_current_squad(section=depth,position=…)` | Filtro e cadastro | `depth` | Sem elegibilidade secundária ou adequação tática. |
+| E `get_team_performance` | Composição | Homologada | Placares e MatchStats | `get_team_performance` | Conferência da amostra e da variação entre clubes | `team`, `compare_teams` | Vitórias, empates e derrotas pelo placar de jogo. |
+| E `get_tactical_metrics` | Ausente | Parcial | Save MXIF validado e MatchStats | `get_tactical_metrics`, `get_team_performance` | Origem e denominador | `possession`, `team` | Posse é observável. Pressão, formações e funções requerem evidência própria. |
+| E `get_team_trends` | Ausente | Homologada | Fixtures e MatchStats | `get_team_trends` | Baldes e teto temporal | `team_trends` | Meses civis no corte, até 12 meses. |
+| E `compare_team_periods` | Ausente | Homologada | Mesmo agregador coletivo | `compare_team_periods` | Janelas e denominadores | `team_periods` | Dois intervalos ordenados e disjuntos. |
+| F `get_competition_standings` | Ausente | Parcial | `team_league_states` | `get_competition_standings` | Comparação de namespace | `standings` | Tabela capturada e ID de liga. Sem classificação simulada ou Hub ao vivo. |
+| F `get_competition_performance` | Ausente | Parcial | Fixtures, `competition_states` | `get_competition_performance`, `get_competition_context` | Filtro por competição | `competition_team`, `competition` | Fases capturadas disponíveis como contexto do clube gerido. Agregação por fase depende de vínculo verificável. |
+| F `get_competition_player_rankings` | Ausente | Homologada | `season_stat_states`, líderes nativos | `get_competition_player_rankings` | Ordenação canônica | `leaders` | Cinco líderes da população capturada por métrica. |
+| G `search_transfer_targets` | Ausente | Parcial | Cadastro profissional | `search_transfer_targets` | Filtros, ausência | `scouting` | A busca descreve inscritos e critérios registrados. |
+| G `get_transfer_history` | Ausente | Parcial | Evento, extração e corte do save | `get_transfer_history` | Escopo e data de detecção | `transfers` | Observações repetidas podem descrever a mesma movimentação. Taxas e negociações fora da projeção. |
+| G `evaluate_transfer_candidate` | Investigar | Dependente de derivação | Atributos e utilização | Perfil e desempenho como insumos | Pendência metodológica | `attributes`, `performance` | Definir função, critérios, comparandos e amostra mínima. |
+| H `get_player_financial_profile` | Ausente | Parcial | `contract_states`, validade | `get_player_financial_profile` | Opt-in, isolamento | `private_contract` | Salário bruto do campo, sem unidade monetária ou periodicidade comprovadas nesta projeção. |
+| H `get_squad_financial_summary` | Ausente | Parcial | Elenco e salários registrados | `get_squad_financial_summary` | Opt-in, denominador | `private_wages` | Cobertura salarial disponível. Total, moeda e periodicidade indisponíveis. |
+| H `get_financial_constraints` | Sem dados | Indisponível nos dados homologados | Orçamento real do jogo sem recorte genérico confirmado | — | — | `private_wages` | Restrições modeladas e ledger exigem projeção própria e governança. |
+| I `get_youth_squad` | Ausente | Homologada | `youth_player_states` | `get_youth_squad` | Cadastro e atributos | `academy` | Escopo da base, sem métricas profissionais. |
+| I `get_player_development` | Parcial | Parcial | Trajetória canônica e estados de atleta/base | `get_player_history(section=development)`, `get_youth_squad` | Identidade e tempo | `history`, `development`, `academy` | Cotas de observações da base e do profissional, com dois cortes de transição. Data exata de promoção e planos seguem indisponíveis no contrato. |
+| J `get_historical_series` | Parcial | Parcial | Observações de atleta e agregador coletivo | `get_player_history`, `get_team_trends` | Séries em granularidades próprias | `history`, `team_trends` | Sem API genérica de séries ou recortes interpolados. |
+| J `compare_snapshots` | Composição | Parcial | Cortes e identidade profissional | `compare_snapshots` | Encarnação e escopo | `snapshot_delta` | Delta de overall, potencial ou atributo. Elenco e competições exigem outra projeção. |
+| J `get_career_timeline` | Ausente | Disponível por composição parcial | Cortes, fixtures e eventos com data | `list_available_snapshots`, `list_matches`, `get_transfer_history` | Consultas com revisão | `snapshots`, `calendar`, `transfers` | Sem feed heterogêneo unificado. |
+| K `get_data_provenance` | Composição | Homologada | Referência, filtros, fonte e revisão | `get_data_provenance` | Alteração de consulta/revisão, revalidação | `provenance` | Confirma identidade do item e seu conteúdo. Interpretação tem contrato próprio. |
+| K `get_data_quality_report` | Parcial | Parcial | MatchStats e contagens de fontes | `get_data_quality_report` | Zero/ausência, cobertura | `coverage` | Indicadores e filtros adicionais em qualidade/denominadores das ferramentas do domínio. |
+| L `search_publications` | Investigar | Bloqueada por governança | Acervo editorial autorizado | — | — | — | Depende de catálogo, versão, audiência e decisão de publicação. |
+| L `get_publication_details` | Investigar | Bloqueada por governança | Versão editorial autorizada | — | — | — | Depende de referência editorial imutável e direitos por audiência. |
+
+`compare_players` acrescenta uma operação útil fora da lista histórica. Ela usa a mesma metodologia e o mesmo filtro para os dois jogadores. A evidência `players` mede o recorte de Robertson e Hazard.

@@ -1,4 +1,37 @@
-# Contrato de resposta proposto
+# Contrato de resposta
+
+## Contrato Evolution 2.0
+
+O stdio anuncia a versão de servidor `2.0.0` quando iniciado com `--catalog evolution`. As ferramentas v1 preservam seu próprio resultado. Os nomes e schemas de entrada por operação são descobertos por `tools/list`.
+
+| Campo | Forma implementada |
+| --- | --- |
+| `schema_version` e `status` | `2.0` e um de `ok`, `empty`, `partial`, `unavailable`, `error`. `empty` significa consulta válida com população vazia. Ausência da fonte elegível pode ser `unavailable`. |
+| `context` | Workspace, carreira, temporada, ID do snapshot, data no jogo, sequência de importação, `layout=H`, `epoch`, `data_revision` e `query_parameters`. Versões registradas de schema e exportador aparecem em contexto da carreira. O identificador de adapter de outro jogo depende de uma fonte qualificada. |
+| `data.items` | `item_id`, `metric_id`, `metric_version`, `value_kind`, `value`, `unit`, `coverage`, `denominator`, `reference_id`. Nulos e chaves omitidas em famílias esparsas indicam dado ausente. Zero só aparece se observado ou calculado sobre dados disponíveis. |
+| `data.next_cursor` | Cursor opaco ligado à consulta normalizada, ao processo e à revisão. Paginação pode retornar menos que o limite para respeitar o orçamento. |
+| `provenance` | Lista de `reference_id`, `item_id` e `source`. A fonte pode incluir snapshot e hash, export e vínculo, captura Hub, conjunto de fixtures ou observação de arquivo de carreira. |
+| `quality` e `warnings` | Contagens e denominadores relevantes ao leitor, com códigos de aviso em array de strings. Cobertura é do universo solicitado, com cobertura por métrica oferecida nos agregadores. |
+| `error` | Código seguro e `retryable` em `status=error`. O MCP sinaliza `isError`. Rejeições de protocolo se mantêm no nível JSON-RPC. |
+
+Passe `expected_revision` nas consultas que precisam compartilhar a revisão de uma descoberta anterior. Para revalidar uma evidência, envie a `get_data_provenance` o nome `tool`, `item_id`, `reference_id`, `data_revision` e `query_parameters` devolvidos. A ferramenta reexecuta a projeção no escopo e responde `data.verified`. Fontes legais para uma interpretação esportiva dependem da semântica da alegação. IDs de liga, objeto de competição, jogador/encarnação e fixture têm namespaces próprios.
+
+### Métricas determinísticas da versão 1
+
+| Métrica | Método, unidade e denominador | Ausência e proveniência |
+| --- | --- | --- |
+| `player.performance` por fixture | União de fixtures geridos com participação registrada. Para minutos e nota de jogo, cada campo MatchStats elegível tem precedência sobre o mesmo campo do histórico. Minutos somam valores conhecidos. Nota média aritmética por atuação com nota, duas casas. | Sem somar duas fontes da mesma partida. A resposta mantém minutos/nota de cada origem, contagem da amostra e fixtures associados. |
+| Histórico de atuação do snapshot | Minutos somados nas linhas observadas. Para `weighted_rating_15_minutes`, regra de ponderação da Comissão nas atuações importadas de pelo menos 15 minutos, duas casas. Unidade nota de partida. | Denominadores separados entre histórico, universo e MatchStats. A Comissão também admite contribuição registrada para sua contagem de forma. |
+| Contadores e eficiência MatchStats | Quantidades e xG sem pênalti por soma, xG e xA apresentados com três casas. Aproveitamento de passe é o total de completos dividido pelo total de tentativas, vezes 100, segundo o agregador canônico. | Campos ausentes ficam fora do denominador da soma. Taxas exigem seus insumos elegíveis. A recuperação parcial não entra na amostra completa. |
+| NPK-xG, xA, chutes e passes-chave por 90 | Agregador nativo em modo preciso. Soma da métrica × 90 ÷ minutos positivos das linhas que possuem a métrica, duas casas no resultado. | A taxa fica ausente se um contribuinte carece de minutagem positiva. O item informa os minutos usados. |
+| `team.performance` | Soma de gols a favor/contra e W/D/L pelo placar, sem penalidades de desempate. MatchStats agrega chutes, passes, completos e NPK-xG com cobertura por campo. | Jogos sem placar observado ficam fora de W/D/L e gols. Partidas sem export completo ficam fora da amostra detalhada. |
+| Variação absoluta entre recortes | Diferença direita menos esquerda sobre contadores observados e minutagem do atleta ou somas de resultados do clube. | As respostas incluem denominadores dos dois lados. Pontos de nota ou atributos usam as operações e escalas específicas. |
+| `team.possession_mean` | Média aritmética dos percentuais de posse do lado observado no save, duas casas. Unidade percentual. | Denominadores de partidas elegíveis e observadas. Cada observação tem fonte MXIF e corte. |
+| `player.snapshot_delta` | Valor observado posterior menos anterior, em pontos de overall, potencial ou atributo de mesmo nome. | `null` quando um lado não tem o campo. Escala do jogo é distinta de nota de partida. |
+| `competition.snapshot_leader` | Leitor Atlas de líderes. Consolida partições dos clubes representados. Notas são ponderadas por aparições válidas, com piso `max(3, round(max_aparições × 0,25))`. Retorna cinco líderes por métrica. | Os desempates canônicos usam métrica secundária ou amostra e depois identidade. O universo é o acumulado do corte, sem overlay ao vivo ou simulação. |
+| `squad.composition` e `sporting.coverage` | Contagens por posição nominal, idade datada e estados de cobertura. | Contagens discriminam universo elegível, dado desconhecido e observação válida. |
+
+## Proposta histórica de contrato
 
 O servidor oferece o envelope a novas operações com `outputSchema` explícito e versões próprias. O contrato esportivo independe do transporte. Em MCP, o payload é o `structuredContent`; a cópia textual permanece disponível enquanto houver clientes que a utilizem.
 
