@@ -88,6 +88,12 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         started = time.perf_counter()
         try:
             try:
+                if re.fullmatch(r"/api/careers/\d+/commission/player-analyst", parsed.path):
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if not 0 <= length <= 8192:
+                        self._json({"error": "request_size"}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                                   apply_presentation=False)
+                        return
                 self._api_post(parsed.path, self._read_json())
             except HistoricalRecoveryPending as exc:
                 self._json({"error": str(exc), "status": "recovery_pending", "snapshotId": exc.snapshot_id},
@@ -783,6 +789,33 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 conn.execute("BEGIN")
                 result = get_ai_analysis(conn, career_id, snapshot_id, model)
             self._json(result)
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/commission/player-analyst", path)
+        if match:
+            if (not os.environ.get("ATLAS_INTELLIGENCE_OPENCODE")
+                    or not os.environ.get("ATLAS_INTELLIGENCE_WORKSPACE")
+                    or self.client_address[0] not in {"127.0.0.1", "::1"}):
+                self._json({"error": "player_analyst_disabled"}, HTTPStatus.NOT_FOUND, apply_presentation=False)
+                return
+            if self.headers.get_content_type() != "application/json":
+                self._json({"error": "expected_json"}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE, apply_presentation=False)
+                return
+            scope = payload.get("context") if isinstance(payload, dict) else None
+            if not isinstance(scope, dict) or scope.get("career_id") != int(match.group(1)):
+                self._json({"error": "career_scope_mismatch"}, HTTPStatus.BAD_REQUEST, apply_presentation=False)
+                return
+            from .player_analyst import analyze_configured_player
+            result = analyze_configured_player(self.state.database.path, payload)
+            code = (result.get("error") or {}).get("code")
+            status = {
+                "busy": HTTPStatus.TOO_MANY_REQUESTS, "timeout": HTTPStatus.GATEWAY_TIMEOUT,
+                "agent_not_found": HTTPStatus.NOT_FOUND, "cut_unavailable": HTTPStatus.NOT_FOUND,
+                "scope_denied": HTTPStatus.FORBIDDEN, "local_model_unavailable": HTTPStatus.SERVICE_UNAVAILABLE,
+                "opencode_unavailable": HTTPStatus.SERVICE_UNAVAILABLE,
+                "opencode_incompatible": HTTPStatus.SERVICE_UNAVAILABLE,
+            }.get(code, HTTPStatus.BAD_GATEWAY if code else HTTPStatus.OK)
+            self._json(result, status, apply_presentation=False)
             return
 
         match = re.fullmatch(r"/api/careers/(\d+)/commission/report", path)

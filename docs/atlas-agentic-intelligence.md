@@ -1,5 +1,111 @@
 # Atlas Agentic Intelligence
 
+O [marco 1 do Player Analyst](atlas-intelligence-m1.md) registra a rota opt-in, os contratos e a homologação da integração por OpenCode CLI. Os ensaios e propostas anteriores continuam abaixo como histórico.
+
+## Marco 2 · Qualificação do Player Analyst
+
+O modo `parameters.depth: "assessment"` usa o mesmo agente, rota, CLI e schema v1. O modo `brief` mantém a solicitação curta. O agente escolhe e ordena propostas conforme `focus`, usando itens de uma consulta direta ao Sports MCP. O Atlas vincula operação, métrica e referências e redige as propostas aceitas. O relatório oferece resumo por ordem de relevância e seções preenchidas conforme a cobertura. Cada conclusão tipada identifica observação, cálculo, hipótese ou recomendação. A Comissão nativa permanece como referência.
+
+### Discovery e reuso
+
+- `master` local e remota estavam em `42e999c`, merge do PR #25. O diff local já continha o Marco 1 e sua correção. O modo detalhado acrescenta evidência ao `player_dossier` vinculado. O catálogo geral mantém as seis ferramentas. [PR #25](https://github.com/oalangomes/Project_Atlas_Tracker/pull/25) · [Capability Matrix](sports-mcp/capability-matrix.md)
+- `qualification-3.json` e `run3-2.ndjson` mostram uma consulta ao dossiê de 3.343 bytes, uma hipótese recuperada e 27,097 s entre o primeiro e o último evento CLI, dentro de 95,250 s totais. A afirmação que comparou escalas veio do texto livre do agente após a consulta válida. O Marco 1 corrigido passou a exigir propostas tipadas. A regressão foi preservada. O histórico carece de medição separada de startup e teardown. [Homologação original e revalidação](atlas-intelligence-m1.md#homologação)
+- No checkout Sheffield `f70f31d01ad7467c319b53656db83533bc6dc330`, `universe_intelligence.individual` separa qualidade, performance, cobertura e forma. `match_positions` exige vínculo inequívoco da atuação. `politica_amostra_esportiva.py` usa jogos e minutos por indicador. `universe_development.py` compara eixos em datas distintas com cobertura equivalente. `comissao_tecnica_core.py` distingue hierarquia estrutural e momento. Reaproveitamos essas distinções e denominadores. As regras numéricas e o sistema tático do Sheffield continuam próprios daquele projeto. [Sheffield Hub](https://github.com/oalangomes/ea-fc-sheffield-hub) · [Mapa de reuso](sports-mcp/consumer-integration.md#sheffield-hub-no-checkout-inspecionado)
+
+### Metodologia e lacunas
+
+| Dimensão | Evidência e limite |
+| --- | --- |
+| Identidade, equipe, idade, posição nominal e contrato | Perfil no snapshot. Idade deriva da data registrada. Data contratual não implica renovação. Mercado e salário aguardam projeção autorizada da fonte financeira. Prioridade posterior, Matrix H. |
+| Atributos técnicos, físicos e mentais | Campos disponíveis do perfil. Evolução exige o mesmo atributo em dois cortes da encarnação. Overall e potencial usam pontos próprios. Forças e fragilidades relativas exigem pares comparáveis. Prioridade alta, Matrix C/I/J. |
+| Utilização e desempenho | Até quatro MatchStats individuais completos. Minutos têm denominador de partidas observadas. Zero observado é válido. Nota descreve uma partida. Forma e comparação de janelas exigem amostras equivalentes. Prioridade alta, Matrix C/J/K. |
+| Posição e função | Folha gravada descreve o snapshot. Posição efetiva exige vínculo da atuação e fonte confiável. Função, adequação tática e hierarquia habitual exigem contexto do elenco e partidas. Prioridade alta, Matrix D/E. |
+| Movimentações | O histórico do dossiê é intratemporada. Uma trilha entre temporadas exige estados de clube, eventos de transferência e precisão de data. Prioridade posterior, Matrix C/G/J. |
+| Hipóteses | O acompanhamento cita a métrica observada e conserva sua origem. No modo detalhado, após verificar a consulta do agente, o Atlas confere a mesma métrica em um corte posterior comparável. Igualdade ou mudança são pontuais. Cobertura incompatível mantém a hipótese inconclusiva. |
+
+### Rubrica independente
+
+| Eixo | Verificação |
+| --- | --- |
+| Correção factual, rastreabilidade, temporalidade e contrato | Determinística. Conferir dossiê, referências, escopo, identidade, operações, schema, Markdown e integridade da cópia. Resultado conforme ou divergente. |
+| Método e dados ausentes | Determinística para escala, tipo, denominador e campo ausente. Revisão qualitativa para pertinência da comparação e impacto da ausência. |
+| Profundidade, relevância e utilidade | Revisão humana. 0 insuficiente, 1 útil com ressalvas, 2 acionável com cobertura. Comparar com a Comissão no mesmo corte usando a seleção de evidências e a decisão apoiada. |
+| Memória longitudinal | Conferir origem, referência e confronto. Revisão humana avalia se alterou a próxima observação de modo útil. |
+
+A comparação da Comissão usa o mesmo provedor local, entidade e corte. O tamanho do texto não compõe a rubrica.
+
+### Corpus e reprodução
+
+Checkpoint independente ARGILA H, época 2, carreira 1, temporada 2. A cópia de bancada foi conferida pelo SHA-256 do checkpoint. O corte principal é 179, de 17/12/2026. O corte anterior 174 é o ponto da memória. A fonte do jogo permanece isolada da execução. Os arquivos JSON da bancada guardam solicitação, escopo, ferramentas, memória, evidência, JSON, Markdown e tempos por tentativa.
+
+| Caso | Motivo de seleção no dossiê |
+| --- | --- |
+| Alex Robertson, 259677 | CAM na folha e perfil. Overall 73 no corte 174 e 74 no corte 179. Quatro partidas com 262 minutos cobertos no corte final. Repetição com o mesmo pedido. |
+| Conor Hazard, 242289 | GK na folha e perfil. Quatro partidas com 368 minutos cobertos. O caso exige manter a nota observada separada do overall. |
+| Flávio Brandao, 460020 | Aos 17, constava como SUB na folha. Quatro partidas com 76 minutos cobertos. A amostra restringe conclusões de uso e forma. |
+| Hamza Abdelkarim, 86106 | Aos 18, constava como RES na folha. Perfil com overall 66 e potencial 87, além de 97 minutos na amostra. Potencial é um campo do jogo, sem inferência de rendimento futuro. |
+| Péter Szappanos, 268099 | Duas partidas com 183 minutos cobertos. Clube registrado mudou de Passes Livres no primeiro ponto intratemporada para Plymouth Argyle no corte atual. |
+| Luca Ashby-Hammond, 242382 | Perfil e atributos registrados, sem MatchStats individual elegível no dossiê. Controle real de falta de minutagem. |
+| Jogador sintético 7, snapshot 4 | Mesmo controle do Marco 1. Rejeição de escala incompatível, valor ausente, texto livre e referência inválida permanece na suíte de regressão. |
+
+```powershell
+.venv/Scripts/python.exe -m tests.qualify_player_analyst_m2 `
+  --database artifacts/atlas-intelligence-m2/argila-checkpoint.sqlite3 `
+  --opencode .tools/windows/opencode-2.4.6/opencode.exe `
+  --ai-memory .tools/windows/ai-memory-3.7.4/ai-memory.exe `
+  --output artifacts/atlas-intelligence-m2/corpus.json
+```
+
+O executor compara, na mesma base lógica e no mesmo corte, o caminho nativo para Robertson e Hazard em leitura com persistência desabilitada. O agente continua recebendo somente escopo, parâmetros e memória curta. A sonda de latência registra a verificação do binário, recuperação e escrita de memória, duração externa do CLI, span entre eventos, validação, quantidade de consultas e bytes de contexto. O span contém eventos de modelo e ferramenta e serve como indicador, sem isolar inferência ou processamento que antecede o primeiro evento. O limite nativo de três etapas foi adicionado após observar consultas repetidas ao mesmo dossiê nos ensaios longos. O modo breve usa só as instruções aplicáveis ao seu escopo. [Etapas no OpenCode 2.4.6](https://github.com/anomalyco/opencode/blob/v2.4.6/services/site/src/docs/content/agents.mdx)
+
+### Evidências de regressão e reprodução de prontidão
+
+A suíte focada exercitou a comparação proibida entre nota de jogo e overall, o bloqueio de narrativa sem evidência, referência e identidade incorretas, isolamento de corte e carreira, hipóteses obsoletas, falhas de MCP e ai-memory, timeout e encerramento de subprocesso. O caso de prontidão de autoridade operacional voltou a falhar aos 30 s em teste separado, no mesmo ponto já reproduzido em `42e999c` limpa. Ele fica fora do aceite de banca do agente. Teste focado na bancada local (`artifacts/atlas-intelligence-m2/focused.log`) · Reprodução de prontidão na bancada local (`artifacts/atlas-intelligence-m2/readiness.log`) · Baseline limpa na bancada local (`artifacts/atlas-intelligence-probe/baseline-authority.log`)
+
+### Primeira rodada e comparação pareada
+
+| Caso | Tempo observado | Parecer metodológico da bancada |
+| --- | ---: | --- |
+| Robertson | 22,703 s | Selecionou overall 74 para acompanhamento e aceleração 83. Uma proposta com métrica incompatível foi rejeitada. Útil como ponto de partida, com uso esportivo limitado. |
+| Robertson, repetição | 22,485 s | Mesmo dossiê e uma hipótese diferente, sobre nota de jogo 8,5 na partida 573819. O Atlas rejeitou comparação e métrica incompatíveis. A seleção de prioridades variou. |
+| Hazard | 180,610 s | A primeira execução encerrou com erro e sem avaliação. A trilha da bancada registrou duas chamadas ao dossiê antes do encerramento. |
+| Brandao | 31,672 s | A segunda tentativa validou acompanhamento do overall 60. A primeira devolveu JSON inválido em 138,297 s. O nível de profundidade foi baixo diante da cobertura do perfil e da folha. |
+| Abdelkarim | 81,766 s | Acompanhamento do overall 66 sustentado. A avaliação deixou oportunidades de desenvolvimento e utilização sem exploração suficiente. |
+| Szappanos | 19,718 s | Recomendou nova observação da nota 6,1 numa partida identificada. O contexto de clube e a amostra curta continuam relevantes para revisão. |
+| Ashby-Hammond | 27,344 s | Idade, clube e estabilidade do overall entre cortes. O relatório explicitou a ausência de MatchStats individual elegível e omitiu conclusão sobre desempenho. |
+
+A Comissão teve inferência local real nos dois casos comparados. Para Robertson, respondeu em 27,110 s e o resumo factual informou 980 minutos em 15 atuações, nota média 7,85. Para Hazard, 27,610 s e resumo com 1.350 minutos em 15 atuações, nota média 6,47. A cobertura da Comissão é mais ampla para esses acumulados. O dossiê do Player Analyst expõe a amostra MatchStats com origem por partida. Avaliação pareada de recomendação, adequação posicional e uso para escalação segue para revisão humana.
+
+Na rodada, os sucessos do agente consumiram 3.925 a 6.082 tokens de entrada e 784 a 1.104 de saída. A Comissão reportou 6.067/1.459 para Robertson e 5.741/1.525 para Hazard. Ambos usaram Ollama local com `qwen3.5:9b`. O agente reportou custo de API 0. O consumo elétrico não foi medido e os contadores têm interfaces distintas.
+
+No primeiro Robertson, 309 ms foram de verificação do CLI, 493 ms de leitura da memória, 21.809 ms de CLI e 20 ms de validação. Houve uma chamada com 11.074 bytes de dossiê e 16.864 ms entre eventos. Em Abdelkarim, a janela CLI levou 81.128 ms, com 19.946 ms entre eventos. A diferença aponta para investigar a execução fora dos eventos visíveis, além do modelo. A latência variável e as propostas rejeitadas impedem generalizar a melhora registrada em alguns casos. Corpus real e comparação nativa na bancada local (`artifacts/atlas-intelligence-m2/corpus.json`)
+
+### Reexecução com instruções mais específicas e limite de etapas
+
+Hazard voltou com quatro conclusões válidas em 29,938 s. O agente escolheu duas notas de jogo, a minutagem dos quatro MatchStats e o acompanhamento do overall 72. O Atlas preservou essas métricas separadas. Houve uma única chamada ao dossiê e nenhuma proposta rejeitada. A Comissão cobriu mais partidas e sustentou um resumo de utilização mais amplo. O caso qualifica a separação de escalas e a apresentação da amostra.
+
+Na primeira tentativa longitudinal com Robertson, o ai-memory recuperou a proposta de acompanhar overall 73, registrada no corte 174 a partir da referência verificada. A segunda chamada ao MCP falhou após uma consulta válida. O adaptador manteve a avaliação fechada com `mcp_error`. Reexecução no checkpoint isolado na bancada local (`artifacts/atlas-intelligence-m2/followup.json`)
+
+O controle independente reaplicou a regra de confronto à hipótese efetivamente recuperada e ao perfil diretamente consultado no Sports MCP no corte 179. O overall registrado passou de 73 para 74 e a hipótese de estabilidade recebeu `revised_at_cut`. Esse controle é determinístico. A validade da memória e a mudança do valor ficam verificáveis mesmo quando uma chamada agêntica falha. Controle do confronto na bancada local (`artifacts/atlas-intelligence-m2/memory-review-control.json`)
+
+Outros controles determinísticos confirmaram a aceleração 85 nos dois cortes de Brandao, a mudança de clube observado de Szappanos sem interpretar o tipo de movimentação e a rejeição de uma proposta de minutos para Ashby-Hammond sem referência à amostra. São provas do contrato e dos dados, independentes das escolhas do modelo. Controles metodológicos na bancada local (`artifacts/atlas-intelligence-m2/method-controls.json`)
+
+O teto experimental de duas etapas produziu duas respostas fora do JSON. O modo JSON do provedor produziu duas respostas sem consulta ao MCP. As duas alternativas foram retiradas e o limite nativo de três etapas foi mantido. O confronto de memória agora tem saída própria, derivada dos dois pontos verificados. Ele pode ser registrado mesmo quando o Atlas rejeita o texto da avaliação, com referência separada para o corte atual. Ensaio de duas etapas na bancada local (`artifacts/atlas-intelligence-m2/longitudinal.json`) · Ensaio do modo JSON na bancada local (`artifacts/atlas-intelligence-m2/longitudinal-json.json`) · [Campos do OpenCode](https://github.com/anomalyco/opencode/blob/v2.4.6/services/site/src/docs/content/models.mdx) · [Modo JSON e ferramentas no Ollama](https://docs.ollama.com/api/openai-compatibility)
+
+### Repetição do controle do Marco 1
+
+O mesmo jogador sintético 7 retornou JSON válido e Markdown no snapshot 4 em 58,672 s, ante 95,250 s no ensaio original. O item aceito mostrou overall de 61 a 63. O Atlas rejeitou outra proposta por métrica incompatível. A Comissão trouxe resultado em 12,344 s. Foi uma comparação de tempos observados com condições diferentes. O seed no corte 2 terminou com JSON inválido, por isso a reexecução do snapshot 4 ocorreu com memória vazia. Parte da rodada coincidiu com o ensaio de memória.
+
+No CLI, o primeiro evento chegou após 42,502 s, houve 15,190 s entre eventos e 88 ms até a saída. Esse recorte separa a espera anterior ao primeiro evento do encerramento. Ele não distingue inicialização interna do serviço, agendamento e espera no provedor. A validação no Atlas levou 5 ms e o dossiê de 3.343 bytes foi consultado uma vez. Registros e SHA-256 da base sintética ficaram iguais. O replay do resultado original rejeitou as três conclusões em texto livre e a tentativa tipada de cruzar nota e overall. Controle vivo na bancada local (`artifacts/atlas-intelligence-m2/m1-control.json`) · Replay das conclusões originais na bancada local (`artifacts/atlas-intelligence-m2/m1-regression.json`)
+
+### Confronto longitudinal homologado
+
+Na execução `d71e16173d4e4fbc93b7d02b1b3d9f2c`, o Atlas recuperou do ai-memory a hipótese de acompanhar o overall 73 de Robertson no corte 174. O agente consultou uma vez o Sports MCP no corte 179. O overall 74 do novo perfil revisou a hipótese de estabilidade no corte, com referência para cada observação. O JSON e o Markdown registraram o mesmo confronto. A avaliação aceitou evolução 71 → 74 entre os snapshots 128 e 179, 262 minutos em quatro partidas da amostra e uma recomendação de coletar mais finalizações. Duas propostas com métricas incompatíveis ficaram fora da avaliação.
+
+A execução levou 27,125 s, com 616 ms de verificação do CLI, 336 ms de recuperação da memória, 26,044 s de CLI e 22 ms de validação. O primeiro evento chegou em 7,803 s. Foram 6.314 tokens de entrada, 986 de saída e 1.920 leituras de cache. A gravação inicial dessa rodada foi um controle de bancada com referência real verificada. A revisão do corte posterior ocorreu durante uma execução real do agente. Recibo longitudinal na bancada local (`artifacts/atlas-intelligence-m2/longitudinal-final.json`)
+
+Seis perfis reais produziram avaliações fundamentadas. No perfil de Robertson, a repetição manteve as fontes e variou as conclusões selecionadas. Em outras tentativas, o Atlas recusou respostas com erro de MCP, formato inválido ou evidência incompatível. Os 38 testes focados passaram e o SHA-256 da cópia do checkpoint permaneceu igual. A capacidade técnica está demonstrada em bancada. A profundidade das avaliações e a utilidade das recomendações para decisões esportivas seguem para revisão humana. Caderno de revisão na bancada local (`artifacts/atlas-intelligence-m2/revisao-esportiva.md`)
+
 > Os ensaios agênticos descritos aqui têm escopo experimental. O
 > [contrato Sports MCP v1](#atlas-sports-mcp-v1--14122026) é a superfície
 > implementada de consulta. A ordem das futuras integrações está no

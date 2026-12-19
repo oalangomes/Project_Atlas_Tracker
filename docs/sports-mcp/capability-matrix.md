@@ -2,6 +2,8 @@
 
 A classificação avalia a superfície **Sports MCP v1**. Leitores da API Atlas e consultas do Sheffield aparecem como evidência de viabilidade e duplicidade. Cada uma das 38 capacidades recebe um estado principal.
 
+O Player Analyst tem um modo vinculado a uma identidade e corte que cobre parte de C, D, H, I, J e K no `player_dossier`. Ele inclui ficha, posição nominal, slot gravado, data contratual registrada, evolução intratemporada e uma amostra MatchStats individual. Os estados abaixo continuam referidos ao catálogo padrão, e a cobertura do modo vinculado consta no [Marco 2](../atlas-agentic-intelligence.md#metodologia-e-lacunas).
+
 | Estado | Critério |
 | --- | --- |
 | **Atende** | A capacidade já tem equivalente direto sob o escopo documentado. |
