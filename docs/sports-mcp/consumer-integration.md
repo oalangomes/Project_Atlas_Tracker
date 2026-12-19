@@ -1,5 +1,9 @@
 # Integração com consumidores
 
+## Qualificação Evolution
+
+O cliente stdio neutro consulta o catálogo ampliado sem depender de OpenCode. O Player Analyst existente foi executado em uma configuração de bancada com o mesmo ID de agente, a CLI 2.4.6, Ollama local, permissões por cenário e catálogo limitado ao jogador e ao teto. A configuração do aplicativo continua usando v1. O protocolo v2 fornece contexto, revisão, cobertura e referências diretamente ao cliente. O relatório distingue as chamadas bem-sucedidas das afirmações produzidas pelo modelo. [Homologação](evolution-qualification.md#opencode-e-player-analyst).
+
 | Consumidor | Evidência hoje | Contrato de adoção |
 | --- | --- | --- |
 | OpenCode Runtime | Piloto ACP usa configuração local, servidor stdio externo, diretório isolado e allowlist. A execução documentada de 14/12 usou OpenCode 2.0.31 via WSL, com modelo fixado. A conexão funcionou e houve afirmação incorreta de métricas de posse ausentes. [Piloto](../../scripts/atlas_sports_opencode_pilot.py) · [Resultado registrado](../atlas-agentic-intelligence.md#sessão-acp-com-o-sports-mcp-v1) | A aplicação hospedeira escolhe perfil H, carreira, temporada, corte/época e permissões. Uma sessão por escopo com ferramentas explícitas. Validar protocolo e JSON estruturado no runtime escolhido, orçamento por turno e claims. Interface serve igualmente a um cliente independente de OpenCode. |

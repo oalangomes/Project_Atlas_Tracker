@@ -508,7 +508,8 @@ class Stdio:
 
     def run_call(self, id_, name, args, cancelled):
         try:
-            result = tool_result(self.tools.call(name, args, cancelled))
+            value = self.tools.call(name, args, cancelled)
+            result = tool_result(value, failed=value.get("schema_version") == "2.0" and value["status"] == "error")
         except ToolError as error:
             result = tool_result({"code": str(error)}, failed=True)
         except Exception:
@@ -547,13 +548,16 @@ class Stdio:
                 self.negotiated = True
                 self.send(id_, {"protocolVersion": requested if requested in VERSIONS else VERSIONS[0],
                                  "capabilities": {"tools": {}},
-                                 "serverInfo": {"name": "atlas-sports-mcp", "version": "1.0.0"}})
+                                 "serverInfo": {"name": "atlas-sports-mcp",
+                                                "version": getattr(self.tools, "server_version", "1.0.0")}})
             elif method == "ping":
                 self.send(id_, {})
             elif not self.ready:
                 self.send(id_, "Server not initialized", code=-32002)
             elif method == "tools/list":
-                self.send(id_, {"tools": [tool_description(name, self.tool_names) for name in self.tool_names]})
+                describe = getattr(self.tools, "describe", None)
+                self.send(id_, {"tools": [describe(name) if describe else tool_description(name, self.tool_names)
+                                          for name in self.tool_names]})
             elif method == "tools/call" and isinstance(params.get("name"), str):
                 name = params["name"]
                 if name not in self.tool_names or "task" in params:
@@ -602,11 +606,32 @@ def main():
     parser.add_argument("--player-id", type=int, help="Constrain the catalog to this player and snapshot.")
     parser.add_argument("--assessment", action="store_true", help="Include scoped player assessment evidence.")
     parser.add_argument("--immutable", action="store_true", help="Use only with a static checkpointed copy.")
+    parser.add_argument("--catalog", choices=("v1", "evolution"), default="v1")
+    parser.add_argument("--authority-profile", type=Path, help="Workspace profile with the published H binding.")
+    parser.add_argument("--private-fields", action="store_true", help="Allow recorded contracts in the unbound v2 catalog.")
     args = parser.parse_args()
-    tools = SportsTools(args.database, args.workspace, args.career_id, args.through_snapshot,
-                        immutable=args.immutable, player=args.player_id, assessment=args.assessment)
-    Stdio(tools, sys.stdout.buffer, tools.tool_names).serve(sys.stdin.buffer)
+    if args.catalog == "v1":
+        tools = SportsTools(args.database, args.workspace, args.career_id, args.through_snapshot,
+                            immutable=args.immutable, player=args.player_id, assessment=args.assessment)
+        Stdio(tools, sys.stdout.buffer, tools.tool_names).serve(sys.stdin.buffer)
+        return
+    from scripts.atlas_sports_knowledge import ReadOnlyAuthority, SportsKnowledge
+
+    try:
+        tools = SportsTools(args.database, args.workspace, args.career_id, args.through_snapshot,
+                            immutable=args.immutable, player=args.player_id, assessment=args.assessment)
+        authority = (ReadOnlyAuthority.for_workspace(args.authority_profile, args.workspace)
+                     if args.authority_profile else None)
+        if args.authority_profile and authority is None:
+            raise ToolError("authority_required")
+        with closing(SportsKnowledge(tools, authority=authority, private_fields=args.private_fields)) as knowledge:
+            Stdio(knowledge, sys.stdout.buffer, knowledge.tool_names).serve(sys.stdin.buffer)
+    except (OSError, ValueError, ToolError, sqlite3.Error):
+        parser.exit(2, "The authorized Layout H source could not be opened.\n")
 
 
 if __name__ == "__main__":
+    # Load a single module identity for ToolError and the shared reader contracts.
+    from scripts.atlas_sports_mcp import main
+
     main()
