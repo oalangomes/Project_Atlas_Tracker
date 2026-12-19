@@ -2,6 +2,21 @@
 
 Plano incremental sobre **Layout H**, com contratos v1 mantidos. Os arquivos citados são referências para reuso ou pontos de extensão candidatos. Nenhuma fase exige chamar handlers com efeitos colaterais ou modificar a ingestão para expor as primeiras consultas.
 
+## Execução Evolution
+
+| Incremento | Relação com o plano original | Resultado no recorte confirmado |
+| --- | --- | --- |
+| A · Consolidação e contrato | Fase 1 | Catálogo opt-in, revisão de sessão, autoridade H, schemas, provas e regressão do transporte v1. |
+| B · Núcleo factual | Fase 1 | As dez operações prioritárias foram exercitadas por um cliente stdio independente. |
+| C · Longitudinal | Fase 2 | Histórico da mesma encarnação, comparações de atleta, partidas, snapshots e períodos. O feed de eventos heterogêneos continua como composição. |
+| D · Coletivo e competitivo | Fases 3 e 4 | Elenco e profundidade nominal, tendências mensais, resultados, posse, tabelas capturadas, líderes e contexto da competição. Vínculo de fase em agregado e evidência posicional seguem na matriz. |
+| E · Avançado | Fase 5 | Busca por critérios registrados, trilhas datadas de transferências, base, contrato e cobertura salarial privados. Avaliação de candidato, promoção, orçamento real e total monetário permanecem condicionados às evidências descritas na matriz. |
+| F · Qualificação | Critério transversal das fases 1 a 5 | Bancada H, regressões, limites e OpenCode com Player Analyst existente. A fase original 6 continua condicionada a governança e acervo editorial autorizado. |
+
+O [relatório de bancada](evolution-qualification.md) registra as medições e falhas observadas. A [matriz final](capability-matrix.md#matriz-final-evolution) acompanha o backlog por capacidade. Marco 3 e novos agentes permanecem pausados até uma decisão de retomada depois da qualificação do MCP.
+
+## Plano original da auditoria
+
 | Fase | Escopo e dependências | Arquivos candidatos | Testes e riscos | Aceite |
 | --- | --- | --- | --- | --- |
 | **1 · Contexto e consultas fundamentais** | Catálogo autorizado H, contexto exato/vigente, snapshots, lista/detalhe/estatísticas de jogos, busca/ficha/desempenho de jogador, proveniência e cobertura. Fixar envelope, identidade estável, autorização, orçamento e revisão de fontes antes do catálogo expandido. | [Servidor](../../scripts/atlas_sports_mcp.py), [leitor](../../atlas/db.py#L1473), [autoridade](../../scripts/atlas_cycle9_authority.py), [MatchStats](../../atlas/match_stats.py), [identidade](../../atlas/player_identity.py), [cobertura](../../atlas/metric_evidence.py). | Golden v1 em H, seleção vigente versus exata, isolamento, escopo de MatchStats, nulo/zero e limites. Risco de escopo rotulado ou stale do Hub; usar catálogo vinculado a geração e gates do leitor. | Novo cliente MCP resolve e verifica as consultas em H usando contexto explícito. Provas v1 continuam válidas no seu contexto. Amostras com export ausente, ambíguo e de outra carreira resultam em lacunas seguras. Teto de dados medido e respeitado. |

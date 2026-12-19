@@ -1,5 +1,13 @@
 # Testes e homologação
 
+## Execução Evolution
+
+`tests.test_atlas_sports_knowledge` usa uma fixture híbrida descartável. Exercita catálogo vinculado, modo ativo, escopo, agenda futura, paginação, prova, revisão, autoridade ativa, nulo/zero, proibição de escrita, interrupção e limite da resposta. `tests.test_atlas_sports_mcp` preserva o protocolo v1, cancelamento, fontes e integridade do arquivo de teste.
+
+`tests.qualify_sports_mcp_evolution` roda o cliente neutro no checkpoint H/179. Mede latência e bytes via stdio, percorre páginas e confronta as atuações com a Comissão nativa em leitura. `tests.qualify_sports_mcp_opencode` executa o Player Analyst existente em diretório isolado, com seleção explícita de ferramentas. A saída do modelo entra como evidência de integração, enquanto os valores esportivos são conferidos no cliente e nos leitores canônicos. [Procedimento e resultados](evolution-qualification.md).
+
+## Auditoria anterior
+
 O critério operacional é **Layout H**. Exercitar as novas ferramentas na superfície MCP por stdio e através do leitor lógico que instala as views de H. A suíte existente foi preservada por compatibilidade com o contrato publicado.
 
 ## Inventário executado

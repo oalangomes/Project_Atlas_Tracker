@@ -30,7 +30,10 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 | --- | --- | --- |
 | 1 | **Player Analyst · Marco 1** · BASE-14/15 | Integração local em bancada comprovada com OpenCode CLI, Sports MCP e ai-memory. [Homologação](atlas-intelligence-m1.md#homologação) |
 | 2 | **Player Analyst · Marco 2** · BASE-16 | Qualificação metodológica em bancada, comparação com a Comissão e revisão esportiva humana pendente. [Rubrica e evidências](atlas-agentic-intelligence.md#marco-2--qualificação-do-player-analyst) |
-| 3 | **Match Analyst · Marco 3** | Planejado. As lacunas de recortes por partida seguem a matriz do Sports MCP. [Matriz](sports-mcp/capability-matrix.md) |
+| 3 | **Sports MCP Evolution** | Camada de conhecimento compartilhada v2. O PR #28 depende dos contratos v1 e do Player Analyst existentes no #27. [Homologação](sports-mcp/evolution-qualification.md) · [Parecer de integração](sports-mcp/evolution-integration-review.md) |
+| 4 | **Match Analyst · Marco 3** | Próximo agente planejado. Continua pausado até decisão de retomada depois da integração do MCP e do aceite dos gates de evidência do pós-jogo. [Roadmap MCP](sports-mcp/implementation-roadmap.md#execução-evolution) |
+
+A Comissão nativa permanece como inteligência padrão do Atlas. Os dossiês agênticos são produtos complementares que consultam o Sports MCP para fatos verificáveis. OpenCode executa os agentes e ai-memory preserva memória longitudinal com revalidação no corte corrente.
 
 [Dependências para OpenCode](backlog-closure-audit.md#dependências-para-opencode) · [Experimentos e critérios](atlas-agentic-intelligence.md) · [Comissão nativa](comissao-tecnica-atlas.md)
 

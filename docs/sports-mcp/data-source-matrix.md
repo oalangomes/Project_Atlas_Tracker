@@ -23,3 +23,17 @@ A matriz usa H como única origem operacional. Disponibilidade em H indica supor
 | Publicações | `automatic_match_reports` e caches locais da Comissão, exportações Markdown e, em outro repositório, distribuição independente do Sheffield. | H para persistência local compatível. O leitor de relatórios automáticos aplica corte e versão. A coleção aprovada do Atlas Intelligence Website é proposta. [Relatórios automáticos](../../atlas/automatic_match_reports.py#L168) · [Integração](consumer-integration.md) | Relatório operacional ou gerado por IA pode conter fatos, hipóteses e redação. Publicação requer aprovação, audiência e versão; estado de cache/job não comprova tais direitos. |
 
 O código que serve endpoints internos é evidência da projeção e uma referência para reuso. Consultar diretamente métodos HTTP que geram derivados, caches ou acionam filas viola a fronteira analítica. Para cada domínio candidato, confirme as dependências do seletor e reutilize apenas cálculo puro ou leitura com conexão controlada. [Dependências de consumidores](../data-architecture/consumer-dependencies.md).
+## Fontes usadas pelo Evolution
+
+As ferramentas leem as views lógicas do Layout H. Esta projeção resume as fontes já exercitadas em `H/179`. As demais candidatas conservam seu estado na matriz histórica abaixo. [Resultados e amostra](evolution-qualification.md).
+
+| Recorte | Fonte e chave | Precedência ou restrição |
+| --- | --- | --- |
+| Contexto e agenda | `careers`, `snapshots`, `fixtures`, `fixture_observations` | Carreira e corte exatos. Data do jogo delimita resultado, incluindo observação Hub reconciliada nesse corte. |
+| MatchStats | `match_stat_exports`, equipes e participantes detalhados | Vínculo canônico em carreira/temporada/corte. Recuperação parcial tem projeção separada dos acumulados completos. |
+| Jogador | `player_states`, identidade temporal e atributos registrados | EA ID com encarnação. Atributos no corte e série de observações da mesma identidade. |
+| Participações | `player_match_performances`, MatchStats completo | União por fixture. Minutos e nota de MatchStats têm precedência por campo. O histórico importado mantém seus próprios acumulados. |
+| Elenco e base | `roster_states`, `youth_player_states`, atributos | Posição nominal e slot registrado. Idade exige data de nascimento interpretável no corte. |
+| Equipe e posse | Fixtures concluídos, MatchStats, `fc26_save_possession` | W/D/L por placar. Taxas e amostras usam fontes elegíveis. Cada posse tem hash MXIF. |
+| Competição | `competition_states`, `competition_progress_states`, `team_league_states`, `season_stat_states` | Separar objeto de competição, liga e clube representado. Rankings com população capturada. |
+| Mercado e contratos | `transfer_market_events`, `contract_states`, `player_states` | Evento com fonte de extração verificável. Contrato privado opt-in e cobertura da presença de campos salariais. |
