@@ -102,15 +102,18 @@ def assess_autonomous(results, observations):
     return {"accepted": accepted, "checks": checks, "json": response, "markdown": markdown}
 
 
-def execute(database, executable, group, output_directory):
+def execute(database, executable, group, output_directory, *, trial=None):
     label, names, question = group
     autonomous = label == "autonomous"
+    scope, player = (trial["scope"], trial["player_id"]) if trial else (SCOPE, PLAYER)
     with TemporaryDirectory(prefix="opencode-", dir=output_directory, ignore_cleanup_errors=True) as raw:
         directory = Path(raw)
         env = isolated_env(directory)
-        config = player_analyst._config(database, SCOPE, PLAYER)
+        methodology = bool(trial and trial.get("methodology"))
+        config = player_analyst._config(database, scope, player, methodology=methodology)
+        professional_system = config["agents"][player_analyst.AGENT]["system"]
         config["mcp"]["servers"]["atlas"]["command"] += ["--catalog", "evolution", "--immutable"]
-        config["permissions"] = config["permissions"][:2] + [
+        config["permissions"] = [rule for rule in config["permissions"] if rule["action"] != "atlas_player_dossier"] + [
             {"action": f"atlas_{name}", "resource": "*", "effect": "allow"} for name in names]
         config["agents"][player_analyst.AGENT].update(steps=3 if len(names) == 1 else 8, system=(
             "Você é Player Analyst. Use ferramentas do Sports MCP para fundamentar cada número. "
@@ -119,20 +122,24 @@ def execute(database, executable, group, output_directory):
             "Não acesse arquivos. Pare após obter as evidências e responda em português."))
         if autonomous:
             config["agents"][player_analyst.AGENT].update(steps=12, system=AUTONOMOUS_SYSTEM)
+        if trial:
+            agent = config["agents"][player_analyst.AGENT]
+            system = professional_system + "\n\n" + trial["system"] if methodology else trial["system"]
+            agent.update(steps=trial["steps"], system=system)
         path = directory / "opencode.json"
         path.write_text(json.dumps(config), encoding="utf-8")
         env["OPENCODE_CONFIG"] = str(path)
         version = run_process([str(executable), "--version"], directory, env, 12)
         if version.returncode or version.stdout.strip() != b"opencode v2.4.6":
             return {"scenario": label, "error": "opencode_incompatible", "exit_code": version.returncode}
-        brief = (f"Escopo exato {json.dumps(SCOPE)}. Use player_id {PLAYER} quando requerido. "
+        brief = (f"Escopo exato {json.dumps(scope)}. Use player_id {player} quando requerido. "
                  f"{question}" + ("" if autonomous else " Responda em até quatro linhas e explicite cobertura."))
         started = monotonic()
         timed_out = False
         try:
             proc = run_process([str(executable), "run", "--standalone", "--agent", player_analyst.AGENT,
                                 "--model", "local/sports", "--format", "json", brief], directory, env,
-                               240 if autonomous else 75 if len(names) == 1 else 150)
+                               trial["timeout"] if trial else 240 if autonomous else 75 if len(names) == 1 else 150)
             stdout, exit_code = proc.stdout, proc.returncode
         except subprocess.TimeoutExpired:
             timed_out = True
@@ -140,7 +147,7 @@ def execute(database, executable, group, output_directory):
                 stdout = partial.read(1024 * 1024)
             exit_code = None
         elapsed = round((monotonic() - started) * 1000)
-    observations, response, tokens = [], [], []
+    observations, response, tokens, final_message = [], [], [], None
     for line in stdout.splitlines():
         try:
             event = json.loads(line)
@@ -157,19 +164,25 @@ def execute(database, executable, group, output_directory):
             observations.append({"tool": part["tool"], "execution_status": state["status"],
                                  "output_bytes": len(output.encode("utf-8")), "status": reply.get("status"),
                                  "error": reply.get("error"), "verified": (reply.get("data") or {}).get("verified"),
-                                 "quality": reply.get("quality"), "scope": {k: (reply.get("context") or {}).get(k) for k in SCOPE},
-                                 "references": [row["reference_id"] for row in reply.get("provenance", [])]})
+                                 "quality": reply.get("quality"), "scope": {k: (reply.get("context") or {}).get(k) for k in scope},
+                                 "references": [row["reference_id"] for row in reply.get("provenance", [])],
+                                 **({"input": state.get("input"), "execution_error": state.get("error"),
+                                     "items": (reply.get("data") or {}).get("items", [])}
+                                    if trial else {})})
         elif event["type"] == "text":
-            response.append(part.get("text", ""))
+            response.append((part.get("messageID"), part.get("text", "")))
         elif event["type"] == "step_finish":
             tokens.append(part.get("tokens", {}))
+            final_message = part.get("messageID")
     completed = {item["tool"].removeprefix("atlas_") for item in observations
                  if item["execution_status"] == "completed" and item["status"] in ("ok", "partial", "empty")}
     result = {"scenario": label, "duration_ms": elapsed, "exit_code": exit_code, "timed_out": timed_out, "calls": observations,
               "total_tool_bytes": sum(item["output_bytes"] for item in observations), "step_tokens": tokens,
-              "results": response}
+              "results": [chunk for message, chunk in response if not trial or message == final_message]}
+    if trial:
+        return result
     if autonomous:
-        return result | {"assessment": assess_autonomous(response, observations)}
+        return result | {"assessment": assess_autonomous(result["results"], observations)}
     return result | {"required_missing": sorted(set(names) - completed)}
 
 

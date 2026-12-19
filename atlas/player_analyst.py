@@ -30,6 +30,8 @@ TASK = "evaluate-player"
 SCHEMA = json.loads((ROOT / "schemas/player-analyst-v1.json").read_text(encoding="utf-8"))
 PROMPT = Path(__file__).with_name("player_analyst_prompt.md").read_text(encoding="utf-8")
 BRIEF_PROMPT = PROMPT.split("\n## Avaliação detalhada\n", 1)[0]
+METHODOLOGY_PROMPT = Path(__file__).with_name("player_analyst_methodology.md")
+METHODOLOGY_SKILLS = ("atlas-sports-investigation", "atlas-player-dossier")
 SLOT = BoundedSemaphore(1)
 LOG = logging.getLogger(__name__)
 SECTIONS = {
@@ -49,10 +51,10 @@ def validator(section):
     return Draft202012Validator({**SCHEMA, "$ref": f"#/$defs/{section}"})
 
 
-def _config(database, scope, player, *, assessment=False):
+def _config(database, scope, player, *, assessment=False, methodology=False):
     import sys
 
-    return {
+    config = {
         "permissions": [
             {"action": "*", "resource": "*", "effect": "deny"},
             {"action": "integration.use", "resource": "atlas", "effect": "allow"},
@@ -74,6 +76,13 @@ def _config(database, scope, player, *, assessment=False):
                                  "limit": {"context": 16384, "output": 2200}}},
         }},
     }
+    if methodology:
+        config["skills"] = [str(ROOT / ".opencode" / "skills")]
+        config["permissions"].extend({"action": "skill", "resource": skill, "effect": "allow"}
+                                     for skill in METHODOLOGY_SKILLS)
+        config["agents"][AGENT].update(description="Analista individual da comissão técnica do Atlas",
+                                      system=METHODOLOGY_PROMPT.read_text(encoding="utf-8"))
+    return config
 
 
 def _local_model_available():
