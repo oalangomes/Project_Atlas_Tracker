@@ -2,7 +2,7 @@
 
 Linha de base de 17/12/2026, sobre a implementação em `4d8e437` e a
 documentação de referência em `87e5ffe`. **O ciclo anterior está encerrado
-para fins de desenvolvimento. OpenCode é a próxima frente.**
+para fins de desenvolvimento.**
 A [auditoria de fechamento](backlog-closure-audit.md) preserva a classificação
 individual e os aceites de evidência. O [backlog consolidado](backlog-consolidado.md#estado-vigente)
 é a fila priorizada.
@@ -28,9 +28,9 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 
 | Ordem | Frente | Estado, dependências e objetivo |
 | --- | --- | --- |
-| 1 | **OpenCode — Runtime Agêntico** · BASE-14 | **PLANEJADO.** Reutilizar o Sports MCP v1 em sessão local isolada, com escopo de workspace/carreira/corte/revisão, ferramentas permitidas e rastreabilidade. As verificações de credenciais e provedor (BASE-01/13) condicionam a conexão externa. |
-| 2 | **ai-memory — Memória Longitudinal** · BASE-15 | **PLANEJADO.** Após a fronteira do runtime, integrar recuperação por corte, identidade e revisão, preservar supersessão e obter autorização própria para captura de sessões. |
-| 3 | **Comissão Técnica Agêntica** · BASE-16 | **PLANEJADO.** Após runtime e memória, integrar raciocínio e atividades autorizadas, com a Comissão nativa como referência. Aceite por amostras pareadas e revisão humana, com BASE-11 para a qualidade de referência e BASE-13 se houver provedor externo. |
+| 1 | **Player Analyst · Marco 1** · BASE-14/15 | Integração local em bancada comprovada com OpenCode CLI, Sports MCP e ai-memory. [Homologação](atlas-intelligence-m1.md#homologação) |
+| 2 | **Player Analyst · Marco 2** · BASE-16 | Qualificação metodológica em bancada, comparação com a Comissão e revisão esportiva humana pendente. [Rubrica e evidências](atlas-agentic-intelligence.md#marco-2--qualificação-do-player-analyst) |
+| 3 | **Match Analyst · Marco 3** | Planejado. As lacunas de recortes por partida seguem a matriz do Sports MCP. [Matriz](sports-mcp/capability-matrix.md) |
 
 [Dependências para OpenCode](backlog-closure-audit.md#dependências-para-opencode) · [Experimentos e critérios](atlas-agentic-intelligence.md) · [Comissão nativa](comissao-tecnica-atlas.md)
 
