@@ -1,5 +1,7 @@
 # Atlas Agentic Intelligence
 
+O [perfil metodológico do Player Analyst](player-analyst-methodology.md) reúne o procedimento de investigação v2, as skills nativas e a comparação experimental com o perfil anterior.
+
 O [marco 1 do Player Analyst](atlas-intelligence-m1.md) registra a rota opt-in, os contratos e a homologação da integração por OpenCode CLI. Os ensaios e propostas anteriores continuam abaixo como histórico.
 
 ## Marco 2 · Qualificação do Player Analyst
