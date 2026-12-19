@@ -32,7 +32,8 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 | 2 | **Player Analyst · Marco 2** · BASE-16 | Qualificação metodológica em bancada, comparação com a Comissão e revisão esportiva humana pendente. [Rubrica e evidências](atlas-agentic-intelligence.md#marco-2--qualificação-do-player-analyst) |
 | 3 | **Sports MCP Evolution** | Camada de conhecimento compartilhada v2. O PR #28 depende dos contratos v1 e do Player Analyst existentes no #27. [Homologação](sports-mcp/evolution-qualification.md) · [Parecer de integração](sports-mcp/evolution-integration-review.md) |
 | 4 | **Metodologia do Player Analyst** | Perfil v2 experimental com procedimento investigativo, competências, revisão e ensaio pareado em H. [Metodologia e evidências](player-analyst-methodology.md) |
-| 5 | **Match Analyst · Marco 3** | Próximo agente planejado. Continua pausado até decisão de retomada e aceite dos gates de evidência aplicáveis ao pós-jogo. [Roadmap MCP](sports-mcp/implementation-roadmap.md#execução-evolution) |
+| 5 | **Dossiê de Inteligência Individual** | Primeiro produto analítico. Especificação e exemplar factual de Alex Robertson em H/179 disponíveis para revisão. [Especificação](atlas-intelligence-dossier.md) · [Exemplar](dossie-alex-robertson-h179.md) · [Consolidação e plano de comparação](atlas-intelligence-consolidation.md) |
+| 6 | **Match Analyst · Marco 3** | Agente planejado, pausado até decisão de retomada e aceite dos critérios de evidência do pós-jogo. [Roadmap MCP](sports-mcp/implementation-roadmap.md#execução-evolution) |
 
 A Comissão nativa permanece como inteligência padrão do Atlas. Os dossiês agênticos são produtos complementares que consultam o Sports MCP para fatos verificáveis. OpenCode executa os agentes e ai-memory preserva memória longitudinal com revalidação no corte corrente.
 
