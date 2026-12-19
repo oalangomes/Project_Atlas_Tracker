@@ -14,10 +14,15 @@ import sys
 from threading import Event, Lock, Thread
 import time
 
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from atlas.db import open_logical_read
-from atlas.match_stats import DETAILED_MODEL_ID, detailed_match_teams, linked_match_export
+from atlas.match_stats import DETAILED_MODEL_ID, detailed_match_teams, detailed_player_matches, linked_match_export
 from atlas.metric_evidence import EVIDENCE_VERSION, snapshot_fixture_evidence
+from atlas.player_attributes import recorded_attributes
 from atlas.player_identity import player_identities
+from atlas.server_utils import age_on_date, parse_raw
 
 
 VERSIONS = ("2025-11-25", "2025-06-18")
@@ -29,30 +34,32 @@ SEASON = {**POSITIVE, "minimum": 0}
 TEXT = {"type": "string", "minLength": 1, "maxLength": 128}
 SCOPED = {"workspace": TEXT, "career_id": POSITIVE, "season_index": SEASON, "snapshot_id": POSITIVE}
 PAGE = {"limit": {**POSITIVE, "maximum": MAX_ITEMS}, "cursor": {**TEXT, "maxLength": 512}}
-SUBJECT = {"match_stats": "fixture_id", "player_progress": "player_id"}
+SUBJECT = {"match_stats": "fixture_id", "player_progress": "player_id", "player_dossier": "player_id"}
 DESCRIPTIONS = {
     "career_context": "Read the authorized sporting context at a cut.",
     "data_coverage": "List MatchStats coverage of completed managed fixtures in the full snapshot.",
     "match_stats": "Read the selected fixture result and bounded team indicators.",
     "player_progress": "Read overall and potential for the incarnation known at the selected cut.",
     "recent_form": "List dated completed managed fixtures at the cut, newest first, with observed results and fixture IDs.",
+    "player_dossier": "Read one player's identity, current attributes, rating evolution endpoints and recent verified MatchStats at the selected cut.",
     "verify_evidence": "Verify a previously returned evidence reference in the requested cut.",
 }
-REFERENCE = {"tool": {"type": "string", "enum": list(DESCRIPTIONS)[:-1]},
-             "subject_id": {**POSITIVE, "minimum": 0}, "item_id": TEXT, "sha256": {**TEXT, "maxLength": 64}}
+DEFAULT_TOOLS = tuple(name for name in DESCRIPTIONS if name != "player_dossier")
 
 
 def object_schema(properties, required):
     return {"type": "object", "additionalProperties": False, "properties": properties, "required": list(required)}
 
 
-def tool_description(name):
+def tool_description(name, tool_names=DEFAULT_TOOLS):
     required = dict(SCOPED)
     if name in SUBJECT:
         required[SUBJECT[name]] = POSITIVE
     if name == "verify_evidence":
-        required["reference"] = object_schema(REFERENCE, REFERENCE)
-    arguments = required if name == "verify_evidence" else {**required, **PAGE}
+        reference = {"tool": {"type": "string", "enum": [tool for tool in tool_names if tool != name]},
+                     "subject_id": {**POSITIVE, "minimum": 0}, "item_id": TEXT, "sha256": {**TEXT, "maxLength": 64}}
+        required["reference"] = object_schema(reference, reference)
+    arguments = required if name in {"verify_evidence", "player_dossier"} else {**required, **PAGE}
     return {"name": name, "description": DESCRIPTIONS[name], "inputSchema": object_schema(arguments, required),
             "annotations": {"readOnlyHint": True, "destructiveHint": False}}
 
@@ -113,12 +120,16 @@ def item(item_id, value, *, origin, metric, version, identity=None, unit=None, d
 
 
 class SportsTools:
-    def __init__(self, database, workspace, career, through_snapshot, *, immutable=False):
+    def __init__(self, database, workspace, career, through_snapshot, *, immutable=False, player=None,
+                 assessment=False):
         self.database = database.resolve(strict=True)
         self.workspace = workspace
         self.career = career
         self.through_snapshot = through_snapshot
         self.immutable = immutable
+        self.player = player
+        self.assessment = assessment
+        self.tool_names = DEFAULT_TOOLS if player is None else ("player_dossier", "verify_evidence")
         self.cursor_key = secrets.token_bytes(32)
         self._check_immutable()
 
@@ -274,8 +285,8 @@ class SportsTools:
                                  source=proof))
         return rows, ["Partial career-file recovery is excluded from complete MatchStats aggregates."] if partial else []
 
-    def _progress(self, conn, cut, player):
-        identity = player_identities(conn, cut, [player]).get(player)
+    def _progress(self, conn, cut, player, identity=None):
+        identity = identity or player_identities(conn, cut, [player]).get(player)
         if identity is None:
             return [], ["Player not observed at or before the selected cut."]
         rows = conn.execute("""SELECT s.id,s.career_date,s.content_hash,p.overall,p.potential
@@ -290,6 +301,102 @@ class SportsTools:
                   for snap, date, proof, overall, potential in rows if identity.includes(snap)]
         return values, ["Identity uses observed names, birthdates and nationalities. Observationally identical incarnations cannot be separated."]
 
+    def _dossier(self, conn, cut, player):
+        profile = conn.execute("""SELECT display_name, team_name, primary_position, overall, potential, raw_json
+            FROM player_states WHERE snapshot_id=? AND ea_player_id=?""", (cut["id"], player)).fetchone()
+        identity = player_identities(conn, cut, [player]).get(player)
+        if profile is None or identity is None:
+            return [], ["Player profile is unavailable at the selected snapshot."]
+        value = dict(profile)
+        attributes = recorded_attributes(parse_raw(value.pop("raw_json")))
+        value["attributes"] = {key: rating for key, rating in attributes.items() if rating is not None}
+        public = identity.public()
+        rows = [item("profile", value, origin="snapshot", metric="player.profile", version=1,
+                     identity=public, source=self._snapshot_ref(cut))]
+        history, limits = self._progress(conn, cut, player, identity)
+        history = [row for row in history if row["coverage"] == "available"
+                   and row["value"]["career_date"] <= cut["career_date"]]
+        if len(history) > 1:
+            rows.extend((history[0], history[-1]))
+        else:
+            limits.append("Fewer than two rating observations in this season and incarnation.")
+        matches = detailed_player_matches(conn, cut["career_id"], player, season_indices=[cut["season_index"]],
+                                          as_of_import_sequence=cut["import_sequence"], identity=identity)
+        seen = set()
+        for match in matches:
+            fixture, export = match["fixtureId"], match["exportId"]
+            if fixture in seen or not match["date"] or match["date"] > cut["career_date"]:
+                continue
+            proof = self._export_ref(conn, export)
+            if proof["linkage_method"] == "hub_fixture_verified":
+                # The historical reader does not establish live-overlay visibility at this cut.
+                continue
+            stats = {key: match["stats"][key] for key in
+                     ("minutes_played", "game_rating", "goals", "assists", "shots", "passes")
+                     if type(match["stats"].get(key)) in (int, float)}
+            if not stats:
+                continue
+            seen.add(fixture)
+            rows.append(item(f"match:{fixture}", {"fixture_id": fixture, "date": match["date"], **stats},
+                             origin="fc26_matchstats", metric="player.match", version=DETAILED_MODEL_ID,
+                             identity=public, source=proof, denominator={"fixtures": 1}))
+            if len(seen) == 4:
+                break
+        if not value["attributes"]:
+            limits.append("No recorded attributes at this cut.")
+        limits.append("Performance covers at most four linked complete MatchStats exports; "
+                      "live Hub links and partial recovery are excluded. Missing fields or matches do not imply zero.")
+        if not seen:
+            limits.append("No eligible verified individual MatchStats at this cut.")
+        if self.assessment:
+            rows.extend(self._assessment_rows(conn, cut, player, identity, history, rows))
+            limits.extend((
+                "A folha gravada descreve o snapshot. Ela não comprova titularidade, posição efetiva ou função em partidas.",
+                "A amostra MatchStats não cobre toda a temporada. Posição em jogo, função tática, valor de mercado e "
+                "comparação com pares ficam fora deste dossiê.",
+            ))
+        return rows, limits
+
+    def _assessment_rows(self, conn, cut, player, identity, history, dossier):
+        public = identity.public()
+        profile = conn.execute("""SELECT p.team_ea_id, p.team_name, p.primary_position, p.contract_valid_until,
+            p.raw_json, r.teamsheet_slot_label
+            FROM player_states p LEFT JOIN roster_states r
+            ON r.snapshot_id=p.snapshot_id AND r.player_ea_id=p.ea_player_id AND r.team_ea_id=p.team_ea_id
+            WHERE p.snapshot_id=? AND p.ea_player_id=?""", (cut["id"], player)).fetchone()
+        values = {key: profile[key] for key in
+                  ("team_name", "primary_position", "contract_valid_until", "teamsheet_slot_label") if profile[key]}
+        values.update(career_date=cut["career_date"], age=age_on_date(
+            parse_raw(profile["raw_json"]).get("birthdate_raw"), cut["career_date"]))
+        rows = [item("context", values, origin="snapshot", metric="player.context", version=1,
+                     identity=public, source=self._snapshot_ref(cut))]
+
+        if len(history) > 1 and history[0]["value"]["career_date"] < cut["career_date"]:
+            first = history[0]
+            raw = conn.execute("SELECT raw_json,team_name FROM player_states WHERE snapshot_id=? AND ea_player_id=?",
+                               (int(first["item_id"]), player)).fetchone()
+            prior = recorded_attributes(parse_raw(raw["raw_json"]))
+            current = dossier[0]["value"]["attributes"]
+            common = {key: prior[key] for key in current if prior[key] is not None}
+            rows.append(item("prior_profile", {"career_date": first["value"]["career_date"],
+                                               "snapshot_id": int(first["item_id"]), "team_name": raw["team_name"],
+                                               "attributes": common},
+                             origin="snapshot", metric="player.prior_profile", version=1,
+                             identity=public, source=first["source"]))
+
+        matches = [row for row in dossier if row["metric_id"] == "player.match"]
+        minutes = [row["value"]["minutes_played"] for row in matches if "minutes_played" in row["value"]]
+        if minutes:
+            rows.append(item("usage", {"minutes_played": sum(minutes),
+                                       "minutes_observed": len(minutes), "sample_matches": len(matches),
+                                       "from_date": min(row["value"]["date"] for row in matches),
+                                       "through_date": max(row["value"]["date"] for row in matches)},
+                             origin="fc26_matchstats", metric="player.sample_usage", version=1, kind="derived",
+                             identity=public, unit="minute", denominator={"fixtures_with_minutes": len(minutes)},
+                             source={"kind": "match_exports", "exports": [row["source"] for row in matches
+                                     if "minutes_played" in row["value"]]}))
+        return rows
+
     def _items(self, conn, cut, name, subject):
         if name == "career_context":
             return self._context(conn, cut)
@@ -299,6 +406,8 @@ class SportsTools:
             return self._match(conn, cut, subject)
         if name == "recent_form":
             return self._recent_form(conn, cut)
+        if name == "player_dossier":
+            return self._dossier(conn, cut, subject)
         return self._progress(conn, cut, subject)
 
     def _cursor(self, query, revision, offset):
@@ -328,7 +437,7 @@ class SportsTools:
     def call(self, name, args, cancelled):
         if cancelled.is_set():
             raise ToolError("cancelled")
-        if name not in DESCRIPTIONS or not validate(args, tool_description(name)["inputSchema"]):
+        if name not in self.tool_names or not validate(args, tool_description(name, self.tool_names)["inputSchema"]):
             raise ToolError("invalid_arguments")
         self._check_immutable()
         with closing(open_read(self.database, cancelled, immutable=self.immutable)) as conn:
@@ -337,6 +446,11 @@ class SportsTools:
             reference = args.get("reference")
             lookup = reference["tool"] if reference else name
             subject = reference["subject_id"] if reference else args.get(SUBJECT.get(name), 0)
+            if lookup not in self.tool_names:
+                raise ToolError("invalid_reference")
+            if self.player is not None and (subject != self.player or lookup != "player_dossier"
+                                           or args["snapshot_id"] != self.through_snapshot):
+                raise ToolError("scope_denied")
             if (lookup in SUBJECT) != (subject > 0):
                 raise ToolError("invalid_reference")
             items, limits = self._items(conn, cut, lookup, subject)
@@ -374,9 +488,10 @@ def tool_result(value, failed=False):
 
 
 class Stdio:
-    def __init__(self, tools, output):
+    def __init__(self, tools, output, tool_names=DEFAULT_TOOLS):
         self.tools = tools
         self.output = output
+        self.tool_names = tool_names
         self.lock = Lock()
         self.ready = False
         self.negotiated = False
@@ -438,10 +553,10 @@ class Stdio:
             elif not self.ready:
                 self.send(id_, "Server not initialized", code=-32002)
             elif method == "tools/list":
-                self.send(id_, {"tools": [tool_description(name) for name in DESCRIPTIONS]})
+                self.send(id_, {"tools": [tool_description(name, self.tool_names) for name in self.tool_names]})
             elif method == "tools/call" and isinstance(params.get("name"), str):
                 name = params["name"]
-                if name not in DESCRIPTIONS or "task" in params:
+                if name not in self.tool_names or "task" in params:
                     self.send(id_, "Unsupported tool or task", code=-32602)
                 elif self.pending:
                     self.send(id_, "One tool call is active", code=-32000)
@@ -484,11 +599,13 @@ def main():
     parser.add_argument("--workspace", required=True)
     parser.add_argument("--career-id", type=int, required=True)
     parser.add_argument("--through-snapshot", type=int, required=True)
+    parser.add_argument("--player-id", type=int, help="Constrain the catalog to this player and snapshot.")
+    parser.add_argument("--assessment", action="store_true", help="Include scoped player assessment evidence.")
     parser.add_argument("--immutable", action="store_true", help="Use only with a static checkpointed copy.")
     args = parser.parse_args()
     tools = SportsTools(args.database, args.workspace, args.career_id, args.through_snapshot,
-                        immutable=args.immutable)
-    Stdio(tools, sys.stdout.buffer).serve(sys.stdin.buffer)
+                        immutable=args.immutable, player=args.player_id, assessment=args.assessment)
+    Stdio(tools, sys.stdout.buffer, tools.tool_names).serve(sys.stdin.buffer)
 
 
 if __name__ == "__main__":

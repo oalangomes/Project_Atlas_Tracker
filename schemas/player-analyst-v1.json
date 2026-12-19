@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Atlas Player Analyst v1",
+  "$ref": "#/$defs/response",
+  "$defs": {
+    "id": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workspace", "career_id", "season_index", "snapshot_id"],
+      "properties": {
+        "workspace": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,39}$"},
+        "career_id": {"$ref": "#/$defs/id"},
+        "season_index": {"type": "integer", "minimum": 0, "maximum": 9007199254740991},
+        "snapshot_id": {"$ref": "#/$defs/id"}
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["agent_id", "task_id", "entity_id", "context", "output_format", "output_schema"],
+      "properties": {
+        "agent_id": {"const": "player-analyst"},
+        "task_id": {"const": "evaluate-player"},
+        "entity_id": {"$ref": "#/$defs/id"},
+        "context": {"$ref": "#/$defs/scope"},
+        "output_format": {"enum": ["json", "markdown"]},
+        "output_schema": {"const": "player-analyst/v1"},
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "focus": {"enum": ["balanced", "development", "performance"]},
+            "remember": {"type": "boolean"},
+            "depth": {"enum": ["brief", "assessment"]}
+          }
+        }
+      }
+    },
+    "insight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text", "evidence_ids"],
+      "properties": {
+        "kind": {"enum": ["interpretation", "hypothesis", "recommendation"]},
+        "nature": {"enum": ["observed", "calculation", "interpretation", "hypothesis", "recommendation"]},
+        "metric": {"type": "string"},
+        "unit": {"type": ["string", "null"]},
+        "text": {"type": "string", "minLength": 1, "maxLength": 420},
+        "evidence_ids": {
+          "type": "array", "minItems": 1, "maxItems": 7, "uniqueItems": true,
+          "items": {"type": "string", "pattern": "^(profile|prior_profile|context|usage|[1-9][0-9]*|match:[1-9][0-9]*)$"}
+        }
+      }
+    },
+    "proposal_batch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["insights"],
+      "properties": {
+        "insights": {"type": "array", "maxItems": 6}
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["insights"],
+      "properties": {
+        "insights": {"type": "array", "maxItems": 6, "items": {"$ref": "#/$defs/insight"}},
+        "summary_indices": {"type": "array", "maxItems": 2, "items": {"type": "integer", "minimum": 0}},
+        "sections": {"type": "object", "propertyNames": {
+          "enum": ["context", "profile", "performance", "usage", "development", "follow_up"]
+        }, "additionalProperties": {"type": "array", "items": {"type": "integer", "minimum": 0}}}
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "execution_id", "status", "agent_id", "task_id",
+        "entity_id", "context", "result", "evidence", "limitations", "warnings", "memory", "execution"],
+      "properties": {
+        "schema_version": {"const": "player-analyst/v1"},
+        "execution_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
+        "status": {"enum": ["ok", "insufficient_data", "not_found", "error"]},
+        "agent_id": {"type": "string"},
+        "task_id": {"type": "string"},
+        "entity_id": {"$ref": "#/$defs/id"},
+        "context": {"$ref": "#/$defs/scope"},
+        "result": {"anyOf": [{"$ref": "#/$defs/analysis"}, {"type": "null"}]},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}},
+        "limitations": {"type": "array", "items": {"type": "string"}},
+        "warnings": {"type": "array", "items": {"type": "string"}},
+        "memory": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "recalled", "recorded"],
+          "properties": {
+            "status": {"enum": ["disabled", "empty", "recovered", "unavailable"]},
+            "recalled": {"type": "array", "items": {"type": "object"}},
+            "recorded": {"type": "boolean"},
+            "review": {
+              "type": "object", "additionalProperties": false,
+              "required": ["status", "text", "origin_snapshot", "evidence_ids"],
+              "properties": {
+                "status": {"enum": ["inconclusive", "unchanged_at_cut", "revised_at_cut"]},
+                "text": {"type": "string"},
+                "origin_snapshot": {"$ref": "#/$defs/id"},
+                "evidence_ids": {"type": "array", "items": {"const": "profile"}},
+                "current_reference": {"type": "object"}
+              }
+            }
+          }
+        },
+        "execution": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["duration_ms", "exit_code", "stderr_bytes", "tokens", "reported_cost", "model", "session_id"],
+          "properties": {
+            "duration_ms": {"type": "integer", "minimum": 0},
+            "exit_code": {"type": ["integer", "null"]},
+            "stderr_bytes": {"type": "integer", "minimum": 0},
+            "tokens": {"type": ["object", "null"]},
+            "reported_cost": {"type": ["number", "null"], "minimum": 0},
+            "model": {"const": "qwen3.5:9b"},
+            "session_id": {"type": ["string", "null"]},
+            "phases_ms": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+            "cli_event_span_ms": {"type": "integer", "minimum": 0},
+            "first_event_ms": {"type": "integer", "minimum": 0},
+            "last_event_to_exit_ms": {"type": "integer", "minimum": 0},
+            "prompt_bytes": {"type": "integer", "minimum": 0},
+            "mcp_calls": {"type": "array", "items": {"type": "object"}}
+          }
+        },
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["code"],
+          "properties": {"code": {"type": "string"}}
+        },
+        "markdown": {"type": "string"}
+      },
+      "if": {"properties": {"status": {"const": "error"}}},
+      "then": {
+        "required": ["error"],
+        "properties": {"result": {"type": "null"}, "evidence": {"maxItems": 0}}
+      },
+      "else": {"properties": {"error": false, "result": {"$ref": "#/$defs/analysis"}}}
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["item_id", "value", "origin", "metric_id", "metric_version", "temporal_identity",
+        "evidence_kind", "coverage", "source", "source_revision", "evidence_refs"],
+      "properties": {
+        "item_id": {"type": "string"},
+        "source_revision": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "evidence_refs": {
+          "type": "array", "minItems": 1, "maxItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["tool", "subject_id", "item_id", "sha256"],
+            "properties": {
+              "tool": {"const": "player_dossier"},
+              "subject_id": {"$ref": "#/$defs/id"},
+              "item_id": {"type": "string"},
+              "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

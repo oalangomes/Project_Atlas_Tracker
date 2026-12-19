@@ -2,6 +2,8 @@
 
 Auditoria da interface esportiva v1 e proposta de expansão para o Atlas Intelligence. A operação e a homologação propostas usam exclusivamente o Layout H. Os contratos publicados continuam definidos pelo código atual.
 
+O [Player Analyst do marco 1](../atlas-intelligence-m1.md) usa o modo vinculado a um jogador e snapshot. Nesse modo, o dossiê acrescenta perfil, atributos, evolução e desempenho individual com referências verificáveis. O catálogo padrão mantém as seis ferramentas da v1.
+
 | Documento | Conteúdo |
 | --- | --- |
 | [Parecer executivo](architecture-discovery-report.md) | Conclusões, prioridades, escopo e evidência da auditoria |
