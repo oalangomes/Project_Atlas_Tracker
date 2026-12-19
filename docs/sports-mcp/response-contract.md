@@ -16,6 +16,19 @@ O stdio anuncia a versão de servidor `2.0.0` quando iniciado com `--catalog evo
 
 Passe `expected_revision` nas consultas que precisam compartilhar a revisão de uma descoberta anterior. Para revalidar uma evidência, envie a `get_data_provenance` o nome `tool`, `item_id`, `reference_id`, `data_revision` e `query_parameters` devolvidos. A ferramenta reexecuta a projeção no escopo e responde `data.verified`. Fontes legais para uma interpretação esportiva dependem da semântica da alegação. IDs de liga, objeto de competição, jogador/encarnação e fixture têm namespaces próprios.
 
+### Participação do jogador e cobertura do clube
+
+`get_player_performance` informa `quality.player_fixture_counts` no recorte de jogador, datas e competição solicitados. Em `summary`, o denominador associado à referência do item contém os mesmos valores com as chaves preexistentes. A projeção assinada mantém seu formato. As comparações publicam `player_fixture_counts` por período ou jogador em `quality`.
+
+| Campo em `player_fixture_counts` | O que conta | Robertson, H/179 |
+| --- | --- | ---: |
+| `eligible_managed_fixtures_in_query` | Jogos elegíveis do clube gerido, com os filtros da consulta. | 29 |
+| `player_fixtures_in_history_or_complete_matchstats` | União por fixture em que há registro individual de histórico ou de MatchStats completo. | 24 |
+| `player_fixtures_in_snapshot_history` | Fixtures com atuação individual no histórico importado do snapshot. | 15 |
+| `player_fixtures_in_complete_matchstats` | Fixtures com registro do jogador em um export completo e elegível. | 23 |
+
+A seção `snapshot_history` mantém minutos e nota de partida ponderada na sua amostra. Robertson tem 980 minutos e nota 7,85 nessa seção. `get_data_quality_report` informa `quality.managed_fixture_matchstats_coverage` para o clube gerido no corte, com `completed_managed_fixtures_at_cut` e `fixtures_by_matchstats_state`. Em H/179, o clube tem 29 jogos concluídos, dos quais 27 têm MatchStats completo, um tem recuperação parcial e um tem export ausente. Esses estados medem a disponibilidade do export por jogo do clube. A presença de um atleta é consultada no recorte individual. Os campos curtos preexistentes de `quality` permanecem como aliases de compatibilidade.
+
 ### Métricas determinísticas da versão 1
 
 | Métrica | Método, unidade e denominador | Ausência e proveniência |

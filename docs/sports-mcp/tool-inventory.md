@@ -1,8 +1,8 @@
-# Inventário das seis ferramentas v1
+# Inventário das ferramentas Sports MCP
 
 ## Catálogo Evolution
 
-As seis operações abaixo do inventário v1 continuam no catálogo padrão. O processo `--catalog evolution` adiciona os leitores desta tabela e anuncia os filtros tipados e `outputSchema` por `tools/list`. O escopo comum tem `workspace`, `career_id`, `season_index`, `snapshot_id` e, opcionalmente, `expected_revision`. Leituras de descoberta aceitam `mode=active` para resolver o teto configurado. Listas usam `limit` e `cursor`.
+O catálogo padrão preserva seis operações v1. `--catalog evolution` adiciona as 29 operações desta tabela e anuncia os filtros tipados e `outputSchema` por `tools/list`. Duas operações financeiras requerem opt-in do host, e o vínculo a jogador reduz a lista. O escopo comum tem `workspace`, `career_id`, `season_index`, `snapshot_id` e, opcionalmente, `expected_revision`. Leituras de descoberta aceitam `mode=active` para resolver o teto configurado. Listas usam `limit` e `cursor`.
 
 | Operação | Filtros e projeções principais |
 | --- | --- |
@@ -15,7 +15,7 @@ As seis operações abaixo do inventário v1 continuam no catálogo padrão. O p
 | `get_competition_context`, `get_competition_standings`, `get_competition_performance`, `get_competition_player_rankings` | ID de objeto para competição, ID de liga para tabela, filtros de time e métrica nos líderes. |
 | `search_transfer_targets`, `get_transfer_history`, `get_youth_squad` | Nome, posição, clube e potencial na população profissional observada. Trilhas datadas de transferência. Registros e atributos da base. |
 | `get_player_financial_profile`, `get_squad_financial_summary` | Campos contratuais e cobertura salarial habilitados pelo host via `--private-fields` em escopo sem vínculo a jogador. |
-| `get_data_quality_report`, `get_data_provenance` | Denominadores do corte, cobertura de MatchStats e revalidação de item com consulta original. |
+| `get_data_quality_report`, `get_data_provenance` | Cobertura de exportação por partida do clube e revalidação de item com a consulta original. A participação individual está no denominador do leitor de desempenho. |
 
 ## Schemas compartilhados da v1
 

@@ -4,7 +4,7 @@ O Sports MCP oferece o catálogo padrão v1 e o catálogo `evolution` por opçã
 
 O [Player Analyst do marco 1](../atlas-intelligence-m1.md) usa o modo vinculado a um jogador e snapshot. Nesse modo, o dossiê acrescenta perfil, atributos, evolução e desempenho individual com referências verificáveis. O catálogo padrão mantém as seis ferramentas da v1.
 
-Comece pelo [contrato implementado](response-contract.md#contrato-evolution-20), pela [matriz final](capability-matrix.md#matriz-final-evolution) ou pela [homologação em H/179](evolution-qualification.md). O [inventário Evolution](tool-inventory.md#catálogo-evolution) descreve as operações, filtros e seções disponíveis.
+Comece pelo [contrato implementado](response-contract.md#contrato-evolution-20), pela [matriz final](capability-matrix.md#matriz-final-evolution) ou pela [homologação em H/179](evolution-qualification.md). O [inventário Evolution](tool-inventory.md#catálogo-evolution) descreve as operações, filtros e seções disponíveis. O [parecer de integração](evolution-integration-review.md) reúne a requalificação autônoma e a sequência dos PRs.
 
 | Documento | Conteúdo |
 | --- | --- |

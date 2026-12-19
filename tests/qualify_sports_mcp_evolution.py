@@ -14,7 +14,8 @@ from time import perf_counter
 
 from atlas import commission
 from atlas.db import open_logical_read
-from scripts.atlas_sports_mcp import MAX_RESPONSE, encode
+from scripts.atlas_sports_mcp import DEFAULT_TOOLS, MAX_RESPONSE, encode
+
 SCOPE = {"workspace": "argila", "career_id": 1, "season_index": 2, "snapshot_id": 179}
 PLAYER = 259677
 PERIODS = {"left_from_date": "2026-08-01", "left_through_date": "2026-10-31",
@@ -133,6 +134,65 @@ def native(database):
             for row in rows if row["player_ea_id"] in (PLAYER, 242289)}
 
 
+def qualify_coverage(database):
+    """Recheck only the changed contract on the sealed cut used in the full qualification."""
+    before = database.stat()
+    with session(database, "--catalog", "evolution", "--private-fields") as ask:
+        catalog = {item["name"] for item in ask("tools/list")["result"]["tools"]}
+        assert catalog == set(DEFAULT_TOOLS) | {name for _, name, _ in RUNS} | {"get_data_provenance"}
+        player, player_timing = measure(ask, "get_player_performance", SCOPE | {"player_id": PLAYER}, 2)
+        club, club_timing = measure(ask, "get_data_quality_report", SCOPE, 2)
+        player_counts = player["quality"]["player_fixture_counts"]
+        assert player_counts == {"eligible_managed_fixtures_in_query": 29,
+                                 "player_fixtures_in_history_or_complete_matchstats": 24,
+                                 "player_fixtures_in_snapshot_history": 15,
+                                 "player_fixtures_in_complete_matchstats": 23}, player_counts
+        assert tuple(player["quality"][k] for k in ("eligible_fixtures", "observed_fixtures",
+                                                   "fixtures_with_history", "fixtures_with_matchstats")) == (29, 24, 15, 23)
+        managed = club["quality"]["managed_fixture_matchstats_coverage"]
+        assert managed == {"completed_managed_fixtures_at_cut": 29,
+                           "fixtures_by_matchstats_state": {"absent": 1, "complete": 27, "partial": 1}}, managed
+        item = player["data"]["items"][0]
+        history = item["value"]["snapshot_history"]
+        assert (history["recorded_fixtures"], history["minutes"], history["weighted_rating_15_minutes"]) == (15, 980, 7.85)
+        assert item["denominator"] == {key: val for key, val in player["quality"].items() if key != "player_fixture_counts"}
+        assert player["context"]["data_revision"] == club["context"]["data_revision"]
+        args = SCOPE | {"player_id": PLAYER, "section": "appearances", "limit": 50}
+        cursor, fixture_ids, page_sizes = None, set(), []
+        while True:
+            page, stats = measure(ask, "get_player_performance", args | ({"cursor": cursor} if cursor else {}), 2)
+            ids = {row["item_id"] for row in page["data"]["items"]}
+            assert not fixture_ids & ids and page["quality"]["player_fixture_counts"] == player_counts
+            assert page["context"]["data_revision"] == player["context"]["data_revision"]
+            fixture_ids.update(ids)
+            page_sizes.append(stats["mcp_bytes"])
+            cursor = page["data"]["next_cursor"]
+            if cursor is None:
+                break
+        assert len(fixture_ids) == player_counts["player_fixtures_in_history_or_complete_matchstats"]
+        periods, _ = measure(ask, "compare_player_periods", SCOPE | {"player_id": PLAYER} | PERIODS, 2)
+        period_counts = [row["player_fixture_counts"] for row in periods["quality"]["periods"]]
+        assert [counts["player_fixtures_in_history_or_complete_matchstats"] for counts in period_counts] == [15, 8]
+        receipts = {}
+        for tool, reply in (("get_player_performance", player), ("get_data_quality_report", club)):
+            ref = reply["provenance"][0]
+            context = reply["context"]
+            proof, _ = measure(ask, "get_data_provenance", {"tool": tool, "item_id": ref["item_id"],
+                                "reference_id": ref["reference_id"], "data_revision": context["data_revision"],
+                                "query_parameters": context["query_parameters"]}, 2)
+            assert proof["data"]["verified"] is True
+            receipts[tool] = {"item_id": ref["item_id"], "verified": True}
+    after = database.stat()
+    assert all(getattr(before, field) == getattr(after, field)
+               for field in ("st_dev", "st_ino", "st_size", "st_mtime_ns"))
+    return {"scope": SCOPE, "player_id": PLAYER, "file_identity_unchanged": True,
+            "discovered_catalog": sorted(catalog), "player_fixture_counts": player_counts,
+            "snapshot_history": history, "managed_fixture_matchstats_coverage": managed, "revalidated": receipts,
+            "appearance_pages": {"unique_fixtures": len(fixture_ids), "mcp_bytes_per_page": page_sizes},
+            "period_player_fixture_counts": period_counts,
+            "player_stdio": player_timing, "club_stdio": club_timing}
+
+
 def qualify(database, repetitions):
     before = checksum(database)
     report = {"source": {"bytes": database.stat().st_size, "sha256_before": before, "scope": SCOPE},
@@ -200,8 +260,10 @@ def main():
     parser.add_argument("--database", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--repetitions", default=5, type=int, choices=range(2, 21))
+    parser.add_argument("--coverage-only", action="store_true", help="Recheck the player and club coverage contracts.")
     args = parser.parse_args()
-    metrics = qualify(args.database.resolve(strict=True), args.repetitions)
+    database = args.database.resolve(strict=True)
+    metrics = qualify_coverage(database) if args.coverage_only else qualify(database, args.repetitions)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
 

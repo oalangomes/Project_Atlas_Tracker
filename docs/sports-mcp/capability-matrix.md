@@ -98,7 +98,7 @@ Ver também [inventário v1](tool-inventory.md), [fontes e leitores](data-source
 | G `search_transfer_targets` | Ausente | Parcial | Cadastro profissional | `search_transfer_targets` | Filtros, ausência | `scouting` | A busca descreve inscritos e critérios registrados. |
 | G `get_transfer_history` | Ausente | Parcial | Evento, extração e corte do save | `get_transfer_history` | Escopo e data de detecção | `transfers` | Observações repetidas podem descrever a mesma movimentação. Taxas e negociações fora da projeção. |
 | G `evaluate_transfer_candidate` | Investigar | Dependente de derivação | Atributos e utilização | Perfil e desempenho como insumos | Pendência metodológica | `attributes`, `performance` | Definir função, critérios, comparandos e amostra mínima. |
-| H `get_player_financial_profile` | Ausente | Parcial | `contract_states`, validade | `get_player_financial_profile` | Opt-in, isolamento | `private_contract` | Salário bruto do campo, sem unidade monetária ou periodicidade comprovadas nesta projeção. |
+| H `get_player_financial_profile` | Ausente | Parcial | `contract_states`, validade | `get_player_financial_profile` | Opt-in, isolamento | `private_contract` | Campo de salário registrado, sem unidade monetária ou periodicidade comprovadas nesta projeção. |
 | H `get_squad_financial_summary` | Ausente | Parcial | Elenco e salários registrados | `get_squad_financial_summary` | Opt-in, denominador | `private_wages` | Cobertura salarial disponível. Total, moeda e periodicidade indisponíveis. |
 | H `get_financial_constraints` | Sem dados | Indisponível nos dados homologados | Orçamento real do jogo sem recorte genérico confirmado | — | — | `private_wages` | Restrições modeladas e ledger exigem projeção própria e governança. |
 | I `get_youth_squad` | Ausente | Homologada | `youth_player_states` | `get_youth_squad` | Cadastro e atributos | `academy` | Escopo da base, sem métricas profissionais. |
@@ -112,3 +112,16 @@ Ver também [inventário v1](tool-inventory.md), [fontes e leitores](data-source
 | L `get_publication_details` | Investigar | Bloqueada por governança | Versão editorial autorizada | — | — | — | Depende de referência editorial imutável e direitos por audiência. |
 
 `compare_players` acrescenta uma operação útil fora da lista histórica. Ela usa a mesma metodologia e o mesmo filtro para os dois jogadores. A evidência `players` mede o recorte de Robertson e Hazard.
+
+### Distribuição das 38 capacidades
+
+| Classificação exclusiva | Total | Critério de fechamento |
+| --- | ---: | --- |
+| Implementadas e homologadas | 15 | Projeção disponível com evidência no recorte delimitado da linha. |
+| Implementadas parcialmente | 18 | Operação exercitada com cobertura, granularidade ou escopo limitado. |
+| Viáveis sem implementação integral | 2 | `get_career_timeline` está disponível por composição. `evaluate_transfer_candidate` tem insumos, com metodologia decisória pendente. |
+| Dependentes exclusivamente de fonte complementar | 0 | Fonte complementar é uma limitação de capacidades parciais, por exemplo posicionamento tático e fase de competição. A contagem exclusiva evita duplicar essas linhas. |
+| Indisponíveis nos dados homologados | 1 | `get_financial_constraints`, por ausência de orçamento real de jogo com cobertura comprovada. |
+| Bloqueadas | 2 | Busca e detalhe de publicações dependem de acervo editorial autorizado, audiência e revogação. |
+
+A [revisão de integração](evolution-integration-review.md) registra o esforço residual e os bloqueios por família. A soma considera as 38 capacidades da auditoria. Uma operação pode atender várias capacidades, e uma capacidade pode exigir composição.

@@ -81,3 +81,5 @@ As nove operações requeridas para a jornada do jogador foram chamadas com suce
 ```
 
 Os resultados locais em `artifacts/sports-mcp-evolution` registram contagens, latências, bytes, chamadas e tokens quando observáveis. O checkpoint permanece no diretório de evidências do Marco 2 e as chamadas de autoridade ativa usam fixture descartável.
+
+A [consolidação para integração](evolution-integration-review.md) registra o ensaio autônomo posterior, os nomes explícitos de cobertura e os limites do aceite do Player Analyst.

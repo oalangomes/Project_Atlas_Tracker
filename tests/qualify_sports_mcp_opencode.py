@@ -8,6 +8,7 @@ from time import monotonic
 
 from atlas import player_analyst
 from atlas.intelligence_process import isolated_env, run_process
+from scripts.atlas_sports_knowledge import BOUND, PROVENANCE
 
 
 SCOPE = {"workspace": "argila", "career_id": 1, "season_index": 2, "snapshot_id": 179}
@@ -41,10 +42,69 @@ SINGLE = (
      "Repita explicitamente os três campos quality.observed_fixtures (união), quality.fixtures_with_history "
      "(histórico) e quality.fixtures_with_matchstats (MatchStats completo) com seus nomes e valores."),
 )
+AUTONOMOUS = ("autonomous", tuple(sorted(BOUND)) + (PROVENANCE,),
+              "Avalie Alex Robertson com foco em desempenho no corte informado. Identifique contexto e perfil, "
+              "diferencie participação do atleta por fonte e cobertura das partidas do clube. Revalide evidências "
+              "do recorte e explicite limitações. Escolha as operações necessárias.")
+AUTONOMOUS_SYSTEM = (
+    "Você é Player Analyst. Fundamente cada número em evidência lida do corte autorizado. "
+    "Aguarde o retorno de cada chamada antes de fazer outra. Overall e nota de jogo são métricas de escalas distintas. "
+    "Ausência de evidência não equivale a zero. Use null para o que não foi comprovado. Responda com um único objeto JSON. "
+    "Campos: snapshot_id, season_index, career_date, player_id, display_name, overall, "
+    "history (objeto com fixtures, minutes, weighted_game_rating), complete_matchstats_player_fixtures, "
+    "union_player_fixtures, eligible_managed_fixtures, completed_managed_fixtures, complete_matchstats_managed_fixtures, "
+    "evidence_refs (lista de referências dos itens utilizados), limitations (lista curta de limitações). "
+    "O relatório Markdown será renderizado a partir desse objeto."
+)
+
+
+def assess_autonomous(results, observations):
+    """Check the fixed H/179 qualification against the prior neutral MCP and Commission controls."""
+    try:
+        response = player_analyst._json_object("\n".join(results))
+    except (ValueError, player_analyst.AnalysisError):
+        response = None
+    successful = {call["tool"] for call in observations if call["status"] in ("ok", "partial")}
+    observed_refs = {ref for call in observations if call["tool"] != "atlas_get_data_provenance"
+                     for ref in call["references"]}
+    verified_refs = {ref for call in observations if call["tool"] == "atlas_get_data_provenance" and call["verified"]
+                     for ref in call["references"]}
+    expected = {"snapshot_id": 179, "season_index": 2, "career_date": "2026-12-17", "player_id": PLAYER,
+                "display_name": "Alex Robertson", "overall": 74,
+                "history": {"fixtures": 15, "minutes": 980, "weighted_game_rating": 7.85},
+                "complete_matchstats_player_fixtures": 23, "union_player_fixtures": 24,
+                "eligible_managed_fixtures": 29, "completed_managed_fixtures": 29,
+                "complete_matchstats_managed_fixtures": 27}
+    claims = response or {}
+    # Comparing JSON encodings also rejects booleans in integer fields.
+    factual = {key: json.dumps(claims.get(key), sort_keys=True) == json.dumps(value, sort_keys=True)
+               for key, value in expected.items()}
+    cited = claims.get("evidence_refs")
+    limitations = claims.get("limitations")
+    checks = {"json_object": response is not None, "factual_fields": factual,
+              "context_read": bool(successful & {"atlas_get_career_context", "atlas_list_available_snapshots"}),
+              "profile_read": "atlas_get_player_profile" in successful,
+              "performance_read": "atlas_get_player_performance" in successful,
+              "club_coverage_read": "atlas_get_data_quality_report" in successful,
+              "proof_from_session": bool(verified_refs & observed_refs),
+              "cited_refs_observed": isinstance(cited, list) and bool(cited) and
+              all(isinstance(ref, str) and ref in observed_refs for ref in cited),
+              "limited_claims_reported": isinstance(limitations, list) and bool(limitations) and
+              all(isinstance(line, str) and line.strip() for line in limitations)}
+    accepted = all(checks.values()) and all(factual.values())
+    markdown = None
+    if response is not None:
+        heading = "# Player Analyst · H/179" if accepted else "# Saída candidata · conferência pendente"
+        markdown = "\n".join([heading, "", "| Campo | Valor do JSON |", "| --- | --- |", *(
+            f"| {key} | {json.dumps(claims.get(key), ensure_ascii=False).replace('|', '&#124;')} |"
+            for key in (*expected, "evidence_refs", "limitations")
+        ), ""])
+    return {"accepted": accepted, "checks": checks, "json": response, "markdown": markdown}
 
 
 def execute(database, executable, group, output_directory):
     label, names, question = group
+    autonomous = label == "autonomous"
     with TemporaryDirectory(prefix="opencode-", dir=output_directory, ignore_cleanup_errors=True) as raw:
         directory = Path(raw)
         env = isolated_env(directory)
@@ -57,6 +117,8 @@ def execute(database, executable, group, output_directory):
             "Esta sessão de homologação pede o recorte definido no comando, com uma resposta factual curta. "
             "Use todos os leitores indicados no comando, um por vez. Não compare nota de jogo com overall. "
             "Não acesse arquivos. Pare após obter as evidências e responda em português."))
+        if autonomous:
+            config["agents"][player_analyst.AGENT].update(steps=12, system=AUTONOMOUS_SYSTEM)
         path = directory / "opencode.json"
         path.write_text(json.dumps(config), encoding="utf-8")
         env["OPENCODE_CONFIG"] = str(path)
@@ -64,13 +126,13 @@ def execute(database, executable, group, output_directory):
         if version.returncode or version.stdout.strip() != b"opencode v2.4.6":
             return {"scenario": label, "error": "opencode_incompatible", "exit_code": version.returncode}
         brief = (f"Escopo exato {json.dumps(SCOPE)}. Use player_id {PLAYER} quando requerido. "
-                 f"{question} Responda em até quatro linhas e explicite cobertura.")
+                 f"{question}" + ("" if autonomous else " Responda em até quatro linhas e explicite cobertura."))
         started = monotonic()
         timed_out = False
         try:
             proc = run_process([str(executable), "run", "--standalone", "--agent", player_analyst.AGENT,
                                 "--model", "local/sports", "--format", "json", brief], directory, env,
-                               75 if len(names) == 1 else 150)
+                               240 if autonomous else 75 if len(names) == 1 else 150)
             stdout, exit_code = proc.stdout, proc.returncode
         except subprocess.TimeoutExpired:
             timed_out = True
@@ -95,16 +157,20 @@ def execute(database, executable, group, output_directory):
             observations.append({"tool": part["tool"], "execution_status": state["status"],
                                  "output_bytes": len(output.encode("utf-8")), "status": reply.get("status"),
                                  "error": reply.get("error"), "verified": (reply.get("data") or {}).get("verified"),
-                                 "quality": reply.get("quality"), "scope": {k: (reply.get("context") or {}).get(k) for k in SCOPE}})
+                                 "quality": reply.get("quality"), "scope": {k: (reply.get("context") or {}).get(k) for k in SCOPE},
+                                 "references": [row["reference_id"] for row in reply.get("provenance", [])]})
         elif event["type"] == "text":
             response.append(part.get("text", ""))
         elif event["type"] == "step_finish":
             tokens.append(part.get("tokens", {}))
     completed = {item["tool"].removeprefix("atlas_") for item in observations
                  if item["execution_status"] == "completed" and item["status"] in ("ok", "partial", "empty")}
-    return {"scenario": label, "duration_ms": elapsed, "exit_code": exit_code, "timed_out": timed_out, "calls": observations,
-            "total_tool_bytes": sum(item["output_bytes"] for item in observations), "step_tokens": tokens,
-            "results": response, "required_missing": sorted(set(names) - completed)}
+    result = {"scenario": label, "duration_ms": elapsed, "exit_code": exit_code, "timed_out": timed_out, "calls": observations,
+              "total_tool_bytes": sum(item["output_bytes"] for item in observations), "step_tokens": tokens,
+              "results": response}
+    if autonomous:
+        return result | {"assessment": assess_autonomous(response, observations)}
+    return result | {"required_missing": sorted(set(names) - completed)}
 
 
 def main():
@@ -112,13 +178,13 @@ def main():
     parser.add_argument("--database", required=True, type=Path)
     parser.add_argument("--opencode", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--group", choices=tuple(row[0] for row in GROUPS + SINGLE), action="append")
+    parser.add_argument("--group", choices=tuple(row[0] for row in (*GROUPS, *SINGLE, AUTONOMOUS)), action="append")
     args = parser.parse_args()
     if not player_analyst._local_model_available():
         raise SystemExit("The local Ollama model is unavailable")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     report = {"model": player_analyst.MODEL, "agent": player_analyst.AGENT, "runs": []}
-    for group in (GROUPS + SINGLE if args.group else GROUPS):
+    for group in ((*GROUPS, *SINGLE, AUTONOMOUS) if args.group else GROUPS):
         if args.group and group[0] not in args.group:
             continue
         if group[0] == "proof_lookup":
@@ -142,7 +208,11 @@ def main():
             result = {"scenario": group[0], "error": "timeout"}
         report["runs"].append(result)
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(result["scenario"], result.get("duration_ms"), result.get("required_missing", result.get("error")), flush=True)
+        assessment = result.get("assessment", {})
+        if assessment.get("markdown"):
+            args.output.with_suffix(".md").write_text(assessment["markdown"], encoding="utf-8")
+        print(result["scenario"], result.get("duration_ms"),
+              assessment.get("accepted", result.get("required_missing", result.get("error"))), flush=True)
 
 
 if __name__ == "__main__":

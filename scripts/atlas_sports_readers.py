@@ -407,16 +407,27 @@ def performance_summary(rows, eligible):
                    "fixtures_with_history": len(history), "fixtures_with_matchstats": value["matchstats"]["covered_participants"]}
 
 
+def player_fixture_quality(denominator):
+    # The names below describe the same counts already signed in the item denominator.
+    return denominator | {"player_fixture_counts": {
+        "eligible_managed_fixtures_in_query": denominator["eligible_fixtures"],
+        "player_fixtures_in_history_or_complete_matchstats": denominator["observed_fixtures"],
+        "player_fixtures_in_snapshot_history": denominator["fixtures_with_history"],
+        "player_fixtures_in_complete_matchstats": denominator["fixtures_with_matchstats"],
+    }}
+
+
 def performance(legacy, conn, cut, args, offset, size):
     rows, eligible = performance_rows(legacy, conn, cut, args)
-    summary, quality = performance_summary(rows, eligible)
+    summary, denominator = performance_summary(rows, eligible)
+    quality = player_fixture_quality(denominator)
     warnings = ["managed_team_observations_only", "matchstats_take_precedence_per_field",
                 "observed_fixtures_counts_union_of_history_and_matchstats"]
     if not rows:
         return [], quality, warnings
     if args.get("section", "summary") == "summary":
         result = fact("summary", summary, "player.performance", fixture_set(rows), kind="deterministic_calculation",
-                      denominator=quality, coverage="partial" if len(rows) < eligible else "available")
+                      denominator=denominator, coverage="partial" if len(rows) < eligible else "available")
         return [result], quality, warnings
     return [fact(row["fixtureId"], {k: v for k, v in row.items() if k != "detail"}
                  | {"matchstats_metrics": metrics(row["detail"] or {})}, "player.appearance", source)
@@ -441,10 +452,10 @@ def compare_periods(legacy, conn, cut, args, offset, size):
     for index, (first, last) in enumerate(windows):
         narrowed = {**args, "from_date": first, "through_date": last}
         rows, eligible = performance_rows(legacy, conn, cut, narrowed)
-        summary, quality = performance_summary(rows, eligible)
-        qualities.append(quality)
+        summary, denominator = performance_summary(rows, eligible)
+        qualities.append(player_fixture_quality(denominator))
         items.append(fact(index, {"from_date": first, "through_date": last, **summary}, "player.performance",
-                          fixture_set(rows), kind="deterministic_calculation", denominator=quality,
+                          fixture_set(rows), kind="deterministic_calculation", denominator=denominator,
                           coverage="partial" if len(rows) < eligible or not rows else "available"))
     delta = count_deltas(items[0]["value"], items[1]["value"], ("appearances", "minutes"))
     return items, {"periods": qualities, "observed_delta_right_minus_left": delta}, [
@@ -465,7 +476,9 @@ def quality_report(legacy, conn, cut, args, offset, size):
     result = fact("coverage", {"matchstats": counts, **counts_by_source}, "sporting.coverage", snapshot(cut),
                   kind="deterministic_calculation", denominator={"completed_managed_fixtures": len(rows)},
                   coverage="partial" if any(k != "complete" for k in counts) else "available")
-    return [result], {"eligible_fixtures": len(rows), "states": counts}, warnings
+    return [result], {"managed_fixture_matchstats_coverage": {"completed_managed_fixtures_at_cut": len(rows),
+                                                               "fixtures_by_matchstats_state": counts},
+                      "eligible_fixtures": len(rows), "states": counts}, warnings
 
 
 def compare_players(legacy, conn, cut, args, offset, size):
@@ -479,7 +492,8 @@ def compare_players(legacy, conn, cut, args, offset, size):
         output.append(fact(player, {"player_id": player, **summary}, "player.performance", fixture_set(rows),
                            kind="deterministic_calculation", denominator=quality,
                            coverage="partial" if len(rows) < eligible or not rows else "available"))
-    return output, {}, ["compare_only_equivalent_metrics_and_coverage"]
+    return output, {"players": {row["item_id"]: player_fixture_quality(row["denominator"]) for row in output}}, [
+        "compare_only_equivalent_metrics_and_coverage"]
 
 
 def compare_snapshots(legacy, conn, cut, args, offset, size):

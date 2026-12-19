@@ -16,6 +16,7 @@ from scripts.atlas_cycle9_authority import Authority
 from scripts.atlas_recovery_rehearsal import readonly
 from scripts.atlas_sports_knowledge import ReadOnlyAuthority, SportsKnowledge, TOOLS
 from scripts.atlas_sports_mcp import MAX_LINE, SportsTools, Stdio, ToolError, encode, open_read, tool_result
+from scripts.atlas_sports_readers import performance_summary, player_fixture_quality
 from scripts.storage_codec_prototype import copy_all, create_variant
 from scripts.storage_player_state_migration import stage
 from tests import test_atlas_sports_mcp as legacy_tests
@@ -57,6 +58,26 @@ class SportsKnowledgeTests(unittest.TestCase):
 
     def setUp(self):
         self.api = self.open_catalog(immutable=True)
+
+    def test_player_union_counts_fixtures_and_keeps_club_coverage_separate(self):
+        rows = []
+        for fixture, history, matchstats in ((1, True, True), (2, True, False), (3, False, True)):
+            rows.append(({"fixtureId": fixture, "minutes": 90, "rating": 7.5,
+                          "detail": {"minutes_played": 90, "game_rating": 7.5} if matchstats else None,
+                          "historyMinutes": 90 if history else None, "historyRating": 7.5 if history else None},
+                         {"history": history or None, "matchstats": matchstats or None}))
+        summary, denominator = performance_summary(rows, 5)
+        quality = player_fixture_quality(denominator)
+        self.assertEqual(quality["player_fixture_counts"], {"eligible_managed_fixtures_in_query": 5,
+                         "player_fixtures_in_history_or_complete_matchstats": 3,
+                         "player_fixtures_in_snapshot_history": 2,
+                         "player_fixtures_in_complete_matchstats": 2})
+        self.assertEqual(quality["observed_fixtures"], 3)
+        self.assertNotIn("player_fixture_counts", denominator)
+        self.assertEqual(summary["snapshot_history"]["minutes"], 180)
+        team = self.call("get_data_quality_report")["quality"]
+        self.assertEqual(team["managed_fixture_matchstats_coverage"]["fixtures_by_matchstats_state"], team["states"])
+        self.assertNotIn("player_fixture_counts", team)
 
     def test_exact_active_scope_and_future_only_schedule(self):
         ctx = self.api.call("get_career_context", {"workspace": "lab", "career_id": self.sample.career}, Event())

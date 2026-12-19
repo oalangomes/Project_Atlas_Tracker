@@ -73,15 +73,20 @@ TOOLS = {
                                read.history, {**PERIOD, "player_id": POSITIVE,
                                               "section": choice("profile", "attributes", "development")},
                                ("player_id",), paged=True),
-    "get_player_performance": Tool("Read appearances or aggregates. Observed fixtures combine history and MatchStats; "
-                                   "fixtures_with_matchstats counts only participants from complete MatchStats.",
+    "get_player_performance": Tool("Read one player's appearances or summary. In player_fixture_counts, "
+                                   "player_fixtures_in_history_or_complete_matchstats is the distinct union. "
+                                   "player_fixtures_in_complete_matchstats counts fixtures where this player was "
+                                   "recorded in a complete export. eligible_managed_fixtures_in_query counts club "
+                                   "fixtures in the query, regardless of player participation.",
                                    read.performance, {**PLAYER_PERIOD,
                                                        "section": choice("summary", "appearances")},
                                    ("player_id",), paged=True),
     "compare_player_periods": Tool("Compare metrics and denominators for one player in two non-overlapping periods.",
                                    read.compare_periods, {**WINDOWS, "player_id": POSITIVE, "competition_id": POSITIVE},
                                    ("player_id", *WINDOWS)),
-    "get_data_quality_report": Tool("Measure MatchStats coverage by state on completed managed fixtures.",
+    "get_data_quality_report": Tool("Measure export coverage by MatchStats state across completed fixtures of the "
+                                    "managed club. The managed_fixture_matchstats_coverage counts are club-level "
+                                    "and do not establish individual player participation.",
                                     read.quality_report, {}),
     "compare_players": Tool("Compare two players using identical managed-club fixture filters and units.",
                             read.compare_players, {**PLAYER_PERIOD, "other_player_id": POSITIVE},
