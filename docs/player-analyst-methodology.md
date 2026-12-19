@@ -90,6 +90,8 @@ A memória fica igualmente desabilitada nos dois braços para isolar o efeito da
 
 ## Resultados e parecer
 
+### Primeira rodada
+
 | Sessão | Perfil anterior | Perfil aprimorado |
 | --- | --- | --- |
 | Robertson 1 | 10/12 campos, JSON estrito, 101,0 s. Leitura coletiva falhou. A saída usou 15 jogos concluídos e 23 exports completos para o clube. | 12/12 campos, JSON em bloco Markdown, 82,5 s. Reproduziu 15 atuações, 980 minutos e nota ponderada 7,85. Separou 23 em MatchStats individual, 24 na união e 29 elegíveis. |
@@ -106,3 +108,22 @@ O runtime confirmou a configuração por `config.get --standalone`. Uma sondagem
 **Aceite do perfil autônomo v2 bloqueado.** As instruções melhoraram a seleção de leitores e a exatidão dos campos entregues, com reincidência de mistura de fontes, falha de formato e ausência de prova. O host já possui validação estrita e conferência de evidências em v1. Antes de promover v2, um ensaio futuro pode comparar a adesão de outro modelo local sob os mesmos controles e testar a reutilização do guarda existente para campos estruturados e referências essenciais. A evidência atual justifica tratar formato, valores tipados e recibos como condições de publicação do dossiê v2. A validação semântica generalista segue fora do escopo. O [Match Analyst permanece pausado](roadmap.md), e o resultado do agente preserva o parecer independente de integração do [Sports MCP Evolution](sports-mcp/evolution-integration-review.md).
 
 **Verificações.** Passaram 35 testes focados. A reaplicação da rubrica estrita aos oito registros originais confirmou 20 e 34 campos corretos, respectivamente, e zero aceites. Um de quatro resultados do perfil anterior e dois de quatro do aprimorado cumpriram os tipos e campos de apresentação. Nenhum registro provou a afirmação central. Essa verificação reaproveitou os registros do ensaio, sem novas execuções do modelo. O SHA-256 do checkpoint antes e depois foi `5769672b03c492db159e49ac7d100047e200532e58946e370bdfe8f1a459a242`, igual ao artefato homologado. As leituras do ensaio usaram `--immutable`. Os artefatos locais em `artifacts/player-analyst-methodology/` incluem `before.json`, `after.json`, `comparison.json`, `strict-rubric-replay.json`, candidatos Markdown, `native-skill-delivery.json`, `opencode-config.json`, `focused.log` e os recibos de hash. A falha HTTP preexistente permanece documentada no parecer de integração do MCP.
+
+### Nova homologação H/179 com rubrica estrita — 19/12/2026
+
+Foram executadas oito sessões novas e sem intervenção com a rubrica de `4c815d2`. Cada perfil repetiu a ordem Robertson, Hazard, Sorinola e Robertson. O ensaio usou OpenCode 2.4.6, Ollama 0.40.8 com o modelo local `qwen3.5:9b`, carreira 1 do workspace `argila`, temporada 2, snapshot 179, catálogo Sports MCP v2 e memória desabilitada. Cada sessão manteve o limite de 12 passos e 150 segundos. O Ollama foi iniciado antes da rodada. O ensaio em blocos está sujeito a efeitos de ordem e cache. A leitura imutável preservou o SHA-256 do checkpoint antes e depois, `5769672b03c492db159e49ac7d100047e200532e58946e370bdfe8f1a459a242`. As novas leituras de conferência reproduziram os valores de controle da primeira rodada nas oito sessões.
+
+**Nenhuma afirmação central foi comprovada e nenhum dossiê foi aprovado.** O critério combina o valor correto no objeto final com a citação da referência que o sustenta e a confirmação dela pelo MCP na mesma sessão. As quatro linhas mostram os resultados nos dois perfis.
+
+| Sessão e valores centrais do MCP | Perfil anterior | Perfil aprimorado |
+| --- | --- | --- |
+| Robertson 1 · 15 atuações, 980 min, nota ponderada 7,85 | 12/12 campos em bloco Markdown, 141,6 s. Histórico correto, sem revalidação. | 0/12 campos, 80,4 s. Leu o resumo, sem JSON final capturado. |
+| Hazard · 15 atuações, 1.350 min, nota ponderada 6,47 | 0/12 campos, 131,2 s. Sem JSON final capturado. | 10/12 campos em bloco Markdown, 105,3 s. Histórico correto. A cobertura coletiva ficou incompleta, com um contador nulo e outro ausente. As duas chamadas de prova retornaram `invalid_reference`. |
+| Sorinola · 15 atuações, 1.299 min, nota ponderada 7,39. Overall 72 no 178 e 72 no 179. | 0/13 campos. Leu o resumo e a comparação longitudinal. Atingiu 150 s sem JSON final capturado ou revalidação. | 0/13 campos. Leu o resumo e a comparação longitudinal. Atingiu 150 s sem JSON final capturado ou revalidação. |
+| Robertson 2 · 15 atuações, 980 min, nota ponderada 7,85 | 0/12 campos. Revalidou uma referência da ficha de atributos. Atingiu 150 s sem JSON final capturado. | 12/12 campos em bloco Markdown, 96,0 s. Histórico correto, sem revalidação. |
+
+Na segunda sessão de Robertson do perfil anterior, o MCP retornou `verified: true` para `get_player_profile`, item `profile` na seção `attributes`. O resumo de desempenho exigia `get_player_performance`, item `summary`. No perfil aprimorado, Hazard citou o resumo correto, mas enviou `player.performance.summary` e `summary` como valor de `tool`. Um controle determinístico posterior reproduziu os dois erros e obteve `verified: true` ao repetir a consulta com `get_player_performance`, preservando o ID e os outros argumentos. Esse controle demonstra que a referência estava disponível e fica fora do aceite autônomo.
+
+O perfil anterior acertou 12/49 campos, contra 22/49 no aprimorado. As medianas foram 145,8 s e 100,6 s. O modelo acionou as duas skills em Hazard e uma em Robertson 2 no perfil aprimorado. As três respostas com objeto vieram em blocos Markdown. Os dois dossiês de Robertson com dados corretos passaram na checagem de campos e tipos, mas falharam no formato estrito e na prova central. A nova rodada manteve **0/8 aceites** e o bloqueio da promoção do Player Analyst v2. A conclusão longitudinal continua sem qualificação autônoma.
+
+Os registros locais da rodada estão em `artifacts/player-analyst-methodology/h179-strict-rerun-20261219T180619Z/`. `before.json` e `after.json` preservam as chamadas e a avaliação por sessão. `claim-audit.json` registra as provas por afirmação. `provenance-control.json` contém o controle do leitor correto e `environment.json` registra o digest do modelo e a verificação do checkpoint.
