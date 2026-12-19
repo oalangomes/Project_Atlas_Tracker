@@ -109,22 +109,60 @@ class PlayerAnalystTests(unittest.TestCase):
         from tests.qualify_player_analyst_methodology import assess
         from tests.qualify_sports_mcp_opencode import SCOPE
 
-        reference = "a" * 64
-        facts = {"overall": 69}
-        claims = facts | {"evidence_refs": [reference], "limitations": ["Amostra parcial"]}
-        calls = [{"tool": f"atlas_{name}", "scope": SCOPE, "status": "ok", "references": [reference]}
-                 for name in ("get_player_profile", "get_player_performance", "get_data_quality_report")]
+        profile, summary, single, older, newer = (char * 64 for char in "abcde")
+        facts = {"snapshot_id": 179, "player_id": 7, "overall": 69,
+                 "history": {"fixtures": 2, "minutes": 180, "weighted_game_rating": 7.5}}
+        claims = facts | {"evidence_refs": [profile, summary], "limitations": ["Amostra parcial"],
+                          "interpretation": None, "recommendation": "Acompanhar a nota."}
+        scope = {"scope": SCOPE, "status": "ok", "input": {"player_id": 7}}
+        calls = [scope | {"tool": "atlas_get_player_profile", "references": [profile]},
+                 scope | {"tool": "atlas_get_data_quality_report", "references": []},
+                 scope | {"tool": "atlas_get_player_performance", "references": [summary, single], "items": [
+                      {"item_id": "summary", "reference_id": summary, "metric_id": "player.performance",
+                       "value": {"snapshot_history": {"recorded_fixtures": 2, "minutes": 180,
+                                                      "weighted_rating_15_minutes": 7.5}}},
+                      {"item_id": "14", "reference_id": single, "metric_id": "player.appearance", "value": {}}]}]
         run = {"results": [json.dumps(claims)], "calls": calls, "exit_code": 0, "timed_out": False}
         self.assertFalse(assess(run, facts)["accepted"])
-        calls.append({"tool": "atlas_get_data_provenance", "scope": SCOPE, "status": "ok",
-                      "references": [reference], "verified": True})
+        proof = scope | {"tool": "atlas_get_data_provenance", "references": [profile, single], "verified": True}
+        calls.append(proof)
+        self.assertFalse(assess(run, facts)["checks"]["essential_proof"])
+        proof["references"].append(summary)
         self.assertTrue(assess(run, facts)["accepted"])
+        calls[2]["input"] = {"player_id": 7, "from_date": "2026-01-01"}
+        self.assertFalse(assess(run, facts)["central_evidence"]["performance_history"])
+        calls[2]["input"] = {"player_id": 8}
+        self.assertFalse(assess(run, facts)["central_evidence"]["performance_history"])
+        calls[2]["input"] = scope["input"]
+        for bad in ({"interpretation": ["narrativa"]}, {"recommendation": False}, {"limitations": [42]},
+                    {"overall": True}, {"evidence_refs": ["placeholder"]}, {"extra": "fora do contrato"}):
+            with self.subTest(bad=bad):
+                run["results"] = [json.dumps(claims | bad)]
+                self.assertFalse(assess(run, facts)["accepted"])
         run["results"] = [f"```json\n{json.dumps(claims)}\n```"]
         fenced = assess(run, facts)
         self.assertFalse(fenced["accepted"])
         self.assertTrue(fenced["facts"]["overall"])
-        run["results"] = [json.dumps(claims | {"evidence_refs": ["placeholder"]})]
-        self.assertFalse(assess(run, facts)["accepted"])
+        facts["longitudinal"] = {"earlier_snapshot_id": 178, "earlier_overall": 68, "latest_overall": 69}
+        run["results"] = [json.dumps(claims | {"longitudinal": facts["longitudinal"],
+                                                "evidence_refs": [summary, older, newer]})]
+        calls.append(scope | {"tool": "atlas_get_player_history", "references": [older, newer], "items": [
+            {"item_id": str(cut), "reference_id": ref, "metric_id": "player.history", "value": {"overall": overall}}
+            for cut, ref, overall in ((178, older, 68), (179, newer, 69))]})
+        proof["references"].append(older)
+        self.assertFalse(assess(run, facts)["central_evidence"]["longitudinal_overall"])
+        proof["references"].append(newer)
+        self.assertTrue(assess(run, facts)["accepted"])
+        comparison = "f" * 64
+        calls.pop()
+        calls.append(scope | {"tool": "atlas_compare_snapshots", "references": [comparison], "items": [
+            {"item_id": "comparison", "reference_id": comparison, "metric_id": "player.snapshot_delta",
+             "value": {"player_id": 7, "metric": "overall",
+                       "values": [{"snapshot_id": 178, "value": 68}, {"snapshot_id": 179, "value": 69}]}}]})
+        proof["references"].append(comparison)
+        run["results"] = [json.dumps(claims | {"longitudinal": facts["longitudinal"],
+                                                "evidence_refs": [summary, comparison]})]
+        self.assertTrue(assess(run, facts)["accepted"])
 
     def test_known_coverage_states(self):
         empty = '{"insights":[]}'

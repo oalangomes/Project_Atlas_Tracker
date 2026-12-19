@@ -4,6 +4,7 @@ from contextlib import closing
 import html
 import json
 from pathlib import Path
+import re
 from threading import Event
 
 from atlas import player_analyst
@@ -19,7 +20,46 @@ CASES = {
 }
 OUTPUT = (" Acrescente interpretation e recommendation em uma frase cada, ou null se a evidência não sustentar. "
           "Quando a tarefa pedir evolução, inclua longitudinal com earlier_snapshot_id, earlier_overall e latest_overall. "
-          "Use evidence_refs como lista de strings reference_id do MCP.")
+          "Use evidence_refs como lista de strings reference_id do MCP. Cite e revalide o item do resumo "
+          "que contém o histórico importado. Para evolução, cite e revalide os dois pontos do histórico "
+          "ou o item de comparação que contém ambos.")
+
+
+def central_evidence(calls, facts, verified):
+    """Bind proof to the source items that support the case's central facts."""
+    history = facts["history"]
+    history_value = {"recorded_fixtures": history["fixtures"], "minutes": history["minutes"],
+                     "weighted_rating_15_minutes": history["weighted_game_rating"]}
+    longitudinal = facts.get("longitudinal")
+    timeline = set()
+    summary_verified = comparison_verified = False
+    for call in calls:
+        filters = call.get("input") or {}
+        if filters.get("player_id") != facts["player_id"]:
+            continue
+        for item in call.get("items", []):
+            if item.get("reference_id") not in verified or item["reference_id"] not in call["references"]:
+                continue
+            metric, value = item.get("metric_id"), item.get("value") or {}
+            if (call["tool"] == "atlas_get_player_performance" and metric == "player.performance"
+                    and item["item_id"] == "summary" and not {"from_date", "through_date", "competition_id"} & filters.keys()):
+                block = value.get("snapshot_history") or {}
+                summary_verified |= all(key in block and block[key] == expected for key, expected in history_value.items())
+            if not longitudinal:
+                continue
+            points = {longitudinal["earlier_snapshot_id"]: longitudinal["earlier_overall"],
+                      facts["snapshot_id"]: longitudinal["latest_overall"]}
+            if call["tool"] == "atlas_get_player_history" and metric == "player.history":
+                for snapshot, overall in points.items():
+                    if item["item_id"] == str(snapshot) and "overall" in value and value["overall"] == overall:
+                        timeline.add(snapshot)
+            if (call["tool"] == "atlas_compare_snapshots" and metric == "player.snapshot_delta"
+                    and value.get("player_id") == facts["player_id"] and value.get("metric") == "overall"):
+                comparison_verified |= {point["snapshot_id"]: point["value"] for point in value["values"]} == points
+    checks = {"performance_history": summary_verified}
+    if longitudinal:
+        checks["longitudinal_overall"] = comparison_verified or timeline == {longitudinal["earlier_snapshot_id"], facts["snapshot_id"]}
+    return checks
 
 
 def expected(catalog, player, longitudinal):
@@ -69,20 +109,33 @@ def assess(run, facts):
                        for ref in c["references"]}
     claims = candidate or {}
     cited = claims.get("evidence_refs")
-    known_citations = (set(cited) if isinstance(cited, list) and all(isinstance(ref, str) for ref in cited) else set())
+    references_typed = (isinstance(cited, list) and bool(cited)
+                        and all(isinstance(ref, str) and re.fullmatch(r"[0-9a-f]{64}", ref) for ref in cited)
+                        and len(cited) == len(set(cited)))
+    known_citations = set(cited) if references_typed else set()
+    verified = known_citations & returned_proofs & source_refs
     checks = {key: key in claims and json.dumps(claims[key], sort_keys=True) == json.dumps(value, sort_keys=True)
               for key, value in facts.items()}
+    limitations = claims.get("limitations")
+    limitations_typed = (isinstance(limitations, list) and bool(limitations)
+                         and all(isinstance(entry, str) and entry.strip() for entry in limitations))
+    narrative = ("interpretation", "recommendation")
+    expected_keys = facts.keys() | {"evidence_refs", "limitations", *narrative}
+    narrative_typed = all(key in claims and (claims[key] is None or
+                          (isinstance(claims[key], str) and claims[key].strip())) for key in narrative)
+    essential = central_evidence(calls, facts, verified)
     required = {"atlas_get_player_profile", "atlas_get_player_performance", "atlas_get_data_quality_report"}
     longitudinal_read = "longitudinal" not in facts or bool(reads & {"atlas_get_player_history", "atlas_compare_snapshots"})
     scored = {"json": strict_json, "exit": run["exit_code"] == 0 and not run["timed_out"],
               "tool_selection": required <= reads and longitudinal_read,
               "references": bool(known_citations) and known_citations <= source_refs,
-              "essential_proof": bool(known_citations & returned_proofs & source_refs),
-              "limitations": isinstance(claims.get("limitations"), list) and bool(claims["limitations"])}
+              "essential_proof": all(essential.values()),
+              "output_types": claims.keys() == expected_keys and references_typed and limitations_typed and narrative_typed,
+              "limitations": limitations_typed}
     accepted = all(checks.values()) and all(scored.values())
     return {"accepted": accepted, "facts": checks, "checks": scored, "candidate": candidate,
             "presentation": "json" if strict_json else "json_fence" if candidate is not None else "unusable",
-            "verified_citations": sorted(known_citations & returned_proofs & source_refs),
+            "verified_citations": sorted(verified), "central_evidence": essential,
             "skill_calls": [c["input"] for c in run["calls"] if c["tool"] == "skill"
                             and c["execution_status"] == "completed"]}
 
