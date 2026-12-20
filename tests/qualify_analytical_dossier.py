@@ -1,18 +1,18 @@
 """Run the experimental Player Analyst on existing Atlas analytical products in H/179."""
 import argparse
+from hashlib import sha256
 from html import escape
 import json
 from pathlib import Path
-import re
 import subprocess
 from tempfile import TemporaryDirectory
 
 from atlas.individual_dossier import DossierEvidence, DossierEvidenceError, analytical_evidence, opencode_pages
 from atlas.intelligence_process import OutputLimit, isolated_env
 from atlas.intelligence_memory import PlayerMemory
-from atlas.player_analyst import MEMORY_ERRORS, ROOT
+from atlas.player_analyst import MEMORY_ERRORS, MODEL, ROOT
 from scripts.atlas_sports_mcp import SportsTools
-from tests.qualify_individual_dossier_opencode import CHECKPOINT_SHA, _completed_text, _ollama_installation, _run
+from tests.qualify_individual_dossier_opencode import CHECKPOINT_SHA, MODEL_SHA, _completed_text, _ollama_installation, _run
 from tests.qualify_sports_mcp_evolution import PERIODS, PLAYER, SCOPE, checksum, session
 
 
@@ -24,6 +24,7 @@ SECTIONS = {
     "recomendacao": "Recomendação e próximo controle",
 }
 COMPLEMENTARY = {"get_player_performance": "atuacoes", "get_player_history": "historico"}
+LOCAL_MODELS = {MODEL: MODEL_SHA, "gpt-oss:20b": "17052f91a42e97930aa6e28a6c6c06a983e6a58dbb00434885a0cf5313e376f7"}
 
 
 def _requests(player):
@@ -47,75 +48,89 @@ ATTRIBUTES = ("vision", "short_passing", "long_passing", "ball_control", "dribbl
               "stamina", "standing_tackle", "interceptions", "gk_reflexes", "gk_positioning", "gk_handling", "gk_diving")
 RATE_LABELS = {"npk_xg_per90": "NPK-xG", "key_passes_per90": "passes-chave", "xa_per90": "xA",
                "shots_per90": "chutes"}
-NUMBER_WORDS = re.compile(r"\b(?:dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|"
-                          r"catorze|quatorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|"
-                          r"cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|mil|milh(?:ão|ões))\b", re.I)
+SOURCE_LABELS = {"perfil": "cadastro do jogador", "atributos": "atributos de cadastro",
+                 "comissao": "Comissão Técnica do Atlas", "mensal": "relatório mensal do Atlas",
+                 "producao": "MatchStats completo", "janelas": "comparação de janelas do Sports MCP",
+                 "cadastro": "comparação de snapshots do Atlas"}
+
+
+def _matchstats_excerpt(stats, *, totals=False):
+    result = {"atuacoes_matchstats_completo": stats["covered_participants"],
+              "minutos_matchstats": stats["values"].get("minutes_played"), "taxas_por_90_min": {
+                  name: {"valor": stats["per90"][key]["value"], "minutos_validos": stats["per90"][key]["minutes"]}
+                  for key, name in RATE_LABELS.items() if key in stats["per90"]}}
+    if totals:
+        fields = {"npk_goals": ("gols sem pênalti", "gols"), "assists": ("assistências", "ações"),
+                  "key_passes": ("passes-chave", "ações"), "shots": ("chutes", "chutes"),
+                  "pass_accuracy_pct_derived": ("precisão de passe", "%")}
+        result["totais_e_eficiencia"] = {
+            name: {"valor": stats["values"][key], "unidade": unit, "jogos_cobertos": stats["coverage"].get(key)}
+            for key, (name, unit) in fields.items() if key in stats["values"]}
+        result["denominador_da_precisao_de_passe"] = _pick(stats["values"], ("passes", "passes_completed"))
+    return result
 
 
 def _excerpt(label, value):
-    """Provide observations and meanings to the model without numerical samples."""
+    """Project the numerical context the agent needs without exposing technical IDs."""
     if label == "perfil":
-        return _pick(value, ("display_name", "primary_position", "alternate_positions"))
+        return _pick(value, ("display_name", "team_name", "primary_position", "alternate_positions", "age"))
     if label == "atributos":
-        recorded = [(key, value["attributes"].get(key)) for key in ATTRIBUTES]
-        return {"atributos_em_ordem_do_valor_de_cadastro": [key for key, _ in sorted(
-            ((key, rating) for key, rating in recorded if rating is not None), key=lambda pair: -pair[1])]}
+        return {"unidade": "pontos de atributo de cadastro", "atributos": _pick(value["attributes"], ATTRIBUTES)}
     if label == "comissao":
         player = value["player"]
         return {"momento_nativo": player["moment"], "amostra": player["sample"]["label"],
-                "posicoes_por_atuacao": [row["position"] for row in player["observed_roles"]],
-                "comparacao_funcional": player["functional_rival"]["status"]}
+                "historico_importado": {**_pick(player, ("appearances", "minutes", "valid_form_games")),
+                                       "nota_ponderada": player["season_rating"]},
+                "forma_recente": {"nota_ponderada": player["recent_rating"], "atuacoes_validas": player["recent_appearances"],
+                                  "delta_pontos_de_nota": player["recent_delta"]},
+                "posicoes_por_atuacao": [_pick(row, ("position", "matches", "minutes", "average_rating"))
+                                         for row in player["observed_roles"]],
+                "comparacao_funcional": _pick(player["functional_rival"], ("status", "position", "minimum_minutes",
+                                                                          "minimum_matches", "display_name", "minutes",
+                                                                          "matches", "average_rating", "rating_delta"))}
     if label == "mensal":
-        higher_division = [opponent for month in value["months"] for opponent in month["superiorOpponents"]
-                           if opponent["rating"] is not None]
-        return {"recorte_mensal_atual_parcial": bool(value["months"] and value["months"][-1]["partial"]),
-                "adversarios_de_divisao_superior_em_ordem_decrescente_de_nota": [
-                    _pick(row, ("opponent", "competition", "position"))
-                    for row in sorted(higher_division, key=lambda row: -row["rating"])]}
+        return [{"periodo": row["month"], "parcial": row["partial"], "minutos": row["minutes"],
+                 "atuacoes_com_nota": row["matchesWithRating"], "nota_aritmetica": row["averageRating"],
+                 "classificacao_nativa_amostra": row["sampleCode"], "jogos_matchstats": row["detailedMatches"],
+                 "atuacoes_contra_divisao_superior": [_pick(opponent, ("opponent", "competition", "position", "date",
+                                                                      "rating", "minutes"))
+                                                      for opponent in row["superiorOpponents"] if opponent["rating"] is not None]}
+                for row in value["months"]]
     if label == "producao":
-        stats = value["matchstats"]
-        return {"escopo": "atuações individuais em MatchStats completo",
-                "metricas_com_taxa_disponivel": [RATE_LABELS[key] for key in RATE_LABELS if key in stats["per90"]],
-                "acoes_observadas": [key for key in ("npk_goals", "assists", "shots", "key_passes", "saves")
-                                     if (stats["values"].get(key) or 0) > 0]}
+        return _matchstats_excerpt(value["matchstats"], totals=True)
     if label == "cadastro":
-        return {"overall_entre_cortes": _direction(value.get("delta"), 0)}
+        return {"unidade": "pontos de overall no cadastro", "delta": value["delta"],
+                "observacoes": [_pick(row, ("career_date", "value")) for row in value["values"]]}
     raise DossierEvidenceError("unknown_analytical_source")
 
 
-def _direction(current, earlier):
-    if current is None or earlier is None:
-        return "indisponível"
-    return "aumentou" if current > earlier else "caiu" if current < earlier else "igual"
+def _window_excerpt(value):
+    return {"periodo": [value["from_date"], value["through_date"]],
+            "matchstats": _matchstats_excerpt(value["matchstats"]),
+            "uniao_por_partida": {"media_aritmetica_de_nota": value["averageRating"],
+                                 "atuacoes": value["appearances"], "minutos": value["minutes"]}}
 
 
-def _window_excerpt(items):
-    if len(items) != 2:
-        return {"comparacao": "indisponível"}
-    earlier, current = (item["value"] for item in items)
-    first, recent = (period["matchstats"]["per90"] for period in (earlier, current))
-    return {"direcao_das_taxas_na_janela_recente": {
-        name: _direction(recent.get(key, {}).get("value"), first.get(key, {}).get("value"))
-        for key, name in RATE_LABELS.items()},
-        "nota_aritmetica_da_uniao": _direction(current["averageRating"], earlier["averageRating"]),
-        "exposicao_matchstats_na_janela_recente": _direction(current["matchstats"]["covered_participants"],
-                                                             earlier["matchstats"]["covered_participants"])}
-
-
-def _briefing(packets, hypotheses, player):
-    sources = {label: {"status": packet["status"], "method": packet["warnings"],
-                       "data": (_window_excerpt(packet.get("items", [])) if label == "janelas" else
-                                [_excerpt(label, item["value"]) for item in packet.get("items", [])])}
-               for label, packet in packets.items()}
+def _briefing(packets, hypotheses, player=None):
+    sources = {
+        label: {"fonte": SOURCE_LABELS[label], "status": packet["status"], "limites": packet["warnings"],
+                "dados": [{"referencia": item["selector"]["evidence_id"], "metrica": item["metric_id"],
+                           "cobertura": item["coverage"], "denominador": item["denominator"],
+                           "valores": (_window_excerpt(item["value"]) if label == "janelas" else _excerpt(label, item["value"]))}
+                          for item in packet.get("items", [])]}
+        for label, packet in packets.items()}
+    optional = (f"Se uma lacuna mudar a decisão, consulte no escopo técnico {json.dumps(SCOPE | {'player_id': player})}. "
+                "Esses identificadores permitem a consulta e não são dados do atleta. Use atuacoes ou historico "
+                "como fontes de uma consulta complementar efetivamente realizada.\n") if player is not None else ""
     return (
         "Escreva o dossiê analítico em português para a comissão. Use as análises prontas do Atlas abaixo. "
         "Abra com o achado mais útil. Em cada parte, escreva duas frases concretas em português natural, "
-        "com relações entre resultados. Cite a fonte específica de cada relação. Reserve contagens, notas, valores "
-        "e minutos ao bloco factual do Atlas. Escreva interpretação qualitativa sem quantidades em algarismos ou por "
-        "extenso. Use a prosa para explicar o contraste e a decisão. Não recalcule os dados nem faça "
-        "chamadas para repetir o que já está disponível. Consulte só se uma lacuna mudar a decisão. "
-        f"Escopo da consulta opcional: {json.dumps(SCOPE | {'player_id': player})}. "
-        "Se consultar desempenho ou histórico, use as fontes atuacoes ou historico, respectivamente.\n"
+        "com relações entre resultados. Cite a fonte específica de cada relação. Use os números fornecidos "
+        "quando ajudarem a explicar a magnitude. Preserve unidade, denominador, janela e fonte de cada valor. "
+        "A nota da Comissão e a média da união descrevem amostras distintas. Gols da produção pertencem ao "
+        "MatchStats completo e minutos de um mês pertencem ao relatório mensal. O bloco factual do Atlas "
+        "exibe os dados separadamente. Interprete os resultados e evite repetir tabelas ou recalcular indicadores.\n"
+        f"{optional}"
         "diagnostico: diga em que posição o atleta foi observado. Relacione um atributo de cadastro e um indicador "
         "da posição como sinais compatíveis. Cite atributos, comissao e producao se os usar. Desarme em pé mede "
         "um atributo técnico e não demonstra rendimento em duelos. Resistência de cadastro não mede fadiga atual.\n"
@@ -134,6 +149,8 @@ def _briefing(packets, hypotheses, player):
         "Responda com um único objeto JSON. Cada chave de seção deve ter texto em um parágrafo e fontes "
         "como lista de nomes das fontes abaixo. Estrutura: " + json.dumps({key: {"texto": "...", "fontes": ["comissao"]}
                                                                              for key in SECTIONS}) + "\n"
+        "Contexto esportivo: Plymouth Argyle, temporada 2, 17/12/2026 até o corte H/179. "
+        "Referências E são chaves de evidência. Use os aliases das fontes no campo fontes.\n"
         f"Fontes verificadas: {json.dumps(sources, ensure_ascii=False, separators=(',', ':'))}\n"
         f"Hipóteses recuperadas, se houver: {json.dumps(hypotheses, ensure_ascii=False)}"
     )
@@ -148,10 +165,6 @@ def _sections(candidate, labels):
         text, sources = part["texto"], part["fontes"]
         if not isinstance(text, str) or not text.strip() or len(text) > 1600 or len(text.splitlines()) != 1:
             raise DossierEvidenceError("invalid_section_text")
-        # Per-90 is a unit name, not a player-specific number or denominator.
-        prose = re.sub(r"(?:\bpor (?:90|noventa)\b|/90\b)", "", text, flags=re.I)
-        if re.search(r"\d", prose) or NUMBER_WORDS.search(prose):
-            raise DossierEvidenceError("numerical_claim_outside_atlas_block")
         if not isinstance(sources, list) or not sources or any(not isinstance(s, str) or s not in labels for s in sources):
             raise DossierEvidenceError("invalid_section_source")
     return candidate
@@ -161,7 +174,8 @@ def _render(report):
     player = report["packets"]["perfil"]["items"][0]["value"]
     lines = [f'# {player["display_name"]} · Dossiê de Inteligência Individual', "",
              f'**{player["team_name"]} · ARGILA H/179 · temporada 2 · 17/12/2026.**', "",
-             "Interpretação do Player Analyst no OpenCode. Revisão esportiva humana pendente."
+             f'Interpretação do Player Analyst no OpenCode com `{report["ollama"]["model"]}`. '
+             'Revisão esportiva humana pendente.'
              if "candidate" in report else "Bloco factual verificado. Parecer do agente retido nesta execução.", ""]
     candidate = report.get("candidate", {})
     for key in SECTIONS if candidate else ():
@@ -247,7 +261,7 @@ def _native_examples(packets):
     return [*lines, ""]
 
 
-def run_dossier(database, executable, port, output, player, *, memory=None):
+def run_dossier(database, executable, port, output, player, *, memory=None, model_id=MODEL, fixed_context=False):
     output.mkdir(parents=True, exist_ok=False)
     report = {"scope": SCOPE, "player_id": player, "session_attempts": 0, "status": "rejected",
               "sha256_before": checksum(database), "memory_status": "not_configured"}
@@ -255,7 +269,7 @@ def run_dossier(database, executable, port, output, player, *, memory=None):
         if report["sha256_before"] != CHECKPOINT_SHA:
             raise DossierEvidenceError("checkpoint_mismatch")
         address = f"http://127.0.0.1:{port}"
-        report["ollama"] = _ollama_installation(address)
+        report["ollama"] = _ollama_installation(address, model_id, LOCAL_MODELS[model_id])
         with session(database, "--catalog", "evolution", "--player-id", str(player)) as ask:
             def call(tool, args):
                 return ask("tools/call", {"name": tool, "arguments": args})["result"]["structuredContent"]
@@ -282,9 +296,13 @@ def run_dossier(database, executable, port, output, player, *, memory=None):
             report["hypotheses"] = hypotheses
             skill = (ROOT / ".opencode/skills/atlas-player-dossier/SKILL.md").read_text(encoding="utf-8").split("---", 2)[2]
             system = "Interprete os resultados nativos do Atlas como analista esportivo. Use apenas fontes verificáveis." + skill
+            prompt = _briefing(packets, hypotheses, None if fixed_context else player)
+            report["prompt_sha256"] = sha256(prompt.encode()).hexdigest()
+            report["system_sha256"] = sha256(system.encode()).hexdigest()
             with TemporaryDirectory(prefix="cli-", dir=output, ignore_cleanup_errors=True) as work:
-                stdout = _run(database, executable, address, Path(work), _briefing(packets, hypotheses, player), output, report,
-                              300, player=player, tools=COMPLEMENTARY, system=system, output_limit=4100)
+                stdout = _run(database, executable, address, Path(work), prompt, output, report, 300, player=player,
+                              tools=() if fixed_context else COMPLEMENTARY, system=system, output_limit=4100,
+                              model_id=model_id)
             candidate, telemetry = _completed_text(stdout)
             report["session"] = telemetry
             report["candidate_raw"] = candidate
@@ -308,12 +326,26 @@ def run_dossier(database, executable, port, output, player, *, memory=None):
         report["error"] = "checkpoint_changed"
     if "error" not in report:
         report["status"] = "verified_sources_pending_editorial_review"
-    elif report["error"] == "numerical_claim_outside_atlas_block":
-        report["status"] = "factual_block_verified_agent_text_withheld"
     if report["status"] != "rejected":
         (output / "dossie.md").write_text(_render(report), encoding="utf-8")
     (output / "resultado.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return report
+
+
+def compare_models(database, executable, port, output, models):
+    """One session per model with the same verified input, without memory or optional tools."""
+    output.mkdir(parents=True, exist_ok=False)
+    results = [run_dossier(database, executable, port, output / model.replace(":", "-"), PLAYER,
+                           model_id=model, fixed_context=True) for model in models]
+    first, second = results
+    same = all(key in first and key in second and first[key] == second[key] for key in (
+        "scope", "player_id", "sha256_before", "sha256_after", "memory_status", "packets", "receipts",
+        "prompt_sha256", "system_sha256"))
+    comparison = {"same_inputs": same, "sessions": [
+        {"model": model, **_pick(result, ("session_attempts", "duration_ms", "status", "session", "error"))}
+        for model, result in zip(models, results, strict=True)]}
+    (output / "comparacao.json").write_text(json.dumps(comparison, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return comparison
 
 
 def main():
@@ -323,14 +355,24 @@ def main():
     parser.add_argument("--ollama-port", required=True, type=int, choices=range(1, 65536), metavar="PORT")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--player", type=int, default=PLAYER)
+    parser.add_argument("--compare-with", choices=[model for model in LOCAL_MODELS if model != MODEL])
     parser.add_argument("--memory-exe", type=Path)
     parser.add_argument("--memory-store", type=Path)
     args = parser.parse_args()
     if bool(args.memory_exe) != bool(args.memory_store):
         parser.error("provide both --memory-exe and --memory-store")
+    database, executable, output = (args.database.resolve(strict=True), args.opencode.resolve(strict=True),
+                                    args.output.resolve())
+    if args.compare_with:
+        if args.player != PLAYER or args.memory_exe:
+            parser.error("comparison fixes Robertson and disables memory in both sessions")
+        comparison = compare_models(database, executable, args.ollama_port, output, (MODEL, args.compare_with))
+        print(json.dumps(comparison, ensure_ascii=False))
+        if not comparison["same_inputs"] or any("error" in row for row in comparison["sessions"]):
+            raise SystemExit(1)
+        return
     memory = (args.memory_exe, args.memory_store) if args.memory_exe else None
-    report = run_dossier(args.database.resolve(strict=True), args.opencode.resolve(strict=True), args.ollama_port,
-                         args.output.resolve(), args.player, memory=memory)
+    report = run_dossier(database, executable, args.ollama_port, output, args.player, memory=memory)
     print(report["status"], report["session_attempts"], len(report.get("receipts", {})), report.get("error", ""))
     if "error" in report:
         raise SystemExit(1)

@@ -1,7 +1,7 @@
 import unittest
 
 from atlas.individual_dossier import DossierEvidenceError
-from tests.qualify_analytical_dossier import SECTIONS, _briefing, _native_examples, _sections
+from tests.qualify_analytical_dossier import SECTIONS, _briefing, _excerpt, _native_examples, _sections, _window_excerpt
 from tests.qualify_individual_dossier_opencode import SUMMARY_QUERY, _brief
 
 
@@ -61,20 +61,32 @@ class IndividualDossierBriefTests(unittest.TestCase):
         self.assertIn("2026-12 (parcial).** 198 min e 3 atuações com nota", block)
         self.assertIn("73 em H/174 e 74 em H/179", block)
 
-    def test_player_numbers_must_come_from_atlas(self):
-        result = {key: {"texto": "Acompanhar a criação por 90 minutos.", "fontes": ["producao"]} for key in SECTIONS}
+    def test_interpretation_can_cite_a_number_with_its_sample(self):
+        result = {key: {"texto": "Os oito gols sem pênalti pertencem às 23 atuações MatchStats.",
+                        "fontes": ["producao"]} for key in SECTIONS}
         self.assertEqual(_sections(result, {"producao"}), result)
-        for claim in ("Fez oito gols na amostra.", "Somou 300 minutos no mês."):
-            with self.subTest(claim=claim):
-                result["diagnostico"]["texto"] = claim
-                with self.assertRaisesRegex(DossierEvidenceError, "numerical_claim_outside_atlas_block"):
-                    _sections(result, {"producao"})
 
-    def test_analytical_brief_excludes_matchstats_counts_and_values(self):
-        item = {"value": {"matchstats": {"covered_participants": 23, "values": {"minutes_played": 1512,
+    def test_analytical_brief_carries_values_and_receipt_labels_without_technical_ids(self):
+        item = {"selector": {"evidence_id": "E5"}, "metric_id": "player.performance", "coverage": "partial",
+                "denominator": {"fixtures_with_matchstats": 23}, "value": {"player_id": 259677,
+                "matchstats": {"covered_participants": 23, "values": {"minutes_played": 1512,
                                                                                 "key_passes": 46},
-                                         "per90": {"key_passes_per90": {"value": 2.74, "minutes": 1512}}}}}
-        brief = _briefing({"producao": {"status": "ok", "items": [item], "warnings": []}}, [], 259677)
-        self.assertIn("passes-chave", brief)
-        for figure in ('"covered_participants"', '"minutes_played"', "1512", "2.74"):
-            self.assertNotIn(figure, brief)
+                             "coverage": {"key_passes": 23},
+                             "per90": {"key_passes_per90": {"value": 2.74, "minutes": 1512}}}}}
+        brief = _briefing({"producao": {"status": "partial", "items": [item], "warnings": ["limitacao"]}}, [])
+        for fact in ('"referencia":"E5"', '"metrica":"player.performance"', '"cobertura":"partial"', '"limitacao"',
+                     '"fixtures_with_matchstats":23', '"minutos_validos":1512', '"valor":2.74', '"valor":46'):
+            self.assertIn(fact, brief)
+        self.assertNotIn("259677", brief)
+        self.assertNotIn("player_id", brief)
+
+    def test_window_and_attribute_excerpts_preserve_magnitudes(self):
+        self.assertEqual(_excerpt("atributos", {"attributes": {"vision": 76, "short_passing": 77}})["atributos"],
+                         {"vision": 76, "short_passing": 77})
+        row = {"from_date": "2026-11-01", "through_date": "2026-12-17", "averageRating": 7.76, "appearances": 8,
+               "minutes": 535, "matchstats": {"covered_participants": 7, "values": {"minutes_played": 464},
+                                             "per90": {"npk_xg_per90": {"value": 1.19, "minutes": 464}}}}
+        result = _window_excerpt(row)
+        self.assertEqual(result["periodo"], ["2026-11-01", "2026-12-17"])
+        self.assertEqual(result["uniao_por_partida"], {"media_aritmetica_de_nota": 7.76, "atuacoes": 8, "minutos": 535})
+        self.assertEqual(result["matchstats"]["taxas_por_90_min"]["NPK-xG"], {"valor": 1.19, "minutos_validos": 464})

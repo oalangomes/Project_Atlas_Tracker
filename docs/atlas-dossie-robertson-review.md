@@ -2,6 +2,8 @@
 
 **Decisão de revisão proposta.** Disponibilizar o dossiê como apoio à observação de Robertson em CAM. A composição factual tem evidência de bancada. O parecer esportivo do agente permanece experimental e precisa de revisão humana antes de orientar uma decisão de elenco.
 
+O [ensaio comparativo do PR #30](dossie-robertson-comparacao-modelos.md) usa dois modelos locais com os mesmos valores nativos. As sessões individuais abaixo registram as condições e os resultados anteriores a essa comparação.
+
 ## Dossiê sobre a inteligência nativa do Atlas
 
 Uma sessão focalizada em ARGILA H/179 produziu cinco seções de interpretação com OpenCode 2.4.6 e Qwen3.5 9B local. A execução levou 107,0 s, registrou 2.341 tokens de saída e terminou com um objeto JSON. O agente recebeu sete produtos, com oito itens e recibos verificados pelo Atlas. O hash da cópia do checkpoint permaneceu igual. O agente usou o material entregue no início, sem consultas complementares. A memória ficou sem configuração nesta execução. O resultado efetivo e a auditoria local estão em `artifacts/atlas-intelligence-dossier/robertson-nativo-h179/dossie.md` e `resultado.json`.

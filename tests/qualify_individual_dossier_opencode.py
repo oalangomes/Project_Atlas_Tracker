@@ -27,17 +27,17 @@ OPTIONS = {
 }
 
 
-def _ollama_installation(address):
+def _ollama_installation(address, model_id=MODEL, expected_digest=MODEL_SHA):
     client = build_opener(ProxyHandler({}))
     with client.open(f"{address}/api/tags", timeout=4) as reply:
         models = json.load(reply)["models"]
-    model = next((row for row in models if row["name"] == MODEL), None)
-    if (model is None or model.get("digest") != MODEL_SHA or model.get("size", 0) < 10**9
+    model = next((row for row in models if row["name"] == model_id), None)
+    if (model is None or model.get("digest") != expected_digest or model.get("size", 0) < 10**9
             or model.get("remote_model") or model.get("remote_host")):
         raise DossierEvidenceError("pinned_local_model_unavailable")
     with client.open(f"{address}/api/version", timeout=4) as reply:
         version = json.load(reply)["version"]
-    return {"version": version, "model": MODEL, "digest": model["digest"]}
+    return {"version": version, "model": model_id, "digest": model["digest"]}
 
 
 def _brief(facts):
@@ -86,6 +86,9 @@ def _completed_text(stdout):
         raise DossierEvidenceError("generation_telemetry_missing")
     reads = sum(e["type"] == "tool_use" and e["part"]["state"]["status"] == "completed" for e in events)
     return candidate, {"id": next(iter(sessions)), "output_tokens": tokens, "steps": len(finishes),
+                       "input_tokens": sum(part.get("tokens", {}).get("input", 0) for part in finishes),
+                       "reasoning_tokens": sum(part.get("tokens", {}).get("reasoning", 0) for part in finishes),
+                       "reported_cost": sum(part.get("cost", 0) for part in finishes),
                        "completed_tool_events": reads, "format": "json_fenced" if wrapper else "json"}
 
 
@@ -107,7 +110,7 @@ def _candidate(stdout):
 
 
 def _run(database, executable, address, directory, prompt, output, report, timeout, *,
-         player=PLAYER, tools=(SUMMARY_READER,), system=None, output_limit=None):
+         player=PLAYER, tools=(SUMMARY_READER,), system=None, output_limit=None, model_id=MODEL):
     config = _config(database, SCOPE, player)
     config["agents"][AGENT].update(steps=5, system=system or (
         "Você é analista do Plymouth em escopo experimental. Investigue Robertson no recorte fixo. "
@@ -116,6 +119,7 @@ def _run(database, executable, address, directory, prompt, output, report, timeo
     config["permissions"][-1:] = [{"action": f"atlas_{tool}", "resource": "*", "effect": "allow"} for tool in tools]
     config["mcp"]["servers"]["atlas"]["command"] += ["--catalog", "evolution", "--immutable"]
     config["providers"]["local"]["settings"]["baseURL"] = f"{address}/v1"
+    config["providers"]["local"]["models"]["sports"].update(name=model_id, modelID=model_id)
     if output_limit is not None:
         config["providers"]["local"]["models"]["sports"]["limit"]["output"] = output_limit
     env = isolated_env(directory)
