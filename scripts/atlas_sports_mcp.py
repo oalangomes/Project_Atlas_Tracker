@@ -95,6 +95,8 @@ def _read_authorizer(action, arg1, arg2, database, caller):
         return sqlite3.SQLITE_OK
     if action == sqlite3.SQLITE_FUNCTION and arg2 != "load_extension":
         return sqlite3.SQLITE_OK
+    if action == sqlite3.SQLITE_PRAGMA and arg1 == "table_info" and arg2 == "fixture_observations":
+        return sqlite3.SQLITE_OK  # Commission checks the presence of optional fixture fields.
     return sqlite3.SQLITE_DENY
 
 

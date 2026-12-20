@@ -69,6 +69,10 @@ TOOLS = {
                                "Use section attributes for the recorded attribute fields.",
                                read.profile, {"player_id": POSITIVE, "section": choice("profile", "attributes")},
                                ("player_id",)),
+    "get_player_analysis": Tool("Read the Atlas Commission's existing player analysis or the monthly report's "
+                                "player assessments and appearances against higher-division opponents.",
+                                read.player_analysis, {"player_id": POSITIVE, "section": choice("commission", "monthly")},
+                                ("player_id",)),
     "get_player_history": Tool("Read ratings, clubs, attributes or observed academy and senior stages of one incarnation.",
                                read.history, {**PERIOD, "player_id": POSITIVE,
                                               "section": choice("profile", "attributes", "development")},
@@ -133,7 +137,8 @@ TOOLS = {
                                         domain.squad_finance, {"team_id": POSITIVE}),
 }
 BOUND = {"get_career_context", "list_available_snapshots", "search_players", "get_player_profile", "get_player_history",
-         "get_player_performance", "compare_player_periods", "compare_snapshots", "get_data_quality_report"}
+         "get_player_performance", "get_player_analysis", "compare_player_periods", "compare_snapshots",
+         "get_data_quality_report"}
 PRIVATE = {"get_player_financial_profile", "get_squad_financial_summary"}
 PROVENANCE = "get_data_provenance"
 PROOF_FIELDS = {

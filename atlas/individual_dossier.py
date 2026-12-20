@@ -7,12 +7,28 @@ from .player_analyst import _json_object
 
 
 PLAYER_TOOLS = frozenset({"get_player_profile", "get_player_history", "get_player_performance",
-                          "compare_player_periods", "compare_snapshots", "compare_players"})
+                          "compare_player_periods", "compare_snapshots", "compare_players", "get_player_analysis"})
 TOOLS = PLAYER_TOOLS | {"get_current_squad", "get_data_quality_report"}
 
 
 class DossierEvidenceError(ValueError):
     """The dossier cannot use the selected evidence."""
+
+
+def analytical_evidence(evidence, call, requests):
+    """Supply the agent with ready-to-interpret products and verified provenance."""
+    packets = {}
+    for label, tool, filters in requests:
+        page = call(tool, filters)
+        if page["status"] == "unavailable":
+            packets[label] = {"status": "unavailable", "warnings": page["warnings"]}
+            continue
+        items = []
+        for evidence_id in evidence.capture(tool, page).values():
+            selection = {"evidence_id": evidence_id, "field": "value"}
+            items.append(evidence.resolve(selection, {(evidence_id, "value")}))
+        packets[label] = {"status": page["status"], "warnings": page["warnings"], "items": items}
+    return packets
 
 
 def opencode_pages(stdout):

@@ -29,6 +29,17 @@ Passe `expected_revision` nas consultas que precisam compartilhar a revisão de 
 
 A seção `snapshot_history` mantém minutos e nota de partida ponderada na sua amostra. Robertson tem 980 minutos e nota 7,85 nessa seção. `get_data_quality_report` informa `quality.managed_fixture_matchstats_coverage` para o clube gerido no corte, com `completed_managed_fixtures_at_cut` e `fixtures_by_matchstats_state`. Em H/179, o clube tem 29 jogos concluídos, dos quais 27 têm MatchStats completo, um tem recuperação parcial e um tem export ausente. Esses estados medem a disponibilidade do export por jogo do clube. A presença de um atleta é consultada no recorte individual. Os campos curtos preexistentes de `quality` permanecem como aliases de compatibilidade.
 
+### Produtos analíticos nativos por atleta
+
+`get_player_analysis` exige `player_id` além do escopo Evolution. Cada seção devolve um item, com recibo revalidável por `get_data_provenance`.
+
+| Seção | Leitor nativo e conteúdo | Limites |
+| --- | --- | --- |
+| `commission` (padrão) | `commission._commission_metrics` com persistência desativada. Projeta o jogador, a versão do cálculo, a cobertura, as notas ponderadas, a forma, a posição observada e a comparação funcional quando admissível. | A Comissão usa suas amostras e regras existentes. A seção se abstém quando o EA ID foi reutilizado e a agregação nativa não garante separação da encarnação. Posição observada tem origem por atuação e não comprova instrução tática. |
+| `monthly` | `monthly_reports.build_season_report`. Projeta os meses da identidade atual, com uso, nota aritmética, melhor e pior atuação, indicadores por posição, produção, comparação mensal e as atuações já classificadas contra adversários superiores. | Mês vigente pode estar parcial. Superior significa divisão superior na classificação do relatório no corte. Essa regra é distinta de força de elenco medida por overall pré-jogo. Minutagem e nota mensal conservam a precedência do próprio leitor. |
+
+O MCP enumera os produtos e preserva os campos do Atlas. As projeções de ambos os leitores têm escopo de elenco gerido no corte e deixam explícitos fonte, método, denominador e cobertura. Nenhum índice ou peso adicional é aplicado pelo MCP.
+
 ### Métricas determinísticas da versão 1
 
 | Métrica | Método, unidade e denominador | Ausência e proveniência |

@@ -139,7 +139,7 @@ def qualify_coverage(database):
     before = database.stat()
     with session(database, "--catalog", "evolution", "--private-fields") as ask:
         catalog = {item["name"] for item in ask("tools/list")["result"]["tools"]}
-        assert catalog == set(DEFAULT_TOOLS) | {name for _, name, _ in RUNS} | {"get_data_provenance"}
+        assert catalog == set(DEFAULT_TOOLS) | {name for _, name, _ in RUNS} | {"get_data_provenance", "get_player_analysis"}
         player, player_timing = measure(ask, "get_player_performance", SCOPE | {"player_id": PLAYER}, 2)
         club, club_timing = measure(ask, "get_data_quality_report", SCOPE, 2)
         player_counts = player["quality"]["player_fixture_counts"]

@@ -16,13 +16,13 @@ O dossiê orienta a comissão técnica a decidir onde observar um atleta, o que 
 
 A [metodologia de leitura por posição](sports-methodology-library.md#aplicação-no-dossiê-individual) determina quais indicadores entram. O relatório preserva a precisão do leitor e a usa antes do arredondamento. Comparações de percentuais mostram diferenças em pontos percentuais quando reportadas. O perfil cita atributos pertinentes, enquanto os cortes por posição ou competição exigem denominadores próprios.
 
-## Responsabilidades e contrato proposto
+## Responsabilidades e contrato
 
 1. **Atlas hospeda a sessão e fixa o recorte.** Usa o adaptador OpenCode existente, a configuração local isolada e uma lista mínima de operações já existentes no Sports MCP. Restringe workspace, carreira, temporada, corte e atleta. Anexa uma síntese do método obrigatório ao sistema do agente. As skills existentes ficam acessíveis para investigação complementar.
-2. **Sports MCP entrega fatos, computações e referências.** O host registra os itens estruturados realmente consultados e seus recibos inteiros. O agente escolhe quais evidências sustentam sua leitura. O host pode fornecer o contexto, a ficha, o resumo e a cobertura inicial como itens do mesmo registro, permitindo que o agente use seus passos para investigar posições observadas, períodos, pares ou contradições.
-3. **OpenCode entrega escolhas e interpretação.** O agente devolve seletores `{evidence_id, field}` de um conjunto fechado por seção, observações qualitativas, hipóteses e ações condicionais. `evidence_id` é um identificador do registro da sessão. `field` aponta para um campo aprovado do item, por exemplo `value.snapshot_history.minutes`. O modelo seleciona a evidência sem repetir o valor ou reconstruir os parâmetros de verificação. Prosa analítica aponta para os mesmos seletores.
-4. **Atlas resolve os seletores e publica os valores.** Recupera valor, unidade, amostra, origem e cobertura da resposta estruturada e reexecuta a verificação dos recibos centrais com os argumentos originais. Usa o parser estrito, schema e guardas de afirmações tipadas já existentes como ponto de partida. Renderiza as tabelas e citações em Markdown, com estados explícitos para dados ausentes. Uma afirmação com número publicado precisa vir de um campo resolvido. Juízos esportivos seguem para revisão editorial.
-5. **ai-memory guarda hipóteses longitudinais pelo host atual.** O registro usa identidade temporal, carreira e corte, com referência à evidência e uma condição para revisão. Uma hipótese recuperada precisa de revalidação no recorte aplicável. O benchmark inicial desabilita leitura e escrita de memória nos dois braços.
+2. **Sports MCP entrega a inteligência quantitativa produzida pelo Atlas.** `get_player_analysis` reaproveita a Comissão Técnica e o relatório mensal e expõe os resultados estruturados com metodologia, escopo, cobertura e recibo. As operações existentes de ficha, desempenho, janelas e evolução fornecem os complementos. [Contrato Evolution](sports-mcp/response-contract.md#produtos-analíticos-nativos-por-atleta)
+3. **OpenCode interpreta e cita os resultados disponíveis.** O agente escreve diagnóstico por posição, contexto competitivo, evolução, hipótese e ação de acompanhamento. Cada seção cita os produtos que a sustentam. Ele pode consultar atuações ou histórico para responder uma dúvida material. Produtos entregues pelo host já estão à disposição no início da sessão.
+4. **Atlas mantém o registro factual.** Confere a consulta, a origem e o valor, e revalida os recibos com os argumentos originais. A saída coloca a interpretação primeiro e mantém o índice de evidências e o registro quantitativo consultáveis. A verificação dos recibos e das referências não qualifica o significado esportivo da interpretação. Esse julgamento exige revisão editorial.
+5. **ai-memory contextualiza hipóteses pelo host atual.** O registro usa identidade temporal, carreira e corte. A entrada experimental oferece recuperação opcional com o leitor existente, referências históricas e identificação de hipóteses. O dossiê conserva a prioridade dos fatos atuais e nunca grava a interpretação candidata no acervo durante a qualificação.
 
 ### Recibo autocontido por sessão
 
@@ -66,6 +66,22 @@ A entrada exige o OpenCode 2.4.6, a cópia imutável H/179 e o Ollama local com 
 **Sessão experimental inicial.** A primeira sessão real encerrou em 42,9 s com OpenCode 2.4.6 e Ollama 0.40.8. O modelo escolheu `historico` e `matchstats`, devolveu o diagnóstico e o acompanhamento em um bloco JSON e concluiu com 1.124 tokens de saída registrados. Faltou a chamada ao resumo `get_player_performance` durante a sessão. A revisão dos mesmos eventos, sem nova inferência, confirmou as escolhas, expandiu os seletores e devolveu **43 campos e blocos factuais com 38 recibos distintos verificados**. O histórico importado manteve **15 atuações, 980 minutos e nota ponderada 7,85**. O SHA-256 da cópia permaneceu igual. O aceite factual do Atlas ficou comprovado e o procedimento da sessão ficou incompleto. [Dossiê factual parcial para revisão](dossie-alex-robertson-sessao-experimental.md)
 
 Para reavaliar a saída arquivada, use `--replay artifacts/atlas-intelligence-dossier/live-h179` com `--database` e uma nova pasta `--output`. O modo de replay dispensa `--opencode` e `--ollama-port`. Ele sai com código 1 quando o procedimento permaneceu incompleto, mesmo que tenha gravado o resultado factual parcial. A interpretação fica disponível no registro para revisão esportiva. No ensaio focalizado seguinte, retirar do briefing os valores que a ferramenta deveria buscar resultou em uma chamada concluída ao MCP, com o mesmo recibo verificado pelo Atlas. O diagnóstico do agente ainda excedeu a evidência sobre a atuação como volante. O Player Analyst permanece experimental e o benchmark entre modelos fica adiado. [Resultados e parecer](atlas-dossie-robertson-review.md#investigação-mcp-e-evidências)
+
+### Dossiê interpretativo sobre as análises nativas
+
+A [entrada experimental](../tests/qualify_analytical_dossier.py) entrega ao Player Analyst os produtos nativos já verificados. Usa o mesmo OpenCode 2.4.6, runtime local e configuração isolada do piloto anterior, com a [skill de dossiê](../.opencode/skills/atlas-player-dossier/SKILL.md) como instrução. O resultado começa pelo raciocínio do agente e identifica as fontes por seção. Chamadas complementares são opcionais. A leitura nativa inicial e a verificação dos recibos ficam a cargo do Atlas. O julgamento factual de uma frase e o aceite editorial são registrados separadamente da integridade dos recibos.
+
+```powershell
+& ./.venv/Scripts/python.exe -B -m tests.qualify_analytical_dossier `
+  --database artifacts/atlas-intelligence-m2/argila-checkpoint.sqlite3 `
+  --opencode .tools/windows/opencode-2.4.6/opencode.exe `
+  --ollama-port $ollamaPort `
+  --output artifacts/atlas-intelligence-dossier/robertson-nativo-h179
+```
+
+A execução usa a cópia selada H/179. `--player` seleciona outro atleta no mesmo corte. `--memory-exe` e `--memory-store`, quando fornecidos juntos, ativam apenas a recuperação das hipóteses existentes e revalidadas pelo leitor longitudinal atual. O resultado local guarda o Markdown, as fontes e os recibos em JSON e os eventos do OpenCode. A [revisão comparativa](atlas-dossie-robertson-review.md) registra a qualidade esportiva do produto e os limites do ensaio.
+
+O relatório separa a interpretação qualitativa do **bloco factual do Atlas**. O bloco exibe o histórico ponderado da Comissão, a produção individual do MatchStats, as taxas MatchStats por janela, a média aritmética da união, os minutos por mês e o cadastro em seções próprias. Cada seção usa os números e denominadores do produto nativo correspondente. O agente recebe posições, cobertura, ordem de atuações e direção das mudanças em termos descritivos. Ele não precisa transcrever as quantidades. O Atlas retém a interpretação quando ela traz quantidades além dos nomes de métricas, como a unidade `por 90`. O resultado factual e a saída candidata em JSON continuam disponíveis para diagnóstico. A revisão esportiva ainda confere posições, causa, comparação e ação proposta.
 
 ## Aceite e recuperação
 

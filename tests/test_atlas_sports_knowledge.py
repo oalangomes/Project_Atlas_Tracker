@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 from jsonschema import Draft202012Validator
 
+from atlas.commission import _commission_metrics
+from atlas.monthly_reports import build_season_report
 from scripts.atlas_cycle6_hybrid import install_database
 from scripts.atlas_cycle8_reconciliation import copy_database
 from scripts.atlas_cycle9_authority import Authority
@@ -96,6 +98,32 @@ class SportsKnowledgeTests(unittest.TestCase):
         self.assertEqual([row["value"]["team_id"] for row in comparison["data"]["items"]], [10, 20])
         self.assertEqual(comparison["quality"]["observed_delta_right_minus_left"]["goals_for"], -1)
 
+    def test_native_player_analysis_matches_reports_and_revalidates(self):
+        commission = self.call("get_player_analysis", player_id=7)
+        monthly = self.call("get_player_analysis", player_id=7, section="monthly")
+        with closing(open_read(self.path, Event(), immutable=True)) as conn:
+            _, native, _ = _commission_metrics(conn, self.args["career_id"], self.args["snapshot_id"], persist=False)
+            season = build_season_report(conn, self.args["career_id"], self.args["season_index"], self.args["snapshot_id"])
+        item, = commission["data"]["items"]
+        self.assertEqual(item["value"]["player"], next(row for row in native["players"] if row["player_ea_id"] == 7))
+        item, = monthly["data"]["items"]
+        native_months = {m["month"]: next((row for row in m["players"] if row["playerEaId"] == 7), None)
+                         for m in season["months"]}
+        self.assertTrue(item["value"]["months"])
+        for row in item["value"]["months"]:
+            original = native_months[row["month"]]
+            self.assertEqual((row["averageRating"], row["per90"]), (original["averageRating"], original["per90"]))
+            self.assertEqual([f["fixtureId"] for f in row["superiorOpponents"]],
+                             [f["fixtureId"] for f in original["superiorOpponents"]])
+        for response in (commission, monthly):
+            ref, = response["provenance"]
+            context = response["context"]
+            proof = {"tool": "get_player_analysis", "item_id": ref["item_id"], "reference_id": ref["reference_id"],
+                     "data_revision": context["data_revision"], "query_parameters": context["query_parameters"]}
+            answer = self.api.call("get_data_provenance", proof, Event())
+            self.assertTrue(answer["data"]["verified"])
+            self.assertEqual(answer["provenance"], [ref])
+
     def test_page_revision_zero_and_verifiable_filtered_reference(self):
         page = self.call("get_match_statistics", fixture_id=self.sample.match, limit=1)
         next_page = self.call("get_match_statistics", fixture_id=self.sample.match, cursor=page["data"]["next_cursor"])
@@ -120,6 +148,9 @@ class SportsKnowledgeTests(unittest.TestCase):
             self.assertIn("get_player_financial_profile", private.tool_names)
         bound = self.open_catalog(immutable=True, player=7)
         self.assertIn("player_dossier", bound.tool_names)
+        self.assertIn("get_player_analysis", bound.tool_names)
+        self.assertEqual(bound.call("get_player_analysis", self.args | {"player_id": 999}, Event())["error"]["code"],
+                         "scope_denied")
         self.assertNotIn("get_current_squad", bound.tool_names)
         self.assertNotIn("compare_players", bound.tool_names)
         self.assertEqual(bound.call("get_player_profile", self.args | {"player_id": 999}, Event())["error"]["code"],

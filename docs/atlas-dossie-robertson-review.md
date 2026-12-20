@@ -2,6 +2,41 @@
 
 **Decisão de revisão proposta.** Disponibilizar o dossiê como apoio à observação de Robertson em CAM. A composição factual tem evidência de bancada. O parecer esportivo do agente permanece experimental e precisa de revisão humana antes de orientar uma decisão de elenco.
 
+## Dossiê sobre a inteligência nativa do Atlas
+
+Uma sessão focalizada em ARGILA H/179 produziu cinco seções de interpretação com OpenCode 2.4.6 e Qwen3.5 9B local. A execução levou 107,0 s, registrou 2.341 tokens de saída e terminou com um objeto JSON. O agente recebeu sete produtos, com oito itens e recibos verificados pelo Atlas. O hash da cópia do checkpoint permaneceu igual. O agente usou o material entregue no início, sem consultas complementares. A memória ficou sem configuração nesta execução. O resultado efetivo e a auditoria local estão em `artifacts/atlas-intelligence-dossier/robertson-nativo-h179/dossie.md` e `resultado.json`.
+
+| Eixo | Comparação com o exemplar e o piloto anterior |
+| --- | --- |
+| Profundidade esportiva | A versão anterior emitia um diagnóstico e uma ação curtos. A nova relacionou visão e criação, usou resultados concretos contra Manchester United e Nottingham Forest e discutiu duas janelas. O exemplar editorial ainda distingue melhor atributo registrado, contribuição observada e papel tático. Condução eficiente em todas as distâncias e compensação defensiva por agilidade ficaram sem evidência. |
+| Posição e contexto | A nova análise deixou de afirmar que Robertson atuava mal como volante. Cita o CAM observado e notas de 7,6 diante do Manchester United e 8,5 diante do Nottingham Forest. As duas partidas foram de Carabao Cup e o leitor mensal as classificou por divisão no corte. Esses exemplos não sustentam adaptação específica ao CAM ou regularidade contra adversários fortes. O agrupamento de julho a setembro como amostra uniformemente curta também omite agosto, que o Atlas classificou como utilizável. |
+| Forma e evolução | A diferença recente de 0,53 na nota ponderada da Comissão e as médias 7,75 e 7,76 da união nas duas janelas são valores corretos das respectivas fontes. A leitura perdeu a principal distinção esportiva do exemplar: o NPK-xG por 90 subiu de 0,38 para 1,19 enquanto passes-chave por 90 ficaram próximos. Atribuir a alta recente como causa da subida do overall foi indevido. Os cortes comprovam apenas 73→74. |
+| Comparações e fontes | O Atlas expôs que Robertson carecia de rival funcional elegível. O agente não usou essa abstenção e falou em estabilidade acima da média sem grupo definido. Citou perfil para hipóteses que dependiam dos atributos e confundiu desarme em pé com rendimento físico em duelos. Os oito recibos comprovam os produtos do Atlas. A validade de cada relação no texto requer revisão própria. |
+| Utilidade e redação | O agente propôs preservar o contexto principal e acompanhar a forma, mas introduziu um alvo de nota acima de 8,3 sem critério nativo e tratou resistência de cadastro como sinal de fadiga. O exemplar oferece uma ação mais verificável: manter CAM como referência, acompanhar criação e finalização na Championship e reavaliar após exposição comparável. A estrutura nova facilita revisão, com termos imprecisos e problemas de redação ainda no texto. |
+
+**Parecer.** A implementação passou na entrega, delimitação e revalidação da inteligência quantitativa. O dossiê efetivamente produzido aprofundou a estrutura, mas falhou no aceite factual e esportivo da interpretação, especialmente por introduzir causalidade, comparações e fragilidades sem prova específica. O controle com outro jogador ficou condicionado ao aceite de Robertson. O Player Analyst permanece experimental. O benchmark entre modelos continua fora desta execução.
+
+### Reensaio focalizado do parecer de Robertson
+
+O briefing passou a separar capacidade de cadastro, produção por posição, forma e overall. A saída também ganhou âncoras geradas diretamente das fontes nativas para nota ponderada, taxas por janela e mudança de cadastro. A sessão em H/179 recebeu os mesmos sete produtos e oito recibos do ensaio anterior. O OpenCode 2.4.6, com o mesmo Qwen3.5 9B local, encerrou em 71,3 s, um passo e 1.224 tokens de saída. O Atlas conferiu os oito recibos e o hash permaneceu igual. Os arquivos efetivamente produzidos são `artifacts/atlas-intelligence-dossier/robertson-parecer-revisado-h179/dossie.md` e `resultado.json`.
+
+| Revisão | Resultado do agente | Conclusão baseada no Atlas |
+| --- | --- | --- |
+| Posição e atribuição de causa | Usou CAM como posição observada, associou visão e controle a um perfil criativo e separou o overall do desempenho recente. | Corrigiu as inferências anteriores sobre fadiga, rendimento físico de duelos e causa da subida do overall. A compatibilidade de atributos continua sendo leitura descritiva. |
+| Denominador da produção | Atribuiu oito gols a 15 atuações. | O MatchStats registrou oito gols **sem pênalti** em **23 atuações e 1.512 min**. As **15 atuações e 980 min** pertencem ao histórico da Comissão. A mistura reprova a afirmação central. |
+| Contexto e comparação | Reconheceu a ausência de rival funcional elegível, mas usou 300 min em dezembro. | Dezembro tinha **198 min e três atuações com nota** no relatório mensal parcial. Manchester United e Nottingham Forest são exemplos descritivos da Carabao Cup. A amostra fica sem base para ranking funcional ou regularidade por nível. |
+| Forma e acompanhamento | Distinguiu nota ponderada e aumento da taxa de oportunidades. Propôs observar CAM antes de decidir escalação. | A ação melhorou. O termo correto é **NPK-xG**, e a fonte da nota ponderada é a Comissão. O exemplar revisado explicita a criação quase estável por passes-chave/90 e recomenda verificar se a maior geração de oportunidades persiste na Championship com posição confirmada e exposição comparável. |
+
+**Decisão da revisão:** a nova saída melhorou o diagnóstico, mas ficou abaixo do aceite esportivo pelos dois erros de amostra. O controle com outro jogador ficou condicionado a esse aceite e foi dispensado nesta rodada. O [parecer editorial corrigido](dossie-alex-robertson-h179.md#parecer) preserva os resultados nativos e os limites de cada fonte. O Player Analyst permanece experimental, com o benchmark adiado.
+
+### Ensaio com bloco factual separado
+
+O Atlas publicou o histórico da Comissão (**15 atuações e 980 min**), a produção em MatchStats completo (**oito gols sem pênalti em 23 atuações e 1.512 min**) e o mensal de dezembro (**198 min em três atuações com nota**) em seções distintas. Comparações de janelas separam taxas por 90 com minutos pareados da nota aritmética da união. O agente recebe posição, cobertura, direção das mudanças e condições descritivas, e o Atlas guarda os números do produto. A interpretação é retida se introduzir quantidades fora do bloco factual.
+
+O ensaio focalizado usou a mesma cópia H/179 e o mesmo modelo local. Houve uma sessão de 71,0 s e 626 tokens de saída. Os oito recibos coincidiram com os do ensaio anterior e o hash do checkpoint permaneceu igual. O código impediu que a interpretação da sessão entrasse no dossiê ao detectar a contagem em texto e o uso do EA ID como número de camisa. Na revisão esportiva, também apareceu uma classificação incompatível com o Atlas: os adversários listados pelo relatório mensal eram de divisão superior, enquanto a saída os descreveu como equivalentes. O controle com outro jogador ficou condicionado ao aceite e não foi executado. O benchmark segue adiado.
+
+Passaram 41 testes focados, incluindo a separação de denominadores no Markdown, a composição do briefing qualitativo e a rejeição de números na interpretação. O dossiê factual da sessão está em `artifacts/atlas-intelligence-dossier/robertson-bloco-factual-h179/dossie.md`. O texto retido e a revalidação ficam em `resultado.json` no mesmo diretório. O [parecer editorial de referência](dossie-alex-robertson-h179.md#parecer) orienta o acompanhamento em CAM com as distinções de escopo acima.
+
 ## Materiais para revisão
 
 - [Especificação do produto e critérios de aceite](atlas-intelligence-dossier.md)

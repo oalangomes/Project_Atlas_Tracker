@@ -69,7 +69,7 @@ def _brief(facts):
     )
 
 
-def _candidate(stdout):
+def _completed_text(stdout):
     events = [_json_object(line) for line in stdout.splitlines() if line.strip()]
     sessions = {e.get("sessionID") for e in events if e.get("sessionID")}
     finishes = [e["part"] for e in events if e["type"] == "step_finish"]
@@ -81,6 +81,16 @@ def _candidate(stdout):
                    if e["type"] == "text" and e["part"]["messageID"] == final).strip()
     wrapper = re.fullmatch(r"```(?:json)?\s*\n(.*?)\n```", text, flags=re.DOTALL)
     candidate = _json_object(wrapper[1] if wrapper else text)
+    tokens = sum(part.get("tokens", {}).get("output", 0) for part in finishes)
+    if tokens <= 0:
+        raise DossierEvidenceError("generation_telemetry_missing")
+    reads = sum(e["type"] == "tool_use" and e["part"]["state"]["status"] == "completed" for e in events)
+    return candidate, {"id": next(iter(sessions)), "output_tokens": tokens, "steps": len(finishes),
+                       "completed_tool_events": reads, "format": "json_fenced" if wrapper else "json"}
+
+
+def _candidate(stdout):
+    candidate, session_data = _completed_text(stdout)
     if candidate.keys() != {"evidencias", "diagnostico", "acompanhamento"}:
         raise DossierEvidenceError("invalid_candidate")
     selected = candidate["evidencias"]
@@ -93,23 +103,21 @@ def _candidate(stdout):
         if (not isinstance(prose, str) or not prose.strip() or len(prose) > 420
                 or "\n" in prose or "\r" in prose or any(char.isdigit() for char in prose)):
             raise DossierEvidenceError("invalid_interpretation")
-    tokens = sum(part.get("tokens", {}).get("output", 0) for part in finishes)
-    if tokens <= 0:
-        raise DossierEvidenceError("generation_telemetry_missing")
-    reads = sum(e["type"] == "tool_use" and e["part"]["state"]["status"] == "completed" for e in events)
-    return candidate, {"id": next(iter(sessions)), "output_tokens": tokens, "steps": len(finishes),
-                       "completed_tool_events": reads, "format": "json_fenced" if wrapper else "json"}
+    return candidate, session_data
 
 
-def _run(database, executable, address, directory, prompt, output, report, timeout):
-    config = _config(database, SCOPE, PLAYER)
-    config["agents"][AGENT].update(steps=5, system=(
+def _run(database, executable, address, directory, prompt, output, report, timeout, *,
+         player=PLAYER, tools=(SUMMARY_READER,), system=None, output_limit=None):
+    config = _config(database, SCOPE, player)
+    config["agents"][AGENT].update(steps=5, system=system or (
         "Você é analista do Plymouth em escopo experimental. Investigue Robertson no recorte fixo. "
         "Escolha evidências fornecidas e formule interpretação cautelosa. A verificação e os dados "
         "do relatório são responsabilidade do Atlas. Siga exatamente o formato solicitado."))
-    config["permissions"][-1]["action"] = f"atlas_{SUMMARY_READER}"
+    config["permissions"][-1:] = [{"action": f"atlas_{tool}", "resource": "*", "effect": "allow"} for tool in tools]
     config["mcp"]["servers"]["atlas"]["command"] += ["--catalog", "evolution", "--immutable"]
     config["providers"]["local"]["settings"]["baseURL"] = f"{address}/v1"
+    if output_limit is not None:
+        config["providers"]["local"]["models"]["sports"]["limit"]["output"] = output_limit
     env = isolated_env(directory)
     config_path = directory / "opencode.json"
     config_path.write_text(json.dumps(config), encoding="utf-8")

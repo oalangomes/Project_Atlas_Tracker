@@ -4,8 +4,9 @@ from datetime import date, timedelta
 from itertools import chain, islice
 from math import isfinite
 
-from atlas.commission import _weighted_rating
+from atlas.commission import _commission_metrics, _weighted_rating
 from atlas.match_stats import _num, aggregate_detailed_stats, detailed_match_teams, linked_match_export
+from atlas.monthly_reports import build_season_report
 from atlas.player_attributes import recorded_attributes
 from atlas.player_identity import compatible_player_record, player_identities
 from atlas.positions import trusted_actual_position
@@ -247,6 +248,58 @@ def profile(legacy, conn, cut, args, offset, size):
     return [fact("profile", data, "player.profile", snapshot(cut),
                  coverage="partial" if quality and quality["eligible_fields"] != quality["observed_fields"]
                  else "available")], quality, ["nominal_positions_do_not_prove_observed_role"]
+
+
+def player_analysis(legacy, conn, cut, args, offset, size):
+    """Project native analyses without recalculating metrics or exposing the squad report."""
+    player_id = args["player_id"]
+    profile = profile_row(conn, cut, player_id)
+    identity = identity_for(conn, cut, player_id)
+    if profile["team_id"] is None or profile["team_id"] != cut["managed_team_ea_id"]:
+        return [], {"unavailable": True}, ["current_managed_player_required"]
+    section = args.get("section", "commission")
+    source = snapshot(cut) | {"kind": "atlas_native_analysis", "player_identity": identity.public()}
+    if section == "commission":
+        # The Commission's season aggregation is keyed by EA ID. Abstain when
+        # it cannot guarantee the current incarnation is the only contributor.
+        if identity.reused:
+            return [], {"unavailable": True}, ["native_commission_identity_reused"]
+        _, report, _ = _commission_metrics(conn, cut["career_id"], cut["id"], persist=False)
+        player = next((entry for entry in report["players"] if entry["player_ea_id"] == player_id), None)
+        if player is None:
+            return [], {"unavailable": True}, ["native_commission_player_unavailable"]
+        value = {"player": player, "native_metric_version": report["metric_version"],
+                 "coverage": report["coverage"]}
+        source["reader"] = "commission._commission_metrics"
+        denominator = {key: player[key] for key in ("appearances", "valid_form_games", "minutes", "recent_appearances")}
+        warnings = ["commission_rating_is_minutes_weighted", "observed_position_does_not_prove_tactical_instruction"]
+        coverage = "available" if player["sample"]["usable"] else "partial"
+    else:
+        report = build_season_report(conn, cut["career_id"], cut["season_index"], cut["id"])
+        months = []
+        fields = ("positionFamily", "overall", "matchesWithRating", "matchesWithMinutes", "minutes",
+                  "averageRating", "detailedMatches", "detailedStats", "detailedCoverage", "per90", "sampleCode",
+                  "observedPositions", "comparison", "best", "worst")
+        opponent_fields = ("fixtureId", "date", "opponent", "competition", "rating", "minutes", "position")
+        for month in report["months"]:
+            player = next((entry for entry in month["players"] if entry["playerEaId"] == player_id), None)
+            if player is None or (player.get("identity") or {}).get("key") != identity.key:
+                continue
+            months.append({"month": month["month"], "partial": month["partial"],
+                           **{key: player[key] for key in fields},
+                           "superiorOpponents": [{key: row.get(key) for key in opponent_fields}
+                                                 for row in player["superiorOpponents"]]})
+        if not months:
+            return [], {"unavailable": True}, ["native_monthly_player_unavailable"]
+        value = {"player_id": player_id, "months": months}
+        source["reader"] = "monthly_reports.build_season_report"
+        denominator = {"months": len(months), "completed_managed_fixtures": report["fixtureCount"]}
+        warnings = ["superior_means_higher_division_at_report_cut_not_squad_strength",
+                    "monthly_rating_is_arithmetic_and_uses_monthly_source_precedence"]
+        coverage = "partial" if months[-1]["partial"] else "available"
+    source["methodology"] = list(warnings)
+    return [fact(section, value, f"player.analysis.{section}", source, kind="deterministic_calculation",
+                 coverage=coverage, denominator=denominator)], {}, warnings
 
 
 def history(legacy, conn, cut, args, offset, size):

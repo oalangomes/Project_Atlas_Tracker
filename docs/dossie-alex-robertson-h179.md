@@ -41,7 +41,11 @@ O Plymouth tem **27 exports MatchStats completos, um parcial e um ausente** em 2
 
 Cada indicador da tabela tem 23 partidas cobertas e as taxas usam 1.512 minutos. A leitura funcional combina criação de chances com envolvimento nas finalizações. O volume de oportunidades e os gols observados descrevem esta amostra. Um juízo sobre a qualidade da finalização exige contexto dos chutes e mais observações. [E3](#evidências)
 
+Na Carabao Cup, Robertson atuou como CAM contra Manchester United (81 min, nota 7,6) e Nottingham Forest (64 min, nota 8,5). O relatório mensal classifica os dois clubes como de divisão superior no corte. A diferença de nota mostra dois desempenhos distintos em jogos da mesma competição. Dezembro ainda era parcial no relatório mensal, com **198 minutos e três atuações com nota**. A amostra permite destacar a atuação contra o Forest e deixa em aberto a regularidade contra adversários desse nível. A Comissão também ficou sem rival funcional elegível. Desarme em pé e resistência do cadastro descrevem atributos, enquanto rendimento em duelos e fadiga exigem observação de partida. [E2, E11 e E12](#evidências)
+
 ### Evolução e comparação
+
+Na Comissão, a forma está **em alta**. A nota ponderada das cinco atuações válidas mais recentes foi **8,38**, ante **7,85** na amostra sazonal de 15 atuações válidas. Essa comparação é do histórico da Comissão. A união de fontes teve médias aritméticas quase iguais nas duas janelas, **7,75 e 7,76**. As leituras têm amostras e métodos próprios. Para o acompanhamento, o aumento de NPK-xG por 90 com passes-chave próximos é mais informativo sobre o tipo de contribuição recente que a pequena diferença na média da união. [E5 e E11](#evidências)
 
 O overall passou de **73 em 10/12/2026 (corte 174)** para **74 em 17/12/2026 (corte 179)**. É uma diferença observada de um ponto em sete dias do jogo. O intervalo não sustenta uma projeção de crescimento. [E10](#evidências)
 
@@ -80,5 +84,7 @@ Os pares foram escolhidos pela mesma posição nominal e pelo mesmo clube no cor
 | E8 | `compare_players`, Robertson × Watts, `other_player_id=257247`. |
 | E9 | `compare_players`, Robertson × Benarous, `other_player_id=265197`. |
 | E10 | `compare_snapshots`, `earlier_snapshot_id=174`, item `comparison`, métrica `overall`. |
+| E11 | `get_player_analysis`, `section=commission`. Forma, notas ponderadas, posição por atuação e comparação funcional, com a política de amostra da Comissão. |
+| E12 | `get_player_analysis`, `section=monthly`. Atuações contra Manchester United e Nottingham Forest na Carabao Cup, com classificação de divisão superior e nota da projeção mensal. |
 
 O cliente stdio leu a cópia imutável `artifacts/atlas-intelligence-m2/argila-checkpoint.sqlite3`, com carreira 1, temporada 2, corte 179 e sequência de importação 178. A época não é informada no envelope dessa cópia. O SHA-256 conferido é `5769672b03c492db159e49ac7d100047e200532e58946e370bdfe8f1a459a242`. As 38 referências retornaram `verified: true` em `get_data_provenance`. O recibo do resumo central é `aadea6d4e99f1b58fa7b85a37fef76d075535b57eff7766bc21b9baff3c2d15a`. O registro local com valores, consultas e provas completas é `artifacts/atlas-intelligence-dossier/robertson-h179.json`. Para reproduzir as leituras, o cliente `session` da bancada usa `--immutable`, `--through-snapshot 179` e `--catalog evolution`; aplicar o envelope de escopo e as seleções E1–E10. [Cliente neutro e controle da Comissão](../tests/qualify_sports_mcp_evolution.py) · [Contrato Evolution](sports-mcp/response-contract.md#contrato-evolution-20)
