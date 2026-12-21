@@ -244,9 +244,45 @@ function playerCareerPathView(path: any): string {
     return `<section class="card pad"><div class="card-title-row"><h3 class="card-title">Club history</h3><span>${num(stations.length)} clubs</span></div>${stationCards}</section><section class="card"><header class="card-header"><h2>Transfers and loans</h2><span>${num(movements.length)} movements</span></header>${movementTable}<div class="data-note">${(path?.notes || []).map((note:any)=>esc(note)).join(" · ")}</div></section>`;
 }
 
-function detailedAggregateGroups(stats:any):string {
-    if(!stats||!Object.keys(stats).length) return '<span class="muted">No detailed FC26 statistics available.</span>';
-    return `<div class="detailed-stat-groups season">${detailedStatGroups.map((g:any)=>{const items=g.keys.filter((k:string)=>stats[k]!=null && (Number(stats[k])!==0 || k.includes("pct") || k.includes("expected")));return items.length?`<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${items.map((k:string)=>`<div><span>${esc(detailedStatLabels[k]||k)}</span><strong>${detailedStatText(k,stats[k])}</strong></div>`).join("")}</div>`:"";}).join("")}</div>`;
+function inferredAppearanceDetails(stats: any): string {
+    const labels = participationLabels();
+    const lang = atlasLanguage();
+    const copy = lang === "pt-BR" ? ["Nota", "Participação", "Entrou no lugar de", "Deu lugar a", "Ver jogador"]
+        : lang === "es-ES" ? ["Nota", "Participación", "Sustituyó a", "Sustituido por", "Ver jugador"]
+        : ["Rating", "Participation", "Replaced", "Replaced by", "View player"];
+    const rows: string[] = [];
+    if (isInferredMetric(stats, "game_rating")) {
+        rows.push(`<div><span>${copy[0]}</span><strong>${appearanceNumber(stats.game_rating)} ${inferredRatingBadge(stats)}</strong></div>`);
+    }
+    const role = labels.roles[stats.role as keyof typeof labels.roles];
+    if (role && isInferredMetric(stats, "role")) {
+        rows.push(`<div><span>${copy[1]}</span><strong>${esc(role)}${inferredMetricBadge(stats, "role")}</strong></div>`);
+    }
+    for (const [key, label] of [["replaced_player_id", copy[2]], ["replaced_by_player_id", copy[3]]]) {
+        if (isInferredMetric(stats, key)) {
+            rows.push(`<div><span>${label}</span><strong>${playerLink(stats[key], copy[4])}${inferredMetricBadge(stats, key)}</strong></div>`);
+        }
+    }
+    return rows.length ? `<div class="detailed-stat-group"><h4>${esc(labels.title)}</h4>${rows.join("")}</div>` : "";
+}
+function detailedAggregateGroups(stats: any, appearance = false): string {
+    if (!stats || !Object.keys(stats).length) return '<span class="muted">No detailed FC26 statistics available.</span>';
+    const groups = detailedStatGroups.map(g => {
+        const keys: string[] = g.keys;
+        const items = keys.filter(k => stats[k] != null && (Number(stats[k]) !== 0 || k.includes("pct") ||
+            k.includes("expected") || (appearance && isInferredMetric(stats, k))));
+        if (appearance && keys.includes("dribbles_completed") && isInferredMetric(stats, "dribbles_failed_derived")) {
+            items.push("dribbles_failed_derived");
+        }
+        if (!items.length) return "";
+        const rows = items.map(k => {
+            const value = appearance ? appearanceMetric(stats, k) : detailedStatText(k, stats[k]);
+            return `<div><span>${esc(detailedStatLabels[k] || k)}</span><strong>${value}</strong></div>`;
+        });
+        return `<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${rows.join("")}</div>`;
+    });
+    if (appearance) groups.unshift(inferredAppearanceDetails(stats));
+    return `<div class="detailed-stat-groups season">${groups.join("")}</div>`;
 }
 function playerDetailedSeasonView(detail:any):string {
     if(!detail?.available) return `<section class="card pad"><h3 class="card-title">Detailed FC26 statistics</h3><div class="muted">No validated detailed match export is linked for the current season yet.</div></section>`;
@@ -270,7 +306,7 @@ function partialPlayerMatchBadge():string {
 }
 function detailedPlayerMatchesView(matches:any[]):string {
     if(!matches?.length) return '<div class="card-body muted">No linked detailed FC26 matches in this season yet.</div>';
-    return table([{label:"Season"},{label:"Date"},{label:"Match"},{label:"Competition"},{label:"Min.",cls:"num"},{label:"Rating",cls:"num"},{label:"G/A",cls:"num"},{label:"NPK-xG",cls:"num"},{label:"xA",cls:"num"},{label:"SoT/Sh",cls:"num"},{label:"Pass %",cls:"num"},{label:"Key P.",cls:"num"},{label:"Duels",cls:"num"}],matches.map((m:any)=>{const s=m.stats||{};const attempts=Number(s.offense_duels_attempted||0)+Number(s.defense_duels_attempted||0)+Number(s.aerial_duels_attempted||0),wins=Number(s.offense_duels_won||0)+Number(s.defense_duels_won||0)+Number(s.aerial_duels_won||0);return `<tr><td>S${num(Number(m.seasonIndex)+1)}</td><td>${dateText(m.date)}</td><td>${matchLink(m.fixtureId,detailedPlayerMatchLabel(m))}${m.partialRecovery?partialPlayerMatchBadge():""}<details class="inline-match-detail"><summary>All values</summary>${detailedAggregateGroups(s)}</details></td><td>${esc(m.competitionName||"–")}</td><td class="num">${num(s.minutes_played)}</td><td class="num"><b>${s.game_rating==null?"–":num(s.game_rating,1)}</b></td><td class="num">${num(s.goals_derived)}/${num(s.assists)}</td><td class="num">${num(s.npk_expected_goals,2)}</td><td class="num">${num(s.expected_assists,2)}</td><td class="num">${num(s.shots_on_target)}/${num(s.shots)}</td><td class="num">${s.pass_accuracy_pct_derived==null?"–":num(s.pass_accuracy_pct_derived,1)}</td><td class="num">${num(s.key_passes)}</td><td class="num">${attempts?`${num(wins)}/${num(attempts)}`:"–"}</td></tr>`;}));
+    return table([{label:"Season"},{label:"Date"},{label:"Match"},{label:"Competition"},{label:"Min.",cls:"num"},{label:"Rating",cls:"num"},{label:"G/A",cls:"num"},{label:"NPK-xG",cls:"num"},{label:"xA",cls:"num"},{label:"SoT/Sh",cls:"num"},{label:"Pass %",cls:"num"},{label:"Key P.",cls:"num"},{label:"Duels",cls:"num"}],matches.map((m:any)=>{const s=m.stats||{};const attempts=Number(s.offense_duels_attempted||0)+Number(s.defense_duels_attempted||0)+Number(s.aerial_duels_attempted||0),wins=Number(s.offense_duels_won||0)+Number(s.defense_duels_won||0)+Number(s.aerial_duels_won||0);return `<tr><td>S${num(Number(m.seasonIndex)+1)}</td><td>${dateText(m.date)}</td><td>${matchLink(m.fixtureId,detailedPlayerMatchLabel(m))}${m.partialRecovery?partialPlayerMatchBadge():""}<details class="inline-match-detail"><summary>All values</summary>${detailedAggregateGroups(s, true)}</details></td><td>${esc(m.competitionName||"–")}</td><td class="num">${num(s.minutes_played)}</td><td class="num"><b>${appearanceNumber(s.game_rating)}</b>${inferredRatingBadge(s)}</td><td class="num">${num(s.goals_derived)}/${num(s.assists)}</td><td class="num">${num(s.npk_expected_goals,2)}</td><td class="num">${appearanceXa(s)}</td><td class="num">${num(s.shots_on_target)}/${num(s.shots)}</td><td class="num">${s.pass_accuracy_pct_derived==null?"–":num(s.pass_accuracy_pct_derived,1)}</td><td class="num">${num(s.key_passes)}</td><td class="num">${attempts?`${num(wins)}/${num(attempts)}`:"–"}</td></tr>`;}));
 }
 function academyJourneyMarkup(journey:any):string {
     if (!journey) return "";
@@ -382,7 +418,7 @@ async function renderPlayer(isCurrent: () => boolean) {
         const appearance = recent ? `<section class="card pad"><h3 class="card-title">${esc(tr("lastAppearance"))}</h3>
             ${matchLink(recent.fixtureId, recent.label)}
             <span class="chip">${esc(dateText(recent.date))}</span>
-            ${useDetail && detailed.partialRecovery ? partialPlayerMatchBadge() : ""}
+            ${useDetail && detailed.partialRecovery ? partialPlayerMatchBadge() : ""}${useDetail ? inferredRatingBadge(detailed.stats) : ""}
             <div class="grid three-col">${metric(tr("minutesPlayed"),num(recent.minutes),"")}${metric(tr("matchRating"),num(recent.rating,1),"")}${metric(tr("matchPosition"),esc(recent.position || "N/D"),"")}</div></section>` : "";
         body = `${appearance}<section class="card pad"><h3 class="card-title">Posição cadastrada e observada</h3><p>${positionBadge(position.registered || p.primary_position)} cadastrada · ${observedText}</p><p class="data-note">A posição observada vem do histórico de atuações do snapshot selecionado; minutos por fase da partida não foram registrados.</p></section>${body}`;
     }

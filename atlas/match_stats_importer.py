@@ -393,6 +393,8 @@ class MatchStatsImporter:
         confidence: float, mapping: dict[int, int], method: str,
     ) -> None:
         before = conn.execute("SELECT * FROM match_stat_exports WHERE id=?", (export_id,)).fetchone()
+        if before and before["export_status"] == "partial_save_recovery":
+            raise ValueError("Partial recovery is bound to its verified save and cannot replace MatchStats.")
         replaced = conn.execute(
             "SELECT snapshot_id FROM match_stat_exports WHERE fixture_id=? AND id<>? "
             "AND linkage_status='linked' AND superseded_by_export_id IS NULL",

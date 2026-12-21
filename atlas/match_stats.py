@@ -612,7 +612,7 @@ def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int 
                 aliases = {
                     "passes": "passes_total", "shots": "shots_total",
                     "goals_derived": "goals", "possession_won": "possessions_won",
-                    "interceptions": "passes_intercepted", "tackles": "tackles_total",
+                    "tackles": "tackles_total",
                     "aerial_duels_attempted": "aerial_duels_total",
                 }
                 for target, source in aliases.items():

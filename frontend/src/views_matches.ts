@@ -31,7 +31,7 @@ const detailedStatLabels:Record<string,string>={
     goals_derived:"Goals",assists:"Assists",npk_expected_goals:"NPK-xG",expected_assists:"xA",shots:"Shots",shots_on_target:"Shots on target",shots_off_target_derived:"Off target",shots_blocked:"Blocked shots",key_passes:"Key passes",assists_from_shots:"Shot Assists",assists_from_dummy:"Dummy Assists",fk_goals:"Free-kick goals",pk_goals:"Penalty goals",offsides:"Offsides",offsides_caused:"Offsides caused",corners_won:"Corners won",
     passes:"Passes",passes_completed:"Completed passes",pass_accuracy_pct_derived:"Pass accuracy",passes_under_pressure:"Passes under pressure",passes_completed_under_pressure:"Completed passes under pressure",offside_passes:"Offside passes",passes_intercepted:"Passes intercepted",crosses_attempted:"Crosses",crosses_delivered:"Completed crosses",crosses_blocked:"Blocked crosses",cross_success_pct_derived:"Cross success",
     dribbles:"Dribbles",dribbles_completed:"Successful dribbles",dribbles_failed_derived:"Failed dribbles",dribble_success_pct_derived:"Dribble success",skillmove_beats:"Beaten with a skill move",nutmegs:"Nutmegs",knock_ons:"Knock-ons",beaten_by_opponent:"Beaten by opponent",beaten_in_defensive_third:"Beaten in defensive third",beaten_in_box:"Beaten in the box",tackled_by_opponent:"Tackled by opponent",beat_with_pass:"Beaten by a pass",
-    tackles:"Tackles",stand_tackles:"Standing tackles",stand_tackles_won:"Standing tackles won",stand_tackle_success_pct_derived:"Standing tackle success",slide_tackles:"Sliding tackles",slide_tackles_won:"Sliding tackles won",slide_tackle_success_pct_derived:"Sliding tackle success",interceptions:"Interceptions",blocks:"Blocks",clearances:"Clearances",possession_won:"Possession won",possession_lost:"Possession lost",
+    tackles:"Tackles",tackles_won:"Tackles won",stand_tackles:"Standing tackles",stand_tackles_won:"Standing tackles won",stand_tackle_success_pct_derived:"Standing tackle success",slide_tackles:"Sliding tackles",slide_tackles_won:"Sliding tackles won",slide_tackle_success_pct_derived:"Sliding tackle success",interceptions:"Interceptions",blocks:"Blocks",clearances:"Clearances",possession_won:"Possession won",possession_lost:"Possession lost",
     opense_duels_attempted:"Attacking duels",offense_duels_won:"Attacking duels won",offense_duel_success_pct_derived:"Attacking duel success",defense_duels_attempted:"Defensive duels",defense_duels_won:"Defensive duels won",defense_duel_success_pct_derived:"Defensive duel success",aerial_duels_attempted:"Aerial duels",aerial_duels_won:"Aerial duels won",aerial_duel_success_pct_derived:"Aerial duel success",
     fouls_committed:"Fouls",fouls_won:"Fouls won",yellow_card_events:"Yellow cards",red_dismissals:"Red cards",penalties_committed:"Penalties conceded",penalties_won:"Penalties won",
     saves:"Saves",shots_against:"Shots faced",saving_shots_on_target:"Shots on target faced",save_success_pct_derived:"Save percentage",penalty_saves:"Penalty saves",shootout_saves:"Shoot-out saves",punches:"Punches",dives_at_feet:"Dives at feet",saving_crosses:"Crosses claimed",save_punch_to_clearance:"Punch to clearance",goals_conceded:"Goals conceded",penalty_goals_conceded:"Penalty goals conceded",shootout_goals_conceded:"Shootout goals conceded"
@@ -39,7 +39,7 @@ const detailedStatLabels:Record<string,string>={
 const detailedStatGroups:any[]=[
     {label:"Attack & chances",keys:["goals_derived","assists","npk_expected_goals","expected_assists","shots","shots_on_target","shots_off_target_derived","shots_blocked","key_passes","fk_goals","pk_goals","offsides","corners_won"]},
     {label:"Dribbling & possession",keys:["dribbles","dribbles_completed","dribble_success_pct_derived","skillmove_beats","nutmegs","possession_won","possession_lost","beaten_by_opponent","beat_with_pass"]},
-    {label:"Defending",keys:["tackles","stand_tackles","stand_tackles_won","stand_tackle_success_pct_derived","slide_tackles","slide_tackles_won","slide_tackle_success_pct_derived","interceptions","blocks","clearances"]},
+    {label:"Defending",keys:["tackles","tackles_won","stand_tackles","stand_tackles_won","stand_tackle_success_pct_derived","slide_tackles","slide_tackles_won","slide_tackle_success_pct_derived","interceptions","blocks","clearances"]},
     {label:"Duels",keys:["offense_duels_attempted","offense_duels_won","offense_duel_success_pct_derived","defense_duels_attempted","defense_duels_won","defense_duel_success_pct_derived","aerial_duels_attempted","aerial_duels_won","aerial_duel_success_pct_derived"]},
     {label:"Discipline",keys:["fouls_committed","fouls_won","yellow_card_events","red_dismissals","penalties_committed","penalties_won"]},
     {label:"Goalkeeping",keys:["saves","shots_against","saving_shots_on_target","save_success_pct_derived","penalty_saves","shootout_saves","punches","dives_at_feet","saving_crosses","goals_conceded"]}
@@ -54,8 +54,7 @@ function detailedStatText(key:string,value:any):string {
     if(key==="npk_expected_goals"||key==="expected_assists") return num(value,2);
     return num(value,Number(value)%1?2:0);
 }
-function savedParticipationMarkup(participation: any, playerNames: Map<number, string>): string {
-    if (!participation) return "";
+function participationLabels() {
     const lexicon = {
         "pt-BR": {title:"Participação na partida", position:"Posição registrada", minutes:"Minutos internos", entry:"Minuto interno de entrada", paired:"Saída pareada por posição e minuto",
             roles:{starter_finished:"Titular, terminou a partida", starter_substituted:"Titular, saiu durante a partida", substitute_entered:"Reserva utilizado"}},
@@ -65,7 +64,11 @@ function savedParticipationMarkup(participation: any, playerNames: Map<number, s
             roles:{starter_finished:"Titular, terminó el partido", starter_substituted:"Titular, fue sustituido", substitute_entered:"Suplente utilizado"}},
     };
     const language = atlasLanguage();
-    const labels = language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
+    return language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
+}
+function savedParticipationMarkup(participation: any, playerNames: Map<number, string>): string {
+    if (!participation) return "";
+    const labels = participationLabels();
     const role = labels.roles[participation.role as keyof typeof labels.roles];
     if (!role) return "";
     const rows = [[labels.minutes, num(participation.minutesPlayedInternal)]];
@@ -98,7 +101,7 @@ function detailedPlayerDrawer(p:any,analysis="",goalkeeperContext="",playerNames
     groups.splice(1, 0, {label: passingLabels.group, keys: [...detailedPassingKeys, ...extraPassingKeys]});
     const stats = {...savedStats, ...s};
     for (const key of extraPassingKeys) stats[key] = s[key] ?? extraPassing[key];
-    return `<details class="match-player-details" data-history-detail="appearance-${Number(p.player_ea_id)}"><summary>${esc(summary)}</summary>${goalkeeperContext}${hasDetailed&&!goalkeeperContext?`<div class="match-context-strip">${context.map((x:any)=>`<div><span>${esc(x[0])}</span><strong>${esc(x[1])}</strong></div>`).join("")}</div>`:""}<div class="detailed-stat-groups">${participation}${groups.map(g=>{const items=g.keys.filter((k:string)=>stats[k]!=null);return items.length?`<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${items.map((k:string)=>`<div><span>${esc(labels[k]||k)}</span><strong>${detailedStatText(k,stats[k])}</strong></div>`).join("")}</div>`:"";}).join("")}</div>${analysis}</details>`;
+    return `<details class="match-player-details" data-history-detail="appearance-${Number(p.player_ea_id)}"><summary>${esc(summary)}</summary>${goalkeeperContext}${hasDetailed&&!goalkeeperContext?`<div class="match-context-strip">${context.map((x:any)=>`<div><span>${esc(x[0])}</span><strong>${esc(x[1])}</strong></div>`).join("")}</div>`:""}<div class="detailed-stat-groups">${participation}${groups.map(g=>{const items=g.keys.filter((k:string)=>stats[k]!=null);return items.length?`<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${items.map((k:string)=>`<div><span>${esc(labels[k]||k)}</span><strong>${appearanceMetric(stats,k)}</strong></div>`).join("")}</div>`:"";}).join("")}</div>${analysis}</details>`;
 }
 function matchComparisonRow(label:string,left:any,right:any,format:(v:any)=>string=(v:any)=>num(v)):string {
     const home = Number(left), away = Number(right);
@@ -114,6 +117,29 @@ function appearanceNumber(value: number | null | undefined): string {
     return new Intl.NumberFormat(atlasLanguage(), {maximumFractionDigits: 20}).format(value);
 }
 
+function isInferredMetric(stats: any, key: string): boolean {
+    if (stats?.[key] == null || stats[key] === "") return false;
+    if (key === "game_rating" && (stats.rating_is_inferred || stats.game_rating_inference?.estimated)) return true;
+    return !!stats[key + "_inferred"] || (Array.isArray(stats.inferred_fields) && stats.inferred_fields.includes(key));
+}
+function inferredMetricBadge(stats: any, key: string): string {
+    if (!isInferredMetric(stats, key)) return "";
+    const lang = atlasLanguage();
+    const label = lang === "pt-BR" ? "Inferido" : lang === "es-ES" ? "Estimado" : "Estimated";
+    return " " + statusBadge(label, "warn");
+}
+function appearanceMetric(stats: any, key: string): string {
+    return detailedStatText(key, stats[key]) + inferredMetricBadge(stats, key);
+}
+function appearanceXa(stats: any): string {
+    return appearanceMetric(stats, "expected_assists");
+}
+function inferredRatingBadge(stats: any): string {
+    if (!isInferredMetric(stats, "game_rating"))
+        return "";
+    const lang = atlasLanguage();
+    return statusBadge(lang === "pt-BR" ? "Nota inferida" : lang === "es-ES" ? "Nota estimada" : "Estimated rating", "warn");
+}
 function appearanceValue(recorded: number | null | undefined, detailed: number | null | undefined, showSource = false): string {
     if (recorded == null || detailed == null || recorded === detailed) {
         const value = detailed ?? recorded;
@@ -178,20 +204,20 @@ function matchSourceAudit(comparison: any, match: any, performances: any[],
     if (!comparison) return "";
     const lexicon = {
         "pt-BR": {metric:"Métrica", file:"Arquivo da carreira", players:"Comparação por jogador",
-            passing:{title:"Comparação de fontes dos passes", labels:["Passes tentados","Passes completos","Precisão de passe","Passes interceptados","Passes que geraram impedimento","Passes-chave","Cruzamentos tentados","Cruzamentos completos","Precisão dos cruzamentos","Total de enfiadas completas"]},
+            passing:{title:"Comparação de fontes dos passes", labels:["Passes tentados","Passes completos","Precisão de passe","Passes interceptados","Impedimentos","Passes-chave","Cruzamentos tentados","Cruzamentos completos","Precisão dos cruzamentos","Total de enfiadas completas"]},
             shootingDefending:{title:"Comparação de finalizações e defesa", labels:["Finalizações","Finalizações no alvo","Finalizações para fora","Finalizações bloqueadas","Bloqueios defensivos","Cortes","Duelos aéreos disputados","Duelos aéreos ganhos","Defesas do goleiro"]}},
         "es-ES": {metric:"Métrica", file:"Archivo de la carrera", players:"Comparación por jugador",
-            passing:{title:"Comparación de fuentes de pases", labels:["Pases intentados","Pases completados","Precisión de pase","Pases interceptados","Pases que provocaron fuera de juego","Pases clave","Centros intentados","Centros completados","Precisión de centros","Total de pases filtrados completados"]},
+            passing:{title:"Comparación de fuentes de pases", labels:["Pases intentados","Pases completados","Precisión de pase","Pases interceptados","Fueras de juego","Pases clave","Centros intentados","Centros completados","Precisión de centros","Total de pases filtrados completados"]},
             shootingDefending:{title:"Comparación de remates y defensa", labels:["Remates","Remates a puerta","Remates fuera","Remates bloqueados","Bloqueos defensivos","Despejes","Duelos aéreos disputados","Duelos aéreos ganados","Paradas"]}},
         "en-GB": {metric:"Metric", file:"Career file", players:"Player comparison",
-            passing:{title:"Passing source comparison", labels:["Pass attempts","Completed passes","Pass accuracy","Passes intercepted","Offside passes","Key passes","Cross attempts","Completed crosses","Cross accuracy","Total completed through passes"]},
+            passing:{title:"Passing source comparison", labels:["Pass attempts","Completed passes","Pass accuracy","Passes intercepted","Offsides","Key passes","Cross attempts","Completed crosses","Cross accuracy","Total completed through passes"]},
             shootingDefending:{title:"Shooting and defending comparison", labels:["Shots","Shots on target","Shots off target","Blocked shots","Defensive blocks","Clearances","Aerial duels contested","Aerial duels won","Goalkeeper saves"]}},
     };
     const language = atlasLanguage();
     const words = language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
     const {title, labels} = words[kind];
     const keys = kind === "passing"
-        ? ["passes","passes_completed","pass_accuracy_pct_derived","passes_intercepted","offside_passes","key_passes",
+        ? ["passes","passes_completed","pass_accuracy_pct_derived","passes_intercepted","offsides","key_passes",
            "crosses_attempted","crosses_delivered","cross_success_pct_derived","tracker_completed_through_passes_including_lobbed"]
         : ["shots","shots_on_target","shots_off_target_derived","shots_blocked","blocks","clearances",
            "aerial_duels_attempted","aerial_duels_won","saves"];
@@ -635,6 +661,11 @@ async function renderMatch(isCurrent: () => boolean) {
         statComparisons.push(["NPK-xG per shot",homeStats.xg_per_shot,awayStats.xg_per_shot,(v:any)=>num(v,3)]);
         statComparisons.push(["xA",homeStats.expected_assists,awayStats.expected_assists,(v:any)=>num(v,2)]);
     }
+    if (partialRecovery) {
+        for (const key of ["offsides", "offsides_caused", "beaten_by_opponent", "tackles_won", "shots_against"]) {
+            statComparisons.push([detailedStatLabels[key], homeStats[key], awayStats[key], (v:any)=>num(v)]);
+        }
+    }
     statComparisons.push(["Shots",homeStats.shots,awayStats.shots,(v:any)=>num(v)]);
     statComparisons.push(["On target",homeStats.shots_on_target,awayStats.shots_on_target,(v:any)=>num(v)]);
     statComparisons.push(["Passes",homeStats.passes,awayStats.passes,(v:any)=>num(v)]);
@@ -693,8 +724,8 @@ async function renderMatch(isCurrent: () => boolean) {
         <td><div class="player-line">${playerPortrait(p.media,p.display_name,"table-portrait")}<div class="player-line-copy">${playerLink(p.player_ea_id,p.display_name)}${detailedPlayerDrawer(p,m.is_completed&&participants.has(Number(p.player_ea_id))?sportReportControl("match_player", Number(snapshotId), Number(m.fixture_id), Number(p.player_ea_id)):"",goalkeeperContextFor(p),eventNames)}</div></div></td>
         <td class="center" data-sort="${positionOrder(position,p.primary_position_id)}">${positionBadge(position)}<small class="match-position-source">${esc(positionLabel)}</small></td>
         <td class="num" data-sort="${rawNumber(s.minutes_played ?? p.minutes_played)}">${appearanceValue(p.minutes_played, s.minutes_played)}</td>
-        <td class="num" data-sort="${rawNumber(s.game_rating ?? p.rating)}">${appearanceValue(p.rating, s.game_rating)}</td>
-        <td class="num">${detailedRow?`${num(s.goals_derived)}/${num(s.assists)}`:s.source?`${num(s.goals)}/${num(s.assists)}`:"–"}</td><td class="num">${detailedRow?num(partialRecovery?s.xg:s.npk_expected_goals,2):"–"}</td><td class="num">${detailedRow&&!partialRecovery?num(s.expected_assists,2):"–"}</td><td class="num">${detailedRow||shots?.shots!=null||shots?.shots_on_target!=null?`${num(shots.shots_on_target)}/${num(shots.shots)}`:"–"}</td><td class="num">${detailedRow&&s.pass_accuracy_pct_derived!=null?`${num(s.pass_accuracy_pct_derived,1)} %`:"–"}</td><td class="num">${detailedRow?num(s.key_passes):"–"}</td><td class="num">${detailedRow?num(s.possession_won):"–"}</td><td class="num">${detailedRow?num(s.possession_lost):"–"}</td><td>${sourceBadge}</td></tr>`;};
+        <td class="num" data-sort="${rawNumber(s.game_rating ?? p.rating)}">${appearanceValue(p.rating, s.game_rating)}${inferredRatingBadge(s)}</td>
+        <td class="num">${detailedRow?`${num(s.goals_derived)}/${num(s.assists)}`:s.source?`${num(s.goals)}/${num(s.assists)}`:"–"}</td><td class="num">${detailedRow?num(partialRecovery?s.xg:s.npk_expected_goals,2):"–"}</td><td class="num">${detailedRow?appearanceXa(s):"–"}</td><td class="num">${detailedRow||shots?.shots!=null||shots?.shots_on_target!=null?`${num(shots.shots_on_target)}/${num(shots.shots)}`:"–"}</td><td class="num">${detailedRow&&s.pass_accuracy_pct_derived!=null?`${num(s.pass_accuracy_pct_derived,1)} %`:"–"}</td><td class="num">${detailedRow?num(s.key_passes):"–"}</td><td class="num">${detailedRow?num(s.possession_won):"–"}</td><td class="num">${detailedRow?num(s.possession_lost):"–"}</td><td>${sourceBadge}</td></tr>`;};
     const performanceHeaders=[{label:"Player"},{label:"Pos.",cls:"center"},{label:"Min.",cls:"num"},{label:"Rating",cls:"num"},{label:"G/A",cls:"num"},{label:partialRecovery?"xG (MXIF)":"NPK-xG",cls:"num"},{label:"xA",cls:"num"},{label:"SoT/Sh",cls:"num"},{label:"Pass %",cls:"num"},{label:"Key P.",cls:"num"},{label:"Ball +",cls:"num"},{label:"Ball -",cls:"num"},{label:"Source"}];
     const homeTeamId=Number(m.home_team_ea_id),awayTeamId=Number(m.away_team_ea_id),managedTeamId=Number(d.snapshot?.managed_team_ea_id);
     const primaryTeamId=managedTeamId===homeTeamId||managedTeamId===awayTeamId?managedTeamId:homeTeamId;

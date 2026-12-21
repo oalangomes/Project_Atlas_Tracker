@@ -20,7 +20,7 @@ from .match_stats import detailed_match
 VERSION = "atlas-save-field-parity-v1"
 PASSING = {
     "passes": "passes", "passes_completed": "passes", "pass_accuracy_pct_derived": "percent",
-    "passes_intercepted": "passes", "offside_passes": "passes", "key_passes": "passes",
+    "passes_intercepted": "passes", "offsides": "offsides", "key_passes": "passes",
     "crosses_attempted": "crosses", "crosses_delivered": "crosses", "cross_success_pct_derived": "percent",
     "tracker_completed_through_passes_including_lobbed": "passes",
 }
