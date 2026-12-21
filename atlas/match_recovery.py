@@ -5,7 +5,9 @@ import json
 from decimal import Decimal
 
 from .fc26_recovery_facts import read_ratings, read_side, require
-from .match_stats import _recalculate_rates
+from .match_stats import (
+    MATCHSTATS_PLAYER_COLUMNS, MATCHSTATS_TEAM_COLUMNS, _recalculate_rates, normalize_recovered_stats,
+)
 
 
 def _only_fixture(conn, before, after, team, fixture_id):
@@ -25,7 +27,7 @@ def _states(conn, snapshot, team, competition):
 
 
 def _rating(stats, direct, old, new, ids):
-    stats.update(rating_is_inferred=False, game_rating=None, rating_provenance="unavailable")
+    stats.update(game_rating=None, rating_provenance="unavailable")
     if direct is not None:
         stats.update(game_rating=direct, rating_provenance="mflp_last_match")
         return
@@ -41,7 +43,7 @@ def _rating(stats, direct, old, new, ids):
     estimate = Decimal(str(avg)) * n - Decimal(str(prior)) * (n - 1)
     if not 0 < estimate <= 10:
         return
-    stats.update(game_rating=float(estimate), game_rating_inferred=float(estimate), rating_is_inferred=True,
+    stats.update(game_rating=float(estimate),
                  rating_provenance="inferred_season_average_weighted_difference",
                  game_rating_inference={
                      "estimated": True, "method": "season_average_weighted_difference",
@@ -65,7 +67,7 @@ def _derived(s):
     s["passes_other"] = s["passes_incomplete_derived"] - s["passes_intercepted"]
     s["passes_other_provenance"] = "incomplete_minus_intercepted_includes_offside_passes"
     if "player_id" in s and s.get("key_passes") == 0 and s.get("expected_assists") is None:
-        s.update(expected_assists=0.0, expected_assists_inferred=True,
+        s.update(expected_assists=0.0,
                  expected_assists_provenance="inferred_zero_from_zero_key_passes")
         s["inferred_fields"].append("expected_assists")
     if "through_passes_completed" in s and "lobbed_through_passes_completed" in s:
@@ -78,7 +80,6 @@ def _derived(s):
         require(s["shots_blocked"] >= 0, "invalid shooting balance")
     if "dribbles_completed" in s:
         s["dribbles_failed_derived"] = s["dribbles"] - s["dribbles_completed"]
-        s["dribbles_completed_inferred"] = bool(s["dribbles"])
         if s["dribbles"]:
             s["inferred_fields"].extend(["dribbles_completed", "dribbles_failed_derived", "dribble_success_pct_derived"])
     rates = s.copy()
@@ -99,7 +100,7 @@ def _roles(players, managed):
     if len(outgoing) != len(subs):
         return
     for p in players:
-        p.update(role_inferred=True, role_provenance="inferred_mxif_slot_and_last_match_players",
+        p.update(role_provenance="inferred_mxif_slot_and_last_match_players",
                  role="substitute_entered" if p in subs else
                       "starter_substituted" if p in outgoing else "starter_finished")
         p["inferred_fields"].append("role")
@@ -139,13 +140,14 @@ def _players(conn, ids, competition, team_id, side, slots, match, ratings, parti
             "man_of_the_match", "yellow_cards", "second_yellow_cards", "red_cards")
             if current[k] is not None and prior.get(k, 0) is not None}
         require(delta.get("goals") == s.get("goals") and all(v >= 0 for v in delta.values()), "season mismatch")
-        s.update(team_index=side, minutes_played=minutes, actual_position=row.get("actual_position"),
+        s.update(team_index=side, minutes_played=minutes, player_name=current.get("display_name"),
+                 actual_position=row.get("actual_position"),
                  actual_position_source="last_match_players.csv", player_fact_raw=int(row["player_fact_raw"]),
                  source="fc26_save_mxif", source_mxif_sha256=match.mxif_sha256,
                  minutes_provenance="last_match_players.csv", inferred_fields=[],
                  season_goals_conceded_delta=delta.get("goals_conceded"),
-                 mxif_field_confidence={"crosses_attempted": "probable", "crosses_completed": "probable",
-                                        "aerial_duels_total": "high", "tackles_won": "high",
+                 mxif_field_confidence={"crosses_attempted": "probable", "crosses_delivered": "probable",
+                                        "aerial_duels_attempted": "high", "tackles_won": "high",
                                         "offsides": "high", "beaten_by_opponent": "high"},
                  interceptions=None, interceptions_status="unavailable_individual_attribution",
                  goals_derived=s["goals"], possession_won=s.get("possessions_won"),
@@ -162,7 +164,7 @@ def _players(conn, ids, competition, team_id, side, slots, match, ratings, parti
         if managed:
             p = participation[pid]
             require(p["minutesPlayedInternal"] == minutes, "MFLP minutes mismatch")
-            s.update(role=p["role"], role_inferred=False, role_provenance="fc26_save_mflp",
+            s.update(role=p["role"], role_provenance="fc26_save_mflp",
                      minutes_provenance="mflp+last_match_players.csv", entry_minute_internal=p["entryMinuteInternal"])
             if "replacedPlayerEaId" in p:
                 s.update(replaced_player_id=p["replacedPlayerEaId"], pairing_method=p["pairingMethod"])
@@ -180,7 +182,7 @@ def _players(conn, ids, competition, team_id, side, slots, match, ratings, parti
 
 def reconstruct(conn, fixture_id, snapshot_id, match, blocks):
     row = conn.execute(
-        """SELECT s.career_id,s.import_sequence,s.season_index,s.managed_team_ea_id,s.content_hash,
+        """SELECT s.career_id,s.import_sequence,s.season_index,s.managed_team_ea_id,s.content_hash,s.external_snapshot_id,
                   f.fixture_key,f.competition_object_id FROM snapshots s JOIN fixtures f ON f.career_id=s.career_id
            WHERE s.id=? AND f.id=?""", (snapshot_id, fixture_id)).fetchone()
     require(row and row["managed_team_ea_id"] == match.participation.team_id, "wrong managed team")
@@ -235,8 +237,8 @@ def reconstruct(conn, fixture_id, snapshot_id, match, blocks):
                 team.get("saves") == opponent["shots_on_target"] - team["goals_conceded"]):
             keeper = keepers[0]
             delta = keeper["career_snapshot_recovery"]["delta"].get("saves")
-            keeper.update(saves=team["saves"], goals_conceded=team["goals_conceded"], saves_inferred=True,
-                          shots_against=team["shots_against"], shots_against_inferred=True,
+            keeper.update(saves=team["saves"], goals_conceded=team["goals_conceded"],
+                          shots_against=team["shots_against"],
                           shots_against_provenance="inferred_single_full_match_keeper_opponent_shots",
                           saves_provenance={"method": "inferred_single_keeper_mxif_team_saves",
                                             "seasonDelta": delta, "teamSaves": team["saves"],
@@ -245,7 +247,15 @@ def reconstruct(conn, fixture_id, snapshot_id, match, blocks):
             keeper["inferred_fields"].extend(["saves", "goals_conceded", "shots_against"])
     for player in players:
         _derived(player)
-        if player.get("saves_inferred") and "save_success_pct_derived" in player:
+        if "saves" in player["inferred_fields"] and "save_success_pct_derived" in player:
             player["inferred_fields"].append("save_success_pct_derived")
+    # The complete importer reads blank CSV cells as None. Preserve that same
+    # distinction from measured and inferred zeros, including in stats_json.
+    for records, columns in ((players, MATCHSTATS_PLAYER_COLUMNS), (teams, MATCHSTATS_TEAM_COLUMNS)):
+        for stats in records:
+            stats.update(snapshot_id=row["external_snapshot_id"], trigger="save_fallback")
+            normalize_recovered_stats(stats)
+            for key in columns:
+                stats.setdefault(key, None)
     return {"fixtureKey": row["fixture_key"], "snapshotHashes": [previous["content_hash"], row["content_hash"]],
             "participants": players, "teams": teams}

@@ -156,6 +156,31 @@ def _validate_export(
     }
 
 
+def insert_matchstats_rows(conn, export_id, participants, teams, *, team_ids=None):
+    """Persist complete exports and verified recoveries through the same column mapping."""
+    for row in participants:
+        player_id = int(row.get("player_id") or 0)
+        team_index = int(row.get("team_index") or 0)
+        if player_id <= 0 or team_index not in (0, 1):
+            continue
+        conn.execute(
+            """INSERT INTO match_player_detailed_stats(
+                   export_id,player_ea_id,team_index,minutes_played,game_rating,man_of_the_match,
+                   npk_expected_goals,expected_assists,stats_json
+               ) VALUES(?,?,?,?,?,?,?,?,?)""",
+            (export_id, player_id, team_index, row.get("minutes_played"), row.get("game_rating"), 1 if row.get("man_of_the_match") else 0,
+             row.get("npk_expected_goals"), row.get("expected_assists"), json.dumps(row, ensure_ascii=False)),
+        )
+    for row in teams:
+        team_index = int(row.get("team_index") or 0)
+        if team_index not in (0, 1):
+            continue
+        conn.execute(
+            "INSERT INTO match_team_detailed_stats(export_id,team_index,team_ea_id,stats_json) VALUES(?,?,?,?)",
+            (export_id, team_index, team_ids[team_index] if team_ids else None, json.dumps(row, ensure_ascii=False)),
+        )
+
+
 class MatchStatsImporter:
     """Imports the validated FC26 v0.41 match-stat surface and links it conservatively to Atlas fixtures."""
 
@@ -333,27 +358,7 @@ class MatchStatsImporter:
                  pipeline_capture_id, semantic_hash, json.dumps(validation, ensure_ascii=False), _now(), json.dumps(summary, ensure_ascii=False)),
             )
             export_id = int(cur.lastrowid)
-            for row in participants:
-                player_id = int(row.get("player_id") or 0)
-                team_index = int(row.get("team_index") or 0)
-                if player_id <= 0 or team_index not in (0, 1):
-                    continue
-                conn.execute(
-                    """INSERT INTO match_player_detailed_stats(
-                           export_id,player_ea_id,team_index,minutes_played,game_rating,man_of_the_match,
-                           npk_expected_goals,expected_assists,stats_json
-                       ) VALUES(?,?,?,?,?,?,?,?,?)""",
-                    (export_id, player_id, team_index, row.get("minutes_played"), row.get("game_rating"), 1 if row.get("man_of_the_match") else 0,
-                     row.get("npk_expected_goals"), row.get("expected_assists"), json.dumps(row, ensure_ascii=False)),
-                )
-            for row in teams:
-                team_index = int(row.get("team_index") or 0)
-                if team_index not in (0, 1):
-                    continue
-                conn.execute(
-                    "INSERT INTO match_team_detailed_stats(export_id,team_index,stats_json) VALUES(?,?,?)",
-                    (export_id, team_index, json.dumps(row, ensure_ascii=False)),
-                )
+            insert_matchstats_rows(conn, export_id, participants, teams)
         self.reconcile_export(export_id)
         with self.database.connect() as conn:
             linked = conn.execute("SELECT fixture_id,linkage_status FROM match_stat_exports WHERE id=?", (export_id,)).fetchone()

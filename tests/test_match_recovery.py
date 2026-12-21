@@ -16,8 +16,11 @@ from atlas.fc26_save_writer import admit_save_writer, read_save_writer
 from atlas.manifest import SnapshotContract, SnapshotValidator
 from atlas.match_recovery import _derived, _rating, _roles
 from atlas.ingestion_journal import digest_journal, encode_journal
-from atlas.match_recovery_import import _read_archive, _recover, recovery_document
-from atlas.match_stats import detailed_match, detailed_player_matches
+from atlas.match_recovery_import import _publish_matchstats, _read_archive, _recover, recovery_document
+from atlas.match_stats import (
+    MATCHSTATS_PLAYER_COLUMNS, MATCHSTATS_TEAM_COLUMNS, detailed_match, detailed_player_matches,
+    normalize_recovered_stats,
+)
 from atlas.match_stats_importer import MatchStatsImporter
 from atlas.watcher import HotFolderWatcher
 from scripts.atlas_cycle6_hybrid import HybridImporter, install_database
@@ -25,6 +28,27 @@ from scripts.atlas_cycle9_authority import Authority
 
 
 class RecoveryRules(unittest.TestCase):
+    def test_legacy_values_normalize_without_overriding_matchstats(self):
+        stats = dict(passes_total=99, passes=0, game_rating_inferred=6.7,
+                     crosses_completed=3, expected_assists=0, expected_assists_inferred=True,
+                     dribbles_total=6, shots_off_target=2, xg=1.5, tackles_won=2,
+                     inferred_fields=["expected_assists"])
+        normalize_recovered_stats(stats)
+        self.assertEqual(stats["passes"], 0)
+        self.assertEqual(stats["crosses_delivered"], 3)
+        self.assertEqual(stats["dribbles"], 6)
+        self.assertEqual(stats["shots_off_target_derived"], 2)
+        self.assertEqual(stats["game_rating"], 6.7)
+        self.assertCountEqual(stats["inferred_fields"], ["game_rating", "expected_assists"])
+        for key in ("game_rating_inferred", "passes_total", "crosses_completed", "dribbles_total",
+                    "npk_expected_goals", "stand_tackles_won", "slide_tackles_won"):
+            self.assertNotIn(key, stats)
+
+    def test_direct_rating_beats_a_conflicting_legacy_estimate(self):
+        stats = dict(game_rating=7.4, game_rating_inferred=7.1)
+        normalize_recovered_stats(stats)
+        self.assertEqual(stats, dict(game_rating=7.4, inferred_fields=[]))
+
     def test_offside_receiver_can_have_perfect_passing_and_xa_needs_explicit_zero(self):
         base = dict(passes_total=6, passes_completed=6, passes_intercepted=0, shots_total=0, offsides=1)
         for extra, expected, inferred in (
@@ -40,7 +64,7 @@ class RecoveryRules(unittest.TestCase):
             self.assertNotIn("offside_passes", stats)
             self.assertEqual(stats.get("expected_assists"), expected)
             self.assertEqual("expected_assists" in stats["inferred_fields"], inferred)
-            self.assertEqual(stats.get("expected_assists_inferred", False), inferred)
+            self.assertNotIn("expected_assists_inferred", stats)
 
     def test_ratings_use_decimal_and_prefer_direct(self):
         before = {"appearances": 4, "average_rating": 5.97}
@@ -50,7 +74,7 @@ class RecoveryRules(unittest.TestCase):
             stats = {"inferred_fields": []}
             _rating(stats, direct, before, after, [182, 183])
             self.assertEqual(stats["game_rating"], expected)
-            self.assertEqual(stats["rating_is_inferred"], direct is None)
+            self.assertNotIn("game_rating_inferred", stats)
             self.assertEqual("game_rating" in stats["inferred_fields"], direct is None)
         for old in ({}, {"average_rating": 9.9}):
             stats = {}
@@ -59,14 +83,14 @@ class RecoveryRules(unittest.TestCase):
         stats = {}
         _rating(stats, None, {}, dict(after, appearances=1), [1, 2])
         self.assertEqual(stats["game_rating"], 6.1)
-        self.assertFalse(stats["rating_is_inferred"])
+        self.assertNotIn("game_rating", stats.get("inferred_fields", []))
 
     def test_different_positions_do_not_invent_substitution_pair(self):
         players = [dict(player_id=i, mxif_slot_index=i, player_fact_raw=10 if i == 11 else 0,
                         minutes_played=90 if i < 10 else 46, actual_position="ST" if i == 10 else "LW",
                         inferred_fields=[]) for i in range(12)]
         _roles(players, False)
-        self.assertTrue(players[-1]["role_inferred"])
+        self.assertIn("role", players[-1]["inferred_fields"])
         self.assertNotIn("replaced_player_id", players[-1])
 
     def test_portable_document_checks_blocks_and_marks_inferences_without_private_data(self):
@@ -75,8 +99,8 @@ class RecoveryRules(unittest.TestCase):
                                 participation=SimpleNamespace(block_hash=sha256(blocks["mflp"]).hexdigest()))
         hashes = ["a" * 64, "b" * 64]
         payload = dict(fixtureKey="fixture", snapshotHashes=hashes, participants=[
-            dict(rating_is_inferred=True, expected_assists_inferred=True),
-            dict(rating_is_inferred=False)])
+            dict(inferred_fields=["game_rating", "expected_assists"]),
+            dict(inferred_fields=[])])
         document = recovery_document(payload, match, blocks, "c" * 64)
         self.assertEqual(document["validation"]["ratingsInferred"], 1)
         self.assertEqual(document["validation"]["expectedAssistsInferred"], 1)
@@ -90,6 +114,28 @@ class RecoveryRules(unittest.TestCase):
             path.write_bytes(encode_journal(document))
             with self.assertRaisesRegex(InsufficientEvidence, "source integrity"):
                 _read_archive(path)
+
+    def test_wide_files_use_matchstats_columns_and_distinguish_missing_from_zero(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "FC26_MatchStats_test_partial"
+            _publish_matchstats(target, {
+                "participants": [dict(player_id=10, team_index=0, game_rating=7.5, expected_assists=0,
+                                      inferred_fields=["game_rating", "expected_assists", "role"])],
+                "teams": [dict(team_index=0, interceptions=11), dict(team_index=1, interceptions=13)],
+            })
+            self.assertFalse((target / "MATCH_READY").exists())
+            with (target / "16_match_participants_wide.csv").open(encoding="utf-8-sig") as stream:
+                row, = csv.DictReader(stream)
+                self.assertEqual(row["game_rating"], "7.5")
+                self.assertEqual(row["expected_assists"], "0")
+                self.assertEqual(row["inferred_fields"], "game_rating|expected_assists")
+                self.assertEqual(row["passes_under_pressure"], "")
+                self.assertNotIn("game_rating_inferred", row)
+            with (target / "18_match_teams_wide.csv").open(encoding="utf-8-sig") as stream:
+                self.assertEqual([t["interceptions"] for t in csv.DictReader(stream)], ["11", "13"])
+            with (target / "20_match_export_summary.csv").open(encoding="utf-8-sig") as stream:
+                summary, = csv.DictReader(stream)
+                self.assertEqual(summary["status"], "partial_save_recovery")
 
     def test_corrupt_archive_is_not_accepted(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -174,7 +220,22 @@ class OxfordRecovery(unittest.TestCase):
             detail = detailed_match(conn, fixture, career_id=1, include_partial_recovery=True)
             self.assertTrue(detail["partialRecovery"])
             self.assertEqual(len(detail["players"]), 28)
-            self.assertEqual(sum(p["stats"]["rating_is_inferred"] for p in detail["players"]), 11)
+            for table in ("match_player_detailed_stats", "match_team_detailed_stats"):
+                for row in conn.execute("SELECT * FROM " + table):
+                    stored = json.loads(row["stats_json"])
+                    columns = MATCHSTATS_PLAYER_COLUMNS if "player_id" in stored else MATCHSTATS_TEAM_COLUMNS
+                    self.assertFalse(set(columns) - stored.keys())
+                    self.assertIsNone(stored["possession_lost"])
+                    self.assertIsNone(stored["passes_under_pressure"])
+                    self.assertFalse({"stats", "derived", "passes_total", "shots_total", "game_rating_inferred",
+                                      "dribbles_total", "rating_is_inferred"} & stored.keys())
+                    self.assertFalse(any(k.endswith("_inferred") for k in stored))
+                    self.assertTrue(all(stored[k] is not None for k in stored["inferred_fields"]))
+                    self.assertEqual(stored["passes"], stored["passes_completed"] + stored["passes_incomplete_derived"])
+                    if "player_id" in stored:
+                        self.assertEqual(row["expected_assists"], stored.get("expected_assists"))
+                        self.assertEqual(row["game_rating"], stored["game_rating"])
+            self.assertEqual(sum("game_rating" in p["stats"]["inferred_fields"] for p in detail["players"]), 11)
             self.assertEqual([t["stats"]["interceptions"] for t in detail["teams"]], [11, 13])
             self.assertEqual([t["stats"]["dribbles_completed"] for t in detail["teams"]], [142, 88])
             for key, expected in (("offsides", [0, 0]), ("offsides_caused", [0, 0]),
@@ -191,18 +252,18 @@ class OxfordRecovery(unittest.TestCase):
                 history, = [m for m in detailed_player_matches(conn, 1, pid, profile_snapshot_id=snapshot)
                             if m["fixtureId"] == fixture]
                 self.assertTrue(history["partialRecovery"])
-                for key in ("game_rating", "rating_is_inferred", "minutes_played", "shots", "passes",
+                for key in ("game_rating", "minutes_played", "shots", "passes",
                             "actual_position", "dribbles_completed", "passes_intercepted", "saves", "role", "xg"):
                     self.assertEqual(stats.get(key), self.stats[pid].get(key), (pid, key))
                     self.assertEqual(history["stats"].get(key), stats.get(key))
-                for key in ("offsides", "beaten_by_opponent", "expected_assists", "expected_assists_inferred",
+                for key in ("offsides", "beaten_by_opponent", "expected_assists",
                             "expected_assists_provenance", "shots_against", "inferred_fields"):
                     self.assertEqual(history["stats"].get(key), stats.get(key))
                 for key in ("passes_offside", "offside_passes", "duels_lost", "possession_lost", "passes_under_pressure"):
                     self.assertIsNone(stats.get(key))
                 if stats["key_passes"] == 0:
                     self.assertEqual(stats["expected_assists"], 0.0)
-                    self.assertTrue(stats["expected_assists_inferred"])
+                    self.assertNotIn("expected_assists_inferred", stats)
                     self.assertEqual(stats["expected_assists_provenance"], "inferred_zero_from_zero_key_passes")
                     self.assertIn("expected_assists", stats["inferred_fields"])
                 else:
@@ -213,7 +274,7 @@ class OxfordRecovery(unittest.TestCase):
                     self.assertIn("shots_against", stats["inferred_fields"])
                 self.assertIsNone(stats.get("interceptions"))
                 self.assertIsNone(stats.get("interceptions_per90"))
-                if stats["rating_is_inferred"]:
+                if "game_rating" in stats["inferred_fields"]:
                     self.assertTrue(stats["game_rating_inference"]["estimated"])
                     self.assertIn("game_rating", stats["inferred_fields"])
             return fixture, detail
@@ -233,7 +294,21 @@ class OxfordRecovery(unittest.TestCase):
             _recover(replay.save_reader, blocks, digest, (key, hashes[::-1]))
         with replay.importer.database.connect() as conn:
             self.assertEqual(conn.execute("SELECT count(*) FROM fc26_save_possession").fetchone()[0], 0)
-        shutil.copy2(archive, ready / archive.name)
+        folder, = archive.parent.glob("FC26_MatchStats_*_partial")
+        self.assertEqual(archive.read_bytes(), (folder / "source_recovery.json").read_bytes())
+        with (folder / "16_match_participants_wide.csv").open(encoding="utf-8-sig") as stream:
+            rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 28)
+            self.assertEqual(sum("game_rating" in r["inferred_fields"] for r in rows), 11)
+            self.assertTrue(all(r["player_name"] and r["snapshot_id"] for r in rows))
+            by_id = {p["playerEaId"]: p["stats"] for p in detail["players"]}
+            for row in rows:
+                stats = by_id[int(row["player_id"])]
+                for key in filter(None, row["inferred_fields"].split("|")):
+                    self.assertEqual(float(row[key]), stats[key])
+            self.assertEqual(sum(r["expected_assists"] == "0.0" for r in rows), 21)
+            self.assertEqual(sum(r["expected_assists"] == "" for r in rows), 7)
+        shutil.copytree(folder, ready / folder.name)
         self._scan(replay)
         self._verify(replay)
         _complete_control(self.lab / "live/MatchStats/ready", detail["players"])

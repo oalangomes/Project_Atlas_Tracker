@@ -244,7 +244,7 @@ function playerCareerPathView(path: any): string {
     return `<section class="card pad"><div class="card-title-row"><h3 class="card-title">Club history</h3><span>${num(stations.length)} clubs</span></div>${stationCards}</section><section class="card"><header class="card-header"><h2>Transfers and loans</h2><span>${num(movements.length)} movements</span></header>${movementTable}<div class="data-note">${(path?.notes || []).map((note:any)=>esc(note)).join(" · ")}</div></section>`;
 }
 
-function inferredAppearanceDetails(stats: any): string {
+function inferredAppearanceDetails(stats: any, playerNames?: Map<number, string>): string {
     const labels = participationLabels();
     const lang = atlasLanguage();
     const copy = lang === "pt-BR" ? ["Nota", "Participação", "Entrou no lugar de", "Deu lugar a", "Ver jogador"]
@@ -260,24 +260,24 @@ function inferredAppearanceDetails(stats: any): string {
     }
     for (const [key, label] of [["replaced_player_id", copy[2]], ["replaced_by_player_id", copy[3]]]) {
         if (isInferredMetric(stats, key)) {
-            rows.push(`<div><span>${label}</span><strong>${playerLink(stats[key], copy[4])}${inferredMetricBadge(stats, key)}</strong></div>`);
+            rows.push(`<div><span>${label}</span><strong>${playerLink(stats[key], playerNames?.get(Number(stats[key])) || copy[4])}${inferredMetricBadge(stats, key)}</strong></div>`);
         }
     }
     return rows.length ? `<div class="detailed-stat-group"><h4>${esc(labels.title)}</h4>${rows.join("")}</div>` : "";
 }
 function detailedAggregateGroups(stats: any, appearance = false): string {
     if (!stats || !Object.keys(stats).length) return '<span class="muted">No detailed FC26 statistics available.</span>';
-    const groups = detailedStatGroups.map(g => {
+    const available = [...detailedStatGroups];
+    const passing = matchPassingLabels();
+    if (appearance) available.splice(1, 0, {label: passing.group, keys: [...detailedPassingKeys, ...extraPlayerPassingKeys]});
+    const groups = available.map(g => {
         const keys: string[] = g.keys;
         const items = keys.filter(k => stats[k] != null && (Number(stats[k]) !== 0 || k.includes("pct") ||
-            k.includes("expected") || (appearance && isInferredMetric(stats, k))));
-        if (appearance && keys.includes("dribbles_completed") && isInferredMetric(stats, "dribbles_failed_derived")) {
-            items.push("dribbles_failed_derived");
-        }
+            k.includes("expected") || (appearance && (k === "xg" || isInferredMetric(stats, k)))));
         if (!items.length) return "";
         const rows = items.map(k => {
             const value = appearance ? appearanceMetric(stats, k) : detailedStatText(k, stats[k]);
-            return `<div><span>${esc(detailedStatLabels[k] || k)}</span><strong>${value}</strong></div>`;
+            return `<div><span>${esc(detailedStatLabels[k] || passing.metrics[k] || k)}</span><strong>${value}</strong></div>`;
         });
         return `<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${rows.join("")}</div>`;
     });

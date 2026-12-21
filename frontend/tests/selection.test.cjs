@@ -1664,6 +1664,48 @@ test("FUT-02 player profile renders fixture goalkeeper context regardless of cur
     }
 });
 
+test("match and player history render the same MatchStats fields for direct and recovered rows", async () => {
+    for (const partialRecovery of [false, true]) {
+        const {run,page,requests} = app();
+        page.querySelectorAll = () => [];
+        run('state.route="match";state.routeData={id:17}');
+        const task = run('renderMatch(()=>true)');
+        const stats = {minutes_played:90, game_rating:7.4, expected_assists:0, dribbles_failed_derived:0,
+            passes_intercepted:3, passes_incomplete_derived:4, offsides:0, blocks:2, shots_against:8,
+            role:"starter_finished", actual_position:"RCB", actual_position_source:"last_match_players.csv",
+            inferred_fields:partialRecovery ? ["game_rating","expected_assists","dribbles_failed_derived","role"] : []};
+        const home = {interceptions:11, blocks:2, dribbles_failed_derived:0, offsides:0,
+            inferred_fields:partialRecovery ? ["dribbles_failed_derived"] : []};
+        const away = {interceptions:13, dribbles_failed_derived:2, offsides:0};
+        if (partialRecovery) Object.assign(home,{xg:3.69});
+        requests[0].resolve({snapshot:{id:183,managed_team_ea_id:1},match:{fixture_id:17,is_completed:1,
+            home_team_ea_id:1,away_team_ea_id:2,home_score:2,away_score:0,home_team_name:"Home",away_team_name:"Away"},
+            detailedStats:{available:true,partialRecovery,teams:[{teamEaId:1,stats:home},{teamEaId:2,stats:away}]},
+            performances:[{player_ea_id:12,match_team_ea_id:1,display_name:"Player",rating:7.5,detailedStats:stats}]});
+        await task;
+        const comparison = page.innerHTML.match(/class="match-stat-comparison">(.*?)<div class="data-note">/s)[1];
+        assert.match(comparison, /Bloqueios defensivos/);
+        assert.match(comparison, /Offsides/);
+        assert.match(comparison, /Failed dribbles/);
+        assert.equal((comparison.match(/>Inferido</g)||[]).length,partialRecovery ? 1 : 0);
+        assert.doesNotMatch(comparison,/Passes under pressure|Possession lost/);
+        if (partialRecovery) {
+            assert.match(comparison,/3,69/);
+            assert.doesNotMatch(comparison,/NPK-xG/);
+            assert.match(page.innerHTML,/7,4<\/strong><small[^>]*>Recuperação parcial/);
+        }
+        const drawer = page.innerHTML.match(/<details class="match-player-details".*?<\/details>/s)[0];
+        const history = run(`detailedAggregateGroups(${JSON.stringify(stats)},true)`);
+        for (const values of [drawer,history]) {
+            assert.match(values,/Passes intercepted by opponent<\/span><strong>3/);
+            assert.match(values,/Incomplete passes<\/span><strong>4/);
+            assert.match(values,/xA<\/span><strong>0,00/);
+            assert.equal((values.match(/status-badge warn/g)||[]).length,partialRecovery ? 4 : 0);
+            if (partialRecovery) assert.match(values,/Failed dribbles<\/span><strong>0 <span[^>]*>Inferido/);
+        }
+    }
+});
+
 test("partial xA distinguishes missing data, measured zero and inferred zero", () => {
     const {run} = app();
     assert.equal(run("appearanceXa({})"), "–");

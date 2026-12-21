@@ -165,17 +165,18 @@ def reconstructed_player_matches(
 # ---------------------------------------------------------------------------
 DETAILED_MODEL_ID = "atlas-fc26-match-stats-v2"
 
-_DETAIL_METADATA_FIELDS = {
+# Keep the FC26 wide-file order for both the importer and the recovery writer.
+_DETAIL_METADATA_FIELDS = (
     "snapshot_id", "tracker_capture_id", "trigger", "team_index", "array_index",
     "selector_signed", "player_id", "player_name", "binding_source", "tracker_participant",
-}
-_RATE_FIELDS = {
+)
+_RATE_FIELDS = (
     "pass_accuracy_pct_derived", "dribble_success_pct_derived", "cross_success_pct_derived",
     "stand_tackle_success_pct_derived", "slide_tackle_success_pct_derived",
     "offense_duel_success_pct_derived", "defense_duel_success_pct_derived",
     "aerial_duel_success_pct_derived", "save_success_pct_derived",
-}
-_SUM_FIELDS = {
+)
+_WIDE_COUNTERS = (
     "npk_goals", "own_goals", "assists", "secondary_assist", "yellow_card_events", "red_dismissals",
     "minutes_played", "shots", "shots_on_target", "pk_goals", "passes", "passes_completed",
     "fouls_committed", "saves", "tackles", "interceptions", "goals_conceded", "offsides",
@@ -190,12 +191,18 @@ _SUM_FIELDS = {
     "offense_duels_won", "defense_duels_attempted", "defense_duels_won", "aerial_duels_attempted",
     "aerial_duels_won", "passes_under_pressure", "passes_completed_under_pressure", "offsides_caused",
     "corners_won", "assists_from_shots", "assists_from_dummy", "save_punch_to_clearance", "saving_crosses",
+    "npk_expected_goals", "expected_assists",
     "tracker_completed_through_passes_including_lobbed", "tracker_non_set_piece_shots",
-    "through_passes_completed", "lobbed_through_passes_completed", "ground_passes_completed",
-    "lobbed_passes_completed", "set_piece_passes_completed",
-    "npk_expected_goals", "expected_assists", "expected_goals_derived", "penalty_attempts_derived",
     "goals_derived", "shots_off_target_derived",
     "passes_incomplete_derived", "dribbles_failed_derived",
+)
+MATCHSTATS_PLAYER_COLUMNS = (*_DETAIL_METADATA_FIELDS, *_WIDE_COUNTERS, *_RATE_FIELDS,
+                            "man_of_the_match", "game_rating")
+MATCHSTATS_TEAM_COLUMNS = ("snapshot_id", "trigger", "team_index", *_WIDE_COUNTERS, *_RATE_FIELDS)
+_SUM_FIELDS = {
+    *_WIDE_COUNTERS, "expected_goals_derived", "penalty_attempts_derived",
+    "through_passes_completed", "lobbed_through_passes_completed", "ground_passes_completed",
+    "lobbed_passes_completed", "set_piece_passes_completed",
 }
 
 
@@ -545,6 +552,38 @@ def linked_match_exports(conn: sqlite3.Connection, career_id: int, season_index:
     return {int(row["fixture_id"]): row for row in rows}
 
 
+# Older recoveries used MXIF names and wrapped team counters in stats/derived.
+# Only map equivalent quantities. Total xG cannot stand in for non-penalty xG.
+_RECOVERY_ALIASES = {
+    "passes_total": "passes", "shots_total": "shots", "goals": "goals_derived",
+    "possessions_won": "possession_won", "tackles_total": "tackles",
+    "aerial_duels_total": "aerial_duels_attempted", "crosses_completed": "crosses_delivered",
+    "dribbles_total": "dribbles", "shots_off_target": "shots_off_target_derived",
+}
+
+
+def normalize_recovered_stats(stats: dict[str, Any]) -> None:
+    """Use one MatchStats value per metric and one list of estimated field names."""
+    flags = list(stats.get("inferred_fields") or [])
+    for old, key in _RECOVERY_ALIASES.items():
+        value = stats.pop(old, None)
+        if stats.get(key) is None and value is not None:
+            stats[key] = value
+    if stats.get("shots_total_detail") == stats.get("shots"):
+        stats.pop("shots_total_detail", None)
+    estimated_rating = _num(stats.pop("game_rating_inferred", None))
+    if stats.get("game_rating") is None and estimated_rating is not None:
+        stats["game_rating"] = estimated_rating
+    if (stats.pop("rating_is_inferred", False) or (stats.get("game_rating_inference") or {}).get("estimated")
+            or (estimated_rating is not None and _num(stats.get("game_rating")) == estimated_rating)):
+        flags.append("game_rating")
+    for key in ("expected_assists", "dribbles_completed", "role", "saves", "shots_against"):
+        if stats.pop(key + "_inferred", False):
+            flags.append(key)
+    names = (_RECOVERY_ALIASES.get(name, name) for name in flags)
+    stats["inferred_fields"] = list(dict.fromkeys(name for name in names if stats.get(name) is not None))
+
+
 def detailed_match_teams(conn: sqlite3.Connection, export_id: int, *, partial_recovery: bool = False) -> list[dict[str, Any]]:
     rows = conn.execute(
         "SELECT * FROM match_team_detailed_stats WHERE export_id=? ORDER BY team_index", (export_id,)
@@ -554,7 +593,7 @@ def detailed_match_teams(conn: sqlite3.Connection, export_id: int, *, partial_re
     teams = []
     for row in rows:
         raw = _json_object(row["stats_json"])
-        if partial_recovery and raw.get("source") == "fc26_save_mxif":
+        if partial_recovery and raw.get("source") == "fc26_save_mxif" and isinstance(raw.get("stats"), dict):
             stats = dict(raw.get("stats") or {})
             for field, value in (raw.get("derived") or {}).items():
                 stats.setdefault(field, value)
@@ -564,11 +603,10 @@ def detailed_match_teams(conn: sqlite3.Connection, export_id: int, *, partial_re
                 "mxif_field_confidence": raw.get("field_confidence") or {},
                 "mxif_raw_slots": raw.get("raw_slots") or {},
             })
-            for target, source in (("passes", "passes_total"), ("shots", "shots_total"), ("tackles", "tackles_total")):
-                if stats.get(target) is None and stats.get(source) is not None:
-                    stats[target] = stats[source]
         else:
             stats = raw
+        if partial_recovery:
+            normalize_recovered_stats(stats)
         teams.append({"teamIndex": int(row["team_index"]), "teamEaId": row["team_ea_id"],
                       "stats": _team_single_match_metrics(stats)})
     _add_team_expected_goals_from_opponent_penalty(teams[0]["stats"], teams[1]["stats"])
@@ -606,18 +644,7 @@ def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int 
             stats.setdefault("game_rating", row["game_rating"])
             if "man_of_the_match" in row.keys():
                 stats.setdefault("man_of_the_match", bool(row["man_of_the_match"]))
-            if stats.get("source") == "fc26_save_mxif+mflp":
-                # MXIF uses source-native names; expose only direct or safely
-                # count-derived aliases needed by the single-fixture view.
-                aliases = {
-                    "passes": "passes_total", "shots": "shots_total",
-                    "goals_derived": "goals", "possession_won": "possessions_won",
-                    "tackles": "tackles_total",
-                    "aerial_duels_attempted": "aerial_duels_total",
-                }
-                for target, source in aliases.items():
-                    if stats.get(target) is None and stats.get(source) is not None:
-                        stats[target] = stats[source]
+            normalize_recovered_stats(stats)
         _recalculate_rates(stats)
         _add_context_metrics(stats, matches=1)
         players.append({
@@ -763,6 +790,7 @@ def detailed_player_matches(
         if partial:
             stats.setdefault("minutes_played", row["minutes_played"])
             stats.setdefault("game_rating", row["game_rating"])
+            normalize_recovered_stats(stats)
         match.update(partialRecovery=partial, resultSource=row["result_source"],
                      postSnapshot=(not partial and row["result_source"] == "fc26_hub"
                                    and row["minutes_played"] is not None and row["minutes_played"] > 0))

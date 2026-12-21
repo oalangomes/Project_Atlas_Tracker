@@ -4,10 +4,12 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timezone
 from hashlib import sha256
+import csv
 import json
 import logging
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
 
 from .fc26_recovery_facts import InsufficientEvidence, decode_blocks, extract_blocks, require
 from .fc26_save_cohort_import import fc26_proof_revision
@@ -15,6 +17,8 @@ from .fc26_save_package import read_save_package
 from .fc26_save_reconciliation import linked_observation, persist_linked_save_observations
 from .ingestion_journal import digest_journal, encode_journal, write_journal
 from .match_recovery import reconstruct
+from .match_stats import MATCHSTATS_PLAYER_COLUMNS, MATCHSTATS_TEAM_COLUMNS
+from .match_stats_importer import PARTICIPANTS_FILE, SUMMARY_FILE, TEAMS_FILE, insert_matchstats_rows
 from .save_cohort_import import commit_cohort, read_cohort_cut
 from .save_file import read_stable_save, stable_save_signature
 
@@ -64,9 +68,9 @@ def recovery_document(payload, match, blocks, source_hash):
     validation = {"completeParticipantExport": False, "sourceSaveSha256": source_hash,
                   "mxifSha256": match.mxif_sha256, "mflpSha256": match.participation.block_hash,
                   "mhamSha256": sha256(blocks["mham"]).hexdigest(),
-                  "expectedAssistsInferred": sum(bool(p.get("expected_assists_inferred"))
+                  "expectedAssistsInferred": sum("expected_assists" in p["inferred_fields"]
                                                  for p in payload["participants"]),
-                  "ratingsInferred": sum(p["rating_is_inferred"] for p in payload["participants"])}
+                  "ratingsInferred": sum("game_rating" in p["inferred_fields"] for p in payload["participants"])}
     payload.update(format=FORMAT, status=STATUS, complete=False, validation=validation,
                    rawBlocksHex={f"fc26-{k}-v1": v.hex() for k, v in blocks.items()})
     payload["checksum"] = digest_journal(payload)
@@ -98,17 +102,8 @@ def _store(conn, fixture, snapshot, career, blocks, source_hash, expected):
         (PREFIX + digest, digest, career, fixture, snapshot, STATUS, match.home_id, match.away_id,
          len(payload["participants"]), json.dumps(payload["validation"]), datetime.now(timezone.utc).isoformat(),
          content.decode())).lastrowid
-    for t in payload["teams"]:
-        conn.execute(
-            "INSERT INTO match_team_detailed_stats(export_id,team_index,team_ea_id,stats_json) VALUES(?,?,?,?)",
-            (export_id, t["team_index"], t["team_ea_id"], json.dumps({
-                "source": "fc26_save_mxif", "source_sha256": match.mxif_sha256, "stats": t})))
-    for p in payload["participants"]:
-        conn.execute(
-            """INSERT INTO match_player_detailed_stats(export_id,player_ea_id,team_index,minutes_played,
-               game_rating,man_of_the_match,expected_assists,stats_json) VALUES(?,?,?,?,?,?,?,?)""",
-            (export_id, p["player_id"], p["team_index"], p["minutes_played"], p["game_rating"],
-             int(bool(p.get("man_of_the_match"))), p.get("expected_assists"), json.dumps(p)))
+    insert_matchstats_rows(conn, export_id, payload["participants"], payload["teams"],
+                           team_ids=(match.home_id, match.away_id))
     return {"export_id": export_id, "fixture_id": fixture, "snapshot_id": snapshot, "career_id": career}
 
 
@@ -179,6 +174,46 @@ def _live_sources(reader):
         yield link, digest, extract_blocks(data)
 
 
+_PLAYER_COLUMNS = (*MATCHSTATS_PLAYER_COLUMNS, "inferred_fields")
+_TEAM_COLUMNS = (*MATCHSTATS_TEAM_COLUMNS, "inferred_fields")
+_SUMMARY_COLUMNS = """
+snapshot_id tracker_capture_id trigger matchanalysis_objects tracker_participants direct_id_bindings
+set_difference_bindings unresolved_objects participant_rows nonparticipant_objects team_rows raw_value_rows
+named_direct_fields named_special_float_fields named_tracker_fields derived_fields exporter_version
+output_profile pipeline_capture_id career_fingerprint_candidate status
+""".split()
+
+
+def _write_csv(path, columns, rows):
+    with path.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=columns)
+        writer.writeheader()
+        for stats in rows:
+            row = {key: stats.get(key) for key in columns}
+            row["trigger"] = "save_fallback"
+            if "inferred_fields" in row:
+                row["inferred_fields"] = "|".join(k for k in stats.get("inferred_fields", []) if k in row)
+            if row.get("man_of_the_match") is not None:
+                row["man_of_the_match"] = str(bool(row["man_of_the_match"])).lower()
+            writer.writerow(row)
+
+
+def _publish_matchstats(target, payload):
+    # Publish the CSVs and their replay evidence together, without MATCH_READY.
+    with TemporaryDirectory(dir=target.parent) as temp:
+        folder = Path(temp) / "export"
+        folder.mkdir()
+        write_journal(folder / "source_recovery.json", payload)
+        _write_csv(folder / PARTICIPANTS_FILE, _PLAYER_COLUMNS, payload["participants"])
+        _write_csv(folder / TEAMS_FILE, _TEAM_COLUMNS, payload["teams"])
+        _write_csv(folder / SUMMARY_FILE, _SUMMARY_COLUMNS, [{
+            "snapshot_id": payload["teams"][0].get("snapshot_id"), "status": STATUS,
+            "participant_rows": len(payload["participants"]), "team_rows": len(payload["teams"]),
+            "output_profile": "archive_partial_save_recovery",
+        }])
+        folder.rename(target)
+
+
 def _publish(reader, imported):
     with reader.database.connect() as conn:
         rows = conn.execute(
@@ -186,12 +221,17 @@ def _publish(reader, imported):
                AND external_export_id GLOB 'FC26_Recovery_*'""", (reader.career_id, STATUS)).fetchall()
         for row in rows:
             target = imported / (PREFIX + row["content_hash"] + ".json")
-            if not target.exists():
+            folder = imported / ("FC26_MatchStats_" + row["content_hash"] + "_partial")
+            if not target.exists() or not folder.exists():
                 data = conn.execute("SELECT raw_summary_json FROM match_stat_exports WHERE id=?",
                                     (row["id"],)).fetchone()[0]
                 require(sha256(data.encode()).hexdigest() == row["content_hash"], "stored recovery checksum")
                 imported.mkdir(parents=True, exist_ok=True)
-                write_journal(target, json.loads(data))
+                payload = json.loads(data)
+                if not target.exists():
+                    write_journal(target, payload)
+                if not folder.exists():
+                    _publish_matchstats(folder, payload)
 
 
 def scan_recoveries(reader, root, *, live):
@@ -214,7 +254,7 @@ def scan_recoveries(reader, root, *, live):
             result = _recover(reader, blocks, digest, expected=expected)
             if result:
                 linked.append(result)
-            # Move the entire legacy folder as a unit, preserving all companion files.
+            # Move the entire recovery folder as a unit, preserving all companion files.
             source = path.parent if path.name == "source_recovery.json" else path
             consumed = imported / "replayed"
             consumed.mkdir(parents=True, exist_ok=True)
