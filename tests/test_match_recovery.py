@@ -16,7 +16,7 @@ from atlas.fc26_save_writer import admit_save_writer, read_save_writer
 from atlas.manifest import SnapshotContract, SnapshotValidator
 from atlas.match_recovery import _derived, _rating, _roles
 from atlas.ingestion_journal import digest_journal, encode_journal
-from atlas.match_recovery_import import _publish_matchstats, _read_archive, _recover, recovery_document
+from atlas.match_recovery_import import _import_archive, _publish_matchstats, _read_archive, recovery_document
 from atlas.match_stats import (
     MATCHSTATS_PLAYER_COLUMNS, MATCHSTATS_TEAM_COLUMNS, detailed_match, detailed_player_matches,
     normalize_recovered_stats,
@@ -107,7 +107,7 @@ class RecoveryRules(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder).resolve() / "FC26_Recovery_test.json"
             path.write_bytes(encode_journal(document))
-            self.assertEqual(_read_archive(path), (blocks, "c" * 64, ("fixture", hashes)))
+            self.assertEqual(_read_archive(path), (blocks, "c" * 64, ("fixture", hashes), document))
             document.pop("checksum")
             document["rawBlocksHex"]["fc26-mxif-v1"] = "01"
             document["checksum"] = digest_journal(document)
@@ -282,16 +282,49 @@ class OxfordRecovery(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("ATLAS_OXFORD_SAVE"), "Original Oxford save not supplied")
     def test_live_replay_and_late_complete(self):
         live = self._workspace("live", live=True)
+        with patch("atlas.match_recovery_import._import_archive", side_effect=OSError("interrupted after export")):
+            self._scan(live)
+        ready_live = self.lab / "live/MatchStats/ready"
+        staged, = ready_live.glob("FC26_MatchStats_*_partial")
+        self.assertFalse((staged / "MATCH_READY").exists())
+        players_csv = staged / "16_match_participants_wide.csv"
+        original_csv = players_csv.read_bytes()
+        players_csv.write_bytes(original_csv.replace(b"game_rating", b"invalid_rating", 1))
+        self._scan(live)
+        with live.importer.database.connect() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM match_stat_exports").fetchone()[0], 0)
+        self.assertTrue(staged.is_dir())
+        players_csv.write_bytes(original_csv)
+        # The next scan can import the queued package without the original save.
+        for save in live.save_reader.root.glob("CmMgr*"):
+            save.unlink()
         self._scan(live)
         self._scan(live)
+        self.assertFalse(staged.exists())
         fixture, detail = self._verify(live)
+        with live.importer.database.connect() as conn:
+            path, = conn.execute("SELECT source_path FROM match_stat_exports").fetchone()
+        self.assertEqual(Path(path), staged / "source_recovery.json")
         archive, = (self.lab / "live/MatchStats/imported").glob("FC26_Recovery_*.json")
         replay = self._workspace("replay")
         ready = self.lab / "replay/MatchStats/ready"
         ready.mkdir(parents=True)
-        blocks, digest, (key, hashes) = _read_archive(archive)
-        with self.assertRaises(InsufficientEvidence):
-            _recover(replay.save_reader, blocks, digest, (key, hashes[::-1]))
+        _, _, _, modified = _read_archive(archive)
+        modified["snapshotHashes"].reverse()
+        del modified["checksum"]
+        modified["checksum"] = digest_journal(modified)
+        wrong = self.lab / "wrong.json"
+        wrong.write_bytes(encode_journal(modified))
+        with self.assertRaisesRegex(InsufficientEvidence, "wrong career or snapshots"):
+            _import_archive(replay.save_reader, wrong)
+        _, _, _, modified = _read_archive(archive)
+        changed = next(p for p in modified["participants"] if "game_rating" in p["inferred_fields"])
+        changed["game_rating"] += 0.1
+        del modified["checksum"]
+        modified["checksum"] = digest_journal(modified)
+        wrong.write_bytes(encode_journal(modified))
+        with self.assertRaisesRegex(InsufficientEvidence, "fields disagree"):
+            _import_archive(replay.save_reader, wrong)
         with replay.importer.database.connect() as conn:
             self.assertEqual(conn.execute("SELECT count(*) FROM fc26_save_possession").fetchone()[0], 0)
         folder, = archive.parent.glob("FC26_MatchStats_*_partial")
@@ -310,7 +343,9 @@ class OxfordRecovery(unittest.TestCase):
             self.assertEqual(sum(r["expected_assists"] == "" for r in rows), 7)
         shutil.copytree(folder, ready / folder.name)
         self._scan(replay)
-        self._verify(replay)
+        _, restored = self._verify(replay)
+        self.assertEqual(restored["players"], detail["players"])
+        self.assertEqual(restored["teams"], detail["teams"])
         _complete_control(self.lab / "live/MatchStats/ready", detail["players"])
         self._scan(live)
         self._scan(live)
@@ -355,6 +390,9 @@ class OxfordRecovery(unittest.TestCase):
     def test_complete_arrives_with_save_and_archive(self):
         watcher = self._workspace("complete", live=True)
         ready = self.lab / "complete/MatchStats/ready"
+        with patch("atlas.match_recovery_import._import_archive", side_effect=OSError("awaiting complete capture")):
+            self._scan(watcher)
+        queued, = ready.glob("FC26_MatchStats_*_partial")
         players = [{"playerEaId": pid, "teamIndex": stats["team_index"], "stats": stats}
                    for pid, stats in self.stats.items()]
         _complete_control(ready, players)
@@ -366,3 +404,5 @@ class OxfordRecovery(unittest.TestCase):
             self.assertEqual(export["export_status"], "complete_participant_export")
             self.assertEqual(export["linkage_status"], "linked")
             self.assertFalse(list((ready.parent / "imported").glob("FC26_Recovery_*.json")))
+        self.assertFalse(queued.exists())
+        self.assertTrue((ready.parent / "imported/replayed" / queued.name).is_dir())
