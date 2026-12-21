@@ -64,7 +64,7 @@ _PLAYER_FIELDS = {
 }
 _TEAM_PASSING_COMPARISON_FIELDS = {"crosses_attempted": 10, "crosses_delivered": 11, "key_passes": 25}
 _PLAYER_PASSING_COMPARISON_FIELDS = {
-    "offside_passes": 0x1C,
+    "offsides": 0x1C,
     "passes_intercepted": 0x38,
     "crosses_attempted": 0x40,
     "crosses_delivered": 0x44,

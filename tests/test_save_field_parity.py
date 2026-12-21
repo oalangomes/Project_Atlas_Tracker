@@ -49,7 +49,7 @@ class SaveFieldParityTests(unittest.TestCase):
                 pack_into('<I',self.data,team + slot * 4,value)
             self.team_stats[side] = {'passes':total,'passes_completed':completed,'key_passes':3,
                 'crosses_attempted':5 if side == 0 else 0,'crosses_delivered':2 if side == 0 else 0,
-                'passes_intercepted':0,'offside_passes':0,'tracker_completed_through_passes_including_lobbed':35 if side == 0 else 32,
+                'passes_intercepted':0,'offsides':1,'offside_passes':1,'tracker_completed_through_passes_including_lobbed':35 if side == 0 else 32,
                 'shots':2,'shots_on_target':1,'blocks':1,'clearances':3,'aerial_duels_won':2,'saves':1}
             for index in range(18):
                 pid = 1000 + side * 18 + index
@@ -58,7 +58,7 @@ class SaveFieldParityTests(unittest.TestCase):
                 pcompleted = (80 if side == 0 else 90) if index == 0 else completed-(80 if side == 0 else 90) if index == 1 else 0
                 through = (32 if side == 0 else 28) if index == 0 else 0
                 lobbed = (3 if side == 0 else 4) if index == 0 else 0
-                values = {0x14:ptotal,0x3C:pcompleted,0x4C:through,0x50:lobbed,
+                values = {0x1C:int(index == 2),0x14:ptotal,0x3C:pcompleted,0x4C:through,0x50:lobbed,
                     0x40:5 if index == 0 and side == 0 else 0,0x44:2 if index == 0 and side == 0 else 0,
                     0x54:3 if index == 0 else 0,0x64:2 if index == 0 else 0,0x68:1 if index == 0 else 0,
                     0x70:1 if index == 0 else 0,0x78:1 if index == 0 else 0,0x7C:3 if index == 0 else 0,
@@ -67,7 +67,7 @@ class SaveFieldParityTests(unittest.TestCase):
                 if index < 11:
                     self.player_stats[pid] = {'passes':ptotal,'passes_completed':pcompleted,'key_passes':3 if index == 0 else 0,
                         'crosses_attempted':5 if index == 0 and side == 0 else 0,'crosses_delivered':2 if index == 0 and side == 0 else 0,
-                        'passes_intercepted':0,'offside_passes':0,'tracker_completed_through_passes_including_lobbed':through+lobbed,
+                        'passes_intercepted':0,'offsides':int(index == 2),'offside_passes':int(index == 0),'tracker_completed_through_passes_including_lobbed':through+lobbed,
                         'shots':2 if index == 0 else 0,'shots_on_target':1 if index == 0 else 0,
                         'shots_off_target_derived':1 if index == 0 else 0,'shots_blocked':0,'blocks':1 if index == 0 else 0,
                         'clearances':3 if index == 0 else 0,'aerial_duels_attempted':4 if index == 0 else 0,
@@ -104,6 +104,9 @@ class SaveFieldParityTests(unittest.TestCase):
     def test_zero_undefined_rates_unused_slots_and_internal_clock_are_distinct(self):
         result=self.audit()
         self.assertEqual(result['status'],'compared')
+        self.assertEqual(self.field(result,'offsides',1002)['state'],'equal')
+        self.assertEqual(self.field(result,'offsides',1002)['savedValue'],1)
+        self.assertEqual(self.field(result,'offsides',1000)['savedValue'],0)
         self.assertEqual(self.field(result,'shots_blocked',1000)['savedValue'],0)
         self.assertEqual(self.field(result,'shots_blocked',1000)['state'],'equal')
         self.assertEqual(self.field(result,'pass_accuracy_pct_derived',1002)['state'],'missing_both')

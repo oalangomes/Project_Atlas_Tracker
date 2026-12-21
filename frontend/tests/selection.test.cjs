@@ -1664,6 +1664,96 @@ test("FUT-02 player profile renders fixture goalkeeper context regardless of cur
     }
 });
 
+test("match and player history render the same MatchStats fields for direct and recovered rows", async () => {
+    for (const partialRecovery of [false, true]) {
+        const {run,page,requests} = app();
+        page.querySelectorAll = () => [];
+        run('state.route="match";state.routeData={id:17}');
+        const task = run('renderMatch(()=>true)');
+        const stats = {minutes_played:90, game_rating:7.4, expected_assists:0, dribbles_failed_derived:0,
+            passes_intercepted:3, passes_incomplete_derived:4, offsides:0, blocks:2, shots_against:8,
+            role:"starter_finished", actual_position:"RCB", actual_position_source:"last_match_players.csv",
+            inferred_fields:partialRecovery ? ["game_rating","expected_assists","dribbles_failed_derived","role"] : []};
+        const home = {interceptions:11, blocks:2, dribbles_failed_derived:0, offsides:0,
+            inferred_fields:partialRecovery ? ["dribbles_failed_derived"] : []};
+        const away = {interceptions:13, dribbles_failed_derived:2, offsides:0};
+        if (partialRecovery) Object.assign(home,{xg:3.69});
+        requests[0].resolve({snapshot:{id:183,managed_team_ea_id:1},match:{fixture_id:17,is_completed:1,
+            home_team_ea_id:1,away_team_ea_id:2,home_score:2,away_score:0,home_team_name:"Home",away_team_name:"Away"},
+            detailedStats:{available:true,partialRecovery,teams:[{teamEaId:1,stats:home},{teamEaId:2,stats:away}]},
+            performances:[{player_ea_id:12,match_team_ea_id:1,display_name:"Player",rating:7.5,detailedStats:stats}]});
+        await task;
+        const comparison = page.innerHTML.match(/class="match-stat-comparison">(.*?)<div class="data-note">/s)[1];
+        assert.match(comparison, /Bloqueios defensivos/);
+        assert.match(comparison, /Offsides/);
+        assert.match(comparison, /Failed dribbles/);
+        assert.equal((comparison.match(/>Inferido</g)||[]).length,partialRecovery ? 1 : 0);
+        assert.doesNotMatch(comparison,/Passes under pressure|Possession lost/);
+        if (partialRecovery) {
+            assert.match(comparison,/3,69/);
+            assert.doesNotMatch(comparison,/NPK-xG/);
+            assert.match(page.innerHTML,/7,4<\/strong><small[^>]*>Recuperação parcial/);
+        }
+        const drawer = page.innerHTML.match(/<details class="match-player-details".*?<\/details>/s)[0];
+        const history = run(`detailedAggregateGroups(${JSON.stringify(stats)},true)`);
+        for (const values of [drawer,history]) {
+            assert.match(values,/Passes intercepted by opponent<\/span><strong>3/);
+            assert.match(values,/Incomplete passes<\/span><strong>4/);
+            assert.match(values,/xA<\/span><strong>0,00/);
+            assert.equal((values.match(/status-badge warn/g)||[]).length,partialRecovery ? 4 : 0);
+            if (partialRecovery) assert.match(values,/Failed dribbles<\/span><strong>0 <span[^>]*>Inferido/);
+        }
+    }
+});
+
+test("partial xA distinguishes missing data, measured zero and inferred zero", () => {
+    const {run} = app();
+    assert.equal(run("appearanceXa({})"), "–");
+    assert.equal(run("appearanceXa({expected_assists:0})"), run("num(0,2)"));
+    const estimated = run("appearanceXa({expected_assists:0, inferred_fields:['expected_assists']})");
+    assert.match(estimated, /^0.*Inferido/);
+    assert.equal(estimated, run("appearanceXa({expected_assists:0, expected_assists_inferred:true})"));
+});
+
+test("All values labels each inferred appearance metric, including inferred zeros", () => {
+    const {run} = app();
+    const stats = {
+        game_rating: 6.58, role: "starter_substituted", replaced_by_player_id: 123,
+        expected_assists: 0, expected_assists_inferred: true, shots: 4, yellow_card_events: 0,
+        dribbles_failed_derived: 0, shots_against: 8, saves: 4, saves_inferred: true,
+        goals_conceded: 2, save_success_pct_derived: 66.7, red_dismissals: null,
+        inferred_fields: ["game_rating", "role", "replaced_by_player_id", "expected_assists",
+            "yellow_card_events", "dribbles_failed_derived", "shots_against", "saves",
+            "goals_conceded", "save_success_pct_derived", "red_dismissals"]
+    };
+    const history = run(`detailedPlayerMatchesView([{fixtureId:1,partialRecovery:true,stats:${JSON.stringify(stats)}}])`);
+    const detail = history.match(/<summary>All values<\/summary>(.*?)<\/details>/s)[1];
+    assert.match(detail, /6,58 .*Nota inferida/);
+    assert.match(detail, /Titular, saiu durante a partida/);
+    assert.match(detail, /data-player="123"/);
+    assert.match(detail, /xA<\/span><strong>0,00 <span[^>]*>Inferido/);
+    assert.match(detail, /Yellow cards<\/span><strong>0 <span[^>]*>Inferido/);
+    assert.match(detail, /Failed dribbles<\/span><strong>0 <span[^>]*>Inferido/);
+    assert.match(detail, /Shots<\/span><strong>4<\/strong>/);
+    assert.doesNotMatch(detail, /Red cards/);
+    assert.equal(detail.match(/status-badge warn/g).length, 10);
+    assert.equal(history.match(/Nota inferida/g).length, 2);
+    assert.equal(history.match(/0,00 <span[^>]*>Inferido/g).length, 2);
+    assert.doesNotMatch(run(`detailedAggregateGroups(${JSON.stringify(stats)})`), /Inferido|Nota inferida|Yellow cards/);
+});
+
+test("All values preserves direct data and localizes per-field inference", () => {
+    const {run} = app();
+    const direct = run("detailedAggregateGroups({saves:3, expected_assists:0, yellow_card_events:0}, true)");
+    assert.doesNotMatch(direct, /status-badge|Yellow cards/);
+    assert.match(direct, /xA<\/span><strong>0,00<\/strong>/);
+    for (const [language, badge] of [["en-GB","Estimated"], ["es-ES","Estimado"]]) {
+        run(`state.status={settings:{language:"${language}"}}`);
+        const detail = run("detailedAggregateGroups({saves:0, saves_inferred:true}, true)");
+        assert.ok(detail.includes(">" + badge + "<"));
+    }
+});
+
 test("the match table preserves distinct sources and missing values", () => {
     const {run} = app();
     const value = run("appearanceValue(7.42, 7.4)");

@@ -36,6 +36,7 @@ class FC26SaveCohortReader:
         self._binding = {"workspace": workspace, "epoch": database.generation.epoch, "career_id": career_id}
         self._state = journal / f"scan-{digest_journal(self._binding)}.json"
         self._cache = {}
+        self.confirmed_matches = {}
 
     def _signatures(self):
         files = {}
@@ -79,6 +80,7 @@ class FC26SaveCohortReader:
         )
         if plan["status"] != "confirmed":
             write_journal(self._state, {**plan, "status": "confirmed"})
+        self.confirmed_matches = receipt["decisions"]
         return len(receipt["changed_fixtures"])
 
     def has_pending_selection(self) -> bool:
@@ -98,6 +100,7 @@ class FC26SaveCohortReader:
         }
 
     def scan_once(self) -> int:
+        self.confirmed_matches = {}
         with self.database.write_guard(), self.database.connect() as conn:
             if self.read_owner(conn) != "package":
                 raise ValueError("Save cohort package writer is not admitted")
@@ -132,6 +135,7 @@ class FC26SaveCohortReader:
             except OSError as error:
                 raise SaveCohortDeferred("The source selection could not be frozen") from error
             if not package_ids:
+                self.confirmed_matches = {}
                 return changed
             plan = {"cut": cut, "proof_revision": revision, "source_selection": selection,
                     "package_ids": sorted(package_ids), "status": "pending"}

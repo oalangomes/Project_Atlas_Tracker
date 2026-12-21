@@ -2889,23 +2889,25 @@ async function renderMatchList(mode, isCurrent) {
     $("#matchCompetition", content).onchange = (e) => { state.matchCompetition = e.target.value; void render(false); };
 }
 const detailedStatLabels = {
+    xg: "xG (MXIF)", passes_incomplete_derived: "Incomplete passes", tracker_completed_through_passes_including_lobbed: "Completed through passes (including lobbed)",
     goals_derived: "Goals", assists: "Assists", npk_expected_goals: "NPK-xG", expected_assists: "xA", shots: "Shots", shots_on_target: "Shots on target", shots_off_target_derived: "Off target", shots_blocked: "Blocked shots", key_passes: "Key passes", assists_from_shots: "Shot Assists", assists_from_dummy: "Dummy Assists", fk_goals: "Free-kick goals", pk_goals: "Penalty goals", offsides: "Offsides", offsides_caused: "Offsides caused", corners_won: "Corners won",
-    passes: "Passes", passes_completed: "Completed passes", pass_accuracy_pct_derived: "Pass accuracy", passes_under_pressure: "Passes under pressure", passes_completed_under_pressure: "Completed passes under pressure", offside_passes: "Offside passes", passes_intercepted: "Passes intercepted", crosses_attempted: "Crosses", crosses_delivered: "Completed crosses", crosses_blocked: "Blocked crosses", cross_success_pct_derived: "Cross success",
+    passes: "Passes", passes_completed: "Completed passes", pass_accuracy_pct_derived: "Pass accuracy", passes_under_pressure: "Passes under pressure", passes_completed_under_pressure: "Completed passes under pressure", offside_passes: "Offside passes", passes_intercepted: "Passes intercepted by opponent", crosses_attempted: "Crosses", crosses_delivered: "Completed crosses", crosses_blocked: "Blocked crosses", cross_success_pct_derived: "Cross success",
     dribbles: "Dribbles", dribbles_completed: "Successful dribbles", dribbles_failed_derived: "Failed dribbles", dribble_success_pct_derived: "Dribble success", skillmove_beats: "Beaten with a skill move", nutmegs: "Nutmegs", knock_ons: "Knock-ons", beaten_by_opponent: "Beaten by opponent", beaten_in_defensive_third: "Beaten in defensive third", beaten_in_box: "Beaten in the box", tackled_by_opponent: "Tackled by opponent", beat_with_pass: "Beaten by a pass",
-    tackles: "Tackles", stand_tackles: "Standing tackles", stand_tackles_won: "Standing tackles won", stand_tackle_success_pct_derived: "Standing tackle success", slide_tackles: "Sliding tackles", slide_tackles_won: "Sliding tackles won", slide_tackle_success_pct_derived: "Sliding tackle success", interceptions: "Interceptions", blocks: "Blocks", clearances: "Clearances", possession_won: "Possession won", possession_lost: "Possession lost",
-    opense_duels_attempted: "Attacking duels", offense_duels_won: "Attacking duels won", offense_duel_success_pct_derived: "Attacking duel success", defense_duels_attempted: "Defensive duels", defense_duels_won: "Defensive duels won", defense_duel_success_pct_derived: "Defensive duel success", aerial_duels_attempted: "Aerial duels", aerial_duels_won: "Aerial duels won", aerial_duel_success_pct_derived: "Aerial duel success",
+    tackles: "Tackles", tackles_won: "Tackles won", stand_tackles: "Standing tackles", stand_tackles_won: "Standing tackles won", stand_tackle_success_pct_derived: "Standing tackle success", slide_tackles: "Sliding tackles", slide_tackles_won: "Sliding tackles won", slide_tackle_success_pct_derived: "Sliding tackle success", interceptions: "Interceptions", blocks: "Blocks", clearances: "Clearances", possession_won: "Possession won", possession_lost: "Possession lost",
+    offense_duels_attempted: "Attacking duels", offense_duels_won: "Attacking duels won", offense_duel_success_pct_derived: "Attacking duel success", defense_duels_attempted: "Defensive duels", defense_duels_won: "Defensive duels won", defense_duel_success_pct_derived: "Defensive duel success", aerial_duels_attempted: "Aerial duels", aerial_duels_won: "Aerial duels won", aerial_duel_success_pct_derived: "Aerial duel success",
     fouls_committed: "Fouls", fouls_won: "Fouls won", yellow_card_events: "Yellow cards", red_dismissals: "Red cards", penalties_committed: "Penalties conceded", penalties_won: "Penalties won",
     saves: "Saves", shots_against: "Shots faced", saving_shots_on_target: "Shots on target faced", save_success_pct_derived: "Save percentage", penalty_saves: "Penalty saves", shootout_saves: "Shoot-out saves", punches: "Punches", dives_at_feet: "Dives at feet", saving_crosses: "Crosses claimed", save_punch_to_clearance: "Punch to clearance", goals_conceded: "Goals conceded", penalty_goals_conceded: "Penalty goals conceded", shootout_goals_conceded: "Shootout goals conceded"
 };
 const detailedStatGroups = [
-    { label: "Attack & chances", keys: ["goals_derived", "assists", "npk_expected_goals", "expected_assists", "shots", "shots_on_target", "shots_off_target_derived", "shots_blocked", "key_passes", "fk_goals", "pk_goals", "offsides", "corners_won"] },
-    { label: "Dribbling & possession", keys: ["dribbles", "dribbles_completed", "dribble_success_pct_derived", "skillmove_beats", "nutmegs", "possession_won", "possession_lost", "beaten_by_opponent", "beat_with_pass"] },
-    { label: "Defending", keys: ["tackles", "stand_tackles", "stand_tackles_won", "stand_tackle_success_pct_derived", "slide_tackles", "slide_tackles_won", "slide_tackle_success_pct_derived", "interceptions", "blocks", "clearances"] },
+    { label: "Attack & chances", keys: ["goals_derived", "assists", "xg", "npk_expected_goals", "expected_assists", "shots", "shots_on_target", "shots_off_target_derived", "shots_blocked", "key_passes", "fk_goals", "pk_goals", "offsides", "offsides_caused", "corners_won"] },
+    { label: "Dribbling & possession", keys: ["dribbles", "dribbles_completed", "dribbles_failed_derived", "dribble_success_pct_derived", "skillmove_beats", "nutmegs", "possession_won", "possession_lost", "beaten_by_opponent", "beat_with_pass"] },
+    { label: "Defending", keys: ["tackles", "tackles_won", "stand_tackles", "stand_tackles_won", "stand_tackle_success_pct_derived", "slide_tackles", "slide_tackles_won", "slide_tackle_success_pct_derived", "interceptions", "blocks", "clearances"] },
     { label: "Duels", keys: ["offense_duels_attempted", "offense_duels_won", "offense_duel_success_pct_derived", "defense_duels_attempted", "defense_duels_won", "defense_duel_success_pct_derived", "aerial_duels_attempted", "aerial_duels_won", "aerial_duel_success_pct_derived"] },
     { label: "Discipline", keys: ["fouls_committed", "fouls_won", "yellow_card_events", "red_dismissals", "penalties_committed", "penalties_won"] },
     { label: "Goalkeeping", keys: ["saves", "shots_against", "saving_shots_on_target", "save_success_pct_derived", "penalty_saves", "shootout_saves", "punches", "dives_at_feet", "saving_crosses", "goals_conceded"] }
 ];
-const detailedPassingKeys = ["passes", "passes_completed", "pass_accuracy_pct_derived", "passes_under_pressure",
+const detailedPassingKeys = ["passes", "passes_completed", "passes_incomplete_derived", "passes_intercepted",
+    "offside_passes", "tracker_completed_through_passes_including_lobbed", "pass_accuracy_pct_derived", "passes_under_pressure",
     "passes_completed_under_pressure", "crosses_attempted", "crosses_delivered", "cross_success_pct_derived"];
 const extraPlayerPassingKeys = ["through_passes_completed", "lobbed_through_passes_completed",
     "ground_passes_completed", "lobbed_passes_completed", "set_piece_passes_completed"];
@@ -2914,13 +2916,11 @@ function detailedStatText(key, value) {
         return "–";
     if (key.includes("pct"))
         return `${num(value, 1)} %`;
-    if (key === "npk_expected_goals" || key === "expected_assists")
+    if (key === "xg" || key === "npk_expected_goals" || key === "expected_assists")
         return num(value, 2);
     return num(value, Number(value) % 1 ? 2 : 0);
 }
-function savedParticipationMarkup(participation, playerNames) {
-    if (!participation)
-        return "";
+function participationLabels() {
     const lexicon = {
         "pt-BR": { title: "Participação na partida", position: "Posição registrada", minutes: "Minutos internos", entry: "Minuto interno de entrada", paired: "Saída pareada por posição e minuto",
             roles: { starter_finished: "Titular, terminou a partida", starter_substituted: "Titular, saiu durante a partida", substitute_entered: "Reserva utilizado" } },
@@ -2930,7 +2930,12 @@ function savedParticipationMarkup(participation, playerNames) {
             roles: { starter_finished: "Titular, terminó el partido", starter_substituted: "Titular, fue sustituido", substitute_entered: "Suplente utilizado" } },
     };
     const language = atlasLanguage();
-    const labels = language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
+    return language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
+}
+function savedParticipationMarkup(participation, playerNames) {
+    if (!participation)
+        return "";
+    const labels = participationLabels();
     const role = labels.roles[participation.role];
     if (!role)
         return "";
@@ -2951,7 +2956,7 @@ function detailedPlayerDrawer(p, analysis = "", goalkeeperContext = "", playerNa
     const extraPassing = p.savePasses || {};
     const passingLabels = matchPassingLabels();
     const extraPassingKeys = extraPlayerPassingKeys.filter(key => extraPassing[key] != null || s[key] != null);
-    const participation = savedParticipationMarkup(p.saveParticipation, playerNames);
+    const participation = savedParticipationMarkup(p.saveParticipation, playerNames) + inferredAppearanceDetails(s, playerNames);
     if (!hasDetailed && !extraPassingKeys.length && !analysis && !goalkeeperContext && !participation && !savedStats)
         return "";
     const context = [
@@ -2969,31 +2974,57 @@ function detailedPlayerDrawer(p, analysis = "", goalkeeperContext = "", playerNa
     const stats = { ...savedStats, ...s };
     for (const key of extraPassingKeys)
         stats[key] = s[key] ?? extraPassing[key];
-    return `<details class="match-player-details" data-history-detail="appearance-${Number(p.player_ea_id)}"><summary>${esc(summary)}</summary>${goalkeeperContext}${hasDetailed && !goalkeeperContext ? `<div class="match-context-strip">${context.map((x) => `<div><span>${esc(x[0])}</span><strong>${esc(x[1])}</strong></div>`).join("")}</div>` : ""}<div class="detailed-stat-groups">${participation}${groups.map(g => { const items = g.keys.filter((k) => stats[k] != null); return items.length ? `<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${items.map((k) => `<div><span>${esc(labels[k] || k)}</span><strong>${detailedStatText(k, stats[k])}</strong></div>`).join("")}</div>` : ""; }).join("")}</div>${analysis}</details>`;
+    return `<details class="match-player-details" data-history-detail="appearance-${Number(p.player_ea_id)}"><summary>${esc(summary)}</summary>${goalkeeperContext}${hasDetailed && !goalkeeperContext ? `<div class="match-context-strip">${context.map((x) => `<div><span>${esc(x[0])}</span><strong>${esc(x[1])}</strong></div>`).join("")}</div>` : ""}<div class="detailed-stat-groups">${participation}${groups.map(g => { const items = g.keys.filter((k) => stats[k] != null); return items.length ? `<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${items.map((k) => `<div><span>${esc(labels[k] || k)}</span><strong>${appearanceMetric(stats, k)}</strong></div>`).join("")}</div>` : ""; }).join("")}</div>${analysis}</details>`;
 }
-function matchComparisonRow(label, left, right, format = (v) => num(v)) {
+function matchComparisonRow(label, left, right, format = (v) => num(v), leftBadge = "", rightBadge = "") {
     const home = Number(left), away = Number(right);
     const homeValue = Number.isFinite(home) ? home : 0, awayValue = Number.isFinite(away) ? away : 0;
     const max = Math.max(homeValue, awayValue, 0.0001);
     const barWidth = (value) => value > 0 ? Math.max(2, value / max * 100) : 0;
     const bars = `<div class="match-stat-bars"><i class="home" style="width:${barWidth(homeValue)}%"></i><i class="away" style="width:${barWidth(awayValue)}%"></i></div>`;
-    return `<div class="match-stat-row"><strong class="left">${left == null ? "–" : format(homeValue)}</strong><div class="match-stat-label"><span>${esc(label)}</span>${bars}</div><strong>${right == null ? "–" : format(awayValue)}</strong></div>`;
+    return `<div class="match-stat-row"><strong class="left">${left == null ? "–" : format(homeValue) + leftBadge}</strong><div class="match-stat-label"><span>${esc(label)}</span>${bars}</div><strong>${right == null ? "–" : format(awayValue) + rightBadge}</strong></div>`;
 }
 function appearanceNumber(value) {
     if (value == null || !Number.isFinite(value))
         return "–";
     return new Intl.NumberFormat(atlasLanguage(), { maximumFractionDigits: 20 }).format(value);
 }
-function appearanceValue(recorded, detailed, showSource = false) {
+function isInferredMetric(stats, key) {
+    if (stats?.[key] == null || stats[key] === "")
+        return false;
+    if (key === "game_rating" && (stats.rating_is_inferred || stats.game_rating_inference?.estimated))
+        return true;
+    return !!stats[key + "_inferred"] || (Array.isArray(stats.inferred_fields) && stats.inferred_fields.includes(key));
+}
+function inferredMetricBadge(stats, key) {
+    if (!isInferredMetric(stats, key))
+        return "";
+    const lang = atlasLanguage();
+    const label = lang === "pt-BR" ? "Inferido" : lang === "es-ES" ? "Estimado" : "Estimated";
+    return " " + statusBadge(label, "warn");
+}
+function appearanceMetric(stats, key) {
+    return detailedStatText(key, stats[key]) + inferredMetricBadge(stats, key);
+}
+function appearanceXa(stats) {
+    return appearanceMetric(stats, "expected_assists");
+}
+function inferredRatingBadge(stats) {
+    if (!isInferredMetric(stats, "game_rating"))
+        return "";
+    const lang = atlasLanguage();
+    return statusBadge(lang === "pt-BR" ? "Nota inferida" : lang === "es-ES" ? "Nota estimada" : "Estimated rating", "warn");
+}
+function appearanceValue(recorded, detailed, showSource = false, detailSource = "MatchStats") {
     if (recorded == null || detailed == null || recorded === detailed) {
         const value = detailed ?? recorded;
         const formatted = appearanceNumber(value);
         if (!showSource || value == null)
             return formatted;
-        const source = detailed != null ? "MatchStats" : tr("careerHistoryValue");
+        const source = detailed != null ? detailSource : tr("careerHistoryValue");
         return `<strong>${formatted}</strong><small class="table-subline">${esc(source)}</small>`;
     }
-    return `<strong>${appearanceNumber(detailed)}</strong><small class="table-subline">MatchStats</small>
+    return `<strong>${appearanceNumber(detailed)}</strong><small class="table-subline">${esc(detailSource)}</small>
         <small class="table-subline">${esc(tr("careerHistoryValue"))} · ${appearanceNumber(recorded)}</small>`;
 }
 function matchPassingLabels() {
@@ -3047,20 +3078,20 @@ function matchSourceAudit(comparison, match, performances, kind) {
         return "";
     const lexicon = {
         "pt-BR": { metric: "Métrica", file: "Arquivo da carreira", players: "Comparação por jogador",
-            passing: { title: "Comparação de fontes dos passes", labels: ["Passes tentados", "Passes completos", "Precisão de passe", "Passes interceptados", "Passes que geraram impedimento", "Passes-chave", "Cruzamentos tentados", "Cruzamentos completos", "Precisão dos cruzamentos", "Total de enfiadas completas"] },
+            passing: { title: "Comparação de fontes dos passes", labels: ["Passes tentados", "Passes completos", "Precisão de passe", "Passes interceptados", "Impedimentos", "Passes-chave", "Cruzamentos tentados", "Cruzamentos completos", "Precisão dos cruzamentos", "Total de enfiadas completas"] },
             shootingDefending: { title: "Comparação de finalizações e defesa", labels: ["Finalizações", "Finalizações no alvo", "Finalizações para fora", "Finalizações bloqueadas", "Bloqueios defensivos", "Cortes", "Duelos aéreos disputados", "Duelos aéreos ganhos", "Defesas do goleiro"] } },
         "es-ES": { metric: "Métrica", file: "Archivo de la carrera", players: "Comparación por jugador",
-            passing: { title: "Comparación de fuentes de pases", labels: ["Pases intentados", "Pases completados", "Precisión de pase", "Pases interceptados", "Pases que provocaron fuera de juego", "Pases clave", "Centros intentados", "Centros completados", "Precisión de centros", "Total de pases filtrados completados"] },
+            passing: { title: "Comparación de fuentes de pases", labels: ["Pases intentados", "Pases completados", "Precisión de pase", "Pases interceptados", "Fueras de juego", "Pases clave", "Centros intentados", "Centros completados", "Precisión de centros", "Total de pases filtrados completados"] },
             shootingDefending: { title: "Comparación de remates y defensa", labels: ["Remates", "Remates a puerta", "Remates fuera", "Remates bloqueados", "Bloqueos defensivos", "Despejes", "Duelos aéreos disputados", "Duelos aéreos ganados", "Paradas"] } },
         "en-GB": { metric: "Metric", file: "Career file", players: "Player comparison",
-            passing: { title: "Passing source comparison", labels: ["Pass attempts", "Completed passes", "Pass accuracy", "Passes intercepted", "Offside passes", "Key passes", "Cross attempts", "Completed crosses", "Cross accuracy", "Total completed through passes"] },
+            passing: { title: "Passing source comparison", labels: ["Pass attempts", "Completed passes", "Pass accuracy", "Passes intercepted", "Offsides", "Key passes", "Cross attempts", "Completed crosses", "Cross accuracy", "Total completed through passes"] },
             shootingDefending: { title: "Shooting and defending comparison", labels: ["Shots", "Shots on target", "Shots off target", "Blocked shots", "Defensive blocks", "Clearances", "Aerial duels contested", "Aerial duels won", "Goalkeeper saves"] } },
     };
     const language = atlasLanguage();
     const words = language === "en-GB" || language === "es-ES" ? lexicon[language] : lexicon["pt-BR"];
     const { title, labels } = words[kind];
     const keys = kind === "passing"
-        ? ["passes", "passes_completed", "pass_accuracy_pct_derived", "passes_intercepted", "offside_passes", "key_passes",
+        ? ["passes", "passes_completed", "pass_accuracy_pct_derived", "passes_intercepted", "offsides", "key_passes",
             "crosses_attempted", "crosses_delivered", "cross_success_pct_derived", "tracker_completed_through_passes_including_lobbed"]
         : ["shots", "shots_on_target", "shots_off_target_derived", "shots_blocked", "blocks", "clearances",
             "aerial_duels_attempted", "aerial_duels_won", "saves"];
@@ -3474,38 +3505,35 @@ async function renderMatch(isCurrent) {
     const savePossession = d.savePossession;
     const possessionLabel = atlasLanguage() === "pt-BR" ? "Posse de bola" : atlasLanguage() === "es-ES" ? "Posesión del balón" : "Ball possession";
     const extraTeamPassing = d.savePasses;
-    const statComparisons = [];
-    statComparisons.push([`${possessionLabel} · ${savedStatsLabels.file}`, savePossession?.homePct, savePossession?.awayPct, (v) => `${num(v)}%`]);
-    statComparisons.push([partialRecovery ? "xG (MXIF)" : "Team-xG", partialRecovery ? homeStats.xg : homeStats.expected_goals_derived, partialRecovery ? awayStats.xg : awayStats.expected_goals_derived, (v) => num(v, 2)]);
-    if (!partialRecovery) {
-        statComparisons.push(["NPK-xG", homeStats.npk_expected_goals, awayStats.npk_expected_goals, (v) => num(v, 2)]);
-        statComparisons.push(["NPK-xG per shot", homeStats.xg_per_shot, awayStats.xg_per_shot, (v) => num(v, 3)]);
-        statComparisons.push(["xA", homeStats.expected_assists, awayStats.expected_assists, (v) => num(v, 2)]);
+    const comparisonRows = [];
+    const compare = (key, label = detailedStatLabels[key] || key, format = (v) => detailedStatText(key, v), home = homeStats, away = awayStats) => {
+        if (home[key] == null && away[key] == null)
+            return;
+        comparisonRows.push(matchComparisonRow(label, home[key], away[key], format, inferredMetricBadge(home, key), inferredMetricBadge(away, key)));
+    };
+    if (savePossession?.homePct != null || savePossession?.awayPct != null) {
+        comparisonRows.push(matchComparisonRow(`${possessionLabel} · ${savedStatsLabels.file}`, savePossession.homePct, savePossession.awayPct, v => `${num(v)}%`));
     }
-    statComparisons.push(["Shots", homeStats.shots, awayStats.shots, (v) => num(v)]);
-    statComparisons.push(["On target", homeStats.shots_on_target, awayStats.shots_on_target, (v) => num(v)]);
-    statComparisons.push(["Passes", homeStats.passes, awayStats.passes, (v) => num(v)]);
-    statComparisons.push(["Pass accuracy", homeStats.pass_accuracy_pct_derived, awayStats.pass_accuracy_pct_derived, (v) => `${num(v, 1)} %`]);
-    statComparisons.push(["Passes under pressure", homeStats.pressure_pass_accuracy_pct, awayStats.pressure_pass_accuracy_pct, (v) => `${num(v, 1)} %`]);
-    statComparisons.push(["Key passes", homeStats.key_passes, awayStats.key_passes, (v) => num(v)]);
-    if (extraTeamPassing) {
-        for (const [key, label] of Object.entries(matchPassingLabels().metrics)) {
-            statComparisons.push([label, extraTeamPassing.home[key], extraTeamPassing.away[key], (value) => detailedStatText(key, value)]);
-        }
+    compare("expected_goals_derived", "Team-xG", v => num(v, 2));
+    compare("xg");
+    compare("npk_expected_goals");
+    compare("xg_per_shot", "NPK-xG per shot", v => num(v, 3));
+    for (const key of ["expected_assists", "assists", "shots", "shots_on_target", "shots_off_target_derived",
+        "shots_blocked", "offsides", "offsides_caused", "key_passes", ...detailedPassingKeys])
+        compare(key);
+    compare("pressure_pass_accuracy_pct", "Pass accuracy under pressure");
+    for (const [key, label] of Object.entries(matchPassingLabels().metrics)) {
+        compare(key, label, undefined, extraTeamPassing?.home ?? homeStats, extraTeamPassing?.away ?? awayStats);
     }
-    statComparisons.push(["Dribbles completed", homeStats.dribbles_completed, awayStats.dribbles_completed, (v) => num(v)]);
-    statComparisons.push(["Possession won", homeStats.possession_won, awayStats.possession_won, (v) => num(v)]);
-    statComparisons.push(["Possession lost", homeStats.possession_lost, awayStats.possession_lost, (v) => num(v)]);
-    statComparisons.push(["Interceptions", homeStats.interceptions, awayStats.interceptions, (v) => num(v)]);
-    statComparisons.push(["Tackles", homeStats.tackles, awayStats.tackles, (v) => num(v)]);
-    statComparisons.push(["Defensive duel success", homeStats.defense_duel_success_pct_derived, awayStats.defense_duel_success_pct_derived, (v) => `${num(v, 1)} %`]);
-    statComparisons.push(["Aerial duels won", homeStats.aerial_duels_won, awayStats.aerial_duels_won, (v) => num(v)]);
-    if (savedTeamStats) {
-        statComparisons.push([savedStatsLabels.blocks, homeStats.blocks, awayStats.blocks, (v) => num(v)]);
-        statComparisons.push([savedStatsLabels.clearances, homeStats.clearances, awayStats.clearances, (v) => num(v)]);
-    }
-    statComparisons.push(["Fouls", homeStats.fouls_committed, awayStats.fouls_committed, (v) => num(v)]);
-    const comparisonRows = statComparisons.filter(([, left, right]) => left != null || right != null).map(([label, left, right, format]) => matchComparisonRow(label, left, right, format));
+    for (const key of ["dribbles", "dribbles_completed", "dribbles_failed_derived", "dribble_success_pct_derived",
+        "possession_won", "possession_lost", "interceptions", "tackles", "tackles_won", "beaten_by_opponent",
+        "defense_duel_success_pct_derived", "aerial_duels_attempted", "aerial_duels_won", "aerial_duel_success_pct_derived",
+        "shots_against", "saves", "save_success_pct_derived"])
+        compare(key);
+    compare("blocks", savedStatsLabels.blocks);
+    compare("clearances", savedStatsLabels.clearances);
+    for (const key of ["fouls_committed", "yellow_card_events", "red_dismissals"])
+        compare(key);
     const comparisonNote = partialRecovery ? recoveryNote : hasDetailed
         ? "Direct FC26 match data · team xG augments the direct NPK-xG base only when penalty context is reliable"
         : savedTeamStats ? savedStatsLabels.note : "";
@@ -3531,11 +3559,16 @@ async function renderMatch(isCurrent) {
         "es-ES": { saved: "Archivo de la carrera", registered: "Registrada · posición en el partido N/D" },
     };
     const positionLabels = positionCopy[atlasLanguage()] ?? positionCopy["pt-BR"];
+    const useTotalXg = homeStats.npk_expected_goals == null && awayStats.npk_expected_goals == null &&
+        (homeStats.xg != null || awayStats.xg != null);
+    const xgKey = useTotalXg ? "xg" : "npk_expected_goals";
+    const detailSource = partialRecovery ? recoveryLabel : "MatchStats";
     const performanceRow = (p) => {
         const s = p.detailedStats || p.reconstructedStats || {};
         const detailedRow = !!p.detailedStats;
         const shots = detailedRow ? s : p.saveShootingDefending;
-        const observedPosition = observedPositionOf(p);
+        const observedPosition = observedPositionOf(p) ||
+            (s.actual_position_source === "last_match_players.csv" ? s.actual_position : null);
         const savedPosition = p.saveParticipation?.source?.kind === "fc26_save_mflp" ? p.saveParticipation.position : null;
         const position = observedPosition || savedPosition || p.primary_position;
         const positionLabel = observedPosition ? tr("careerHistoryValue") : savedPosition ? positionLabels.saved : positionLabels.registered;
@@ -3545,11 +3578,11 @@ async function renderMatch(isCurrent) {
         return `<tr data-match-performance-player="${rawId(p.player_ea_id)}">
         <td><div class="player-line">${playerPortrait(p.media, p.display_name, "table-portrait")}<div class="player-line-copy">${playerLink(p.player_ea_id, p.display_name)}${detailedPlayerDrawer(p, m.is_completed && participants.has(Number(p.player_ea_id)) ? sportReportControl("match_player", Number(snapshotId), Number(m.fixture_id), Number(p.player_ea_id)) : "", goalkeeperContextFor(p), eventNames)}</div></div></td>
         <td class="center" data-sort="${positionOrder(position, p.primary_position_id)}">${positionBadge(position)}<small class="match-position-source">${esc(positionLabel)}</small></td>
-        <td class="num" data-sort="${rawNumber(s.minutes_played ?? p.minutes_played)}">${appearanceValue(p.minutes_played, s.minutes_played)}</td>
-        <td class="num" data-sort="${rawNumber(s.game_rating ?? p.rating)}">${appearanceValue(p.rating, s.game_rating)}</td>
-        <td class="num">${detailedRow ? `${num(s.goals_derived)}/${num(s.assists)}` : s.source ? `${num(s.goals)}/${num(s.assists)}` : "–"}</td><td class="num">${detailedRow ? num(partialRecovery ? s.xg : s.npk_expected_goals, 2) : "–"}</td><td class="num">${detailedRow && !partialRecovery ? num(s.expected_assists, 2) : "–"}</td><td class="num">${detailedRow || shots?.shots != null || shots?.shots_on_target != null ? `${num(shots.shots_on_target)}/${num(shots.shots)}` : "–"}</td><td class="num">${detailedRow && s.pass_accuracy_pct_derived != null ? `${num(s.pass_accuracy_pct_derived, 1)} %` : "–"}</td><td class="num">${detailedRow ? num(s.key_passes) : "–"}</td><td class="num">${detailedRow ? num(s.possession_won) : "–"}</td><td class="num">${detailedRow ? num(s.possession_lost) : "–"}</td><td>${sourceBadge}</td></tr>`;
+        <td class="num" data-sort="${rawNumber(s.minutes_played ?? p.minutes_played)}">${appearanceValue(p.minutes_played, s.minutes_played, false, detailSource)}</td>
+        <td class="num" data-sort="${rawNumber(s.game_rating ?? p.rating)}">${appearanceValue(p.rating, s.game_rating, false, detailSource)}${inferredRatingBadge(s)}</td>
+        <td class="num">${detailedRow ? `${num(s.goals_derived)}/${num(s.assists)}` : s.source ? `${num(s.goals)}/${num(s.assists)}` : "–"}</td><td class="num">${detailedRow ? num(s[xgKey], 2) : "–"}</td><td class="num">${detailedRow ? appearanceXa(s) : "–"}</td><td class="num">${detailedRow || shots?.shots != null || shots?.shots_on_target != null ? `${num(shots.shots_on_target)}/${num(shots.shots)}` : "–"}</td><td class="num">${detailedRow && s.pass_accuracy_pct_derived != null ? `${num(s.pass_accuracy_pct_derived, 1)} %` : "–"}</td><td class="num">${detailedRow ? num(s.key_passes) : "–"}</td><td class="num">${detailedRow ? num(s.possession_won) : "–"}</td><td class="num">${detailedRow ? num(s.possession_lost) : "–"}</td><td>${sourceBadge}</td></tr>`;
     };
-    const performanceHeaders = [{ label: "Player" }, { label: "Pos.", cls: "center" }, { label: "Min.", cls: "num" }, { label: "Rating", cls: "num" }, { label: "G/A", cls: "num" }, { label: partialRecovery ? "xG (MXIF)" : "NPK-xG", cls: "num" }, { label: "xA", cls: "num" }, { label: "SoT/Sh", cls: "num" }, { label: "Pass %", cls: "num" }, { label: "Key P.", cls: "num" }, { label: "Ball +", cls: "num" }, { label: "Ball -", cls: "num" }, { label: "Source" }];
+    const performanceHeaders = [{ label: "Player" }, { label: "Pos.", cls: "center" }, { label: "Min.", cls: "num" }, { label: "Rating", cls: "num" }, { label: "G/A", cls: "num" }, { label: detailedStatLabels[xgKey], cls: "num" }, { label: "xA", cls: "num" }, { label: "SoT/Sh", cls: "num" }, { label: "Pass %", cls: "num" }, { label: "Key P.", cls: "num" }, { label: "Ball +", cls: "num" }, { label: "Ball -", cls: "num" }, { label: "Source" }];
     const homeTeamId = Number(m.home_team_ea_id), awayTeamId = Number(m.away_team_ea_id), managedTeamId = Number(d.snapshot?.managed_team_ea_id);
     const primaryTeamId = managedTeamId === homeTeamId || managedTeamId === awayTeamId ? managedTeamId : homeTeamId;
     const secondaryTeamId = primaryTeamId === homeTeamId ? awayTeamId : homeTeamId;
@@ -3590,7 +3623,7 @@ async function renderMatch(isCurrent) {
     };
     const p0T = atlasLanguage() === "en-GB" ? p0Lexicon["en-GB"] : atlasLanguage() === "es-ES" ? p0Lexicon["es-ES"] : p0Lexicon["pt-BR"];
     const p0Metrics = [
-        { label: p0T.npkxg, home: homeStats.npk_expected_goals, away: awayStats.npk_expected_goals, precision: 2, suffix: "" },
+        { label: useTotalXg ? detailedStatLabels.xg : p0T.npkxg, home: homeStats[xgKey], away: awayStats[xgKey], precision: 2, suffix: "" },
         { label: p0T.shots, home: homeStats.shots, away: awayStats.shots, precision: 0, suffix: "" },
         { label: p0T.target, home: homeStats.shots_on_target, away: awayStats.shots_on_target, precision: 0, suffix: "" },
         { label: p0T.passing, home: homeStats.pass_accuracy_pct_derived, away: awayStats.pass_accuracy_pct_derived, precision: 1, suffix: "%" }
@@ -3614,12 +3647,12 @@ async function renderMatch(isCurrent) {
     const p0ContextPanel = `<section class="card match-p0-context" id="p0-match-context"><header class="card-header"><div><h2>${esc(p0T.context)}</h2><p>${esc(p0T.contextNote)}</p></div></header>${p0HistoricalTable}</section>`;
     const displayRating = (p) => p?.detailedStats?.game_rating ?? p?.rating;
     const p0HighestRating = ownPlayers.filter(p => displayRating(p) != null).sort((a, b) => displayRating(b) - displayRating(a))[0];
-    const xgValue = (p) => Number(p.detailedStats?.[partialRecovery ? "xg" : "npk_expected_goals"] || 0);
+    const xgValue = (p) => Number(p.detailedStats?.[xgKey] || 0);
     const p0HighestXg = ownPlayers.filter((p) => xgValue(p) > 0).sort((a, b) => xgValue(b) - xgValue(a))[0];
     const p0HighestWon = ownPlayers.filter((p) => p.detailedStats?.possession_won != null).sort((a, b) => Number(b.detailedStats.possession_won) - Number(a.detailedStats.possession_won))[0];
     const p0Leaders = [
-        { label: p0T.rating, player: p0HighestRating, value: appearanceNumber(displayRating(p0HighestRating)) },
-        { label: partialRecovery ? "Maior xG (MXIF)" : p0T.xg, player: p0HighestXg, value: p0HighestXg == null ? "" : num(xgValue(p0HighestXg), 2) },
+        { label: p0T.rating, player: p0HighestRating, value: appearanceNumber(displayRating(p0HighestRating)) + inferredRatingBadge(p0HighestRating?.detailedStats) },
+        { label: useTotalXg ? detailedStatLabels.xg : p0T.xg, player: p0HighestXg, value: p0HighestXg == null ? "" : num(xgValue(p0HighestXg), 2) },
         { label: p0T.recovery, player: p0HighestWon, value: p0HighestWon == null ? "" : num(p0HighestWon.detailedStats?.possession_won) }
     ].filter(item => item.player);
     const p0HighlightsPanel = `<section class="card match-p0-highlights"><header class="card-header"><div><h2>${esc(p0T.highlights)}</h2><p>${esc(p0T.highlightsNote)}</p></div></header><div class="match-p0-leaders">${p0Leaders.length ? p0Leaders.map(item => `<div class="match-p0-leader"><span>${esc(item.label)}</span><strong>${playerLink(item.player.player_ea_id, item.player.display_name)}</strong><b>${item.value}</b></div>`).join("") : `<p class="muted">${esc(p0T.noPlayers)}</p>`}</div></section>`;
@@ -4230,10 +4263,49 @@ function playerCareerPathView(path) {
     ], movements.map((event) => `<tr><td><strong>${esc(event.season_label || "–")}</strong><small class="table-subline">${dateText(event.date)}</small></td><td>${event.event_type === "loan" ? statusBadge("Loan", "blue") : statusBadge("Transfer", "good")}</td><td>${event.from_team_ea_id ? clubLink(event.from_team_ea_id, event.from_team_name) : esc(event.from_team_name || "–")}</td><td>${event.to_team_ea_id ? clubLink(event.to_team_ea_id, event.to_team_name) : esc(event.to_team_name || "–")}</td><td class="num">${event.event_type === "loan" ? (event.loan_end_date ? `until ${dateText(event.loan_end_date)}` : "Loan end unknown") : (event.fee == null ? "Fee unknown" : money(event.fee))}</td><td class="num">${event.market_value == null ? "–" : money(event.market_value)}${event.market_value_date ? `<small class="table-subline">As of ${dateText(event.market_value_date)}</small>` : ""}</td><td>${movementSourceBadge(event)}</td></tr>`)) : '<div class="card-body muted">No transfers or loans recorded for this player yet.</div>';
     return `<section class="card pad"><div class="card-title-row"><h3 class="card-title">Club history</h3><span>${num(stations.length)} clubs</span></div>${stationCards}</section><section class="card"><header class="card-header"><h2>Transfers and loans</h2><span>${num(movements.length)} movements</span></header>${movementTable}<div class="data-note">${(path?.notes || []).map((note) => esc(note)).join(" · ")}</div></section>`;
 }
-function detailedAggregateGroups(stats) {
+function inferredAppearanceDetails(stats, playerNames) {
+    const labels = participationLabels();
+    const lang = atlasLanguage();
+    const copy = lang === "pt-BR" ? ["Nota", "Participação", "Entrou no lugar de", "Deu lugar a", "Ver jogador"]
+        : lang === "es-ES" ? ["Nota", "Participación", "Sustituyó a", "Sustituido por", "Ver jugador"]
+            : ["Rating", "Participation", "Replaced", "Replaced by", "View player"];
+    const rows = [];
+    if (isInferredMetric(stats, "game_rating")) {
+        rows.push(`<div><span>${copy[0]}</span><strong>${appearanceNumber(stats.game_rating)} ${inferredRatingBadge(stats)}</strong></div>`);
+    }
+    const role = labels.roles[stats.role];
+    if (role && isInferredMetric(stats, "role")) {
+        rows.push(`<div><span>${copy[1]}</span><strong>${esc(role)}${inferredMetricBadge(stats, "role")}</strong></div>`);
+    }
+    for (const [key, label] of [["replaced_player_id", copy[2]], ["replaced_by_player_id", copy[3]]]) {
+        if (isInferredMetric(stats, key)) {
+            rows.push(`<div><span>${label}</span><strong>${playerLink(stats[key], playerNames?.get(Number(stats[key])) || copy[4])}${inferredMetricBadge(stats, key)}</strong></div>`);
+        }
+    }
+    return rows.length ? `<div class="detailed-stat-group"><h4>${esc(labels.title)}</h4>${rows.join("")}</div>` : "";
+}
+function detailedAggregateGroups(stats, appearance = false) {
     if (!stats || !Object.keys(stats).length)
         return '<span class="muted">No detailed FC26 statistics available.</span>';
-    return `<div class="detailed-stat-groups season">${detailedStatGroups.map((g) => { const items = g.keys.filter((k) => stats[k] != null && (Number(stats[k]) !== 0 || k.includes("pct") || k.includes("expected"))); return items.length ? `<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${items.map((k) => `<div><span>${esc(detailedStatLabels[k] || k)}</span><strong>${detailedStatText(k, stats[k])}</strong></div>`).join("")}</div>` : ""; }).join("")}</div>`;
+    const available = [...detailedStatGroups];
+    const passing = matchPassingLabels();
+    if (appearance)
+        available.splice(1, 0, { label: passing.group, keys: [...detailedPassingKeys, ...extraPlayerPassingKeys] });
+    const groups = available.map(g => {
+        const keys = g.keys;
+        const items = keys.filter(k => stats[k] != null && (Number(stats[k]) !== 0 || k.includes("pct") ||
+            k.includes("expected") || (appearance && (k === "xg" || isInferredMetric(stats, k)))));
+        if (!items.length)
+            return "";
+        const rows = items.map(k => {
+            const value = appearance ? appearanceMetric(stats, k) : detailedStatText(k, stats[k]);
+            return `<div><span>${esc(detailedStatLabels[k] || passing.metrics[k] || k)}</span><strong>${value}</strong></div>`;
+        });
+        return `<div class="detailed-stat-group"><h4>${esc(g.label)}</h4>${rows.join("")}</div>`;
+    });
+    if (appearance)
+        groups.unshift(inferredAppearanceDetails(stats));
+    return `<div class="detailed-stat-groups season">${groups.join("")}</div>`;
 }
 function playerDetailedSeasonView(detail) {
     if (!detail?.available)
@@ -4261,7 +4333,7 @@ function partialPlayerMatchBadge() {
 function detailedPlayerMatchesView(matches) {
     if (!matches?.length)
         return '<div class="card-body muted">No linked detailed FC26 matches in this season yet.</div>';
-    return table([{ label: "Season" }, { label: "Date" }, { label: "Match" }, { label: "Competition" }, { label: "Min.", cls: "num" }, { label: "Rating", cls: "num" }, { label: "G/A", cls: "num" }, { label: "NPK-xG", cls: "num" }, { label: "xA", cls: "num" }, { label: "SoT/Sh", cls: "num" }, { label: "Pass %", cls: "num" }, { label: "Key P.", cls: "num" }, { label: "Duels", cls: "num" }], matches.map((m) => { const s = m.stats || {}; const attempts = Number(s.offense_duels_attempted || 0) + Number(s.defense_duels_attempted || 0) + Number(s.aerial_duels_attempted || 0), wins = Number(s.offense_duels_won || 0) + Number(s.defense_duels_won || 0) + Number(s.aerial_duels_won || 0); return `<tr><td>S${num(Number(m.seasonIndex) + 1)}</td><td>${dateText(m.date)}</td><td>${matchLink(m.fixtureId, detailedPlayerMatchLabel(m))}${m.partialRecovery ? partialPlayerMatchBadge() : ""}<details class="inline-match-detail"><summary>All values</summary>${detailedAggregateGroups(s)}</details></td><td>${esc(m.competitionName || "–")}</td><td class="num">${num(s.minutes_played)}</td><td class="num"><b>${s.game_rating == null ? "–" : num(s.game_rating, 1)}</b></td><td class="num">${num(s.goals_derived)}/${num(s.assists)}</td><td class="num">${num(s.npk_expected_goals, 2)}</td><td class="num">${num(s.expected_assists, 2)}</td><td class="num">${num(s.shots_on_target)}/${num(s.shots)}</td><td class="num">${s.pass_accuracy_pct_derived == null ? "–" : num(s.pass_accuracy_pct_derived, 1)}</td><td class="num">${num(s.key_passes)}</td><td class="num">${attempts ? `${num(wins)}/${num(attempts)}` : "–"}</td></tr>`; }));
+    return table([{ label: "Season" }, { label: "Date" }, { label: "Match" }, { label: "Competition" }, { label: "Min.", cls: "num" }, { label: "Rating", cls: "num" }, { label: "G/A", cls: "num" }, { label: "NPK-xG", cls: "num" }, { label: "xA", cls: "num" }, { label: "SoT/Sh", cls: "num" }, { label: "Pass %", cls: "num" }, { label: "Key P.", cls: "num" }, { label: "Duels", cls: "num" }], matches.map((m) => { const s = m.stats || {}; const attempts = Number(s.offense_duels_attempted || 0) + Number(s.defense_duels_attempted || 0) + Number(s.aerial_duels_attempted || 0), wins = Number(s.offense_duels_won || 0) + Number(s.defense_duels_won || 0) + Number(s.aerial_duels_won || 0); return `<tr><td>S${num(Number(m.seasonIndex) + 1)}</td><td>${dateText(m.date)}</td><td>${matchLink(m.fixtureId, detailedPlayerMatchLabel(m))}${m.partialRecovery ? partialPlayerMatchBadge() : ""}<details class="inline-match-detail"><summary>All values</summary>${detailedAggregateGroups(s, true)}</details></td><td>${esc(m.competitionName || "–")}</td><td class="num">${num(s.minutes_played)}</td><td class="num"><b>${appearanceNumber(s.game_rating)}</b>${inferredRatingBadge(s)}</td><td class="num">${num(s.goals_derived)}/${num(s.assists)}</td><td class="num">${num(s.npk_expected_goals, 2)}</td><td class="num">${appearanceXa(s)}</td><td class="num">${num(s.shots_on_target)}/${num(s.shots)}</td><td class="num">${s.pass_accuracy_pct_derived == null ? "–" : num(s.pass_accuracy_pct_derived, 1)}</td><td class="num">${num(s.key_passes)}</td><td class="num">${attempts ? `${num(wins)}/${num(attempts)}` : "–"}</td></tr>`; }));
 }
 function academyJourneyMarkup(journey) {
     if (!journey)
@@ -4372,7 +4444,7 @@ async function renderPlayer(isCurrent) {
         const appearance = recent ? `<section class="card pad"><h3 class="card-title">${esc(tr("lastAppearance"))}</h3>
             ${matchLink(recent.fixtureId, recent.label)}
             <span class="chip">${esc(dateText(recent.date))}</span>
-            ${useDetail && detailed.partialRecovery ? partialPlayerMatchBadge() : ""}
+            ${useDetail && detailed.partialRecovery ? partialPlayerMatchBadge() : ""}${useDetail ? inferredRatingBadge(detailed.stats) : ""}
             <div class="grid three-col">${metric(tr("minutesPlayed"), num(recent.minutes), "")}${metric(tr("matchRating"), num(recent.rating, 1), "")}${metric(tr("matchPosition"), esc(recent.position || "N/D"), "")}</div></section>` : "";
         body = `${appearance}<section class="card pad"><h3 class="card-title">Posição cadastrada e observada</h3><p>${positionBadge(position.registered || p.primary_position)} cadastrada · ${observedText}</p><p class="data-note">A posição observada vem do histórico de atuações do snapshot selecionado; minutos por fase da partida não foram registrados.</p></section>${body}`;
     }
