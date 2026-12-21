@@ -4,13 +4,18 @@ from datetime import date, timedelta
 from itertools import chain, islice
 from math import isfinite
 
-from atlas.commission import _commission_metrics, _weighted_rating
+from atlas.commission import _briefing_facts, _commission_metrics, _weighted_rating
+from atlas.defense_context import defense_context
+from atlas.fc26_save_career_setup import snapshot_save_career_setup, squad_save_tactics
+from atlas.goalkeeper_metrics import contexts_for_exports, summarize_keeper_matches
 from atlas.match_stats import _num, aggregate_detailed_stats, detailed_match_teams, linked_match_export
 from atlas.monthly_reports import build_season_report
 from atlas.player_attributes import recorded_attributes
 from atlas.player_identity import compatible_player_record, player_identities
-from atlas.positions import trusted_actual_position
+from atlas.positions import (MODEL_ID as FIT_MODEL, SQUAD_POSITION_POOLS, player_position_fit, squad_pool_profiles,
+                             trusted_actual_position)
 from atlas.report_player_statistics import player_statistics
+from atlas.rotation_analysis import initial_starters
 from atlas.server_utils import age_on_date, parse_raw
 from atlas.youth_trajectory import academy_journey
 
@@ -151,7 +156,9 @@ def export_source(export):
 
 MATCH_FIELDS = ("minutes_played", "game_rating", "goals", "npk_goals", "pk_goals", "assists", "shots",
                 "passes", "passes_completed", "npk_expected_goals", "expected_assists", "xg", "shots_on_target",
-                "key_passes", "tackles", "interceptions", "own_goals", "yellow_card_events", "red_dismissals")
+                "key_passes", "tackles", "interceptions", "own_goals", "yellow_card_events", "red_dismissals",
+                "blocks", "clearances", "defense_duels_won", "defense_duels_attempted", "possession_won",
+                "possession_lost", "saves", "shots_against", "goals_conceded")
 RATES = {"npk_expected_goals": "npk_xg_per90", "expected_assists": "xa_per90", "shots": "shots_per90",
          "key_passes": "key_passes_per90"}
 
@@ -169,6 +176,16 @@ def metrics(stats, *, partial=False, participant=True):
 
 def match_statistics(legacy, conn, cut, args, offset, size):
     row = fixture(conn, cut, args["fixture_id"])
+    if args.get("section") == "report":
+        if "player_id" in args:
+            raise QueryError("invalid_arguments")
+        if not row["managed_team_involved"]:
+            raise QueryError("scope_denied")
+        result = result_item(legacy, conn, cut, row)
+        export = match_export(conn, cut, result, include_partial=False)
+        if export is None:
+            return [], {"unavailable": True}, ["no_complete_managed_matchstats"]
+        return match_report(conn, cut, export, args["fixture_id"], offset, size)
     export = match_export(conn, cut, result_item(legacy, conn, cut, row))
     if export is None:
         return [], {"unavailable": True}, ["no_eligible_matchstats"]
@@ -196,6 +213,41 @@ def match_statistics(legacy, conn, cut, args, offset, size):
                     "player.matchstats", source)
 
     return page(rows, participant, size), {}, []
+
+
+def match_report(conn, cut, export, fixture_id, offset, size):
+    context, _, _ = _briefing_facts(conn, cut["career_id"], cut["id"], "match", fixture_id, None,
+                                   "pt-BR", confirmed_matchstats=True)
+    facts = {entry["id"]: entry for entry in context["facts"]}
+    if facts.get("match_evidence", {}).get("value", {}).get("source", {}).get("exportId") != export["id"]:
+        raise QueryError("revision_changed")
+    lineups = {}
+    for side in (0, 1):
+        lineups[side] = initial_starters(conn.execute(
+            "SELECT player_ea_id,stats_json FROM match_player_detailed_stats WHERE export_id=? AND team_index=?",
+            (export["id"], side)))
+    rows = []
+    for key in ("pre_match_competitive_context", "opponent_history", "matchstats", "goalkeeper_evidence",
+                "match_comparisons", "match_players"):
+        if key not in facts:
+            continue
+        entry = facts[key]
+        value = entry["value"]
+        if key == "match_players":
+            players = []
+            for player in value:
+                starters = lineups.get(player["team_index"])
+                stats = {k: v for k, v in player["stats"].items() if k in (
+                    "goals_derived", "assists", "shots", "key_passes", "interceptions", "tackles", "saves")}
+                players.append({k: player[k] for k in ("player_ea_id", "name", "team_side", "registered_position",
+                                                       "observed_position", "observed_position_source", "minutes",
+                                                       "rating")} | stats | {
+                    "starter": player["player_ea_id"] in starters if starters else None})
+            value = players
+        source = snapshot(cut) | {"reader": "commission._briefing_facts", "report_version": context["report_version"],
+                                  "export": export_source(export), "basis": entry["source"]}
+        rows.append(fact(key, value, "match.report." + key, source, kind="deterministic_calculation"))
+    return rows[offset:offset + size + 1], {}, ["no_event_timing_or_spatial_inference"]
 
 
 def search_players(legacy, conn, cut, args, offset, size):
@@ -232,8 +284,31 @@ def identity_for(conn, cut, player):
 def profile(legacy, conn, cut, args, offset, size):
     player = args["player_id"]
     data = profile_row(conn, cut, player)
-    raw = parse_raw(data.pop("raw_json"))
     identity = identity_for(conn, cut, player)
+    if args.get("section") == "roles":
+        from atlas.server_query_entities import EntityQueryMixin
+
+        growth = conn.execute("SELECT raw_json FROM player_growth_states WHERE snapshot_id=? AND player_ea_id=?",
+                              (cut["id"], player)).fetchone()
+        data.update(ea_player_id=player, team_ea_id=data["team_id"], raw=parse_raw(data.pop("raw_json")))
+        analysis = EntityQueryMixin()._player_analysis(conn, cut, data, growth, {}, preserve_missing=True)
+        value = {key: analysis[key] for key in ("roles", "strengths", "developmentAreas", "dataQuality")}
+        value["position"] = analysis["comparisons"]["club"]["position"]
+        source = snapshot(cut) | {"reader": "EntityQueryMixin._player_analysis", "player_identity": identity.key}
+        quality = value["dataQuality"]
+        return [fact("roles", value, "player.roles", source, kind="deterministic_calculation",
+                     coverage="available" if quality["coverage"] == 100 else "partial")], {
+                         "unavailable": not quality["available_attributes"]}, ["role_scores_are_attribute_based"]
+    if args.get("section") == "fit":
+        pools = {}
+        for name, pool in SQUAD_POSITION_POOLS.items():
+            fit = player_position_fit(data, pool["positions"])
+            pools[name] = {key: fit[key] for key in ("tier", "targetPosition", "evidence", "inPosition")}
+        source = snapshot(cut) | {"reader": "positions.player_position_fit", "model": FIT_MODEL,
+                                  "player_identity": identity.key}
+        return [fact("fit", pools, "player.position_fit", source, kind="deterministic_calculation")], {}, [
+            "fit_is_not_observed_performance"]
+    raw = parse_raw(data.pop("raw_json"))
     if args.get("section") == "attributes":
         attributes = recorded_attributes(raw)
         data = {"player_id": player, "attributes": attributes}
@@ -259,7 +334,34 @@ def player_analysis(legacy, conn, cut, args, offset, size):
         return [], {"unavailable": True}, ["current_managed_player_required"]
     section = args.get("section", "commission")
     source = snapshot(cut) | {"kind": "atlas_native_analysis", "player_identity": identity.public()}
-    if section == "commission":
+    if section == "keeper":
+        rows, _ = performance_rows(legacy, conn, cut, args)
+        exports = fixture_set(rows)["exports"]
+        contexts = contexts_for_exports(conn, exports, as_of_import_sequence=cut["import_sequence"])
+        sides = [side for context in contexts.values() for side in context["sides"]
+                 if side["eligibleKeeperId"] == player_id or (side["eligibleKeeperId"] is None
+                     and any(k["playerEaId"] == player_id for k in side["keepers"]))]
+        if not sides:
+            return [], {"unavailable": True}, ["no_eligible_keeper_context"]
+        value = summarize_keeper_matches(sides, include_denominators=True)
+        source.update(reader="goalkeeper_metrics.summarize_keeper_matches", exports=exports)
+        denominator = value["sample"]
+        warnings = ["opponent_xg_not_post_shot_xg_or_individual_responsibility"]
+        coverage = ("available" if all(value["sample"].get(key) == len(exports) for key in
+                    ("saveRate", "savesPer90", "goalsConceded", "goalsPrevented")) else "partial")
+    elif section == "defense":
+        if identity.reused:
+            return [], {"unavailable": True}, ["native_defense_identity_reused"]
+        report = defense_context(conn, cut["career_id"], [cut["season_index"]], cut["managed_team_ea_id"],
+                                 as_of_import_sequence=cut["import_sequence"])
+        value = next((r for r in report["players"] if r["playerEaId"] == player_id), None)
+        if not value or not value["observedSectors"]:
+            return [], {"unavailable": True}, ["no_observed_defensive_position"]
+        source.update(reader="defense_context.defense_context", model=report["modelId"])
+        denominator = value["estimatedContext"]["sample"]
+        warnings = [report["interpretationLimit"]]
+        coverage = "partial"
+    elif section == "commission":
         # The Commission's season aggregation is keyed by EA ID. Abstain when
         # it cannot guarantee the current incarnation is the only contributor.
         if identity.reused:
@@ -280,6 +382,9 @@ def player_analysis(legacy, conn, cut, args, offset, size):
         fields = ("positionFamily", "overall", "matchesWithRating", "matchesWithMinutes", "minutes",
                   "averageRating", "detailedMatches", "detailedStats", "detailedCoverage", "per90", "sampleCode",
                   "observedPositions", "comparison", "best", "worst")
+        if section == "monthly_summary":
+            fields = ("matchesWithRating", "matchesWithMinutes", "minutes", "averageRating", "sampleCode",
+                      "observedPositions")
         opponent_fields = ("fixtureId", "date", "opponent", "competition", "rating", "minutes", "position")
         for month in report["months"]:
             player = next((entry for entry in month["players"] if entry["playerEaId"] == player_id), None)
@@ -600,6 +705,10 @@ def squad(legacy, conn, cut, args, offset, size):
     team = args.get("team_id", cut["managed_team_ea_id"])
     if team is None:
         return [], {"unavailable": True}, ["managed_team_missing"]
+    if args.get("section") in ("commission", "team_identity", "pools", "planning", "tactics", "sectors"):
+        if team != cut["managed_team_ea_id"] or "position" in args:
+            raise QueryError("scope_denied")
+        return squad_analysis(conn, cut, args["section"], offset, size)
     base = """SELECT r.player_ea_id player_id,p.display_name,r.primary_position,
         r.teamsheet_slot_raw,r.teamsheet_slot_label,p.raw_json,p.overall
         FROM roster_states r LEFT JOIN player_states p ON p.snapshot_id=r.snapshot_id
@@ -622,6 +731,109 @@ def squad(legacy, conn, cut, args, offset, size):
     return page(rows, lambda row: fact(row["player_id"], {k: row[k] for k in row.keys() if k != "raw_json"}
                                        | {"team_id": team}, "squad.registration", snapshot(cut)), size), {}, [
                                            "slot_does_not_prove_match_usage"]
+
+
+def squad_analysis(conn, cut, section, offset, size):
+    source = snapshot(cut) | {"kind": "atlas_native_analysis"}
+    rows, warnings = [], []
+    if section == "team_identity":
+        context, _, _ = _briefing_facts(conn, cut["career_id"], cut["id"], "team_identity", None, None, "pt-BR")
+        for entry in context["facts"]:
+            rows.append(fact(entry["id"], entry["value"], "team." + entry["id"],
+                             source | {"reader": "commission._briefing_facts", "basis": entry["source"],
+                                       "report_version": context["report_version"]}, kind="deterministic_calculation"))
+        warnings.append("rotation_is_descriptive_not_causal")
+    elif section == "sectors":
+        report = defense_context(conn, cut["career_id"], [cut["season_index"]], cut["managed_team_ea_id"],
+                                 as_of_import_sequence=cut["import_sequence"])
+        source.update(reader="defense_context.defense_context", model=report["modelId"])
+        for sector in report["sectors"]:
+            rows.append(fact(sector["sector"], sector, "squad.defensive_context", source,
+                             kind="deterministic_calculation", coverage="available" if sector["qualified"] else "partial"))
+        warnings.append(report["interpretationLimit"])
+    elif section == "planning":
+        from atlas.server_query_analysis import AnalysisQueryMixin
+
+        snapshots = capped(conn.execute("""SELECT * FROM snapshots WHERE career_id=? AND season_index=?
+            AND (import_sequence,id)<=(?,?) AND career_date<=? AND managed_team_ea_id=?
+            ORDER BY import_sequence,id""", (cut["career_id"], cut["season_index"], cut["import_sequence"],
+                                             cut["id"], cut["career_date"], cut["managed_team_ea_id"])))
+        report = AnalysisQueryMixin()._deep_squad_analysis(conn, cut["career_id"], snapshots, [cut])
+        if report["snapshotId"] != cut["id"]:
+            raise QueryError("cut_unavailable")
+        source.update(reader="AnalysisQueryMixin._deep_squad_analysis")
+        value = {k: report[k] for k in ("summary", "positionBalance", "ageStructure", "appearanceDistribution",
+                                        "usageDefinition")}
+        rows.append(fact("planning", value, "squad.structure", source, kind="deterministic_calculation"))
+        ids = player_identities(conn, cut, (p["player_ea_id"] for p in report["performancePlayers"]))
+        for player in report["performancePlayers"]:
+            pid = player["player_ea_id"]
+            if pid not in ids or ids[pid].reused or player["source"] != "imported":
+                continue
+            value = {k: player[k] for k in ("display_name", "age", "primary_position", "appearances",
+                                             "usage_category", "appearance_share", "development")}
+            rows.append(fact(pid, value, "squad.usage", source | {"player_identity": ids[pid].key},
+                             kind="deterministic_calculation", unit="appearances",
+                             denominator={"max_appearances": report["summary"]["max_appearances"]}))
+        warnings.append("imported_season_appearances_only_usage_does_not_prove_contract_role")
+    elif section == "tactics":
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE name='fc26_save_career_setup'").fetchone():
+            return [], {"unavailable": True}, ["save_tactics_unavailable"]
+        setup = snapshot_save_career_setup(conn, cut["id"])
+        if not setup or not setup["tactics"]:
+            return [], {"unavailable": True}, ["save_tactics_unavailable"]
+        roster = [dict(r) for r in capped(conn.execute("""SELECT p.ea_player_id,p.display_name,r.teamsheet_slot_raw
+            FROM roster_states r JOIN player_states p ON p.snapshot_id=r.snapshot_id
+            AND p.ea_player_id=r.player_ea_id AND p.team_ea_id=r.team_ea_id WHERE r.snapshot_id=? AND r.team_ea_id=?""",
+            (cut["id"], cut["managed_team_ea_id"])))]
+        names = {p["ea_player_id"]: p["display_name"] for p in roster}
+        tactics = squad_save_tactics(setup, roster)
+        source.update(reader="fc26_save_career_setup.squad_save_tactics", save=tactics["source"])
+        for i, sheet in enumerate(tactics["sheets"]):
+            for j, preset in enumerate(sheet["presets"]):
+                value = {k: preset.get(k) for k in ("name", "formation", "active", "buildUp", "lineHeight")}
+                value.update(sheet=sheet["name"], defaultSheet=sheet["isDefault"],
+                             players=[{"name": names.get(p["playerId"]), "playerId": p["playerId"],
+                                       "position": p.get("position"), "role": p.get("role"), "focus": p.get("focus")}
+                                      for p in preset["players"]])
+                rows.append(fact(f"{i}:{j}", value, "squad.tactics", source))
+        warnings.append("saved_preset_does_not_prove_match_instructions")
+    elif section == "pools":
+        players = [dict(r) for r in capped(conn.execute("""SELECT p.ea_player_id,p.overall,p.display_name,
+            p.primary_position,p.raw_json FROM player_states p JOIN roster_states r
+            ON p.snapshot_id=r.snapshot_id AND p.ea_player_id=r.player_ea_id AND p.team_ea_id=r.team_ea_id
+            WHERE p.snapshot_id=? AND p.team_ea_id=? ORDER BY p.ea_player_id""",
+            (cut["id"], cut["managed_team_ea_id"])))]
+        if not players:
+            return [], {"unavailable": True}, ["no_registered_squad"]
+        source.update(reader="positions.squad_pool_profiles", model=FIT_MODEL)
+        for pool, profile in squad_pool_profiles(players).items():
+            value = {key: profile[key] for key in ("positions", "desiredDepth", "count", "naturalCount",
+                                                   "coverageUnits", "starterSlots")}
+            if profile["count"]:
+                value.update({key: profile[key] for key in ("starterAvg", "rotationFloor")})
+            value["options"] = [{"name": option["player"]["display_name"], "tier": option["fit"]["tier"]}
+                                for option in profile["players"][:profile["desiredDepth"]]]
+            rows.append(fact(pool, value, "squad.pool", source, kind="deterministic_calculation"))
+        warnings.append("automatic_fit_only_overlapping_pools_options_limited_to_desired_depth")
+    else:
+        _, report, _ = _commission_metrics(conn, cut["career_id"], cut["id"], persist=False)
+        source.update(reader="commission._commission_metrics", model=report["metric_version"])
+        ids = player_identities(conn, cut, (p["player_ea_id"] for p in report["players"]))
+        for player in report["players"]:
+            pid = player["player_ea_id"]
+            if pid not in ids or ids[pid].reused:
+                if "ambiguous_identities_excluded" not in warnings:
+                    warnings.append("ambiguous_identities_excluded")
+                continue
+            value = {key: player[key] for key in ("display_name", "position", "minutes", "appearances",
+                                                  "valid_form_games", "season_rating", "moment", "match_position")}
+            value["sample"] = player["sample"]["label"]
+            rows.append(fact(pid, value, "squad.commission", source | {"player_identity": ids[pid].key},
+                             kind="deterministic_calculation", coverage="available" if player["sample"]["usable"]
+                             else "partial"))
+        warnings.append("commission_weighted_rating_on_valid_appearances_only")
+    return rows[offset:offset + size + 1], {}, warnings
 
 
 def team_period(legacy, conn, cut, args):

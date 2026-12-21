@@ -83,3 +83,24 @@ As nove operações requeridas para a jornada do jogador foram chamadas com suce
 Os resultados locais em `artifacts/sports-mcp-evolution` registram contagens, latências, bytes, chamadas e tokens quando observáveis. O checkpoint permanece no diretório de evidências do Marco 2 e as chamadas de autoridade ativa usam fixture descartável.
 
 A [consolidação para integração](evolution-integration-review.md) registra o ensaio autônomo posterior, os nomes explícitos de cobertura e os limites do aceite do Player Analyst.
+
+## Produtos do departamento no PR #30
+
+O ensaio anterior permanece como registro histórico. O consumidor [intelligence_products](../../atlas/intelligence_products.py) usa diretamente o catálogo Evolution no processo do Atlas. No checkpoint, o leitor exige H selado. Em operação, exige a autoridade publicada e rejeita troca de geração ou revisão durante a montagem. O Atlas pagina os itens, verifica a referência de cada valor contra a consulta e a origem e grava os dados recebidos em `evidence`. A lista `facts` dentro de cada entrada identifica os trechos entregues ao especialista. As referências em fonte mutável dependem da sessão. O JSON da edição preserva o material lido para revisão posterior.
+
+| Operação | Seções adicionais e origem nativa | Limite de interpretação |
+| --- | --- | --- |
+| `get_player_profile` | `roles` usa a ficha de atributos e funções do Atlas, com pares por posição no clube. `fit` usa `player_position_fit` para os grupos nativos. | Uma função adequada no cadastro não demonstra uma atuação nessa função. |
+| `get_player_analysis` | `monthly_summary` compacta os meses de `build_season_report`. `keeper` usa `contexts_for_exports` e `summarize_keeper_matches`. `defense` lê as ações e o contexto de `defense_context` quando há setor observado. | Cada taxa tem sua própria amostra. O contexto defensivo pondera métricas coletivas por minutos e não localiza eventos no tempo. |
+| `get_match_statistics` | `report` projeta o pós-jogo de `commission._briefing_facts`, inclusive os contrastes com médias anteriores. O XI usa a mesma prova de índices da rotação. | Exige partida do clube com MatchStats completo. Uma recuperação parcial só pode fornecer indicadores coletivos disponíveis. |
+| `get_current_squad` | `pools` usa `squad_pool_profiles`. `planning` projeta a análise profunda do elenco da temporada importada. `commission` usa os cálculos individuais da Comissão e `team_identity` inclui a continuidade do XI. `tactics` lê as folhas e presets do save e `sectors` usa `defense_context`. | Grupos de posição se sobrepõem. A hierarquia de utilização relativa ao máximo de aparições não comprova titularidade ou papel contratual. Uma folha gravada não estabelece a tática de uma partida. |
+
+O dossiê separa a nota ponderada da Comissão, as atuações com MatchStats completo, a união por partida e os relatórios de cada mês. As janelas do consumidor comparam o período anterior ao último mês disponível com o intervalo desse mês até o corte, usando `compare_player_periods`. O cadastro anterior vem da primeira observação da mesma identidade e temporada nos 60 dias anteriores, com variação de overall por `compare_snapshots`. São escolhas de recorte para o produto, sem novos pesos ou limiares de desempenho.
+
+No H/179, a taxa de defesas de Hazard foi 66,7% sobre 18 defesas e 27 finalizações no alvo em 15 partidas reconciliadas. As defesas por 90 usaram 1.842 minutos em 20 partidas. Italo registrou 31 desarmes em 1.656 minutos de 18 partidas. Todd Cantwell, EA 225748, tinha cadastro no Blackburn R. e nenhuma participação elegível pelo clube gerido. A cobertura do comparado permanece separada da dele. O save tinha dez presets em duas folhas. O cenário de sucessão permanece condicional sem evidência de vaga, vigência e alternativas comparáveis, como prevê a [biblioteca metodológica](../sports-methodology-library.md).
+
+Para reproduzir a prova pelo transporte stdio, o comando abaixo reconsulta a primeira referência de cada uma das doze seções e compara o SHA-256 do checkpoint antes e depois. Esse teste mede integridade do leitor, independentemente da revisão esportiva dos textos.
+
+```powershell
+.venv/Scripts/python.exe -B -m tests.qualify_sports_mcp_evolution --database artifacts/atlas-intelligence-m2/argila-checkpoint.sqlite3 --department-only --output artifacts/atlas-intelligence-department/qualification-evolution.json
+```

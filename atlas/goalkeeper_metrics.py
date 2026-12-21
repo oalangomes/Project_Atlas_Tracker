@@ -201,7 +201,7 @@ def contexts_for_exports(conn: Any, export_ids: list[int], *,
     return result
 
 
-def summarize_keeper_matches(sides: list[dict[str, Any]]) -> dict[str, Any]:
+def summarize_keeper_matches(sides: list[dict[str, Any]], *, include_denominators: bool = False) -> dict[str, Any]:
     """Aggregate only the fixtures where each contextual metric is comparable."""
     sample = Counter()
     saves = faced = direct_saves = save_minutes = 0.0
@@ -236,7 +236,7 @@ def summarize_keeper_matches(sides: list[dict[str, Any]]) -> dict[str, Any]:
             sample["goalsPrevented"] += 1
             prevented += float(metrics["goalsPrevented"])
             prevented_minutes += minutes
-    return {
+    result = {
         "modelId": MODEL_ID, "sample": dict(sample),
         "saveRatePct": round(saves / faced * 100, 1) if faced > 0 else None,
         "savesPer90": round(direct_saves * 90 / save_minutes, 2) if save_minutes > 0 else None,
@@ -244,3 +244,12 @@ def summarize_keeper_matches(sides: list[dict[str, Any]]) -> dict[str, Any]:
         "goalsPrevented": round(prevented, 3) if sample["goalsPrevented"] else None,
         "goalsPreventedPer90": round(prevented * 90 / prevented_minutes, 3) if prevented_minutes > 0 else None,
     }
+    if include_denominators:
+        # Preserve the exact populations already selected above. Total minutes
+        # across all appearances need not be valid for each rate.
+        result["denominators"] = {
+            "saveRatePct": {"saves": saves, "opponentShotsOnTarget": faced},
+            "savesPer90": {"minutes": save_minutes}, "goalsConcededPer90": {"minutes": conceded_minutes},
+            "goalsPreventedPer90": {"minutes": prevented_minutes},
+        }
+    return result

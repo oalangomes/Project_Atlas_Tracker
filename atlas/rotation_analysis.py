@@ -21,6 +21,15 @@ METRICS = ("goalsFor", "goalsAgainst", "npkXgFor", "npkXgAgainst", "shotsFor", "
            "npkXgBalance", "shotsBalance", "possessionPct")
 
 
+def initial_starters(player_rows):
+    """Only a complete and unique set of MatchStats slots establishes the XI."""
+    indexed = [(as_int(json.loads(row["stats_json"]).get("array_index")), int(row["player_ea_id"]))
+               for row in player_rows]
+    slots = [index for index, _ in indexed if index is not None and 0 <= index < 11]
+    players = {player for index, player in indexed if index is not None and 0 <= index < 11}
+    return players if sorted(slots) == list(range(11)) and len(players) == 11 else None
+
+
 def _number(value: Any) -> float | None:
     try:
         number = float(value) if value not in (None, "") else None
@@ -139,12 +148,7 @@ def rotation_continuity(conn: sqlite3.Connection, career_id: int, snapshot: sqli
                     "SELECT player_ea_id,stats_json FROM match_player_detailed_stats WHERE export_id=? AND team_index=?",
                     (export["id"], team_index),
                 ).fetchall()
-                indexed = [(as_int(json.loads(row["stats_json"]).get("array_index")), int(row["player_ea_id"]))
-                           for row in player_rows]
-                slots = [index for index, _ in indexed if index is not None and 0 <= index < 11]
-                players = {player for index, player in indexed if index is not None and 0 <= index < 11}
-                if sorted(slots) == list(range(11)) and len(players) == 11:
-                    starters = players
+                starters = initial_starters(player_rows)
                 team_rows = conn.execute(
                     "SELECT team_index,stats_json FROM match_team_detailed_stats WHERE export_id=?", (export["id"],)
                 ).fetchall()

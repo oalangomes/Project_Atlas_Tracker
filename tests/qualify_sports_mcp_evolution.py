@@ -255,15 +255,55 @@ def qualify(database, repetitions):
     return report
 
 
+def qualify_department(database):
+    """Exercise additive Evolution sections, verifying one canonical reference per query."""
+    cases = (
+        ("get_player_profile", {"player_id": 225748, "section": "roles"}),
+        ("get_player_profile", {"player_id": 70419, "section": "fit"}),
+        ("get_player_analysis", {"player_id": 70419, "section": "defense"}),
+        ("get_player_analysis", {"player_id": 242289, "section": "keeper"}),
+        ("get_player_analysis", {"player_id": PLAYER, "section": "monthly_summary"}),
+        ("get_match_statistics", {"fixture_id": FIXTURE, "section": "report"}),
+        *(("get_current_squad", {"section": section, "limit": 50}) for section in
+          ("planning", "team_identity", "commission", "pools", "tactics", "sectors")),
+    )
+    before = checksum(database)
+    checks = {}
+    with session(database, "--catalog", "evolution") as ask:
+        def invoke(tool, arguments):
+            result = ask("tools/call", {"name": tool, "arguments": arguments})["result"]["structuredContent"]
+            assert result["status"] in {"ok", "partial"}, (tool, result.get("error"))
+            return result
+
+        for tool, filters in cases:
+            page = invoke(tool, SCOPE | filters)
+            ref = page["provenance"][0]
+            query = page["context"]["query_parameters"]
+            proof = {"tool": tool, "item_id": ref["item_id"], "reference_id": ref["reference_id"],
+                     "query_parameters": query, "data_revision": page["context"]["data_revision"]}
+            verified = invoke("get_data_provenance", proof)
+            assert verified["data"]["verified"] and verified["provenance"] == [ref]
+            checks[filters["section"]] = {"first_page_items": len(page["data"]["items"]), "proof": proof,
+                                          "verified": True}
+    after = checksum(database)
+    assert before == after
+    return {"scope": SCOPE, "sha256_before": before, "sha256_after": after, "checks": checks}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--repetitions", default=5, type=int, choices=range(2, 21))
-    parser.add_argument("--coverage-only", action="store_true", help="Recheck the player and club coverage contracts.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--coverage-only", action="store_true", help="Recheck the player and club coverage contracts.")
+    modes.add_argument("--department-only", action="store_true", help="Verify the native department sections.")
     args = parser.parse_args()
     database = args.database.resolve(strict=True)
-    metrics = qualify_coverage(database) if args.coverage_only else qualify(database, args.repetitions)
+    if args.department_only:
+        metrics = qualify_department(database)
+    else:
+        metrics = qualify_coverage(database) if args.coverage_only else qualify(database, args.repetitions)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding="utf-8")
 

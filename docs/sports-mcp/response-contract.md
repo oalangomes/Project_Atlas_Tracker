@@ -37,8 +37,11 @@ A seção `snapshot_history` mantém minutos e nota de partida ponderada na sua 
 | --- | --- | --- |
 | `commission` (padrão) | `commission._commission_metrics` com persistência desativada. Projeta o jogador, a versão do cálculo, a cobertura, as notas ponderadas, a forma, a posição observada e a comparação funcional quando admissível. | A Comissão usa suas amostras e regras existentes. A seção se abstém quando o EA ID foi reutilizado e a agregação nativa não garante separação da encarnação. Posição observada tem origem por atuação e não comprova instrução tática. |
 | `monthly` | `monthly_reports.build_season_report`. Projeta os meses da identidade atual, com uso, nota aritmética, melhor e pior atuação, indicadores por posição, produção, comparação mensal e as atuações já classificadas contra adversários superiores. | Mês vigente pode estar parcial. Superior significa divisão superior na classificação do relatório no corte. Essa regra é distinta de força de elenco medida por overall pré-jogo. Minutagem e nota mensal conservam a precedência do próprio leitor. |
+| `monthly_summary` | Seleção dos mesmos meses e adversários de `monthly`, com exposição, notas, posições e amostra. | Serve ao briefing quando o relatório completo excederia o orçamento de uma página. |
+| `keeper` | Contexto de goleiro dos exports elegíveis e `summarize_keeper_matches` com denominadores nativos. | Finalizações no alvo conciliadas para a taxa de defesas. Minutos válidos próprios para cada taxa por 90. |
+| `defense` | Ações e contexto de `defense_context` por setor observado. | Contexto coletivo estimado, sem reconstrução de eventos. |
 
-O MCP enumera os produtos e preserva os campos do Atlas. As projeções de ambos os leitores têm escopo de elenco gerido no corte e deixam explícitos fonte, método, denominador e cobertura. Nenhum índice ou peso adicional é aplicado pelo MCP.
+O MCP enumera os produtos e preserva os campos do Atlas. As projeções de análise têm escopo de elenco gerido no corte e deixam explícitos fonte, método, denominador e cobertura. Nenhum índice ou peso adicional é aplicado pelo MCP. Para candidatos externos há cadastro, adequação e avaliação de funções em `get_player_profile`. A [qualificação do departamento](evolution-qualification.md#produtos-do-departamento-no-pr-30) descreve as seções de perfil, pós-jogo e elenco, com os limites das amostras.
 
 ### Métricas determinísticas da versão 1
 

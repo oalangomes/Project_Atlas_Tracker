@@ -11,7 +11,9 @@ from unittest.mock import patch
 from jsonschema import Draft202012Validator
 
 from atlas.commission import _commission_metrics
+from atlas.intelligence_products import build_products
 from atlas.monthly_reports import build_season_report
+from atlas.rotation_analysis import initial_starters
 from scripts.atlas_cycle6_hybrid import install_database
 from scripts.atlas_cycle8_reconciliation import copy_database
 from scripts.atlas_cycle9_authority import Authority
@@ -159,6 +161,58 @@ class SportsKnowledgeTests(unittest.TestCase):
         flat = SportsTools(self.sample.db.path, "lab", self.sample.career, self.sample.cut, immutable=True)
         with self.assertRaisesRegex(ToolError, "layout_h_required"):
             SportsKnowledge(flat)
+
+    def test_department_uses_guarded_evolution_products_for_all_agents(self):
+        for agent in ("player", "scout", "match", "squad", "director", "tactical", "commission"):
+            with self.subTest(agent=agent):
+                request = {"agent": agent, "player_id": 7, "fixture_id": self.sample.match}
+                product = build_products(self.path, self.args, request, Event())
+                evidence = product["evidence"]
+                facts = product["facts"]
+                self.assertEqual({k for page in evidence.values() for k in page.get("facts", [])}, facts.keys())
+                self.assertEqual(len({p["context"]["data_revision"] for p in evidence.values()}), 1)
+                for page in evidence.values():
+                    self.assertFalse(page["tool"] in ("get_player_financial_profile", "get_squad_financial_summary"))
+                    self.assertEqual(page["context"]["snapshot_id"], self.args["snapshot_id"])
+                    self.assertEqual(len(page["items"]), len(page["provenance"]))
+                if agent in ("player", "scout"):
+                    self.assertEqual(product["identity"], evidence["perfil"]["items"][0]["value"]["identity"]["key"])
+                    self.assertNotIn("metrics", facts["comissao"]["dados"])
+                    self.assertIn("adequacao", facts)
+                elif agent == "match":
+                    self.assertEqual(facts["partida"]["dados"]["home_score"], 1)
+                    self.assertEqual(facts["matchstats"]["dados"][0]["stats"]["passes"], 0)
+                else:
+                    self.assertIn("rotation_continuity", facts)
+                    if agent in ("squad", "director"):
+                        self.assertIn("planejamento", facts)
+                    if agent == "tactical":
+                        self.assertIn("taticas", evidence)
+                        self.assertNotIn("preset_0", facts)
+
+    def test_department_scope_cancellation_and_missing_receipts(self):
+        with self.assertRaisesRegex(ToolError, "fixture_unavailable"):
+            build_products(self.path, self.args, {"agent": "match", "fixture_id": self.future}, Event())
+        with self.assertRaisesRegex(ToolError, "cut_unavailable"):
+            build_products(self.path, self.args | {"season_index": 22}, {"agent": "director"}, Event())
+        cancelled = Event()
+        cancelled.set()
+        with self.assertRaisesRegex(ToolError, "cancelled"):
+            build_products(self.path, self.args, {"agent": "squad"}, cancelled)
+        bad = self.call("get_career_context")
+        bad["data"]["items"][0]["value"]["managed_team_name"] = "tampered"
+        with patch.object(SportsKnowledge, "call", return_value=bad), self.assertRaisesRegex(ToolError, "invalid_reference"):
+            build_products(self.path, self.args, {"agent": "squad"}, Event())
+        for section in ("team_identity", "planning", "tactics", "commission", "pools", "sectors"):
+            self.assertEqual(self.call("get_current_squad", team_id=20, section=section)["error"]["code"],
+                             "scope_denied")
+
+    def test_starters_require_complete_unique_slots(self):
+        rows = [{"stats_json": json.dumps({"array_index": slot}), "player_ea_id": slot + 100}
+                for slot in range(13)]
+        self.assertIsNone(initial_starters(rows[1:]))
+        self.assertIsNone(initial_starters(rows + [rows[0]]))
+        self.assertEqual(initial_starters(rows), set(range(100, 111)))
 
     def test_mutable_source_requires_published_h_and_detects_revision_and_epoch(self):
         directory = self.sample.fixture.root / "authority-v2"
