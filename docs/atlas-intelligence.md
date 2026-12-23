@@ -1,6 +1,6 @@
 # Atlas Intelligence
 
-**Guia do protótipo experimental do PR #30.** A evolução para uma comissão conversacional com investigação pelo MCP está em [arquitetura e decisões](atlas-intelligence-architecture.md) e [casos de uso e aceite](atlas-intelligence-use-cases.md). A implementação dessa proposta está pausada.
+**Guia do protótipo experimental do PR #30.** A evolução para uma comissão conversacional com investigação pelo MCP está em [arquitetura e decisões](atlas-intelligence-architecture.md) e [casos de uso e aceite](atlas-intelligence-use-cases.md). A [Etapa 1](atlas-intelligence-stage-1.md) registra o contexto por edição e a referência de comparação para a janela.
 
 Em **Desempenho → Atlas Intelligence**, selecione a carreira e a data no seletor global. Confira clube e snapshot no cabeçalho. Escolha o especialista e o modelo instalado. Solicite o dossiê e continue usando as demais telas do Atlas. A página acompanha os trabalhos ativos e oferece cancelamento, histórico por carreira, download em Markdown e consulta das evidências. O atalho é `/?view=intelligence`. A Comissão Técnica nativa continua disponível na mesma navegação.
 
@@ -29,7 +29,7 @@ Configure no ambiente do processo antes de iniciar o Atlas. A interface continua
 | `ATLAS_INTELLIGENCE_OPENCODE` | Caminho do OpenCode 2.4.6. Padrão Windows `.tools/windows/opencode-2.4.6/opencode.exe`. |
 | `ATLAS_INTELLIGENCE_MODELS` | Lista de IDs Ollama separados por vírgula. Padrão `gpt-oss:20b,qwen3.5:9b`. Essa lista é de configuração. A execução consulta os pesos instalados, rejeita entradas remotas e registra o digest. |
 | `ATLAS_INTELLIGENCE_PORT` | Porta do Ollama em 127.0.0.1. Padrão 11434. Mantenha o serviço local iniciado com o modelo desejado. A fila não baixa pesos e não troca de modelo após erro. |
-| `ATLAS_INTELLIGENCE_TIMEOUT` | Limite em segundos da sessão OpenCode, padrão 300. A leitura dos produtos e o acesso ao ai-memory têm orçamentos próprios. |
+| `ATLAS_INTELLIGENCE_TIMEOUT` | Limite em segundos da sessão OpenCode, padrão 600. A leitura dos produtos e o acesso ao ai-memory têm orçamentos próprios. |
 | `ATLAS_INTELLIGENCE_WORKSPACE` | Se definido, precisa coincidir com o ID do workspace ativo. A configuração antiga do piloto continua independente. |
 | `ATLAS_INTELLIGENCE_MEMORY_BINARY` | Caminho do ai-memory 3.7.4. Padrão Windows `.tools/windows/ai-memory-3.7.4/ai-memory.exe`. Requer Git no PATH. Sem o binário, o histórico de edições continua disponível. |
 | `ATLAS_INTELLIGENCE_MEMORY_STORE` | Diretório dedicado ao ai-memory. Padrão `intelligence/ai-memory` na pasta do workspace. O serviço usa stdio sem watcher, embeddings ou captura de sessões. |
@@ -43,7 +43,7 @@ Configure no ambiente do processo antes de iniciar o Atlas. A interface continua
 5. Um texto estruturado com falha factual fica separado como candidato recusado. A tela permite inspecioná-lo, sem aprovação ou reutilização. Saída malformada, sessão incompleta, cancelamento e timeout não geram um parecer. Para corrigir indisponibilidade, confira o binário, porta e modelo local. Para uma falha de revisão da base, confirme o corte e solicite outra edição. A fila não repete solicitações automaticamente.
 6. [ai-memory](../atlas/intelligence_memory.py) recebe apenas edições aprovadas, com escopo, diagnóstico, hipótese, ação, fontes, hash da edição e nota de revisão. A recuperação confronta a página com a edição local. O histórico do piloto individual continua elegível apenas após reabrir o corte original e confirmar identidade e recibo. Uma indisponibilidade do serviço deixa o produto local consultável e sinaliza a falha de memória.
 
-A recuperação seleciona a edição aprovada mais recente por especialidade dentro da mesma carreira e clube, sem cortes futuros. A leitura individual exige a mesma identidade temporal, e a de partida exige a mesma fixture. Para uma síntese coletiva, os outros especialistas entram no mesmo snapshot. No mesmo corte, o Atlas pode ler os produtos diretamente. Entre cortes depende do ai-memory. Direção e Comissão podem, por opção explícita, confrontar também hipóteses de edições experimentais do mesmo corte. As reprovadas ficam excluídas. O texto de um parecer nunca substitui o fato atual.
+A recuperação seleciona a edição aprovada mais recente por especialidade dentro da mesma carreira, clube e temporada, respeitando a data e a ordem de importação do corte. A leitura individual exige a mesma identidade temporal, e a de partida exige a mesma fixture. Para uma síntese coletiva, os outros especialistas entram no mesmo snapshot. No mesmo corte, o Atlas pode ler os produtos diretamente. Entre cortes depende do ai-memory. Direção e Comissão podem, por opção explícita, confrontar também hipóteses de edições experimentais do mesmo corte. As reprovadas ficam excluídas. O texto de um parecer nunca substitui o fato atual.
 
 ## Contratos e portabilidade
 
@@ -53,6 +53,8 @@ A recuperação seleciona a edição aprovada mais recente por especialidade den
 - `POST /api/intelligence/{id}/cancel` exige `career_id`. A rota `/review` no mesmo recurso exige também `decision` (`approved` ou `rejected`), `reviewer` e `note`.
 
 Dentro do workspace, `intelligence/editions/{id}/` guarda `job.json`, `dossier.md` e `dossier.json`. O documento complementar registra `atlas-intelligence/v1`, escopo, hashes, agente, modelo, fontes, cobertura e revisão. As chaves em `evidence.*.facts` ligam os rótulos aos itens e recibos Evolution. Uma recusa objetiva gera `candidate.md` e `candidate.json` separados. A página renderiza texto escapado. Ao preparar publicação futura, exporte apenas edições autorizadas, trate o Markdown como entrada não confiável e revise os dados de carreira. O Atlas não publica automaticamente.
+
+As novas edições incluem `context_version` e `context` na validação de integridade. O contexto guarda clube, data no jogo, sequência e horário de importação, revisão dos dados, intervalo, identidades e modo da edição. O formulário de pacote fixo usa o modo atual no corte selecionado. Edições antigas continuam consultáveis com os metadados registrados na época.
 
 O [piloto Robertson](atlas-intelligence-dossier.md), a entrada HTTP individual anterior e seus testes permanecem históricos e compatíveis. O novo fluxo substitui o formulário de cinco seções da bancada na interface. Os relatórios nativos continuam independentes da fila.
 

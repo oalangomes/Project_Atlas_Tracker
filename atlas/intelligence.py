@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 import threading
 from uuid import uuid4
 
+from .intelligence_context import Cut, EditionContext, VERSION as CONTEXT_VERSION
 from .intelligence_memory import DepartmentMemory
 from .intelligence_process import isolated_env
 from scripts.atlas_sports_mcp import SportsTools, ToolError, open_read
@@ -29,8 +30,10 @@ TITLES = {
     "commission": "Parecer Integrado da Comissão Técnica",
 }
 SCOPE = ("workspace", "career_id", "season_index", "snapshot_id")
+CUT_FIELDS = ("club", "career_date", "import_sequence", "source_hash", "imported_at")
 ACTIVE = ("queued", "running")
 DEFAULT_MODELS = ("gpt-oss:20b", "qwen3.5:9b")
+DEFAULT_TIMEOUT = 600
 
 
 def now():
@@ -154,6 +157,9 @@ def markdown(job):
              f"carreira {job['career_id']} · temporada {job['season_index']} · snapshot {job['snapshot_id']}",
              "", f"OpenCode · {job['result']['native_agent']} · {job['model']} · {job['created_at']}",
              "", f"Edição `{job['id']}` · agente experimental · produto {job['qualification']}", ""]
+    if context := job.get("context"):
+        lines += [f"Modo {context['mode']} · período {context['from_date']} a {context['through_date']} · "
+                  f"importação {context['cut']['import_sequence']} · revisão `{context['cut']['data_revision']}`", ""]
     if job.get("has_candidate"):
         lines += ["## Texto recusado pelo Atlas", "",
                   "Material para auditoria. Não utilizar na decisão esportiva ou na memória.", ""]
@@ -188,14 +194,38 @@ def markdown(job):
 
 
 def digest(job):
-    return sha256(encode({k: job[k] for k in ("request", "source_hash", "identity", "facts", "evidence",
-                                               "limitations", "prior", "result")}).encode()).hexdigest()
+    fields = {k: job[k] for k in ("request", "source_hash", "identity", "facts", "evidence",
+                                 "limitations", "prior", "result")}
+    if job.get("context_version") == CONTEXT_VERSION:
+        fields.update(context_version=job["context_version"], context=job["context"])
+    return sha256(encode(fields).encode()).hexdigest()
+
+
+def _request(job):
+    return {k: job[k] for k in ("agent", "model", "player_id", "fixture_id", "comparison_id",
+                                 "include_experimental") if k in job}
+
+
+def _matches_context(job):
+    # Older editions and requests interrupted before evidence collection have no context.
+    if "context_version" not in job and "context" not in job:
+        return True
+    context = job.get("context")
+    if job.get("context_version") != CONTEXT_VERSION or not isinstance(context, dict):
+        return False
+    cut = context.get("cut")
+    entities = context.get("entities")
+    return (isinstance(cut, dict) and all(job[k] == cut[k] for k in (*SCOPE, *CUT_FIELDS))
+            and context["from_date"] == (job["period_start"] or job["career_date"])
+            and context["through_date"] == job["career_date"]
+            and isinstance(entities, list) and len(entities) == (2 if "comparison_id" in job else 1)
+            and (job["status"] != "completed" or job["identity"] == entities[0]))
 
 
 class Department:
     """One bounded serial queue per Atlas server. Artifacts survive a server restart."""
 
-    def __init__(self, database, workspace, root, *, executable, port=11434, timeout=300,
+    def __init__(self, database, workspace, root, *, executable, port=11434, timeout=DEFAULT_TIMEOUT,
                  models=DEFAULT_MODELS, authority=None, checkpoint=False, memory=None):
         self.database, self.workspace, self.root = Path(database), workspace, Path(root)
         self.executable, self.port, self.timeout = executable, port, timeout
@@ -216,6 +246,8 @@ class Department:
                 if (job["workspace"] != workspace or job["id"] != path.parent.name
                         or not re.fullmatch("[a-f0-9]{32}", job["id"])):
                     continue
+                if not _matches_context(job):
+                    raise ValueError("edition_mismatch")
                 if job["status"] in ACTIVE:
                     job.update(status="failed", error="server_restarted", finished_at=now())
                     self.save(job)
@@ -247,7 +279,11 @@ class Department:
             if job["status"] == "completed" or job.get("has_candidate"):
                 filename = "candidate.json" if job.get("has_candidate") else "dossier.json"
                 product = json.loads((self.root / key / filename).read_text(encoding="utf-8"))
-                if digest(product) != job["product_sha256"] or product["id"] != key:
+                if (product.get("context_version") != job.get("context_version")
+                        or product.get("context") != job.get("context")
+                        or product.get("request") != _request(job)
+                        or any(product.get(k) != job.get(k) for k in SCOPE)
+                        or digest(product) != job["product_sha256"] or product["id"] != key):
                     raise ValueError("edition_mismatch")
                 job = {**product, **job}
                 job["markdown"] = markdown(job)
@@ -326,9 +362,13 @@ class Department:
                                self.authority.current().path != self.database.resolve()):
             raise ValueError("generation_changed")
         with closing(open_read(self.database, event, immutable=self.checkpoint)) as conn:
-            row = conn.execute("""SELECT season_index, career_date, import_sequence, content_hash AS source_hash,
-                managed_team_ea_id AS club, managed_team_name AS club_name FROM snapshots
-                WHERE id=? AND career_id=?""", (job["snapshot_id"], job["career_id"])).fetchone()
+            row = conn.execute("""SELECT s.season_index, s.career_date, s.import_sequence, s.imported_at,
+                s.content_hash AS source_hash, s.managed_team_ea_id AS club, s.managed_team_name AS club_name,
+                (SELECT MIN(p.career_date) FROM snapshots p WHERE p.career_id=s.career_id
+                 AND p.season_index=s.season_index AND p.managed_team_ea_id=s.managed_team_ea_id
+                 AND (p.import_sequence,p.id)<=(s.import_sequence,s.id)) AS period_start
+                FROM snapshots s WHERE s.id=? AND s.career_id=?""",
+                (job["snapshot_id"], job["career_id"])).fetchone()
             if not row:
                 raise ValueError("cut_unavailable")
             return dict(row)
@@ -337,8 +377,7 @@ class Department:
         from .intelligence_engine import EngineError, execute
         from .intelligence_products import build_products
 
-        request = {k: job[k] for k in ("agent", "model", "player_id", "fixture_id", "comparison_id",
-                                       "include_experimental") if k in job}
+        request = _request(job)
         cut = self._cut(job, event)
         with self.lock:
             if event.is_set():
@@ -349,6 +388,18 @@ class Department:
         products = build_products(self.database, scope, request, event, authority=self.authority)
         if event.is_set():
             return
+        anchor = Cut(**scope, **{k: cut[k] for k in CUT_FIELDS},
+                     data_revision=products["evidence"]["contexto"]["context"]["data_revision"])
+        entities = (products["identity"],)
+        if alternative := products["evidence"].get("alternativa_perfil"):
+            entities += (alternative["items"][0]["value"]["identity"]["key"],)
+        context = EditionContext(anchor, cut["period_start"] or cut["career_date"], cut["career_date"], entities)
+        edition = {"context_version": CONTEXT_VERSION, "context": context.record()}
+        with self.lock:
+            if event.is_set():
+                return
+            job.update(edition)
+            self.save(job)
         prior, status = self._prior({**job, "identity": products["identity"]}, scope, event)
         # The M2 reader has re-opened the older snapshot and matched its proof.
         # Only its observed baseline belongs in the factual packet, never the opinion.
@@ -413,7 +464,8 @@ class Department:
                      and other["snapshot_id"] == job["snapshot_id"] and other["agent"] != job["agent"])
             if (other["status"] != "completed" or (not trial and other["qualification"] != "approved")
                     or other["club"] != job["club"] or other["agent"] in chosen
-                    or other["import_sequence"] > job["import_sequence"]
+                    or other["season_index"] != job["season_index"]
+                    or (other["import_sequence"], other["snapshot_id"]) > (job["import_sequence"], job["snapshot_id"])
                     or other["career_date"] > job["career_date"]):
                 continue
             if collective:
@@ -422,6 +474,11 @@ class Department:
                     continue
             elif other["agent"] != job["agent"] or other["identity"] != job["identity"]:
                 continue
+            elif "comparison_id" in other or "comparison_id" in job:
+                # Legacy comparisons cannot prove the second player's temporal identity.
+                if (not other.get("context") or not job.get("context")
+                        or other["context"]["entities"] != job["context"]["entities"]):
+                    continue
             try:
                 if self._cut(other, event)["source_hash"] == other["source_hash"]:
                     chosen[other["agent"]] = self.detail(other["id"], other["career_id"])
@@ -447,7 +504,8 @@ class Department:
                     if job.get("player_id"):
                         catalog = SportsTools(self.database, self.workspace, job["career_id"], job["snapshot_id"],
                                               player=job["player_id"], immutable=self.checkpoint, assessment=True)
-                        notes = [n for n in memory.recall(catalog) if n["scope"]["snapshot_id"] != job["snapshot_id"]]
+                        notes = [n for n in memory.recall(catalog, same_club_season=True)
+                                 if n["scope"]["snapshot_id"] != job["snapshot_id"]]
                     entries = list({e["id"]: e for e in [*entries, *history]}.values())
                     status = "recalled" if history or notes else "empty"
             except Exception:
@@ -512,7 +570,7 @@ def configured(database):
     models = tuple(m.strip() for m in setting("MODELS", ",".join(DEFAULT_MODELS)).split(",") if m.strip())
     service = Department(database.path, workspace, root / "editions", authority=authority, memory=memory,
                          executable=Path(setting("OPENCODE", tools / "opencode-2.4.6" / "opencode.exe")),
-                         port=int(setting("PORT", 11434)), timeout=int(setting("TIMEOUT", 300)), models=models)
+                         port=int(setting("PORT", 11434)), timeout=int(setting("TIMEOUT", DEFAULT_TIMEOUT)), models=models)
     if setting("WORKSPACE", workspace) != workspace:
         service.disabled = "O workspace configurado diverge do workspace atual."
     return service

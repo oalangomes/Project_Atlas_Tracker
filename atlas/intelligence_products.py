@@ -281,20 +281,24 @@ def build_products(database, scope, request, cancelled, *, authority=None):
     legacy = SportsTools(database, scope["workspace"], scope["career_id"], scope["snapshot_id"],
                          immutable=authority is None)
     with closing(SportsKnowledge(legacy, authority=authority)) as catalog:
-        packet = _Products(catalog, scope, cancelled)
-        context = packet.read("contexto", "get_career_context")[0]["value"]
-        packet.date = date.fromisoformat(context["career_date"])
-        packet.add("contexto", "Snapshot", _pick(context, "career_date", "managed_team_name"))
-        agent = request["agent"]
-        identity = f'team:{context["managed_team_ea_id"]}'
-        if agent in {"player", "scout"}:
-            identity = packet.player(request["player_id"], request.get("comparison_id"), agent == "scout")
-        elif agent == "match":
-            packet.match(request["fixture_id"])
-            identity += f':fixture:{request["fixture_id"]}'
-        elif agent in {"squad", "tactical", "director", "commission"}:
-            packet.team(agent)
-        else:
-            raise ToolError("invalid_agent")
-        return {"identity": identity, "facts": packet.facts, "evidence": packet.evidence,
-                "limitations": packet.limits}
+        return collect_products(catalog, scope, request, cancelled)
+
+
+def collect_products(catalog, scope, request, cancelled):
+    packet = _Products(catalog, scope, cancelled)
+    context = packet.read("contexto", "get_career_context")[0]["value"]
+    packet.date = date.fromisoformat(context["career_date"])
+    packet.add("contexto", "Snapshot", _pick(context, "career_date", "managed_team_name"))
+    agent = request["agent"]
+    identity = f'team:{context["managed_team_ea_id"]}'
+    if agent in {"player", "scout"}:
+        identity = packet.player(request["player_id"], request.get("comparison_id"), agent == "scout")
+    elif agent == "match":
+        packet.match(request["fixture_id"])
+        identity += f':fixture:{request["fixture_id"]}'
+    elif agent in {"squad", "tactical", "director", "commission"}:
+        packet.team(agent)
+    else:
+        raise ToolError("invalid_agent")
+    return {"identity": identity, "facts": packet.facts, "evidence": packet.evidence,
+            "limitations": packet.limits}

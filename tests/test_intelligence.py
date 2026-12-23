@@ -11,14 +11,16 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from atlas.intelligence import Department, TITLES, factual_highlights, validate
+from atlas.intelligence import Department, TITLES, digest, encode, factual_highlights, validate
 from atlas.intelligence_engine import EngineError, SECTIONS
 from atlas.intelligence_memory import DepartmentMemory
 from atlas.server_http import AtlasHttpServer
 
 BODY = {"career_id": 1, "snapshot_id": 10, "model": "local:test", "agent": "player", "player_id": 5}
 PRODUCT = {"identity": "1:5:1", "facts": {"profile": {"overall": 70}},
-           "evidence": {"profile": {"tool": "get_player_profile"}}, "limitations": ["cobertura parcial"]}
+           "evidence": {"profile": {"tool": "get_player_profile"},
+                        "contexto": {"context": {"data_revision": "edition-revision"}}},
+           "limitations": ["cobertura parcial"]}
 RESULT = {"native_agent": "player-analyst", "sections": [
     {"title": title, "text": "<b>interpretação</b>", "refs": ["profile"]} for title in SECTIONS.values()]}
 
@@ -26,7 +28,8 @@ RESULT = {"native_agent": "player-analyst", "sections": [
 def cut(job, event):
     sid = job["snapshot_id"]
     return dict(club=1, club_name="Club", season_index=2, career_date="2026-12-10",
-                import_sequence=sid, source_hash=str(sid))
+                import_sequence=sid, source_hash=str(sid), period_start="2026-07-01",
+                imported_at="2026-12-15T10:00:00+00:00")
 
 
 class DepartmentTests(unittest.TestCase):
@@ -82,6 +85,9 @@ class DepartmentTests(unittest.TestCase):
         self.assertNotIn("<b>", job["markdown"])
         self.assertIn("cobertura parcial", job["markdown"])
         self.assertEqual(job["evidence"], PRODUCT["evidence"])
+        self.assertEqual(self.new_service().detail(key, 1)["context"], job["context"])
+        self.assertEqual(job["context"]["cut"]["snapshot_id"], 10)
+        self.assertEqual(job["context"]["entities"], ["1:5:1"])
         self.assertEqual(self.new_service().detail(key, 1)["markdown"], job["markdown"])
         self.assertEqual(self.service.catalog(2)["jobs"], [])
         with self.assertRaises(ValueError):
@@ -98,6 +104,72 @@ class DepartmentTests(unittest.TestCase):
         product_path.write_text(json.dumps(content), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "edition_mismatch"):
             restored.detail(key, 1)
+
+    def test_prior_rejects_changed_club_season_and_homonym(self):
+        job = self.finish()
+        self.service.review(job["id"], 1, "approved", "Test", "Fixture")
+        for change in ({"club": 9}, {"season_index": 3}, {"identity": "1:5:10"}):
+            with self.subTest(change=change):
+                self.assertEqual(self.service._sources(job | change, Event()), [])
+
+    def test_restart_excludes_metadata_that_disagrees_with_edition(self):
+        job = self.finish()
+        path = self.root / job["id"] / "job.json"
+        metadata = json.loads(path.read_bytes())
+        for change in ({"career_id": 2}, {"club": 9}, {"snapshot_id": 11}, {"season_index": 3},
+                       {"period_start": "2026-08-01"}, {"identity": "1:5:10"}, {"context_version": "unknown"}):
+            with self.subTest(change=change):
+                path.write_text(encode(metadata | change), encoding="utf-8")
+                with self.assertLogs("atlas.intelligence", level="WARNING"):
+                    restored = self.new_service()
+                self.assertEqual(restored.catalog(1)["jobs"], [])
+                self.assertEqual(restored.catalog(2)["jobs"], [])
+                with self.assertRaisesRegex(ValueError, "job_not_found"):
+                    restored.detail(job["id"], change.get("career_id", 1))
+
+    def test_saved_request_cannot_be_reassigned_to_another_player(self):
+        job = self.finish()
+        self.service.save(self.service.jobs[job["id"]] | {"player_id": 7})
+        with self.assertRaisesRegex(ValueError, "edition_mismatch"):
+            self.new_service().detail(job["id"], 1)
+
+    def test_comparison_prior_requires_both_temporal_identities(self):
+        def compare(player, identity):
+            alternative = {"items": [{"value": {"identity": {"key": identity}}}]}
+            self.products.return_value = PRODUCT | {
+                "evidence": PRODUCT["evidence"] | {"alternativa_perfil": alternative}}
+            return self.finish(comparison_id=player)
+
+        first = compare(6, "1:6:10")
+        self.service.review(first["id"], 1, "approved", "Test", "Fixture")
+        self.assertEqual(len(compare(6, "1:6:10")["prior"]), 1)
+        self.assertEqual(compare(7, "1:7:10")["prior"], [])
+        self.assertEqual(compare(6, "1:6:11")["prior"], [])
+        self.products.return_value = PRODUCT
+        self.assertEqual(self.finish()["prior"], [])
+
+    def test_saved_editions_reopen_after_selecting_another_snapshot(self):
+        first = self.finish()
+        second = self.finish(snapshot_id=11)
+        restored = self.new_service()
+        self.assertEqual(restored.detail(second["id"], 1)["context"]["cut"]["snapshot_id"], 11)
+        reopened = restored.detail(first["id"], 1)
+        self.assertEqual(reopened["context"], first["context"])
+        self.assertEqual(reopened["evidence"], first["evidence"])
+        self.assertIn("snapshot 10", reopened["markdown"])
+
+    def test_editions_from_the_original_prototype_reopen(self):
+        job = self.finish()
+        key = job["id"]
+        product_path = self.root / key / "dossier.json"
+        product = json.loads(product_path.read_bytes())
+        for entry in (product, self.service.jobs[key]):
+            entry.pop("context")
+            entry.pop("context_version")
+            entry["product_sha256"] = digest(product)
+        product_path.write_text(encode(product), encoding="utf-8")
+        self.service.save(self.service.jobs[key])
+        self.assertEqual(self.new_service().detail(key, 1)["snapshot_id"], 10)
 
     def test_review_memory_and_temporal_isolation(self):
         self.service.memory = ("binary", "store")
@@ -156,7 +228,9 @@ class DepartmentTests(unittest.TestCase):
         self.idle()
         self.run_model.assert_called_once()
         self.run_model.side_effect = subprocess.TimeoutExpired("dummy", 1)
-        self.assertEqual(self.finish()["status"], "timeout")
+        timed_out = self.finish(snapshot_id=11)
+        self.assertEqual(timed_out["status"], "timeout")
+        self.assertEqual(self.new_service().detail(timed_out["id"], 1)["context"]["cut"]["snapshot_id"], 11)
         self.run_model.side_effect = EngineError("local_model_unavailable")
         self.assertEqual(self.finish()["error"], "local_model_unavailable")
         self.run_model.side_effect = None

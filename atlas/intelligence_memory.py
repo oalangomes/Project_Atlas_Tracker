@@ -79,7 +79,7 @@ class PlayerMemory:
                 raise MemoryFailure()
             yield page
 
-    def recall(self, catalog):
+    def recall(self, catalog, *, same_club_season=False):
         with closing(open_read(catalog.database, Event(), immutable=catalog.immutable)) as conn:
             cut = catalog._scope(conn, self.scope)
             identity = player_identities(conn, cut, [self.player]).get(self.player)
@@ -87,8 +87,10 @@ class PlayerMemory:
                 return []
             candidates = conn.execute("""SELECT id, season_index FROM snapshots
                 WHERE career_id=? AND (import_sequence,id)<=(?,?)
+                AND (NOT ? OR (managed_team_ea_id=? AND season_index=?))
                 ORDER BY import_sequence DESC,id DESC LIMIT 12""",
-                (cut["career_id"], cut["import_sequence"], cut["id"])).fetchall()
+                (cut["career_id"], cut["import_sequence"], cut["id"], same_club_season,
+                 cut["managed_team_ea_id"], cut["season_index"])).fetchall()
         cuts = [(sid, season) for sid, season in candidates if identity.includes(sid)][:6]
         if not cuts:
             return []
@@ -147,7 +149,10 @@ class DepartmentMemory(PlayerMemory):
     def entry(job):
         keys = ("id", "agent", "workspace", "career_id", "season_index", "snapshot_id",
                 "career_date", "identity", "club", "model", "review", "qualification", "source_hash", "product_sha256")
-        return {**{key: job[key] for key in keys}, "sections": job["result"]["sections"]}
+        entry = {**{key: job[key] for key in keys}, "sections": job["result"]["sections"]}
+        if "context" in job:
+            entry.update(context_version=job["context_version"], context=job["context"])
+        return entry
 
     def publish(self, job):
         if job["status"] != "completed" or job["review"]["decision"] != "approved":

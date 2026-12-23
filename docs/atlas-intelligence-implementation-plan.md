@@ -1,6 +1,6 @@
 # Atlas Intelligence · Plano de implementação por etapas
 
-**Estado** — Plano aprovado. A [arquitetura](atlas-intelligence-architecture.md) e os [casos de uso e critérios de aceite](atlas-intelligence-use-cases.md) foram aprovados na revisão [d329fd8 do PR #30](https://github.com/oalangomes/Project_Atlas_Tracker/tree/d329fd8cb23477850c9fd739edcd19ebaa6ab3b5). A implementação permanece pausada. Todos os aceites de execução estão pendentes.
+**Estado** — Plano aprovado. A [arquitetura](atlas-intelligence-architecture.md) e os [casos de uso e critérios de aceite](atlas-intelligence-use-cases.md) foram aprovados na revisão [d329fd8 do PR #30](https://github.com/oalangomes/Project_Atlas_Tracker/tree/d329fd8cb23477850c9fd739edcd19ebaa6ab3b5). A implementação e a [verificação local da Etapa 1](atlas-intelligence-stage-1.md) estão registradas. O aceite integrado do CU-03 depende das etapas seguintes.
 
 **Primeiro resultado para o treinador** — Abrir a Comissão Técnica, perguntar se vale fechar a janela com o elenco atual, corrigir o lado em que um zagueiro atuou e explicar a prioridade dada à base. A comissão deve investigar as alternativas, mostrar por que manteve ou reviu a recomendação e permitir conferir cada evidência na data correta. A etapa 4 entrega essa experiência.
 
@@ -42,6 +42,8 @@ A ordem acima é a sequência recomendada de avaliação. Depois da etapa 1, a i
 **Aceite** — Reabrir uma edição recupera o contexto original. Uma troca de clube ou um homônimo não herda evidências. Um relatório de janeiro filtrado para agosto não introduz cadastro futuro. Uma partida agendada pode estar visível antes do jogo, com placar posterior excluído. Registrar as diferenças entre os controles e a investigação proposta. Sem prova do corte original, marcar a reprodução histórica como bloqueada e identificar qualquer cenário substituto.
 
 **Prova** — Comparação dos contextos e das fontes admitidas e recusadas, com os ensaios de escopo de CT-01 e CT-02. A troca de seletor na interface será verificada na etapa 4.
+
+[Registro da execução em ARGILA H, roteiro e critérios verificados](atlas-intelligence-stage-1.md)
 
 <a id="etapa-2"></a>
 
