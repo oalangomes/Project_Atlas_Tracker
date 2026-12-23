@@ -128,19 +128,23 @@ class HotFolderWatcher:
                 (root / name).mkdir(parents=True, exist_ok=True)
             self.last_results = self.importer.import_ready_root(root) if imported is None else imported
         linked = []
+        scanned_matches = False
         if self.match_stats_importer is not None:
             try:
                 self.match_stats_importer.scan_once()
+                scanned_matches = True
                 linked = list(getattr(self.match_stats_importer, "last_linked_matches", []) or [])
             except Exception:
-                pass
+                LOGGER.exception("MatchStats scan failed, deferring recovery")
         imported_snapshot = any(result.status == "imported" for result in self.last_results)
         save_changed = self._save_update_ready()
+        scanned_save = False
         if self.save_reader is not None:
             try:
                 if read_save or imported_snapshot or linked or save_changed or self.save_reader.has_pending_selection():
                     # Fixture proof must be available before ingesting save evidence.
                     self.save_reader.scan_once()
+                    scanned_save = True
             except SaveCohortDeferred:
                 if strict_save:
                     raise
@@ -149,6 +153,15 @@ class HotFolderWatcher:
                 if strict_save:
                     raise
                 LOGGER.exception("FC26 save scan failed")
+        if (root is not None and scanned_matches
+                and getattr(self.save_reader, "confirmed_matches", None) is not None):
+            from .match_recovery_import import scan_recoveries
+            try:
+                linked.extend(scan_recoveries(self.save_reader, root, live=scanned_save))
+            except Exception:
+                if strict_save:
+                    raise
+                LOGGER.exception("FC26 partial match recovery failed")
         if linked and self.on_match_stats:
             self.on_match_stats(linked)
         self.last_scan_at = time.time()

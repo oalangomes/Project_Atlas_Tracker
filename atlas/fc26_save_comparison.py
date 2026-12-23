@@ -41,9 +41,10 @@ def _base_passing(fields: Mapping[str, int], through: Mapping[str, int]) -> dict
     stats: dict[str, int | float] = {"passes": total, "passes_completed": completed}
     if total:
         stats["pass_accuracy_pct_derived"] = round(completed / total * 100, 1)
-    for key in ("passes_intercepted", "offside_passes"):
-        if key in fields and 0 <= fields[key] <= total - completed:
-            stats[key] = fields[key]
+    if 0 <= fields.get("passes_intercepted", -1) <= total - completed:
+        stats["passes_intercepted"] = fields["passes_intercepted"]
+    if 0 <= fields.get("offsides", -1) < 0xFFFFFFFF:
+        stats["offsides"] = fields["offsides"]
     if 0 <= fields["key_passes"] <= completed:
         stats["key_passes"] = fields["key_passes"]
     attempts, delivered = fields["crosses_attempted"], fields["crosses_delivered"]
@@ -88,7 +89,7 @@ def collect_comparable_passing(side: SavedMatchSide, players_are_unique: bool,
         for stats in players.values():
             stats.pop("crosses_attempted", None)
     if totals_match:
-        for key in ("passes_intercepted", "offside_passes"):
+        for key in ("passes_intercepted", "offsides"):
             count = total_for(key)
             if count is not None:
                 team[key] = count
