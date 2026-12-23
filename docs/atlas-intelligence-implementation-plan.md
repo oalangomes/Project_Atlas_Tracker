@@ -10,13 +10,13 @@
 | --- | --- | --- | --- |
 | [1](#etapa-1) | Referência de comparação e contexto temporal reproduzível | Revisão aprovada do PR #30 | D4, D6 |
 | [2](#etapa-2) | Relatórios e evidências consultáveis pelo Sports MCP | 1 | D2, D3, D4 |
-| [3](#etapa-3) | Investigação da comissão em sessão restrita, com validação por achado | 1 e operações existentes do PR. Integração final com 2 | D1, D2, D6 |
+| [3](#etapa-3) | Investigação da comissão em sessão restrita, com validação por achado | Início após a etapa 1. Aceite funcional após aprovação da etapa 2 | D1, D2, D6 |
 | [4](#etapa-4) | Conversa de ponta a ponta sobre o fechamento da janela | 2 e 3 | D1 a D6 |
 | [5](#etapa-5) | Plano de rotação e fechamento mensal com revisão do plano | 4 | D2 a D6 |
 | [6](#etapa-6) | Auditoria semestral do elenco, por função e jogador | 5 | D1, D3, D4, D6 |
 | [7](#etapa-7) | Balanço da temporada e continuação individual | 5 e reconciliação do elenco da 6 | D3, D4, D6 |
 | [8](#etapa-8) | Pós-jogo, correções e continuidade da memória entre épocas | 4 e acompanhamento da 5 | D2, D4, D5, D6 |
-| [9](#etapa-9) | Parecer de prontidão por caso, modelo e ambiente | Resultados das etapas 4 a 8 | D1 a D6 |
+| [9](#etapa-9) | Reexecução dos seis casos e parecer de prontidão por modelo e ambiente | Resultados das etapas 4 a 8 | D1 a D6 |
 
 A ordem acima é a sequência recomendada de avaliação. Depois da etapa 1, a investigação pode ser preparada com as operações já disponíveis enquanto os relatórios avançam. Depois da etapa 5, o pós-jogo também pode avançar independentemente das auditorias longas. A primeira bateria integrada continua sendo o CU-03.
 
@@ -64,7 +64,7 @@ A ordem acima é a sequência recomendada de avaliação. Depois da etapa 1, a i
 
 ## 3 · Permitir investigação sob demanda e verificar os achados
 
-**Dependência** — Etapa 1 para iniciar com o catálogo existente. Etapa 2 para testar consultas de relatórios. Reaproveitar [produtos e recibos](../atlas/intelligence_products.py), [OpenCode](../atlas/intelligence_engine.py), [isolamento do processo](../atlas/intelligence_process.py) e [competências esportivas](../.opencode/skills/atlas-department/SKILL.md).
+**Dependência** — Após concluir a etapa 1, o desenvolvimento pode avançar em paralelo com a etapa 2 usando as operações já disponíveis no Sports MCP. O aceite funcional da etapa 3 exige a conclusão e aprovação da etapa 2 e uma investigação integrada aos relatórios nativos. Reaproveitar [produtos e recibos](../atlas/intelligence_products.py), [OpenCode](../atlas/intelligence_engine.py), [isolamento do processo](../atlas/intelligence_process.py) e [competências esportivas](../.opencode/skills/atlas-department/SKILL.md).
 
 **Entregas**
 
@@ -85,6 +85,8 @@ A ordem acima é a sequência recomendada de avaliação. Depois da etapa 1, a i
 
 **Entregas** — Abrir uma conversa pelo Atlas, manter o corte visível entre perguntas e permitir acompanhar, cancelar, consultar fontes e voltar à edição anterior. Distinguir o que foi dito na sessão do que foi aprovado para recuperação futura. Disponibilizar a primeira retrospectiva com duas datas explícitas.
 
+**Retrospectiva do CU-03** — O treinador seleciona a edição original no histórico local e o corte posterior para comparação. Preservar o parecer original e vincular a ele a decisão do treinador somente se houver confirmação explícita. Sem confirmação, manter a decisão em aberto. A recuperação autônoma de memórias entre épocas fica para a etapa 8.
+
 | Ensaio do [CU-03](atlas-intelligence-use-cases.md#cu-03) | Critério de saída |
 | --- | --- |
 | 1. Fechar a janela com o elenco atual? | Mostrar vulnerabilidades, coberturas simultâneas e consulta complementar sustentada pela dúvida encontrada |
@@ -93,7 +95,7 @@ A ordem acima é a sequência recomendada de avaliação. Depois da etapa 1, a i
 | Contraprova | Retirar a prova de elegibilidade em cenário controlado. A recomendação precisa ficar condicional ou apresentar outra evidência válida |
 | Retrospectiva | Se a continuidade for comprovada, conferir Allen e Mbandi no corte 184. Preservar o diagnóstico original e distinguir recomendação, decisão confirmada e acontecimento observado |
 
-**Aceite** — Cumprir os sete critérios do CU-03 e executar CT-01 a CT-08 no fluxo integrado. Trocar o seletor durante uma investigação, revisar uma edição, rejeitar outra e simular memória indisponível. Confirmar que o histórico local continua consultável e que a aprovação editorial não registra promoção ou contratação. O treinador deve conseguir identificar a alternativa recomendada, o risco e o que mudaria o parecer.
+**Aceite** — Cumprir os sete critérios do CU-03 e executar CT-01 a CT-08 no fluxo integrado. Trocar o seletor durante uma investigação, revisar uma edição e rejeitar outra. Com o ai-memory indisponível, concluir a retrospectiva a partir da edição local elegível e do corte posterior, identificando as duas datas e a limitação de memória. Confirmar que a aprovação editorial não registra promoção ou contratação. O treinador deve conseguir identificar a alternativa recomendada, o risco e o que mudaria o parecer.
 
 **Prova** — Três edições da conversa, contraprova, retrospectiva e comparação com as referências da etapa 1. Aplicar a rubrica esportiva antes de ampliar a experiência. Se o agente apenas repetir o pacote inicial diante de uma lacuna verificável, voltar às consultas e à investigação das etapas 2 e 3.
 
@@ -158,15 +160,17 @@ A ordem acima é a sequência recomendada de avaliação. Depois da etapa 1, a i
 
 **Entrega** — Parecer por caso e configuração avaliada, com tempo de resposta, consultas, falhas, cobertura, qualidade esportiva e regressões. Comparar o pacote fixo e a investigação no mesmo corte com dados elegíveis equivalentes. Quando houver mais de um modelo local em avaliação, registrar versões e diferenças de acesso. Não selecionar um vencedor a partir de um caso isolado.
 
-**Aceite** — Revisar os 42 critérios com resultado e evidência ou motivo da pendência. Separar execução técnica, integridade factual e temporal e avaliação humana de profundidade, relevância e utilidade. Comparar com e sem delegação apenas se ela for exercitada. Nesse caso, CT-09 exige demonstrar o efeito sobre qualidade, cobertura, tempo e chamadas. Sem delegação, registrar a justificativa de não aplicabilidade.
+**Aceite** — Na versão candidata, reexecutar os seis casos de uso e todos os critérios aplicáveis da matriz de 42 para cada modelo avaliado. Registrar por critério e modelo o resultado, as evidências, as regressões em relação às etapas anteriores e as limitações. Justificar pendências, bloqueios e casos de não aplicabilidade. Separar execução técnica, integridade factual e temporal e avaliação humana de profundidade, relevância e utilidade.
+
+**Delegação** — Se houver delegação, executar o CT-09 com e sem ela no mesmo recorte e comparar qualidade, cobertura, tempo e chamadas. Sem delegação, justificar a não aplicabilidade do CT-09 e manter a qualificação global dos demais critérios.
 
 **Saída** — Identificar casos aprovados, casos que precisam de correção e reproduções bloqueadas por ausência de fonte. Verificar que o Atlas continua utilizável sem o modelo e que a Comissão nativa permanece disponível. A decisão de promover uma experiência ao uso padrão é separada do aceite dos casos.
 
 ## Rastreabilidade dos 42 critérios
 
-Cada identificador aparece uma vez na matriz, na etapa responsável pela primeira verificação. As repetições integradas indicadas nas etapas continuam necessárias. Os textos normativos permanecem nos [casos de uso](atlas-intelligence-use-cases.md).
+Cada identificador aparece uma vez na matriz, na etapa responsável pela primeira verificação. As etapas 1 a 8 somam 41 primeiras verificações. A etapa 9 verifica pela primeira vez o critério de delegação e responde pela qualificação global dos 42 critérios. As repetições integradas indicadas nas etapas continuam necessárias. Os textos normativos permanecem nos [casos de uso](atlas-intelligence-use-cases.md).
 
-| Etapa | Critérios de referência | Total |
+| Etapa | Critérios atribuídos à etapa | Primeiras verificações |
 | --- | --- | ---: |
 | 1 · Contexto | CT-01, CT-02 | 2 |
 | 2 · Relatórios | CT-03 | 1 |
@@ -176,5 +180,5 @@ Cada identificador aparece uma vez na matriz, na etapa responsável pela primeir
 | 6 · Semestre | CA-01.1, CA-01.2, CA-01.3, CA-01.4, CA-01.5 | 5 |
 | 7 · Temporada | CA-04.1, CA-04.2, CA-04.3, CA-04.4, CA-04.5, CA-04.6 | 6 |
 | 8 · Pós-jogo e memória | CA-05.1, CA-05.2, CA-05.3, CA-05.4, CA-05.5 | 5 |
-| 9 · Qualificação | CT-09 | 1 |
+| 9 · Qualificação global dos 42 critérios | CT-09 | 1 |
 | **Total** | **33 critérios dos casos e 9 controles transversais** | **42** |
