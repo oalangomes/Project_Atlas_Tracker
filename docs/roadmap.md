@@ -26,9 +26,13 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 
 ## Próximas frentes
 
-**Atlas Intelligence · definição funcional.** O protótipo do PR #30 permanece isolado para comparação. A [arquitetura da comissão agêntica](atlas-intelligence-architecture.md) organiza as competências existentes em uma conversa com investigação sob demanda. Os [casos de uso e critérios de aceite](atlas-intelligence-use-cases.md) propõem começar pela janela de transferências. A implementação está pausada. Os marcos abaixo mantêm a rastreabilidade dos trabalhos anteriores.
+**Atlas Intelligence · definição funcional.** A [Comissão Técnica agêntica](atlas-intelligence-architecture.md) é a direção principal do Atlas Intelligence. Ela reúne as competências esportivas em uma conversa com investigação sob demanda. A Comissão nativa continua em operação como padrão do Atlas e referência para comparação.
 
-| Ordem | Frente | Estado, dependências e objetivo |
+O protótipo do PR #30 permanece isolado e a implementação está pausada. Os [casos de uso e critérios de aceite](atlas-intelligence-use-cases.md) propõem o fechamento da janela de transferências como primeira avaliação.
+
+### Marcos históricos e componentes reutilizáveis
+
+| Referência | Frente | Estado, dependências e objetivo à época |
 | --- | --- | --- |
 | 1 | **Player Analyst · Marco 1** · BASE-14/15 | Integração local em bancada comprovada com OpenCode CLI, Sports MCP e ai-memory. [Homologação](atlas-intelligence-m1.md#homologação) |
 | 2 | **Player Analyst · Marco 2** · BASE-16 | Qualificação metodológica em bancada, comparação com a Comissão e revisão esportiva humana pendente. [Rubrica e evidências](atlas-agentic-intelligence.md#marco-2--qualificação-do-player-analyst) |
@@ -36,8 +40,6 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 | 4 | **Metodologia do Player Analyst** | Perfil v2 experimental com procedimento investigativo, competências, revisão e ensaio pareado em H. [Metodologia e evidências](player-analyst-methodology.md) |
 | 5 | **Dossiê de Inteligência Individual** | Primeiro produto analítico. Especificação e exemplar factual de Alex Robertson em H/179 disponíveis para revisão. [Especificação](atlas-intelligence-dossier.md) · [Exemplar](dossie-alex-robertson-h179.md) · [Consolidação e plano de comparação](atlas-intelligence-consolidation.md) |
 | 6 | **Match Analyst · Marco 3** | Agente planejado, pausado até decisão de retomada e aceite dos critérios de evidência do pós-jogo. [Roadmap MCP](sports-mcp/implementation-roadmap.md#execução-evolution) |
-
-A Comissão nativa permanece como inteligência padrão do Atlas. Os dossiês agênticos são produtos complementares que consultam o Sports MCP para fatos verificáveis. OpenCode executa os agentes e ai-memory preserva memória longitudinal com revalidação no corte corrente.
 
 [Dependências para OpenCode](backlog-closure-audit.md#dependências-para-opencode) · [Experimentos e critérios](atlas-agentic-intelligence.md) · [Comissão nativa](comissao-tecnica-atlas.md)
 

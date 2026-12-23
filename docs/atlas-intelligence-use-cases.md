@@ -101,11 +101,13 @@ Como contraprova, repetir o terceiro turno com a elegibilidade de um jovem indis
 | ID | Critério observável |
 | --- | --- |
 | CA-04.1 | Dadas fontes mensais e consolidadas sobrepostas, demonstrar que cada partida contribui uma vez para o total. Explicar divergências por competição e período antes de publicar o balanço. |
-| CA-04.2 | Mostrar separadamente a cobertura de resultados, MatchStats, posse e demais indicadores centrais. A conversa informa 69/69, 63/69 e 8/69 respectivamente. Conferir os originais para validar esses valores. Se faltarem, rotulá-los como alegações históricas. |
+| CA-04.2 | Mostrar a cobertura de cada indicador central. Ao reproduzir o corte 127, conferir os resultados, os MatchStats e a posse nas fontes da execução e comparar com a referência documental abaixo. Explicar divergências e identificar o que ficou sem comprovação se faltar alguma fonte. |
 | CA-04.3 | Confrontar semestres, competições e adversários de divisão superior, explicando a exposição. Não extrapolar posse de oito partidas para a temporada ou resultados de mata-mata para toda uma liga. |
 | CA-04.4 | Distinguir o que funcionou, o que precisa ser revisto e as prioridades para a nova divisão. Se faltar evidência financeira, delimitar a leitura de sustentabilidade e concluir a parte esportiva possível. |
 | CA-04.5 | Ao solicitar texto puro, retirar tabelas e preservar valores, unidades, períodos, cobertura, ressalvas e decisões. Verificar a equivalência dos achados das duas apresentações sem consultar um corte mais recente. |
 | CA-04.6 | Ao iniciar a etapa individual, conservar a temporada e a lista elegível. Mostrar o que foi coberto e o que permanece pendente, inclusive atletas com baixa utilização. |
+
+**Referência documental do CA-04.2** — No corte 127 (28/06/2026), a conferência dos 11 relatórios mensais, dos dois semestrais e do consolidado `atlas-temporada-1-snapshot-127.md` confirmou 69/69 partidas com resultado, 63/69 com export detalhado elegível de MatchStats e 8/69 com posse registrada no save. A validação do agente continua pendente.
 
 <a id="cu-05"></a>
 

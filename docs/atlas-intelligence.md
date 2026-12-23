@@ -16,7 +16,7 @@ Em **Desempenho → Atlas Intelligence**, selecione a carreira e a data no selet
 | Sporting Director | Planejamento do clube | Prioridades, alternativas internas e riscos de sucessão. Confirmar disponibilidade e contrato por outra evidência antes de agir. |
 | Comissão Técnica Agêntica | Parecer integrado | Confrontar a Comissão nativa com as leituras individuais, coletivas, táticas e de partida disponíveis. |
 
-**Os sete agentes são experimentais.** A conclusão da execução habilita revisão de uma edição. Para aprovar ou reprovar, registre responsável e justificativa. Inclua decisões tomadas, condições de revisão e hipóteses confirmadas ou refutadas na justificativa. A revisão é definitiva para essa edição. Uma nova solicitação cria outra edição. A qualificação do agente continua experimental. Nenhum parecer altera escalação, transferências ou ingestão.
+**Os sete agentes são experimentais.** A conclusão da execução habilita revisão de uma edição. Para aprovar ou reprovar, registre responsável e justificativa. A aprovação editorial atesta a qualidade do parecer. Somente o treinador pode confirmar a decisão esportiva. Na justificativa, indique as decisões que ele confirmou, as condições de revisão e as hipóteses confirmadas ou refutadas. A revisão é definitiva para essa edição. Uma nova solicitação cria outra edição. A qualificação do agente continua experimental. Nenhum parecer altera escalação, transferências ou ingestão.
 
 ## Configuração local
 

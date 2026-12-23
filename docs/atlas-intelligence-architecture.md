@@ -115,12 +115,14 @@ O histórico local conserva a edição e a revisão. A recuperação via ai-memo
 | Registro | Autoridade e validade |
 | --- | --- |
 | Filosofia e preferência de apresentação | Declaração confirmada pelo treinador, com escopo e vigência. Um pedido pontual de texto corrido vale para aquela entrega |
-| Intenção e observação | Fala do treinador vinculada a partida, ciclo ou assunto. Distinguir o plano da execução e a impressão do registro estatístico |
-| Hipótese e recomendação | Parecer da comissão com evidências, incerteza e condição para revisão. Manter a regra de publicação das edições aprovadas |
-| Decisão | Escolha explicitamente confirmada pelo treinador. Aprovar a qualidade de um parecer não confirma a escolha |
+| Observação | Percepção do treinador sobre uma partida, um jogador ou um ciclo. Preservar a autoria mesmo quando a leitura divergir das estatísticas |
+| Intenção | Plano declarado pelo treinador para uma ocasião ou período. A execução exige confirmação própria |
+| Hipótese | Explicação provisória. Indicar as evidências que a sustentam e o que poderia confirmá-la ou refutá-la |
+| Recomendação | Ação sugerida pela comissão, com justificativa, incertezas e condições para rever a proposta |
+| Decisão confirmada | Escolha explicitamente confirmada pelo treinador. Aprovar a qualidade de um parecer não confirma a escolha |
 | Acontecimento e reavaliação | Consultar a fonte nativa no corte posterior. Distinguir observação, cumprimento da intenção e efeito atribuído à decisão |
 
-Preservar autoria, origem, entidade, corte de conhecimento, intervalo de validade e vínculo com eventual correção. Recuperar somente registros pertinentes à pergunta. Uma atualização encerra ou revisa a validade anterior sem apagar o que se sabia na época. Uma decisão pode ser adiada ou nunca confirmada. Sem memória disponível, consultar a edição local elegível e declarar qualquer lacuna de continuidade.
+Publicar no ai-memory apenas edições aprovadas dos pareceres da comissão. Preservar autoria, origem, entidade, corte de conhecimento, intervalo de validade e vínculo com eventual correção. Recuperar somente registros pertinentes à pergunta. Uma atualização encerra ou revisa a validade anterior sem apagar o que se sabia na época. Uma decisão pode ser adiada ou nunca confirmada. Sem memória disponível, consultar a edição local elegível e declarar qualquer lacuna de continuidade.
 
 ### D6 · Validação e publicação
 
