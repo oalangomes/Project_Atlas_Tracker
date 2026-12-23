@@ -1,0 +1,351 @@
+"""One scoped Commission investigation. The model selects evidence, Atlas supplies the factual text."""
+from contextlib import closing, contextmanager
+import re
+from time import monotonic
+
+from scripts.atlas_investigation_mcp import check
+from scripts.atlas_sports_knowledge import SportsKnowledge
+from scripts.atlas_sports_mcp import SportsTools, ToolError, encode
+from scripts.atlas_sports_readers import RATES
+from .intelligence_engine import EngineError
+from .intelligence_process import json_object
+from .intelligence_products import _Products
+from .positions import CANONICAL_POSITIONS
+
+
+MAX_CALLS = 8
+MAX_BYTES = 16_384  # Compact evidence returned to the model, including the initial summary.
+MAX_SOURCE_BYTES = 512 * 1024
+MAX_PAGES = 32
+UNSUPPORTED_TEXT = re.compile(
+    r"\d|\bzero\b|\b(?:maior|menor|mais|menos) (?:do )?que\b|"
+    r"\b(?:maior|menor|melhor|pior) (?:potencial|nota|média|desempenho|ger|minutagem)\b|"
+    r"\b(?:superior|inferior|acima|abaixo) (?:a|à|da|do)\b|"
+    r"\b(?:mantenha|manter|mantê-lo)\b[^.!?\n]*\b(?:como titular|titularidade)\b|"
+    r"\btitularidade (?:confirmada|comprovada)|\b(?:é|foi|são|foram) (?:o |os )?titular|"
+    r"\b(?:dois|duas|três|quatro|cinco|seis|sete|oito|nove|dez) (?:jogos|partidas|minutos|gols)\b", re.I)
+
+
+@contextmanager
+def open_investigation(database, scope, event, authority, cut, question, *, immutable=False):
+    tools = SportsTools(database, scope["workspace"], scope["career_id"], scope["snapshot_id"], immutable=immutable)
+    with closing(SportsKnowledge(tools, authority=authority)) as catalog:
+        yield Investigation(catalog, scope, event, cut, question)
+
+
+def operation(args, start, end):
+    check(args)
+    source = args["fonte"]
+    if "mes" in args and not start[:7] <= args["mes"] <= end[:7]:
+        raise ToolError("invalid_period")
+    if source == "elenco":
+        return "get_current_squad", {"position": args["posicao"]}
+    if source == "base":
+        return "get_youth_squad", {}
+    if source == "tatica":
+        return "get_current_squad", {"section": "tactics"}
+    if source == "partida":
+        return "get_match_statistics", {"section": "report", "fixture_id": args["partida"]}
+    if source == "mes":
+        return "get_sporting_report", {"section": "months", "report": "performance", "month": args["mes"]}
+    player = {"player_id": args["jogador"]}
+    if source in ("desempenho", "evolucao"):
+        report = ({"report": "performance"} if source == "desempenho" else
+                  {"report": "attributes", "scope": "season"})
+        return "get_sporting_report", {**report, **player, "section": "player_months", "month": args["mes"]}
+    if source == "comissao":
+        return "get_player_analysis", player | {"section": "commission"}
+    if source == "perfil":
+        return "get_player_profile", player
+    name = "get_player_performance" if source == "taxas" else "get_transfer_history"
+    return name, player | {"from_date": start, "through_date": end}
+
+
+def _metrics(source, args, row, club):
+    """Normalize individual observations. Never take numbers from free text."""
+    v = row["value"]
+    if source == "contexto":
+        yield club, "clube", v["managed_team_name"], "nome", {}
+        yield club, "data", v["career_date"], "data", {}
+        return
+    if source == "grupo":
+        yield club, "inscritos", v["registrations"], "jogadores", {}
+        return
+    if source == "tatica":
+        if v["active"] and v["defaultSheet"]:
+            for p in v["players"]:
+                if p["position"] == args["posicao"]:
+                    yield (p["playerId"], p["name"]), "funcao_gravada", p["role"], "função", {"folha": v["sheet"]}
+        return
+    if source == "partida":
+        if row["item_id"] == "match_players":
+            for p in v:
+                yield (p["player_ea_id"], p["name"]), "posicao_observada", p["observed_position"], "posição", {}
+        return
+    if source == "mes":
+        for field, label in (("goalsFor", "gols_marcados"), ("goalsAgainst", "gols_sofridos")):
+            yield club, label, v[field], "gols", row["denominator"]
+        return
+    if source == "comissao":
+        v = v["player"]
+    pid = v.get("player_id", v.get("playerEaId", v.get("player_ea_id", args.get("jogador"))))
+    if "jogador" in args and pid != args["jogador"]:
+        raise ToolError("entity_mismatch")
+    subject = (pid, v.get("display_name") or v.get("name"))
+    if source in ("elenco", "base", "perfil"):
+        if "posicao" in args and v["primary_position"] != args["posicao"]:
+            return
+        yield subject, "posicao_" + source, v["primary_position"], "posição", {}
+        yield subject, "ger", v["overall"], "pontos", {}
+        if "age" in v:
+            yield subject, "idade", v["age"], "anos", {}
+        if "preferred_foot_id" in v:
+            yield subject, "pe_dominante", v["preferred_foot_id"], "código", {}
+    elif source == "desempenho":
+        yield subject, "nota_mensal", v["averageRating"], "nota", {"jogos": v["matchesWithRating"]}
+        yield subject, "minutos", v["minutes"], "min", {"jogos": v["matchesWithMinutes"]}
+        for pos in v["observedPositions"] or []:
+            yield subject, "posicao_observada", pos, "posição", {}
+    elif source == "evolucao":
+        change = v["comparison"]
+        sample = {"inicio": change["initial"], "fim": change["current"]}
+        yield subject, "variacao_ger", change["values"]["overall"]["delta"], "pontos", sample
+    elif source == "comissao":
+        yield subject, "nota_ponderada_comissao", v["season_rating"], "nota", {
+            "jogos": v["valid_form_games"], "minutos_totais": v["minutes"]}
+    elif source == "taxas":
+        stats = v["matchstats"]
+        for field, metric in RATES.items():
+            rate = stats["per90"].get(metric)
+            if rate and rate.get("minutes") and rate["minutes"] > 0:
+                yield subject, metric, rate["value"], "por 90 min", {
+                    "minutos_pareados": rate["minutes"], "jogos": stats["coverage"].get(field)}
+    elif source == "transferencias":
+        yield subject, "movimento_detectado", v["event_type"], "evento", {
+            "detectado": v["detected_date"], "efetivo": v["effective_date"], "natureza": row["value_kind"]}
+
+
+def comparison(left, right, relation=None):
+    a, b = left["valor"], right["valor"]
+    if (left["metrica"] != right["metrica"] or left["unidade"] != right["unidade"]
+            or left["revisao"] != right["revisao"]
+            or (left["entidade"] != right["entidade"] and left["periodo"] != right["periodo"])
+            or left["referencia"] == right["referencia"]
+            or (left["entidade"] == right["entidade"] and left["periodo"] == right["periodo"])
+            or left["metrica"] == "pe_dominante"
+            or any(type(v) not in (float, int) for v in (a, b))):
+        raise EngineError("incompatible_comparison")
+    direction = "maior" if a > b else "menor" if a < b else "igual"
+    if relation is not None and direction != relation:
+        raise EngineError("wrong_direction")
+    return direction
+
+
+def verify_claim(claim, facts):
+    # A short handle is immutable shorthand for the whole host-authored observation.
+    ref = claim if isinstance(claim, str) else claim.get("ref") if isinstance(claim, dict) else None
+    if not isinstance(ref, str) or ref not in facts:
+        raise EngineError("invalid_reference")
+    original = facts[ref]["dados"]
+    if original["valor"] is None or (not isinstance(claim, str) and encode(claim) != encode({"ref": ref, **original})):
+        raise EngineError("claim_mismatch")
+    return ref
+
+
+def factual_text(record):
+    def show(value):
+        if isinstance(value, dict):
+            return f"{value['date']} (snapshot {value['snapshotId']})"
+        if isinstance(value, float):
+            return str(value).replace(".", ",")
+        return "indisponível" if value is None else str(value)
+
+    labels = {"clube": "Clube gerido", "data": "Data no jogo", "ger": "GER", "variacao_ger": "Variação de GER",
+              "nota_mensal": "Nota mensal", "nota_ponderada_comissao": "Nota ponderada da Comissão",
+              "posicao_elenco": "Posição cadastrada", "posicao_base": "Posição na base",
+              "posicao_perfil": "Posição nominal", "posicao_observada": "Posição observada",
+              "funcao_gravada": "Função gravada", "pe_dominante": "Pé dominante",
+              "key_passes_per90": "Passes-chave", "shots_per90": "Finalizações",
+              "npk_xg_per90": "NPK-xG", "xa_per90": "xA"}
+    metric, unit = record["metrica"], record["unidade"]
+    label = labels.get(metric, metric.replace("_", " ").capitalize())
+    suffix = "" if unit in ("nome", "data", "nota", "posição", "função", "evento") else " " + unit
+    parts = [f"{label} {show(record['valor'])}{suffix}"]
+    if metric not in ("clube", "data"):
+        parts = [record["nome"] or f"ID {record['entidade']}", record["periodo"], *parts]
+    parts.extend(f"{k.replace('_', ' ')} {show(v)}" for k, v in record["amostra"].items())
+    if record["cobertura"] != "available":
+        parts.append("cobertura parcial")
+    return " · ".join(parts)
+
+
+class Investigation:
+    def __init__(self, catalog, scope, event, cut, question):
+        self.question = question
+        self.advice_requested = bool(re.search(
+            r"\b(?:o que (?:você )?(?:recomenda|sugere)|qual (?:a |sua )?(?:recomendação|sugestão)|"
+            r"recomende|sugira|devo|devemos)\b", question, re.I))
+        self.started = monotonic()
+        self.start = cut["period_start"] or cut["career_date"]
+        self.end = cut["career_date"]
+        self.club = (f"team:{cut['club']}", cut["club_name"])
+        self.packet = _Products(catalog, scope, event, on_page=self._consume)
+        self.trace, self.exchanges = [], []
+        self.pages = self.source_bytes = self.bytes = 0
+        self.initial = {}
+        for key, name, filters in (("contexto", "get_career_context", {}),
+                                   ("grupo", "get_current_squad", {"section": "composition"})):
+            self.initial.update(self._read(key, name, filters, {"fonte": key, "motivo": question})["dados"])
+        self.products = {"identity": self.club[0], "facts": self.packet.facts,
+                         "evidence": self.packet.evidence, "limitations": self.packet.limits}
+        context = self.packet.evidence["contexto"]
+        if (context["context"]["career_date"] != self.end
+                or context["items"][0]["value"]["managed_team_ea_id"] != cut["club"]
+                or context["provenance"][0]["source"]["content_sha256"] != cut["source_hash"]):
+            raise EngineError("source_changed")
+
+    def _consume(self, page):
+        self.source_bytes += len(encode(page))
+        self.pages += 1
+        if self.source_bytes > MAX_SOURCE_BYTES or self.pages > MAX_PAGES:
+            raise EngineError("source_budget_exceeded")
+
+    def _read(self, key, name, filters, args):
+        began = monotonic()
+        rows = self.packet.read(key, name, **filters)
+        evidence = self.packet.evidence[key]
+        source = args["fonte"]
+        period = args.get("mes", self.end)
+        if source in ("comissao", "taxas", "transferencias"):
+            period = f"{self.start}/{self.end}"
+        elif source == "partida":
+            period = f"partida {args['partida']}"
+        data = {}
+        missing = set()
+        for row in rows:
+            for (entity, display), metric, value, unit, sample in _metrics(source, args, row, self.club):
+                if value is None:
+                    missing.add(metric)
+                    continue
+                ref = f"F{len(self.packet.facts) + 1}"
+                record = dict(entidade=entity, nome=display, periodo=period, metrica=metric, valor=value,
+                              unidade=unit, amostra=sample, cobertura=row["coverage"], revisao=self.packet.revision,
+                              referencia=row["reference_id"], item=row["item_id"], consulta=key)
+                self.packet.add(ref, name, record, key)
+                data[ref] = {"id": entity, "fato": factual_text(record)}
+        status = evidence["status"] if data else "sem_evidencia"
+        limit = {"base": "Idade e inscrição não comprovam elegibilidade para promoção.",
+                 "elenco": "Posição cadastral não comprova disponibilidade.",
+                 "tatica": "Função gravada não comprova posição observada."}.get(source)
+        if not data or missing or status != "ok":
+            self.packet.limits.append(f"{key} · {source} · {status} · ausências {', '.join(sorted(missing)) or 'ver cobertura'}")
+        if limit:
+            self.packet.limits.append(limit)
+        result = dict(consulta=key, periodo=period, estado=status, dados=data, ausentes=sorted(missing), ressalva=limit)
+        if key.startswith("Q"):
+            result["consultas_restantes"] = MAX_CALLS - len(self.exchanges) - 1
+        volume = len(encode(result))
+        self.bytes += volume
+        if self.bytes > MAX_BYTES:
+            raise EngineError("evidence_budget_exceeded")
+        self.trace.append({"key": key, "input": dict(args), "tool": name, "query": filters, "status": status,
+                           "refs": list(data), "bytes": volume,
+                           "missing": sorted(missing),
+                           "ms": round((monotonic() - began) * 1000)})
+        return result
+
+    def consult(self, args):
+        if len(self.exchanges) >= MAX_CALLS:
+            raise EngineError("call_budget_exceeded")
+        name, filters = operation(args, self.start, self.end)
+        answer = self._read(f"Q{len(self.exchanges) + 1}", name, filters, args)
+        self.exchanges.append((args, answer))
+        return answer
+
+    def poll(self, directory):
+        path = directory / "request.json"
+        if not path.exists():
+            return
+        if path.stat().st_size > 4096:
+            raise EngineError("invalid_arguments")
+        args = json_object(path.read_bytes())
+        path.unlink()
+        answer = self.consult(args)
+        temporary = directory / "answer.tmp"
+        temporary.write_bytes(encode(answer))
+        temporary.replace(directory / "answer.json")
+
+    def stats(self):
+        return {"calls": len(self.exchanges), "pages": self.pages, "source_bytes": self.source_bytes,
+                "evidence_bytes": self.bytes, "elapsed_ms": round((monotonic() - self.started) * 1000)}
+
+    def finish(self, response):
+        fields = ("interpretacao", "hipotese", "recomendacao", "limite")
+        if (not isinstance(response, dict) or "achados" not in response
+                or set(response) - {"achados", "comparacoes", *fields}
+                or not isinstance(response["achados"], list) or len(response["achados"]) > 12
+                or not isinstance(response.get("comparacoes", []), list) or len(response.get("comparacoes", [])) > 4):
+            raise EngineError("invalid_investigation")
+        facts = self.packet.facts
+        refs = [verify_claim(item, facts) for item in response["achados"]]
+        sections = []
+        comparisons = []
+        for pair in response.get("comparacoes", []):
+            if not isinstance(pair, list) or len(pair) not in (2, 3) or (len(pair) == 3 and not isinstance(pair[2], str)):
+                raise EngineError("incomplete_comparison")
+            left, right = (verify_claim(k, facts) for k in pair[:2])
+            direction = comparison(facts[left]["dados"], facts[right]["dados"], *pair[2:])
+            comparisons.append([left, right, direction])
+            refs.extend((left, right))
+            relation = {"maior": ">", "menor": "<", "igual": "="}[direction]
+            sections.append({"title": "Comparação verificada", "text": f"{left} {relation} {right}",
+                             "refs": [left, right]})
+        refs = list(dict.fromkeys(refs))
+        if not refs and (not self.exchanges or any(reply["dados"] for _, reply in self.exchanges)):
+            raise EngineError("missing_evidence")
+        positions = CANONICAL_POSITIONS.intersection(re.findall(r"\b[A-Z]{2,3}\b", self.question))
+        for side, position in (("esquerd", "LB"), ("direit", "RB")):
+            if re.search(r"latera(?:l|is)[- ](?:pela )?" + side, self.question, re.I):
+                positions = positions.union({position})
+        roster = []
+        asks_roster = re.search(r"\binscrit[oa]s?\b|\binscriç(?:ão|ões)\b", self.question, re.I)
+        for position in sorted(positions):
+            relevant = [reply for args, reply in self.exchanges if args.get("posicao") == position
+                        and (not asks_roster or args["fonte"] in ("elenco", "base"))]
+            if not relevant or (any(reply["dados"] for reply in relevant) and not any(
+                    ref in refs for reply in relevant for ref in reply["dados"])):
+                raise EngineError("unresolved_gap")
+            # A selection of highlights must not silently shorten a requested list of registrations.
+            if asks_roster:
+                for reply in relevant:
+                    for ref in reply["dados"]:
+                        record = facts[ref]["dados"]
+                        if record["metrica"] not in ("posicao_elenco", "posicao_base"):
+                            continue
+                        if not any(facts[r]["dados"]["referencia"] == record["referencia"] and
+                                   facts[r]["dados"]["metrica"] == record["metrica"] for r in refs):
+                            roster.append(ref)
+                            refs.append(ref)
+        statements = [f"{ref} · {factual_text(facts[ref]['dados'])}" for ref in refs]
+        sections.insert(0, {"title": "Fatos verificados", "text": "\n".join(statements) or "Sem evidência suficiente.",
+                            "refs": refs})
+        for key, title in zip(fields, ("Interpretação", "Hipótese", "Recomendação", "Limites"), strict=True):
+            text = response.get(key)
+            if text is None:
+                continue
+            if (not isinstance(text, str) or not text.strip() or len(text) > 800
+                    or UNSUPPORTED_TEXT.search(text)):
+                raise EngineError("unsupported_narrative")
+            sections.append({"title": title, "text": text.strip(), "refs": refs})
+        if not refs and not response.get("limite"):
+            raise EngineError("missing_limitation")
+        if self.advice_requested and not (response.get("recomendacao") or response.get("limite")):
+            raise EngineError("missing_recommendation")
+        # Check the pinned generation again, including when there was no follow-up.
+        page = self.packet.catalog.call("get_career_context", self.packet.scope | {
+            "expected_revision": self.packet.revision}, self.packet.cancelled)
+        if page["status"] != "ok" or page["context"]["data_revision"] != self.packet.revision:
+            raise EngineError(page.get("error", {}).get("code", "revision_changed"))
+        return {"sections": sections, "investigation": {"method": "commission/v1", "question": self.question,
+                "trace": self.trace, "verified": refs, "added_registrations": roster,
+                "comparisons": comparisons, **self.stats()}}

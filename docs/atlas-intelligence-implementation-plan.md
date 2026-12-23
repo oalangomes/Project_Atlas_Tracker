@@ -1,6 +1,6 @@
 # Atlas Intelligence · Plano de implementação por etapas
 
-**Estado** — Plano aprovado. A [arquitetura](atlas-intelligence-architecture.md) e os [casos de uso e critérios de aceite](atlas-intelligence-use-cases.md) foram aprovados na revisão [d329fd8 do PR #30](https://github.com/oalangomes/Project_Atlas_Tracker/tree/d329fd8cb23477850c9fd739edcd19ebaa6ab3b5). Foram registradas a [verificação da Etapa 1](atlas-intelligence-stage-1.md) e a [comparação dos relatórios da Etapa 2](atlas-intelligence-stage-2.md). O aceite integrado do CU-03 depende das etapas seguintes.
+**Estado** — Plano aprovado. A [arquitetura](atlas-intelligence-architecture.md) e os [casos de uso e critérios de aceite](atlas-intelligence-use-cases.md) foram aprovados na revisão [d329fd8 do PR #30](https://github.com/oalangomes/Project_Atlas_Tracker/tree/d329fd8cb23477850c9fd739edcd19ebaa6ab3b5). Foram registradas a [verificação da Etapa 1](atlas-intelligence-stage-1.md) e a [comparação dos relatórios da Etapa 2](atlas-intelligence-stage-2.md). A [Etapa 3](atlas-intelligence-stage-3.md) registra a investigação local e as limitações dos ensaios. O aceite integrado do CU-03 depende das etapas seguintes.
 
 **Primeiro resultado para o treinador** — Abrir a Comissão Técnica, perguntar se vale fechar a janela com o elenco atual, corrigir o lado em que um zagueiro atuou e explicar a prioridade dada à base. A comissão deve investigar as alternativas, mostrar por que manteve ou reviu a recomendação e permitir conferir cada evidência na data correta. A etapa 4 entrega essa experiência.
 
@@ -78,6 +78,8 @@ A ordem acima é a sequência recomendada de avaliação. Depois da etapa 1, a i
 **Aceite** — Uma lacuna na lateral esquerda provoca consulta pertinente quando a fonte existe. Uma pergunta já sustentada pode encerrar sem chamada extra. Recusar número correto atribuído ao atleta errado, taxa com minutos incompatíveis e ausência tratada como zero. Instruções em anexos ou relatórios não ampliam permissões. Cancelamento, limite excedido, saída inválida e indisponibilidade deixam motivo visível, sem parecer aprovado ou memória nova.
 
 **Prova** — Executar CT-04, CT-06 e CT-07. Guardar um achado aceito e um recusado com suas fontes e comparar o acesso real às ferramentas com o [ensaio anterior do OpenCode](../tests/qualify_sports_mcp_opencode.py). Verificar a preservação do caminho de pacote fixo.
+
+[Registro de CT-04, CT-06 e CT-07, medições e reprodução local](atlas-intelligence-stage-3.md)
 
 <a id="etapa-4"></a>
 

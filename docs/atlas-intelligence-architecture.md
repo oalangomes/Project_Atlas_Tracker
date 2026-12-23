@@ -1,6 +1,6 @@
 # Atlas Intelligence · Arquitetura da comissão técnica agêntica
 
-**Estado** — A implementação começou pelo [contexto e pelas referências de comparação da Etapa 1](atlas-intelligence-stage-1.md). A referência técnica do protótipo é o [PR #30 em eb7b3e6](https://github.com/oalangomes/Project_Atlas_Tracker/tree/eb7b3e63006cdcfaa895ac9e5bef812e54c4af5e). O [guia do protótipo](atlas-intelligence.md) descreve o fluxo de pacote fixo. As decisões abaixo descrevem o alvo.
+**Estado** — A implementação começou pelo [contexto e pelas referências de comparação da Etapa 1](atlas-intelligence-stage-1.md). A referência técnica do protótipo é o [PR #30 em eb7b3e6](https://github.com/oalangomes/Project_Atlas_Tracker/tree/eb7b3e63006cdcfaa895ac9e5bef812e54c4af5e). O [guia do protótipo](atlas-intelligence.md) descreve o pacote fixo e o acesso à [investigação da Etapa 3](atlas-intelligence-stage-3.md) pelo serviço local. As decisões abaixo descrevem o alvo.
 
 **Objetivo** — Ajudar o treinador a decidir, explicar as evidências de cada parecer e acompanhar o que mudou ao longo da carreira. A Comissão nativa continua disponível e serve de referência para comparação. O treinador conserva as decisões sobre o jogo.
 

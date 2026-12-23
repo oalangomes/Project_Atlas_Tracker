@@ -17,8 +17,9 @@ def _table(rows, *columns):
 class _Products:
     """One revision per dossier. Only host-selected data reaches the prompt."""
 
-    def __init__(self, catalog, scope, cancelled):
+    def __init__(self, catalog, scope, cancelled, *, on_page=None):
         self.catalog, self.scope, self.cancelled = catalog, scope, cancelled
+        self.on_page = on_page
         self.revision = None
         self.facts, self.evidence, self.limits = {}, {}, []
 
@@ -33,6 +34,8 @@ class _Products:
             if self.revision:
                 args["expected_revision"] = self.revision
             page = self.catalog.call(tool, args, self.cancelled)
+            if self.on_page is not None:
+                self.on_page(page)
             if page["status"] == "error":
                 raise ToolError(page["error"]["code"])
             if page.get("schema_version") != VERSION or page["status"] not in {"ok", "partial", "empty", "unavailable"}:

@@ -112,7 +112,7 @@ class OutputLimit(Exception):
     pass
 
 
-def run_process(argv, directory, env, timeout, *, payload=b"", limit=1024 * 1024, cancelled=None):
+def run_process(argv, directory, env, timeout, *, payload=b"", limit=1024 * 1024, cancelled=None, on_poll=None):
     """Capture raw output without buffering unbounded pipes or logging child content."""
     with (directory / "stdin").open("w+b") as stdin, (directory / "stdout").open("w+b") as stdout, (
         directory / "stderr"
@@ -136,6 +136,8 @@ def run_process(argv, directory, env, timeout, *, payload=b"", limit=1024 * 1024
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
                         raise subprocess.TimeoutExpired(argv[:1], timeout)
+                    if on_poll is not None:
+                        on_poll(directory)
                     time.sleep(min(0.05, remaining))
         finally:
             if process.poll() is None:

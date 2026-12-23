@@ -6,7 +6,7 @@ Em **Desempenho → Atlas Intelligence**, selecione a carreira e a data no selet
 
 ## Produtos e leitura
 
-A [Etapa 2](atlas-intelligence-stage-2.md) disponibiliza relatórios pelo catálogo Evolution. O OpenCode ainda recebe o pacote fixo. As consultas durante uma investigação fazem parte da Etapa 3.
+A [Etapa 2](atlas-intelligence-stage-2.md) disponibiliza relatórios pelo catálogo Evolution. A [Etapa 3](atlas-intelligence-stage-3.md) permite à Comissão investigar uma pergunta pelo serviço local. O formulário continua solicitando o pacote fixo.
 
 | Especialista no OpenCode | Solicitação | O que conferir antes de usar |
 | --- | --- | --- |
@@ -36,7 +36,17 @@ Configure no ambiente do processo antes de iniciar o Atlas. A interface continua
 | `ATLAS_INTELLIGENCE_MEMORY_BINARY` | Caminho do ai-memory 3.7.4. Padrão Windows `.tools/windows/ai-memory-3.7.4/ai-memory.exe`. Requer Git no PATH. Sem o binário, o histórico de edições continua disponível. |
 | `ATLAS_INTELLIGENCE_MEMORY_STORE` | Diretório dedicado ao ai-memory. Padrão `intelligence/ai-memory` na pasta do workspace. O serviço usa stdio sem watcher, embeddings ou captura de sessões. |
 
-## Caminho de uma solicitação
+## Pergunta à Comissão pelo serviço local
+
+Em `POST /api/intelligence`, use `agent` igual a `commission` e inclua `question` com 3 a 1.200 caracteres. Use um modelo local configurado. O exemplo usa o corte de controle da Etapa 3.
+
+```json
+{"career_id":1,"snapshot_id":184,"agent":"commission","model":"qwen3.5:9b","question":"Na lateral esquerda, confira os inscritos e os minutos de Jack MacKenzie (ID 258523) em dezembro de 2026. O que recomenda?"}
+```
+
+Consulte `GET /api/intelligence/{id}?career_id=1`. O detalhe de uma edição concluída traz a pergunta, fatos, fontes, limitações e `result.investigation`, com as consultas e comparações. Em falha, confira `status`, `error` e, se a sessão iniciou, `consultations` e `investigation_stats`. A investigação dispensa hipóteses anteriores e não aceita `include_experimental`. Sem `question`, vale o fluxo abaixo. A conversa com correções na tela fica para a Etapa 4.
+
+## Caminho de uma solicitação de pacote fixo
 
 1. [HTTP local](../atlas/server_http.py) recebe somente IDs esportivos, agente, modelo e a opção de confrontar hipóteses. A fila em [intelligence.py](../atlas/intelligence.py) admite até 16 trabalhos entre espera e execução. Há um consumidor por servidor. Uma reinicialização marca trabalhos interrompidos e preserva o histórico. Use um servidor por workspace.
 2. [O adaptador de produtos](../atlas/intelligence_products.py) resolve a temporada no snapshot, usa o catálogo Evolution em processo e fixa a revisão entre páginas. A base é aberta para leitura. O host confere a consulta, a revisão e cada recibo com o item e a fonte originais. A [qualificação do MCP](sports-mcp/evolution-qualification.md#produtos-do-departamento-no-pr-30) explica as exposições nativas. A prova de transporte stdio é independente.

@@ -1,6 +1,6 @@
 """Workspace-scoped dossier jobs. OpenCode owns inference; Atlas owns evidence and review."""
 from concurrent.futures import CancelledError
-from contextlib import closing
+from contextlib import closing, ExitStack
 from datetime import datetime, timezone
 from hashlib import sha256
 from html import escape
@@ -65,7 +65,13 @@ def validate(body, models):
     elif body["agent"] == "match":
         ids.add("fixture_id")
     allowed = ids | {"agent", "model"}
-    if body["agent"] in ("commission", "director") and type(body.get("include_experimental")) is bool:
+    if "question" in body:
+        question = body["question"]
+        if (body["agent"] != "commission" or not isinstance(question, str)
+                or len(question.strip()) < 3 or len(question) > 1200 or "\x00" in question):
+            raise ValueError("invalid_question")
+        allowed.add("question")
+    elif body["agent"] in ("commission", "director") and type(body.get("include_experimental")) is bool:
         allowed.add("include_experimental")
     if set(body) != allowed or any(
             type(body[k]) is not int or not 0 < body[k] < 2**63 for k in ids):
@@ -160,6 +166,15 @@ def markdown(job):
     if context := job.get("context"):
         lines += [f"Modo {context['mode']} · período {context['from_date']} a {context['through_date']} · "
                   f"importação {context['cut']['import_sequence']} · revisão `{context['cut']['data_revision']}`", ""]
+    if investigation := job["result"].get("investigation"):
+        lines.extend(["## Pergunta do treinador", "", escape(investigation["question"]), "",
+                      "## Consultas da Comissão", ""])
+        for step in investigation["trace"]:
+            lines.append(f"- {step['key']} · {step['tool']} · {escape(step['input']['motivo'])} · "
+                         f"{step['status']} · {', '.join(step['refs'])}")
+        if added := investigation.get("added_registrations"):
+            lines.extend(["", "Inscrições complementadas pelo Atlas · " + ", ".join(added)])
+        lines.append("")
     if job.get("has_candidate"):
         lines += ["## Texto recusado pelo Atlas", "",
                   "Material para auditoria. Não utilizar na decisão esportiva ou na memória.", ""]
@@ -187,7 +202,7 @@ def markdown(job):
     lines.extend(["", "## Bloco factual do Atlas", "",
                   f"Snapshot SHA-256 `{job['source_hash']}`. Proveniência por referência no JSON da edição.", ""])
     lines.extend("- " + line for line in factual_highlights(job["facts"]))
-    lines.extend(["", "## Referências do briefing", ""])
+    lines.extend(["", "## Referências da investigação" if job.get("question") else "## Referências do briefing", ""])
     for label, fact in job["facts"].items():
         lines.extend(["### " + label, "", "```json", encode(fact).replace("```", "\\u0060"*3), "```", ""])
     return "\n".join(lines)
@@ -203,7 +218,7 @@ def digest(job):
 
 def _request(job):
     return {k: job[k] for k in ("agent", "model", "player_id", "fixture_id", "comparison_id",
-                                 "include_experimental") if k in job}
+                                 "include_experimental", "question") if k in job}
 
 
 def _matches_context(job):
@@ -313,7 +328,7 @@ class Department:
             job = self._job(key, career_id)
             if job["status"] in ACTIVE:
                 self.pending[key].set()
-                job.update(status="cancelled", finished_at=now())
+                job.update(status="cancelled", error="cancelled", finished_at=now())
                 self.save(job)
             return job.copy()
 
@@ -340,7 +355,7 @@ class Department:
                         if isinstance(exc, subprocess.TimeoutExpired):
                             job.update(status="timeout", error="timeout")
                         elif isinstance(exc, CancelledError):
-                            job.update(status="cancelled")
+                            job.update(status="cancelled", error="cancelled")
                         else:
                             from .intelligence_engine import EngineError
                             if not isinstance(exc, (ToolError, EngineError, ValueError)) or not re.fullmatch(
@@ -374,6 +389,10 @@ class Department:
             return dict(row)
 
     def _run(self, job, event):
+        with ExitStack() as resources:
+            self._analyze(job, event, resources)
+
+    def _analyze(self, job, event, resources):
         from .intelligence_engine import EngineError, execute
         from .intelligence_products import build_products
 
@@ -385,7 +404,14 @@ class Department:
             job.update(cut, status="running", started_at=now())
             self.save(job)
         scope = {k: job[k] for k in SCOPE}
-        products = build_products(self.database, scope, request, event, authority=self.authority)
+        investigation = None
+        if "question" in request:
+            from .intelligence_investigation import open_investigation
+            investigation = resources.enter_context(open_investigation(
+                self.database, scope, event, self.authority, cut, request["question"], immutable=self.checkpoint))
+            products = investigation.products
+        else:
+            products = build_products(self.database, scope, request, event, authority=self.authority)
         if event.is_set():
             return
         anchor = Cut(**scope, **{k: cut[k] for k in CUT_FIELDS},
@@ -400,7 +426,10 @@ class Department:
                 return
             job.update(edition)
             self.save(job)
-        prior, status = self._prior({**job, "identity": products["identity"]}, scope, event)
+        if investigation is not None:
+            prior, status = [], "disabled"
+        else:
+            prior, status = self._prior({**job, "identity": products["identity"]}, scope, event)
         # The M2 reader has re-opened the older snapshot and matched its proof.
         # Only its observed baseline belongs in the factual packet, never the opinion.
         grounded = [n for n in prior if n.get("baseline_source") and n.get("identity") == products["identity"]]
@@ -411,12 +440,14 @@ class Department:
             products["evidence"]["memoria_verificada"] = {
                 "tool": "player_dossier", "facts": ["memoria_verificada"],
                 "observations": [{k: n[k] for k in ("scope", "identity", "references")} for n in grounded]}
+        result = None
         try:
             result = execute(self.database, scope, request, products, prior, event, executable=self.executable,
-                             port=self.port, timeout=self.timeout)
+                             port=self.port, timeout=self.timeout,
+                             **({"investigation": investigation} if investigation is not None else {}))
         except EngineError as exc:
             # Never expose CLI logs, reasoning, tool events or malformed responses.
-            if self.checkpoint and exc.raw:
+            if self.checkpoint and exc.raw and investigation is None:
                 audit = self.root / job["id"]
                 (audit / "rejected.jsonl").write_bytes(exc.raw)
                 write(audit / "audit.json", encode({**products, "prior": prior, "telemetry": exc.telemetry}))
@@ -432,6 +463,14 @@ class Department:
                         self.save(job)
                 return
             raise
+        finally:
+            if investigation is not None:
+                with self.lock:
+                    job["investigation_stats"] = investigation.stats()
+                    if event.is_set() or result is None:
+                        job["consultations"] = investigation.trace
+                    if event.is_set():
+                        self.save(job)
         if event.is_set():
             return
         if cut != self._cut(job, event):
@@ -514,7 +553,8 @@ class Department:
         for entry in entries:
             sections = entry.pop("sections")
             entry["review"] = entry["review"]["note"][:240] if entry["review"] else None
-            entry["extracts"] = [s["text"][:260] for s in (sections[1], *sections[-2:])]
+            entry["extracts"] = [s["text"][:260] for s in (
+                (sections[1], *sections[-2:]) if len(sections) >= 3 else sections)]
             notes.append(entry)
         return notes, status
 
