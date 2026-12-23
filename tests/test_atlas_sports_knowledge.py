@@ -83,6 +83,19 @@ class SportsKnowledgeTests(unittest.TestCase):
         self.assertEqual(team["managed_fixture_matchstats_coverage"]["fixtures_by_matchstats_state"], team["states"])
         self.assertNotIn("player_fixture_counts", team)
 
+    def test_rates_retain_native_minutes_for_each_observed_metric(self):
+        from atlas.match_stats import aggregate_detailed_stats
+
+        details = [{"minutes_played": 60, "shots": 2, "key_passes": 1},
+                   {"minutes_played": 30, "shots": 0}]
+        rows = [({"fixtureId": i, "minutes": d["minutes_played"], "detail": d},
+                 {"history": None, "matchstats": {"export": 1}}) for i, d in enumerate(details)]
+        native = aggregate_detailed_stats(details, precise=True)
+        self.assertNotIn("pairedMinutes", native)
+        rates = performance_summary(rows, 2)[0]["matchstats"]["per90"]
+        self.assertEqual(rates["shots_per90"], {"minutes": 90, "value": native["shots_per90"]})
+        self.assertEqual(rates["key_passes_per90"], {"minutes": 60, "value": native["key_passes_per90"]})
+
     def test_exact_active_scope_and_future_only_schedule(self):
         ctx = self.api.call("get_career_context", {"workspace": "lab", "career_id": self.sample.career}, Event())
         self.assertEqual(ctx["context"]["data_revision"], self.call("get_career_context")["context"]["data_revision"])

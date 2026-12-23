@@ -1,5 +1,7 @@
 # Atlas Intelligence · Consolidação e próximo ensaio
 
+Este documento registra o estado anterior à implementação do departamento. O contrato operacional, as especialidades e a qualificação atuais estão no [guia do Atlas Intelligence](atlas-intelligence.md). Os procedimentos históricos de integração abaixo já foram executados.
+
 O primeiro produto é o [Dossiê de Inteligência Individual](atlas-intelligence-dossier.md), com [Alex Robertson em ARGILA H/179](dossie-alex-robertson-h179.md) como referência. O Player Analyst permanece experimental. As duas rodadas autônomas existentes tiveram zero aceites integrais em oito sessões cada. A segunda isolou uma causa concreta de falha: o modelo reconstrói o identificador do leitor durante a verificação, embora o cliente determinístico consiga comprovar o mesmo item com o recibo correto. [Evidências da metodologia](player-analyst-methodology.md#resultados-e-parecer)
 
 ## Integração dos PRs

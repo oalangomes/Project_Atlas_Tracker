@@ -41,13 +41,16 @@ class PlayerMemory:
                         "--data-dir", str(store), "--config", str(config), "--workspace", self.workspace,
                         "--project", self.project]
 
+    def _path(self, snapshot_id):
+        return f'players/{self.player}/grounded/{snapshot_id}.md'
+
     def _pages(self, operations):
         messages = [{"id": 1, "method": "initialize", "params": {
             "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "atlas", "version": "1"}}},
             {"method": "notifications/initialized"}]
         paths = {}
         for number, (action, snapshot_id, extra) in enumerate(operations, 2):
-            path = f'players/{self.player}/grounded/{snapshot_id}.md'
+            path = self._path(snapshot_id)
             paths[number] = path
             messages.append({"id": number, "method": "tools/call", "params": {
                 "name": f"memory_{action}_page", "arguments": {
@@ -77,7 +80,7 @@ class PlayerMemory:
             yield page
 
     def recall(self, catalog):
-        with closing(open_read(catalog.database, Event())) as conn:
+        with closing(open_read(catalog.database, Event(), immutable=catalog.immutable)) as conn:
             cut = catalog._scope(conn, self.scope)
             identity = player_identities(conn, cut, [self.player]).get(self.player)
             if not identity:
@@ -100,7 +103,7 @@ class PlayerMemory:
             if not isinstance(note, dict) or note.get("scope") != source or note.get("identity") != identity.key:
                 continue
             history = SportsTools(catalog.database, self.workspace, cut["career_id"], sid, player=self.player,
-                                  assessment=catalog.assessment)
+                                  assessment=catalog.assessment, immutable=catalog.immutable)
             try:
                 dossier = history.call("player_dossier", {**source, "player_id": self.player}, Event())
                 evidence = {row["item_id"]: row for row in dossier["items"]}
@@ -125,3 +128,40 @@ class PlayerMemory:
         page, = self._pages([("write", self.scope["snapshot_id"], {
             "body": json.dumps(note, ensure_ascii=False), "create_only": True})])
         return bool(page and page.get("checkpoint"))
+
+
+class DepartmentMemory(PlayerMemory):
+    """Approved editorial history. Use the same scoped ai-memory transport as M2."""
+
+    def _path(self, key):
+        if isinstance(key, int):
+            return super()._path(key)
+        season, snapshot, agent, job_id = key
+        return f"intelligence/{season}/{snapshot}/{agent}/{job_id}.md"
+
+    @staticmethod
+    def key(job):
+        return job["season_index"], job["snapshot_id"], job["agent"], job["id"]
+
+    @staticmethod
+    def entry(job):
+        keys = ("id", "agent", "workspace", "career_id", "season_index", "snapshot_id",
+                "career_date", "identity", "club", "model", "review", "qualification", "source_hash", "product_sha256")
+        return {**{key: job[key] for key in keys}, "sections": job["result"]["sections"]}
+
+    def publish(self, job):
+        if job["status"] != "completed" or job["review"]["decision"] != "approved":
+            raise MemoryFailure()
+        page, = self._pages([("write", self.key(job), {
+            "body": json.dumps(self.entry(job), ensure_ascii=False), "create_only": True})])
+        if not page or not page.get("checkpoint"):
+            raise MemoryFailure()
+        return page["checkpoint"]
+
+    def history(self, jobs):
+        if not jobs:
+            return []
+        pages = self._pages([("read", self.key(job), {"max_chars": 30000}) for job in jobs])
+        # Only an exact match with the locally reviewed edition can inform a later briefing.
+        return [self.entry(job) for job, page in zip(jobs, pages, strict=True)
+                if page and json.loads(page["body"]) == self.entry(job)]

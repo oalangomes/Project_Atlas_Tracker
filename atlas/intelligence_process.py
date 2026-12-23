@@ -1,10 +1,44 @@
-"""Bounded, isolated subprocesses for the Player Analyst milestone."""
+"""Bounded, isolated subprocesses shared by Atlas Intelligence and the pilot."""
+from concurrent.futures import CancelledError
 from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 import signal
 import subprocess
 import time
+
+
+def local_config(agent, system, model, *, port=11434, steps=3, output=2200):
+    """Start denied. The caller grants specific MCP actions only when necessary."""
+    return {
+        "permissions": [{"action": "*", "resource": "*", "effect": "deny"}],
+        "lsp": False, "autoupdate": False, "share": "disabled",
+        "agents": {agent: {"mode": "primary", "system": system, "steps": steps}},
+        "providers": {"local": {
+            "name": "Atlas local Ollama", "package": "@opencode/ai/providers/openai-compatible",
+            "settings": {"baseURL": f"http://127.0.0.1:{port}/v1", "apiKey": "local-ollama"},
+            "models": {"sports": {"name": model, "modelID": model,
+                                  "capabilities": {"tools": True, "input": ["text"], "output": ["text"]},
+                                  "limit": {"context": 16384, "output": output}}},
+        }},
+    }
+
+
+def json_object(text):
+    def strict_object(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("duplicate field")
+        return result
+
+    def invalid_constant(_):
+        raise ValueError("non-finite number")
+
+    result = json.loads(text, object_pairs_hook=strict_object, parse_constant=invalid_constant)
+    if not isinstance(result, dict):
+        raise ValueError("expected JSON object")
+    return result
 
 
 def isolated_env(directory: Path) -> dict[str, str]:
@@ -78,7 +112,7 @@ class OutputLimit(Exception):
     pass
 
 
-def run_process(argv, directory, env, timeout, *, payload=b"", limit=1024 * 1024):
+def run_process(argv, directory, env, timeout, *, payload=b"", limit=1024 * 1024, cancelled=None):
     """Capture raw output without buffering unbounded pipes or logging child content."""
     with (directory / "stdin").open("w+b") as stdin, (directory / "stdout").open("w+b") as stdout, (
         directory / "stderr"
@@ -86,11 +120,15 @@ def run_process(argv, directory, env, timeout, *, payload=b"", limit=1024 * 1024
         stdin.write(payload)
         stdin.seek(0)
         options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+        if cancelled is not None and cancelled.is_set():
+            raise CancelledError()
         process = subprocess.Popen(argv, cwd=directory, env=env, stdin=stdin, stdout=stdout, stderr=stderr, **options)
         deadline = time.monotonic() + timeout
         try:
             with _process_tree(process):
                 while True:
+                    if cancelled is not None and cancelled.is_set():
+                        raise CancelledError()
                     if any(os.fstat(stream.fileno()).st_size > limit for stream in (stdout, stderr)):
                         raise OutputLimit()
                     if process.poll() is not None:

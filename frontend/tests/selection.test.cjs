@@ -2879,3 +2879,69 @@ for (const [language,captured,estimated,noDate,ambiguous,unknown] of [
         assert.match(page.innerHTML,/data-world-competition="13"/);
     });
 }
+
+test("intelligence scopes all seven requests, drops inactive fields and rejects self-comparison", () => {
+    const {run} = app();
+    for (const agent of ["player", "match", "scout", "squad", "tactical", "director", "commission"]) {
+        const expected = {career_id: 1, snapshot_id: 113, agent, model: "local"};
+        if (agent === "player" || agent === "scout") Object.assign(expected, {player_id: 20, comparison_id: 21});
+        if (agent === "match") expected.fixture_id = 22;
+        assert.deepEqual(JSON.parse(run(`JSON.stringify(intelBody(1,113,"${agent}","local","20","21","22"))`)), expected);
+        if (agent === "director" || agent === "commission") expected.include_experimental = true;
+        assert.deepEqual(JSON.parse(run(`JSON.stringify(intelBody(1,113,"${agent}","local","20","21","22",true))`)), expected);
+    }
+    assert.throws(() => run('intelBody(1,113,"player","local","20","20","")'), /diferentes/);
+    assert.equal(run('intelBody(1,113,"scout","local","20","","").comparison_id'), undefined);
+});
+
+test("intelligence keeps product review distinct from execution and escapes model text and evidence", () => {
+    const {run} = app();
+    run(`const dossier = {id:"abc",agent:"match",model:"<model>",snapshot_id:119,season_index:1,career_id:1,
+        status:"completed",qualification:"experimental",created_at:"2026-12-20T14:00:01Z",
+        markdown:"# Parecer\\n<img src=x onerror=run()>",evidence:{value:"</pre><script>bad()</script>"}}`);
+    const doc = run('intelDocument(dossier,[])');
+    assert.match(doc, /outro snapshot #119/);
+    assert.match(doc, /data-intel-review/);
+    assert.match(doc, /<h3>Parecer<\/h3>/);
+    assert.match(doc, /&lt;img/);
+    assert.doesNotMatch(doc, /<img|<script|<model/);
+    run('dossier.qualification="rejected";dossier.review={decision:"rejected",note:"<img>",reviewer:"<staff>"}');
+    const reviewed = run('intelDocument(dossier,[])');
+    assert.match(reviewed, /Reprovado/);
+    assert.doesNotMatch(reviewed, /data-intel-review|<img|<staff/);
+    assert.match(run('intelHistory([dossier],[])'), /data-intel-read/);
+    for (const status of ["queued","running","timeout","cancelled","failed"]) {
+        const row = run(`intelHistory([{...dossier,status:"${status}",error:"<img>"}],[])`);
+        assert.equal(row.includes("data-intel-cancel"), ["queued","running"].includes(status));
+        assert.doesNotMatch(row, /data-intel-read|<img/);
+    }
+});
+
+test("intelligence only opens explicitly rejected failed candidates and never offers approval", () => {
+    const {run} = app();
+    run(`const refused = {id:"abc",agent:"match",status:"failed",qualification:"rejected",has_candidate:true,
+        snapshot_id:113,career_id:1,markdown:"# Texto retido",evidence:{source:"<img>"},error:"<script>"}`);
+    assert.match(run("intelHistory([refused],[])"), /Examinar texto recusado/);
+    const document = run("intelDocument(refused,[])");
+    assert.match(document, /Texto recusado pelo Atlas/);
+    assert.match(document, /Texto retido/);
+    assert.match(document, /Consultar evidências/);
+    assert.match(document, /&lt;script&gt;/);
+    assert.doesNotMatch(document, /data-intel-review|Revisão esportiva|<script>|<img>/);
+    for (const overrides of [{status:"timeout"}, {status:"cancelled"}, {qualification:"experimental"},
+        {qualification:"approved"}, {has_candidate:false}, {has_candidate:"true"}]) {
+        const row = run(`intelHistory([{...refused,...${JSON.stringify(overrides)}}],[])`);
+        assert.doesNotMatch(row, /data-intel-read/);
+    }
+});
+
+test("intelligence discards the index if navigation supersedes the requested snapshot", async () => {
+    const {run, requests, page} = app();
+    const pending = run('renderIntelligence(() => state.snapshotId === 113)');
+    assert.equal(requests[0].path, "/api/intelligence?career_id=1&snapshot_id=113");
+    run('state.snapshotId = 119');
+    page.innerHTML = "new cutoff";
+    requests[0].resolve({agents: [], jobs: [], models: [], memory: false});
+    await pending;
+    assert.equal(page.innerHTML, "new cutoff");
+});

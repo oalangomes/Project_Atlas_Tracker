@@ -1,5 +1,7 @@
 # Dossiê de Inteligência Individual
 
+**Registro histórico do piloto.** Para o fluxo no Atlas, consulte [Atlas Intelligence](atlas-intelligence.md). Os ensaios abaixo continuam reproduzíveis com seus contratos originais. A fila atual usa seis seções, fontes agrupadas pelo host e revisão por edição. A condição de limitar a investigação a Robertson encerrou-se com o piloto.
+
 O dossiê orienta a comissão técnica a decidir onde observar um atleta, o que aproveitar no curto prazo e qual hipótese acompanhar no próximo corte. A primeira entrega é um relatório Markdown de consulta, com fatos rastreáveis e análise editorial. O piloto é [Alex Robertson no ARGILA H/179](dossie-alex-robertson-h179.md).
 
 ## Perguntas e estrutura editorial

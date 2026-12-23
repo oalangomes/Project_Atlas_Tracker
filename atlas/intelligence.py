@@ -1,0 +1,518 @@
+"""Workspace-scoped dossier jobs. OpenCode owns inference; Atlas owns evidence and review."""
+from concurrent.futures import CancelledError
+from contextlib import closing
+from datetime import datetime, timezone
+from hashlib import sha256
+from html import escape
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import subprocess
+from tempfile import TemporaryDirectory
+import threading
+from uuid import uuid4
+
+from .intelligence_memory import DepartmentMemory
+from .intelligence_process import isolated_env
+from scripts.atlas_sports_mcp import SportsTools, ToolError, open_read
+
+LOG = logging.getLogger(__name__)
+TITLES = {
+    "player": "Inteligência Individual",
+    "match": "Inteligência da Partida",
+    "squad": "Inteligência do Elenco",
+    "tactical": "Inteligência Tática",
+    "scout": "Scouting",
+    "director": "Planejamento e Direção Esportiva",
+    "commission": "Parecer Integrado da Comissão Técnica",
+}
+SCOPE = ("workspace", "career_id", "season_index", "snapshot_id")
+ACTIVE = ("queued", "running")
+DEFAULT_MODELS = ("gpt-oss:20b", "qwen3.5:9b")
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def encode(data):
+    return json.dumps(data, ensure_ascii=False, allow_nan=False, sort_keys=True, indent=2)
+
+
+def write(path, text):
+    temp = path.with_suffix(".tmp")
+    temp.write_text(text, encoding="utf-8")
+    temp.replace(path)
+
+
+def validate(body, models):
+    if not isinstance(body, dict) or not isinstance(body.get("agent"), str) or body["agent"] not in TITLES:
+        raise ValueError("invalid_agent")
+    if body.get("model") not in models:
+        raise ValueError("invalid_model")
+    ids = {"career_id", "snapshot_id"}
+    if body["agent"] in ("player", "scout"):
+        ids.add("player_id")
+        if "comparison_id" in body:
+            ids.add("comparison_id")
+            if body.get("player_id") == body["comparison_id"]:
+                raise ValueError("invalid_comparison")
+    elif body["agent"] == "match":
+        ids.add("fixture_id")
+    allowed = ids | {"agent", "model"}
+    if body["agent"] in ("commission", "director") and type(body.get("include_experimental")) is bool:
+        allowed.add("include_experimental")
+    if set(body) != allowed or any(
+            type(body[k]) is not int or not 0 < body[k] < 2**63 for k in ids):
+        raise ValueError("invalid_context")
+
+
+def factual_highlights(facts):
+    """Render only published values, with the native population alongside each rate."""
+    def value(key):
+        return facts.get(key, {}).get("dados", {})
+
+    def show(number):
+        if number is None:
+            return "indisponível"
+        return str(number).replace(".", ",")
+
+    for key in ("perfil", "alternativa_perfil"):
+        profile = value(key)
+        if profile:
+            yield (f"{escape(profile['display_name'] or 'sem nome')} · {escape(profile['team_name'] or 'sem clube informado')} · "
+                   f"{profile['primary_position']} · overall {show(profile.get('overall'))}, "
+                   f"potencial {show(profile.get('potential'))} (`{key}`).")
+    commission = value("comissao")
+    if "season_rating" in commission:
+        yield (f"Comissão · nota ponderada {show(commission['season_rating'])} · "
+               f"{commission['valid_form_games']} jogos válidos de {commission['appearances']} atuações, "
+               f"{show(commission['minutes'])} min no histórico (`comissao`).")
+    union = value("uniao")
+    if union:
+        yield (f"União por partida · nota aritmética {show(union['averageRating'])} em "
+               f"{union['matchesWithRating']} atuações com nota · {show(union['minutes'])} min em "
+               f"{union['matchesWithMinutes']} atuações com minutagem (`uniao`).")
+    for key, source in facts.items():
+        if key != "producao" and not (key.startswith("janela_") and key.endswith("_producao")):
+            continue
+        stats = source["dados"]
+        period = f"{stats['from_date']} a {stats['through_date']}" if stats.get("from_date") else "temporada"
+        rates = []
+        for metric, label in (("key_passes_per90", "passes-chave"), ("npk_xg_per90", "NPK-xG"),
+                              ("xa_per90", "xA"), ("shots_per90", "finalizações")):
+            rate = stats.get("per90", {}).get(metric)
+            if rate and rate.get("value") is not None and rate.get("minutes"):
+                rates.append(f"{label} {show(rate['value'])} por 90 em {show(rate['minutes'])} min")
+        if rates:
+            yield f"MatchStats · {period} · " + " · ".join(rates) + f" (`{key}`)."
+    keeper = value("goleiro")
+    if keeper.get("saveRatePct") is not None:
+        exposure = keeper["denominators"]["saveRatePct"]
+        yield (f"Goleiro · {show(keeper['saveRatePct'])}% de defesas · {show(exposure['saves'])} defesas "
+               f"em {show(exposure['opponentShotsOnTarget'])} finalizações no alvo, "
+               f"{keeper['sample']['saveRate']} jogos conciliados (`goleiro`).")
+    if keeper.get("savesPer90") is not None:
+        yield (f"Goleiro · {show(keeper['savesPer90'])} defesas por 90 em "
+               f"{show(keeper['denominators']['savesPer90']['minutes'])} min de "
+               f"{keeper['sample']['savesPer90']} partidas (`goleiro`).")
+    for key, label in (("tackles", "Desarmes"), ("interceptions", "Interceptações")):
+        direct = value("defesa").get("direct", {}).get(key)
+        if direct and direct.get("total") is not None:
+            yield (f"{label} · {show(direct['total'])} em {direct['fixtures']} partidas, "
+                   f"{show(direct['minutes'])} min · por 90 {show(direct.get('per90'))} (`defesa`).")
+    match = value("partida")
+    if match:
+        yield (f"{match['date']} · {escape(match['competition_name'] or 'competição sem nome')} · "
+               f"{escape(match['home_team_name'] or 'mandante')} {match['home_score']} × {match['away_score']} "
+               f"{escape(match['away_team_name'] or 'visitante')} (`partida`).")
+        for side in value("matchstats"):
+            stats = side["stats"]
+            yield (f"{escape(side['team_name'] or 'equipe')} · finalizações {show(stats.get('shots'))}, "
+                   f"no alvo {show(stats.get('shots_on_target'))} · NPK-xG "
+                   f"{show(stats.get('npk_expected_goals'))} (`matchstats`).")
+    results = value("resultados")
+    if results:
+        scores, coverage = results["value"], results["denominator"]
+        yield (f"{coverage['scores']} placares · vitórias {show(scores.get('wins'))}, "
+               f"empates {show(scores.get('draws'))}, derrotas {show(scores.get('losses'))} · "
+               f"MatchStats em {coverage['matchstats']} de {coverage['fixtures']} partidas (`resultados`).")
+    for item in value("planejamento").get("positionBalance", []):
+        yield (f"{item['group']} · {item['count']} atletas · overall médio {show(item.get('average_overall'))}, "
+               f"idade média em anos {show(item.get('average_age'))} (`planejamento`).")
+    for key, source in facts.items():
+        if key.startswith("preset_"):
+            preset = source["dados"]
+            yield f"Folha {escape(preset['sheet'] or 'sem nome')} · preset ativo {escape(preset['name'] or 'sem nome')} (`{key}`)."
+
+
+def markdown(job):
+    lines = [f"# Dossiê de {TITLES[job['agent']]}", "",
+             f"{escape(job['club_name'])} · {job['career_date']} · {job['workspace']} · "
+             f"carreira {job['career_id']} · temporada {job['season_index']} · snapshot {job['snapshot_id']}",
+             "", f"OpenCode · {job['result']['native_agent']} · {job['model']} · {job['created_at']}",
+             "", f"Edição `{job['id']}` · agente experimental · produto {job['qualification']}", ""]
+    if job.get("has_candidate"):
+        lines += ["## Texto recusado pelo Atlas", "",
+                  "Material para auditoria. Não utilizar na decisão esportiva ou na memória.", ""]
+        for finding in job["result"]["findings"]:
+            lines.append(f"- {finding['section']} · `{finding['code']}`")
+        lines.append("")
+    if job.get("review"):
+        review = job["review"]
+        lines.extend([f"Revisão de {escape(review['reviewer'])} em {review['created_at']}",
+                      "", escape(review["note"]), ""])
+    for section in job["result"]["sections"]:
+        lines.extend(["## " + escape(section["title"]), "", escape(section["text"]), "",
+                      "Fontes da seção · " + ", ".join(f"`{escape(ref)}`" for ref in section["refs"]), ""])
+    lines.extend(["## Limitações e cobertura", "",
+                  "Interpretação experimental. O Atlas confere as referências. A leitura esportiva exige revisão.", ""])
+    for warning in job["limitations"]:
+        lines.extend(["- " + escape(str(warning))])
+    if job["prior"]:
+        lines.extend(["", "## Contexto anterior", ""])
+        for note in job["prior"]:
+            source = (f"{note['agent']} · {note['qualification']} · {note['id']}"
+                      if "id" in note else note["text"])
+            lines.append("- " + escape(source) +
+                         f" · snapshot {note.get('snapshot_id') or note['scope']['snapshot_id']}")
+    lines.extend(["", "## Bloco factual do Atlas", "",
+                  f"Snapshot SHA-256 `{job['source_hash']}`. Proveniência por referência no JSON da edição.", ""])
+    lines.extend("- " + line for line in factual_highlights(job["facts"]))
+    lines.extend(["", "## Referências do briefing", ""])
+    for label, fact in job["facts"].items():
+        lines.extend(["### " + label, "", "```json", encode(fact).replace("```", "\\u0060"*3), "```", ""])
+    return "\n".join(lines)
+
+
+def digest(job):
+    return sha256(encode({k: job[k] for k in ("request", "source_hash", "identity", "facts", "evidence",
+                                               "limitations", "prior", "result")}).encode()).hexdigest()
+
+
+class Department:
+    """One bounded serial queue per Atlas server. Artifacts survive a server restart."""
+
+    def __init__(self, database, workspace, root, *, executable, port=11434, timeout=300,
+                 models=DEFAULT_MODELS, authority=None, checkpoint=False, memory=None):
+        self.database, self.workspace, self.root = Path(database), workspace, Path(root)
+        self.executable, self.port, self.timeout = executable, port, timeout
+        self.models, self.authority, self.memory = tuple(models), authority, memory
+        self.checkpoint = checkpoint
+        self.disabled = None
+        if not checkpoint and not authority:
+            self.disabled = "Requer um workspace H com autoridade ativa."
+        elif not executable or not Path(executable).is_file():
+            self.disabled = "Configure o executável local do OpenCode."
+        self.lock = threading.RLock()
+        self.pending = {}
+        self.worker = None
+        self.jobs = {}
+        for path in self.root.glob("*/job.json"):
+            try:
+                job = json.loads(path.read_text(encoding="utf-8"))
+                if (job["workspace"] != workspace or job["id"] != path.parent.name
+                        or not re.fullmatch("[a-f0-9]{32}", job["id"])):
+                    continue
+                if job["status"] in ACTIVE:
+                    job.update(status="failed", error="server_restarted", finished_at=now())
+                    self.save(job)
+                self.jobs[job["id"]] = job
+            except (OSError, ValueError, KeyError, TypeError):
+                LOG.warning("invalid intelligence job metadata")
+
+    def save(self, job):
+        folder = self.root / job["id"]
+        folder.mkdir(parents=True, exist_ok=True)
+        write(folder / "job.json", encode(job))
+
+    def catalog(self, career_id):
+        with self.lock:
+            return {"agents": [{"id": k, "title": v, "qualification": "experimental"} for k, v in TITLES.items()],
+                    "memory": bool(self.memory), "models": list(self.models), "disabled_reason": self.disabled,
+                    "jobs": sorted((j.copy() for j in self.jobs.values() if j["career_id"] == career_id),
+                                   key=lambda j: j["created_at"], reverse=True)}
+
+    def _job(self, key, career_id):
+        job = self.jobs.get(key)
+        if not job or job["career_id"] != career_id:
+            raise ValueError("job_not_found")
+        return job
+
+    def detail(self, key, career_id):
+        with self.lock:
+            job = self._job(key, career_id).copy()
+            if job["status"] == "completed" or job.get("has_candidate"):
+                filename = "candidate.json" if job.get("has_candidate") else "dossier.json"
+                product = json.loads((self.root / key / filename).read_text(encoding="utf-8"))
+                if digest(product) != job["product_sha256"] or product["id"] != key:
+                    raise ValueError("edition_mismatch")
+                job = {**product, **job}
+                job["markdown"] = markdown(job)
+            return job
+
+    def submit(self, body):
+        validate(body, self.models)
+        if self.disabled:
+            raise ValueError(self.disabled)
+        with self.lock:
+            if len(self.pending) >= 16:
+                raise ValueError("queue_full")
+            key = uuid4().hex
+            job = {**body, "id": key, "workspace": self.workspace, "status": "queued",
+                   "created_at": now(), "qualification": "experimental", "review": None,
+                   "season_index": None, "schema": "atlas-intelligence/v1"}
+            self.save(job)
+            self.jobs[key] = job
+            self.pending[key] = threading.Event()
+            if not self.worker:
+                self.worker = threading.Thread(target=self._drain, daemon=True, name="atlas-intelligence")
+                self.worker.start()
+            return job.copy()
+
+    def cancel(self, key, career_id):
+        with self.lock:
+            job = self._job(key, career_id)
+            if job["status"] in ACTIVE:
+                self.pending[key].set()
+                job.update(status="cancelled", finished_at=now())
+                self.save(job)
+            return job.copy()
+
+    def close(self):
+        with self.lock:
+            for key in list(self.pending):
+                self.cancel(key, self.jobs[key]["career_id"])
+
+    def _drain(self):
+        while True:
+            with self.lock:
+                if not self.pending:
+                    self.worker = None
+                    return
+                key = next(iter(self.pending))
+                job, event = self.jobs[key], self.pending[key]
+            try:
+                if not event.is_set():
+                    self._run(job, event)
+            except Exception as exc:
+                with self.lock:
+                    if not event.is_set():
+                        code = str(exc)
+                        if isinstance(exc, subprocess.TimeoutExpired):
+                            job.update(status="timeout", error="timeout")
+                        elif isinstance(exc, CancelledError):
+                            job.update(status="cancelled")
+                        else:
+                            from .intelligence_engine import EngineError
+                            if not isinstance(exc, (ToolError, EngineError, ValueError)) or not re.fullmatch(
+                                    "[a-z_]{2,60}", code):
+                                LOG.exception("intelligence job %s failed", key)
+                                code = "analysis_failed"
+                            job.update(status="failed", error=code)
+                        job.update(finished_at=now())
+                        try:
+                            self.save(job)
+                        except OSError:
+                            LOG.exception("could not persist intelligence job")
+            finally:
+                with self.lock:
+                    self.pending.pop(key, None)
+
+    def _cut(self, job, event):
+        if self.authority and (self.authority.workspace_id() != self.workspace or
+                               self.authority.current().path != self.database.resolve()):
+            raise ValueError("generation_changed")
+        with closing(open_read(self.database, event, immutable=self.checkpoint)) as conn:
+            row = conn.execute("""SELECT season_index, career_date, import_sequence, content_hash AS source_hash,
+                managed_team_ea_id AS club, managed_team_name AS club_name FROM snapshots
+                WHERE id=? AND career_id=?""", (job["snapshot_id"], job["career_id"])).fetchone()
+            if not row:
+                raise ValueError("cut_unavailable")
+            return dict(row)
+
+    def _run(self, job, event):
+        from .intelligence_engine import EngineError, execute
+        from .intelligence_products import build_products
+
+        request = {k: job[k] for k in ("agent", "model", "player_id", "fixture_id", "comparison_id",
+                                       "include_experimental") if k in job}
+        cut = self._cut(job, event)
+        with self.lock:
+            if event.is_set():
+                return
+            job.update(cut, status="running", started_at=now())
+            self.save(job)
+        scope = {k: job[k] for k in SCOPE}
+        products = build_products(self.database, scope, request, event, authority=self.authority)
+        if event.is_set():
+            return
+        prior, status = self._prior({**job, "identity": products["identity"]}, scope, event)
+        # The M2 reader has re-opened the older snapshot and matched its proof.
+        # Only its observed baseline belongs in the factual packet, never the opinion.
+        grounded = [n for n in prior if n.get("baseline_source") and n.get("identity") == products["identity"]]
+        if grounded:
+            products["facts"]["memoria_verificada"] = {
+                "fonte": "Atlas • perfil anterior revalidado no snapshot de origem",
+                "dados": [{k: n[k] for k in ("scope", "metric", "baseline", "baseline_source")} for n in grounded]}
+            products["evidence"]["memoria_verificada"] = {
+                "tool": "player_dossier", "facts": ["memoria_verificada"],
+                "observations": [{k: n[k] for k in ("scope", "identity", "references")} for n in grounded]}
+        try:
+            result = execute(self.database, scope, request, products, prior, event, executable=self.executable,
+                             port=self.port, timeout=self.timeout)
+        except EngineError as exc:
+            # Never expose CLI logs, reasoning, tool events or malformed responses.
+            if self.checkpoint and exc.raw:
+                audit = self.root / job["id"]
+                (audit / "rejected.jsonl").write_bytes(exc.raw)
+                write(audit / "audit.json", encode({**products, "prior": prior, "telemetry": exc.telemetry}))
+            if exc.rejected and not event.is_set():
+                failed = {**job, **products, "request": request, "prior": prior,
+                          "result": {**exc.telemetry, **exc.rejected}}
+                metadata = dict(status="failed", error=str(exc), finished_at=now(), memory_status=status,
+                                qualification="rejected", has_candidate=True, product_sha256=digest(failed))
+                with self.lock:
+                    if not event.is_set():
+                        self._store(failed | metadata)
+                        job.update(metadata)
+                        self.save(job)
+                return
+            raise
+        if event.is_set():
+            return
+        if cut != self._cut(job, event):
+            raise ValueError("source_changed")
+        product = {**job, **products, "request": request, "prior": prior, "result": result}
+        metadata = dict(status="completed", finished_at=now(), memory_status=status,
+                        identity=products["identity"], product_sha256=digest(product))
+        product.update(metadata)
+        with self.lock:
+            if not event.is_set():
+                self._store(product)
+                job.update(metadata)
+                self.save(job)
+
+    def _store(self, product):
+        folder = self.root / product["id"]
+        name = "candidate" if product.get("has_candidate") else "dossier"
+        write(folder / (name + ".json"), encode(product))
+        write(folder / (name + ".md"), markdown(product))
+
+    def _sources(self, job, event):
+        """Prefer reviewed editions. Experimental hypotheses require an explicit same-cut opt-in."""
+        collective = job["agent"] in ("director", "commission")
+        chosen = {}
+        history = self.catalog(job["career_id"])["jobs"]
+        history.sort(key=lambda j: (j["qualification"] == "approved", j.get("import_sequence", -1),
+                                    j["created_at"]), reverse=True)
+        for other in history:
+            trial = (collective and job.get("include_experimental") and other["qualification"] == "experimental"
+                     and other["snapshot_id"] == job["snapshot_id"] and other["agent"] != job["agent"])
+            if (other["status"] != "completed" or (not trial and other["qualification"] != "approved")
+                    or other["club"] != job["club"] or other["agent"] in chosen
+                    or other["import_sequence"] > job["import_sequence"]
+                    or other["career_date"] > job["career_date"]):
+                continue
+            if collective:
+                # Other specialists must describe the current season and roster.
+                if other["agent"] != job["agent"] and other["snapshot_id"] != job["snapshot_id"]:
+                    continue
+            elif other["agent"] != job["agent"] or other["identity"] != job["identity"]:
+                continue
+            try:
+                if self._cut(other, event)["source_hash"] == other["source_hash"]:
+                    chosen[other["agent"]] = self.detail(other["id"], other["career_id"])
+            except (ValueError, KeyError, OSError):
+                LOG.warning("skipping unavailable edition %s", other["id"])
+        return list(chosen.values())
+
+    def _memory(self, directory, scope, player):
+        binary, store = self.memory
+        return DepartmentMemory(binary, store, directory, isolated_env(directory), scope, player)
+
+    def _prior(self, job, scope, event):
+        sources = self._sources(job, event)
+        status = "disabled"
+        notes = []
+        # The artifact is the approved product, not a second memory database.
+        entries = [DepartmentMemory.entry(s) for s in sources if s["snapshot_id"] == job["snapshot_id"]]
+        if self.memory:
+            try:
+                with TemporaryDirectory() as tmp:
+                    memory = self._memory(Path(tmp), scope, job.get("player_id"))
+                    history = memory.history([s for s in sources if s["qualification"] == "approved"])
+                    if job.get("player_id"):
+                        catalog = SportsTools(self.database, self.workspace, job["career_id"], job["snapshot_id"],
+                                              player=job["player_id"], immutable=self.checkpoint, assessment=True)
+                        notes = [n for n in memory.recall(catalog) if n["scope"]["snapshot_id"] != job["snapshot_id"]]
+                    entries = list({e["id"]: e for e in [*entries, *history]}.values())
+                    status = "recalled" if history or notes else "empty"
+            except Exception:
+                LOG.warning("ai-memory unavailable for %s", job["id"])
+                status = "unavailable"
+        for entry in entries:
+            sections = entry.pop("sections")
+            entry["review"] = entry["review"]["note"][:240] if entry["review"] else None
+            entry["extracts"] = [s["text"][:260] for s in (sections[1], *sections[-2:])]
+            notes.append(entry)
+        return notes, status
+
+    def review(self, key, career_id, decision, reviewer, note):
+        if decision not in ("approved", "rejected") or not all(
+                isinstance(x, str) and x.strip() and len(x) <= n for x, n in ((reviewer, 100), (note, 1500))):
+            raise ValueError("invalid_review")
+        with self.lock:
+            job = self._job(key, career_id)
+            if job["status"] != "completed" or job["review"]:
+                raise ValueError("not_reviewable")
+            product = self.detail(key, career_id)
+            product.pop("markdown")
+            review = dict(decision=decision, reviewer=reviewer.strip(), note=note.strip(), created_at=now())
+            product.update(qualification=decision, review=review)
+            self._store(product)
+            job.update(qualification=decision, review=review)
+            self.save(job)
+        if decision == "approved" and self.memory:
+            try:
+                with TemporaryDirectory() as tmp:
+                    memory = self._memory(Path(tmp), {k: job[k] for k in SCOPE}, job.get("player_id"))
+                    memory.publish(product)
+                status = "recorded"
+            except Exception:
+                LOG.warning("could not record approved dossier %s", key)
+                status = "write_failed"
+            with self.lock:
+                job.update(memory_status=status)
+                self.save(job)
+        return job.copy()
+
+
+def configured(database):
+    from .paths import current_workspace_id, workspace_data_dir
+    from scripts.atlas_sports_knowledge import ReadOnlyAuthority
+
+    def setting(name, default=None):
+        return os.environ.get("ATLAS_INTELLIGENCE_" + name, default)
+
+    workspace = current_workspace_id()
+    root = workspace_data_dir() / "intelligence"
+    tools = Path(__file__).resolve().parents[1] / ".tools" / "windows"
+    binary = Path(setting("MEMORY_BINARY", tools / "ai-memory-3.7.4" / "ai-memory.exe"))
+    store = Path(setting("MEMORY_STORE", root / "ai-memory"))
+    memory = None
+    if binary.is_file():
+        store.mkdir(parents=True, exist_ok=True)
+        memory = binary, store
+    authority = None
+    if getattr(getattr(database, "generation", None), "format", None) == "H":
+        authority = ReadOnlyAuthority(database.registry.directory)
+    models = tuple(m.strip() for m in setting("MODELS", ",".join(DEFAULT_MODELS)).split(",") if m.strip())
+    service = Department(database.path, workspace, root / "editions", authority=authority, memory=memory,
+                         executable=Path(setting("OPENCODE", tools / "opencode-2.4.6" / "opencode.exe")),
+                         port=int(setting("PORT", 11434)), timeout=int(setting("TIMEOUT", 300)), models=models)
+    if setting("WORKSPACE", workspace) != workspace:
+        service.disabled = "O workspace configurado diverge do workspace atual."
+    return service

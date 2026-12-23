@@ -72,7 +72,8 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 except StaleGeneration as exc:
                     self._json({"error": str(exc), "status": "stale_generation"}, HTTPStatus.CONFLICT)
                 except ValueError as exc:
-                    self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.NOT_FOUND)
+                    self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.NOT_FOUND,
+                               apply_presentation=not parsed.path.startswith("/api/intelligence"))
                 except Exception as exc:  # pragma: no cover - defensive boundary
                     self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.INTERNAL_SERVER_ERROR)
                 return
@@ -88,7 +89,8 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         started = time.perf_counter()
         try:
             try:
-                if re.fullmatch(r"/api/careers/\d+/commission/player-analyst", parsed.path):
+                if (parsed.path.startswith("/api/intelligence") or
+                        re.fullmatch(r"/api/careers/\d+/commission/player-analyst", parsed.path)):
                     length = int(self.headers.get("Content-Length", "0"))
                     if not 0 <= length <= 8192:
                         self._json({"error": "request_size"}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
@@ -101,14 +103,51 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             except StaleGeneration as exc:
                 self._json({"error": str(exc), "status": "stale_generation"}, HTTPStatus.CONFLICT)
             except Exception as exc:
-                self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.BAD_REQUEST)
+                self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.BAD_REQUEST,
+                           apply_presentation=not parsed.path.startswith("/api/intelligence"))
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
         finally:
             if parsed.path.startswith("/api/"):
                 self._log_slow_request("POST", parsed.path, time.perf_counter() - started)
 
+    def _intelligence(self, path, *, query=None, payload=None):
+        origin = self.headers.get("Origin")
+        host = self.headers.get("Host", "")
+        if (self.client_address[0] not in {"127.0.0.1", "::1"}
+                or not re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?", host, re.I)
+                or (origin and origin != "http://" + host)):
+            self._json({"error": "local_only"}, HTTPStatus.FORBIDDEN, apply_presentation=False)
+            return
+        route = re.fullmatch(r"/api/intelligence(?:/([0-9a-f]{32})(?:/(review|cancel))?)?", path)
+        if not route:
+            raise ValueError("invalid_route")
+        key, action = route.groups()
+        service = self.server.intelligence_service()
+        if query is not None:
+            career = as_int((query.get("career_id") or [None])[0])
+            if not career or career <= 0 or action:
+                raise ValueError("invalid_context")
+            data = service.detail(key, career) if key else service.catalog(career)
+        else:
+            if self.headers.get_content_type() != "application/json" or not isinstance(payload, dict):
+                raise ValueError("expected_json")
+            career = payload.get("career_id")
+            if type(career) is not int or career <= 0:
+                raise ValueError("invalid_context")
+            if not key:
+                data = service.submit(payload)
+            elif action == "cancel":
+                data = service.cancel(key, career)
+            elif action == "review":
+                data = service.review(key, career, payload.get("decision"), payload.get("reviewer"), payload.get("note"))
+            else:
+                raise ValueError("invalid_route")
+        self._json(data, apply_presentation=False)
+
     def _api_get(self, path: str, query: dict[str, list[str]]) -> None:
+        if path.startswith("/api/intelligence"):
+            return self._intelligence(path, query=query)
         if path == "/api/indicators/catalog":
             if query:
                 raise ValueError("Indicator catalogue describes definitions, not career or snapshot coverage; no filters are supported")
@@ -621,6 +660,8 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         self._json({"error": f"API endpoint not found: {self.command} {path}"}, 404)
 
     def _api_post(self, path: str, payload: dict[str, Any]) -> None:
+        if path.startswith("/api/intelligence"):
+            return self._intelligence(path, payload=payload)
         authority_lab = getattr(self.state, "authority_lab", None)
         authority = getattr(self.state.database, "generation", None)
         fixed_workspace = path.startswith("/api/workspaces/") and not path.startswith("/api/workspaces/binding/")
@@ -1216,6 +1257,15 @@ class AtlasHttpServer(ThreadingHTTPServer):
         self._atlas_serve_started = threading.Event()
         self._atlas_serve_finished = threading.Event()
         self._atlas_shutdown_requested = threading.Event()
+        self._department = None
+        self._department_lock = threading.Lock()
+
+    def intelligence_service(self):
+        with self._department_lock:
+            if self._department is None:
+                from .intelligence import configured
+                self._department = configured(self.state.database)
+            return self._department
 
     def serve_forever(self, poll_interval: float = 0.5) -> None:
         # A few lightweight contract tests can finish before their freshly spawned
@@ -1232,6 +1282,8 @@ class AtlasHttpServer(ThreadingHTTPServer):
 
     def shutdown(self) -> None:
         self._atlas_shutdown_requested.set()
+        if self._department is not None:
+            self._department.close()
         if not self._atlas_serve_started.wait(timeout=1.0):
             return
         if self._atlas_serve_finished.is_set():

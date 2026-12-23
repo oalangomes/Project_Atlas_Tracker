@@ -955,8 +955,8 @@ body.workspace-sandbox .topbar{box-shadow:inset 0 2px 0 rgba(245,158,11,.72)}
 }
 
 .attribute-report{min-width:0}
-.main:has(.attribute-report){grid-template-columns:minmax(0,1fr)}
-.attribute-report .page-head{flex-wrap:wrap;align-items:flex-start}
+.main:has(.attribute-report,.intel){grid-template-columns:minmax(0,1fr)}
+.attribute-report .page-head,.intel .page-head{flex-wrap:wrap;align-items:flex-start}
 .attribute-report .page-head-copy{min-width:0}
 .attribute-report .page-filter select{min-width:0;width:100%;max-width:100%}
 .attribute-report .story-report-controls label{display:grid;gap:6px;max-width:100%}
@@ -986,13 +986,38 @@ body.workspace-sandbox .topbar{box-shadow:inset 0 2px 0 rgba(245,158,11,.72)}
   .attribute-report .season-report-tabs{position:static}
   .attribute-report-player>summary>span:last-child{text-align:left;flex:1 1 100%}
   .attribute-report .page-filter{min-width:0;flex:1 1 140px}
-  .main:has(.attribute-report,.transfer-history-metrics){--topbar:110px}
-  .main:has(.attribute-report,.transfer-history-metrics) .topbar{flex-wrap:wrap;align-content:center;gap:6px;padding:8px 12px}
-  .main:has(.attribute-report,.transfer-history-metrics) .topbar-left,.main:has(.attribute-report,.transfer-history-metrics) .topbar-actions{flex:1 1 100%;min-width:0;margin:0;gap:6px}
-  .main:has(.attribute-report,.transfer-history-metrics) .shell-select-wrap{min-width:0}
-  .main:has(.attribute-report,.transfer-history-metrics) .shell-select{min-width:0;max-width:100%;width:100%}
-  .main:has(.attribute-report,.transfer-history-metrics) .career-picker,.main:has(.attribute-report,.transfer-history-metrics) .snapshot-picker{flex:1;min-width:0;max-width:none}
-  .main:has(.attribute-report,.transfer-history-metrics) .page-status{display:none}
+  .main:has(.attribute-report,.transfer-history-metrics,.intel){--topbar:110px}
+  .main:has(.attribute-report,.transfer-history-metrics,.intel) .topbar{flex-wrap:wrap;align-content:center;gap:6px;padding:8px 12px}
+  .main:has(.attribute-report,.transfer-history-metrics,.intel) .topbar-left,.main:has(.attribute-report,.transfer-history-metrics,.intel) .topbar-actions{flex:1 1 100%;min-width:0;margin:0;gap:6px}
+  .main:has(.attribute-report,.transfer-history-metrics,.intel) .shell-select-wrap{min-width:0}
+  .main:has(.attribute-report,.transfer-history-metrics,.intel) .shell-select{min-width:0;max-width:100%;width:100%}
+  .main:has(.attribute-report,.transfer-history-metrics,.intel) .career-picker,.main:has(.attribute-report,.transfer-history-metrics,.intel) .snapshot-picker{flex:1;min-width:0;max-width:none}
+  .main:has(.attribute-report,.transfer-history-metrics,.intel) .page-status{display:none}
 }
 
 [data-chronology-events][hidden],[data-chronology-month][hidden],[data-chronology-event][hidden],[data-chronology-empty][hidden]{display:none}
+
+/* Atlas Intelligence */
+.intel [hidden]{display:none}
+.intel .card{margin-bottom:14px;overflow-wrap:anywhere}
+.intel .card-header{flex-wrap:wrap}
+.intel small{display:block;color:var(--muted);margin-top:6px;font-size:11px;line-height:1.5}
+.intel [role=alert]:not(:empty){margin:12px;font-size:12px}
+.intel-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:12px;align-items:end;margin-bottom:12px}
+.intel-fields label{display:grid;gap:7px;color:#b5c5d7;font-size:11px;font-weight:650;min-width:0}
+.intel-fields .intel-drafts{grid-template-columns:auto 1fr;align-items:center}
+.intel-fields .intel-drafts small{grid-column:1/-1;margin:0;font-weight:400}
+.intel-fields .filter-input,.intel-fields select{width:100%;min-width:0}
+.intel-fields textarea{min-height:70px;padding:8px;resize:vertical;font:inherit}
+.intel .button:disabled{opacity:.5;cursor:not-allowed}
+.intel-job{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,25%) 124px;align-items:center;gap:12px;padding:16px;font-size:12px;border-bottom:1px solid var(--line)}
+.intel-job .status-badge{margin:3px 0}
+.intel-job .button{height:auto;min-height:36px;padding:7px 10px;white-space:normal}
+.intel-document{padding:16px;max-width:85ch;margin:auto;white-space:pre-wrap;line-height:1.65;font-size:14px;color:#cfdeee}
+.intel-document p{margin:8px 0}.intel-document h3{color:var(--accent);font-size:16px;margin:12px 0 0}
+.intel summary{cursor:pointer;color:var(--accent)}
+.intel pre{white-space:pre-wrap;max-height:450px;overflow:auto;background:rgba(0,0,0,.2);padding:14px;line-height:1.6}
+@media (max-width:700px){
+  .intel-job{grid-template-columns:minmax(0,1fr) auto}
+  .intel-job>div:first-child{grid-column:1/-1}
+}

@@ -375,7 +375,8 @@ def _rolling_mean(items: list[dict[str, Any]], key: str, window: int = 5) -> lis
     return out
 
 
-def aggregate_detailed_stats(rows: list[dict[str, Any]], *, precise: bool = False) -> dict[str, Any]:
+def aggregate_detailed_stats(rows: list[dict[str, Any]], *, precise: bool = False,
+                             include_denominators: bool = False) -> dict[str, Any]:
     """Aggregate player/team detailed rows without averaging pre-computed percentages."""
     aggregate: dict[str, Any] = {}
     ratings: list[float] = []
@@ -432,6 +433,8 @@ def aggregate_detailed_stats(rows: list[dict[str, Any]], *, precise: bool = Fals
     paired_minutes = {field: value for field, value in field_minutes.items()
                       if field_minutes_counts[field] == field_counts[field]}
     _add_context_metrics(aggregate, matches=appearances, metric_minutes=paired_minutes)
+    if include_denominators:
+        aggregate["pairedMinutes"] = paired_minutes
     return aggregate
 
 

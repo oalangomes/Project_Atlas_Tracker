@@ -8,7 +8,7 @@ from atlas.commission import _briefing_facts, _commission_metrics, _weighted_rat
 from atlas.defense_context import defense_context
 from atlas.fc26_save_career_setup import snapshot_save_career_setup, squad_save_tactics
 from atlas.goalkeeper_metrics import contexts_for_exports, summarize_keeper_matches
-from atlas.match_stats import _num, aggregate_detailed_stats, detailed_match_teams, linked_match_export
+from atlas.match_stats import aggregate_detailed_stats, detailed_match_teams, linked_match_export
 from atlas.monthly_reports import build_season_report
 from atlas.player_attributes import recorded_attributes
 from atlas.player_identity import compatible_player_record, player_identities
@@ -542,14 +542,12 @@ def performance_summary(rows, eligible):
              for r in history if (r["historyMinutes"] or 0) >= 15]
     known_minutes = [r["historyMinutes"] for r in history if r["historyMinutes"] is not None]
     detailed = [row["detail"] for row in combined if row["detail"]]
-    precise = aggregate_detailed_stats(detailed, precise=True)
+    precise = aggregate_detailed_stats(detailed, precise=True, include_denominators=True)
     sample_coverage = stats["matchStats"]["coverage"]
     per90 = {}
     for source, metric in RATES.items():
         if precise.get(metric) is not None:
-            denominator = sum(max(0, _num(row.get("minutes_played")) or 0) for row in detailed
-                              if _num(row.get(source)) is not None)
-            per90[metric] = {"value": precise[metric], "minutes": denominator}
+            per90[metric] = {"value": precise[metric], "minutes": precise["pairedMinutes"][source]}
     # Commission rounds the weighted mean to two decimals. The base count here
     # excludes its additional criterion for recorded goals or assists.
     value["snapshot_history"] = {"recorded_fixtures": len(history), "appearances_15_minutes": len(rated),
