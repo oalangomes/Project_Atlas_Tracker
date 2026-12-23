@@ -26,6 +26,8 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 
 ## Próximas frentes
 
+**Atlas Intelligence · definição funcional.** O protótipo do PR #30 permanece isolado para comparação. A [arquitetura da comissão agêntica](atlas-intelligence-architecture.md) organiza as competências existentes em uma conversa com investigação sob demanda. Os [casos de uso e critérios de aceite](atlas-intelligence-use-cases.md) propõem começar pela janela de transferências. A implementação está pausada. Os marcos abaixo mantêm a rastreabilidade dos trabalhos anteriores.
+
 | Ordem | Frente | Estado, dependências e objetivo |
 | --- | --- | --- |
 | 1 | **Player Analyst · Marco 1** · BASE-14/15 | Integração local em bancada comprovada com OpenCode CLI, Sports MCP e ai-memory. [Homologação](atlas-intelligence-m1.md#homologação) |

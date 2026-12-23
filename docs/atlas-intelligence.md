@@ -1,5 +1,7 @@
 # Atlas Intelligence
 
+**Guia do protótipo experimental do PR #30.** A evolução para uma comissão conversacional com investigação pelo MCP está em [arquitetura e decisões](atlas-intelligence-architecture.md) e [casos de uso e aceite](atlas-intelligence-use-cases.md). A implementação dessa proposta está pausada.
+
 Em **Desempenho → Atlas Intelligence**, selecione a carreira e a data no seletor global. Confira clube e snapshot no cabeçalho. Escolha o especialista e o modelo instalado. Solicite o dossiê e continue usando as demais telas do Atlas. A página acompanha os trabalhos ativos e oferece cancelamento, histórico por carreira, download em Markdown e consulta das evidências. O atalho é `/?view=intelligence`. A Comissão Técnica nativa continua disponível na mesma navegação.
 
 ## Produtos e leitura
