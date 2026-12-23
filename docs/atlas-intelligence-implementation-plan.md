@@ -1,6 +1,6 @@
 # Atlas Intelligence · Plano de implementação por etapas
 
-**Estado** — Plano aprovado. A [arquitetura](atlas-intelligence-architecture.md) e os [casos de uso e critérios de aceite](atlas-intelligence-use-cases.md) foram aprovados na revisão [d329fd8 do PR #30](https://github.com/oalangomes/Project_Atlas_Tracker/tree/d329fd8cb23477850c9fd739edcd19ebaa6ab3b5). A implementação e a [verificação local da Etapa 1](atlas-intelligence-stage-1.md) estão registradas. O aceite integrado do CU-03 depende das etapas seguintes.
+**Estado** — Plano aprovado. A [arquitetura](atlas-intelligence-architecture.md) e os [casos de uso e critérios de aceite](atlas-intelligence-use-cases.md) foram aprovados na revisão [d329fd8 do PR #30](https://github.com/oalangomes/Project_Atlas_Tracker/tree/d329fd8cb23477850c9fd739edcd19ebaa6ab3b5). Foram registradas a [verificação da Etapa 1](atlas-intelligence-stage-1.md) e a [comparação dos relatórios da Etapa 2](atlas-intelligence-stage-2.md). O aceite integrado do CU-03 depende das etapas seguintes.
 
 **Primeiro resultado para o treinador** — Abrir a Comissão Técnica, perguntar se vale fechar a janela com o elenco atual, corrigir o lado em que um zagueiro atuou e explicar a prioridade dada à base. A comissão deve investigar as alternativas, mostrar por que manteve ou reviu a recomendação e permitir conferir cada evidência na data correta. A etapa 4 entrega essa experiência.
 
@@ -60,7 +60,7 @@ A ordem acima é a sequência recomendada de avaliação. Depois da etapa 1, a i
 
 **Aceite** — Comparar tela, Markdown e MCP com o mesmo corte, grupo e filtros. Confirmar valores, unidades, amostras, origem, permissões e ausências também no texto exportado. Exercitar mês parcial, mês sem partida, página seguinte e mudança de revisão. Uma revisão incompatível interrompe a composição. A união de períodos sobrepostos não duplica partidas. A consulta do mês de dezembro no corte 184 não atribui ao mês toda a evolução da temporada.
 
-**Prova** — Para CT-03, guardar parâmetros e amostras equivalentes das três saídas. Estender a cobertura dos [testes do catálogo](../tests/test_atlas_sports_knowledge.py), [períodos](../tests/test_monthly_report_api.py), [semestres](../tests/test_semester_report_api.py) e [atributos](../tests/test_player_attribute_reports.py). Decidir aqui se basta ampliar uma operação existente. Evitar duplicar o gerador no MCP.
+**Prova** — Para CT-03, guardar parâmetros e amostras equivalentes das três saídas. Estender a cobertura dos [testes do catálogo](../tests/test_atlas_sports_knowledge.py), [períodos](../tests/test_monthly_report_api.py), [semestres](../tests/test_semester_report_api.py) e [atributos](../tests/test_player_attribute_reports.py). A [decisão e a verificação de CT-03](atlas-intelligence-stage-2.md) registram o uso de uma operação de grupo com os geradores nativos.
 
 <a id="etapa-3"></a>
 

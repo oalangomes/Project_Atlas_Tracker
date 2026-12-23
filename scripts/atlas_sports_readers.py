@@ -16,7 +16,7 @@ from atlas.positions import (MODEL_ID as FIT_MODEL, SQUAD_POSITION_POOLS, player
                              trusted_actual_position)
 from atlas.report_player_statistics import player_statistics
 from atlas.rotation_analysis import initial_starters
-from atlas.server_utils import age_on_date, parse_raw
+from atlas.server_utils import age_on_date, as_int, parse_raw
 from atlas.youth_trajectory import academy_journey
 
 
@@ -309,6 +309,14 @@ def profile(legacy, conn, cut, args, offset, size):
         return [fact("fit", pools, "player.position_fit", source, kind="deterministic_calculation")], {}, [
             "fit_is_not_observed_performance"]
     raw = parse_raw(data.pop("raw_json"))
+    if args.get("section") == "feet":
+        # Same imported fields as player_comparison. Never derive a side from a rating.
+        value = {"player_id": player, "identity": identity.public(), "preferred_foot_id": data["preferred_foot_id"],
+                 "weak_foot": as_int(raw.get("weak_foot"))}
+        known = sum(value[k] is not None for k in ("preferred_foot_id", "weak_foot"))
+        return [fact("feet", value, "player.feet", snapshot(cut),
+                     coverage="available" if known == 2 else "partial")], {
+                         "observed_fields": known, "unavailable": not known}, ["weak_foot_is_not_preferred_side"]
     if args.get("section") == "attributes":
         attributes = recorded_attributes(raw)
         data = {"player_id": player, "attributes": attributes}

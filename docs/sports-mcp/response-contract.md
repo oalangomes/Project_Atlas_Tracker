@@ -16,6 +16,25 @@ O stdio anuncia a versão de servidor `2.0.0` quando iniciado com `--catalog evo
 
 Passe `expected_revision` nas consultas que precisam compartilhar a revisão de uma descoberta anterior. Para revalidar uma evidência, envie a `get_data_provenance` o nome `tool`, `item_id`, `reference_id`, `data_revision` e `query_parameters` devolvidos. A ferramenta reexecuta a projeção no escopo e responde `data.verified`. Fontes legais para uma interpretação esportiva dependem da semântica da alegação. IDs de liga, objeto de competição, jogador/encarnação e fixture têm namespaces próprios.
 
+<a id="relatorios-nativos"></a>
+
+### Relatórios nativos
+
+`get_sporting_report` exige o escopo explícito e `report` igual a `performance` ou `attributes`. Comece por `section=catalog` para descobrir períodos, seções, meses parciais e lacunas. A consulta padrão traz `summary`. Reutilize a revisão da descoberta em `expected_revision`, inclusive entre seções diferentes. Se a revisão mudar, descarte a composição e reinicie a descoberta.
+
+| Seleção | Comportamento |
+| --- | --- |
+| Sem filtro temporal | Temporada observada até o corte. |
+| `month` | Mês civil em `YYYY-MM`. No desempenho, mantém a comparação anterior do relatório mensal. Sem partida concluída, retorna `empty` e o motivo em `warnings`. |
+| `start_month` e `end_month` | Meses inclusivos. O desempenho remove a comparação com o mês anterior ao início. Um segundo par `other_start_month` e `other_end_month` permite unificar dois intervalos de desempenho que se sobrepõem. Intervalos disjuntos devem ser consultados separadamente. |
+| `semester` | Somente desempenho. `1` seleciona janeiro a junho, `2` seleciona julho a dezembro. A síntese e os atletas usam o agregado semestral da tela. O Markdown usa o exportador de intervalo com as datas do semestre civil, mesmo que parcial. |
+| `scope` e `query` | Somente atributos. Grupo `professional` por padrão, `youth`, `loans` ou `season`. Busca nativa por nome ou ID. O período restringe o detalhe mensal. Cadastro, grupo, comparação da temporada e contrato autorizado continuam vinculados ao corte. |
+| `section` | `months` traz os resumos mensais, `matches` as partidas do desempenho, `players` o agregado individual e `player_months` o detalhe mensal. As duas últimas aceitam `player_id`. `full` reúne a síntese e as seções estruturadas. `markdown` entrega blocos de texto em ordem de `index`. Concatenar `content` sem inserir separadores até `next_cursor=null`. |
+
+O relatório de desempenho reúne todas as competições e os amistosos concluídos do clube, com pontos de liga separados. A chave da partida é o par carreira e `fixtureId`. As taxas, amostras, fontes e posições observadas vêm da projeção nativa. `quality` informa unidades, meses, cobertura e filtros. Para conferir uma afirmação do Markdown, consulte também o item estruturado com os mesmos filtros. Cada bloco e item tem referência própria.
+
+O vínculo individual impede a operação de grupo. O host habilita dados de contrato com `--private-fields`. Por padrão, os dados privados são retirados antes do cache e da renderização. A projeção usa os snapshots autorizados, sem estimativa externa de valor de mercado, leitura de save atual ou personalizações de exibição. O catálogo mantém em memória apenas o último produto e a última projeção, condicionados à revisão, permissões e seleção. A verificação detalhada está no [registro de CT-03](../atlas-intelligence-stage-2.md).
+
 ### Participação do jogador e cobertura do clube
 
 `get_player_performance` informa `quality.player_fixture_counts` no recorte de jogador, datas e competição solicitados. Em `summary`, o denominador associado à referência do item contém os mesmos valores com as chaves preexistentes. A projeção assinada mantém seu formato. As comparações publicam `player_fixture_counts` por período ou jogador em `quality`.

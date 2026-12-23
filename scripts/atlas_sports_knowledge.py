@@ -9,6 +9,7 @@ from threading import Event
 from atlas.player_attributes import VALUE_KEYS
 from scripts import atlas_sports_domains as domain
 from scripts import atlas_sports_readers as read
+from scripts import atlas_sports_reports as reports
 from scripts.atlas_cycle9_authority import Authority
 from scripts.atlas_sports_readers import QueryError
 from scripts.atlas_sports_mcp import (MAX_RESPONSE, PAGE, POSITIVE, SCOPED, SEASON, TEXT,
@@ -27,6 +28,7 @@ TEAM_PERIOD = {**PERIOD, "team_id": POSITIVE, "competition_id": POSITIVE}
 PLAYER_PERIOD = {**PERIOD, "player_id": POSITIVE, "competition_id": POSITIVE}
 SEARCH = {"query": {**TEXT, "minLength": 2}, "team_id": POSITIVE}
 POSITION = {"type": "string", "minLength": 1, "maxLength": 12}
+MONTH = {"type": "string", "minLength": 7, "maxLength": 7, "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"}
 
 
 def choice(*values):
@@ -50,6 +52,18 @@ class Tool:
 
 
 TOOLS = {
+    "get_sporting_report": Tool(
+        "Read native managed-club reports. Start with catalog or summary. Select month (YYYY-MM), "
+        "inclusive start_month/end_month, performance semester (1 Jan-Jun, 2 Jul-Dec), or omit for season. "
+        "Optional overlapping other_start_month/other_end_month form a single performance interval. "
+        "Attributes scope and query filter the group. Months only filter attribute detail. "
+        "Use player_id for players/player_months. Full returns structured sections, markdown returns ordered text.",
+        reports.read_report,
+        {"report": choice("performance", "attributes"), "section": choice(*reports.SECTIONS),
+         "month": MONTH, "start_month": MONTH, "end_month": MONTH,
+         "other_start_month": MONTH, "other_end_month": MONTH, "semester": {**POSITIVE, "maximum": 2},
+         "scope": choice(*reports.SCOPES), "query": TEXT, "player_id": POSITIVE},
+        ("report",), paged=True),
     "get_career_context": Tool("Read career and club context. Active means the authorized ceiling.",
                                read.career_context, {}, discover=True),
     "list_available_snapshots": Tool("List dated snapshots at or below the authorized cut.",
@@ -67,8 +81,9 @@ TOOLS = {
                           ("query",), paged=True),
     "get_player_profile": Tool("Read a player's recorded overall, potential and profile at this snapshot. "
                                "Use attributes for recorded values, fit for native position suitability or roles "
-                               "for the position-aware assessment.",
-                               read.profile, {"player_id": POSITIVE, "section": choice("profile", "attributes", "fit", "roles")},
+                               "for the position-aware assessment. Feet separates preferred side from weak-foot rating.",
+                               read.profile, {"player_id": POSITIVE,
+                                              "section": choice("profile", "attributes", "fit", "roles", "feet")},
                                ("player_id",)),
     "get_player_analysis": Tool("Read native Commission, defensive or goalkeeper context, or the monthly report's "
                                 "player assessments and appearances against higher-division opponents.",
@@ -194,6 +209,8 @@ class SportsKnowledge:
 
     def __init__(self, legacy, *, authority=None, private_fields=False):
         self.legacy = legacy
+        self._report_cache = {}
+        self._private_fields = private_fields
         self.database = legacy.database
         self.authority = authority
         self.published = None
@@ -221,6 +238,7 @@ class SportsKnowledge:
         self.tool_names = (*legacy.tool_names, *enabled, PROVENANCE)
 
     def close(self):
+        self._report_cache.clear()
         if self.observer is not None:
             self.observer.close()
 
@@ -292,6 +310,12 @@ class SportsKnowledge:
         return {"reference_id": digest([VERSION, name, args, revision, row]),
                 "item_id": row["item_id"], "source": row["source"]}
 
+    def _read(self, tool, conn, cut, query, offset, size, revision):
+        if tool.reader is reports.read_report:
+            return tool.reader(self.legacy, conn, cut, query, offset, size, revision=revision,
+                               private_fields=self._private_fields, cache=self._report_cache)
+        return tool.reader(self.legacy, conn, cut, query, offset, size)
+
     def _page(self, name, args, conn, witness):
         tool = TOOLS[name]
         cut, query, context = self._query(conn, tool, args, witness)
@@ -301,14 +325,21 @@ class SportsKnowledge:
         if offset > MAX_OFFSET:
             raise QueryError("budget_exceeded")
         size = args.get("limit", 20)
-        rows, quality, warnings = tool.reader(self.legacy, conn, cut, query, offset, size)
+        rows, quality, warnings = self._read(tool, conn, cut, query, offset, size, revision)
         if context["epoch"] is None:
             warnings.append("authority_epoch_unavailable_on_checkpoint")
         status = ("unavailable" if quality.get("unavailable") else "empty" if not rows else
                   "partial" if any(row["coverage"] != "available" for row in rows) else "ok")
         data = {"items": [], "next_cursor": None}
         reply = envelope(status, context=context, data=data, quality=quality, warnings=warnings)
+        report_bytes = 0
         for row in rows[:size]:
+            # Large report rows appear twice on the wire. Stop before signing dozens
+            # of rows that would be discarded by the exact transport check below.
+            if tool.reader is reports.read_report:
+                report_bytes += len(encode(row))
+                if data["items"] and report_bytes * 2 > MAX_RESPONSE:
+                    break
             reference = self._reference(name, query, revision, row)
             data["items"].append({k: v for k, v in row.items() if k != "source"}
                                  | {"reference_id": reference["reference_id"]})
@@ -339,7 +370,7 @@ class SportsKnowledge:
         if revision != args["data_revision"]:
             raise QueryError("revision_changed")
         for offset in range(0, MAX_OFFSET + 1, 50):
-            rows, _, _ = tool.reader(self.legacy, conn, cut, query, offset, 50)
+            rows, _, _ = self._read(tool, conn, cut, query, offset, 50, revision)
             for row in rows[:50]:
                 if row["item_id"] == args["item_id"]:
                     reference = self._reference(name, query, revision, row)

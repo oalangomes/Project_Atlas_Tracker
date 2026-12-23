@@ -83,7 +83,7 @@ class MonthlyReportTests(unittest.TestCase):
             CREATE TABLE careers(id INTEGER, fingerprint_candidate TEXT);
             CREATE TABLE snapshots(id INTEGER,career_id INTEGER,season_index INTEGER,
                 career_date TEXT,managed_team_ea_id INTEGER,managed_team_name TEXT,import_sequence INTEGER);
-            CREATE TABLE fixtures(id INTEGER,fixture_key TEXT,home_team_ea_id INTEGER,away_team_ea_id INTEGER);
+            CREATE TABLE fixtures(id INTEGER,fixture_key TEXT,home_team_ea_id INTEGER,away_team_ea_id INTEGER,career_id INTEGER);
             CREATE TABLE fixture_observations(snapshot_id INTEGER,fixture_id INTEGER,date TEXT,
                 competition_name TEXT,home_team_name TEXT,away_team_name TEXT,home_score INTEGER,
                 away_score INTEGER,managed_team_involved INTEGER,is_completed INTEGER);
@@ -109,7 +109,7 @@ class MonthlyReportTests(unittest.TestCase):
         conn.executemany("INSERT INTO snapshots VALUES (?,?,?,?,?,?,?)", [
             (1, 1, 1, "2025-07-31", 10, "Club", 1),
             (2, 1, 1, "2025-08-31", 10, "Club", 2)])
-        conn.executemany("INSERT INTO fixtures VALUES (?,?,?,?)", [(101, "A", 10, 20), (102, "B", 30, 10)])
+        conn.executemany("INSERT INTO fixtures VALUES (?,?,?,?,?)", [(101, "A", 10, 20, 1), (102, "B", 30, 10, 1)])
         conn.executemany("INSERT INTO fixture_observations VALUES (?,?,?,?,?,?,?,?,?,?)", [
             (1, 101, "2025-07-20", "League", "Club", "A", 2, 1, 1, 1),
             (2, 101, "2025-07-20", "League", "Club", "A", 2, 1, 1, 1),

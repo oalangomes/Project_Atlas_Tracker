@@ -2,13 +2,14 @@
 
 ## Catálogo Evolution
 
-O catálogo padrão preserva seis operações v1. `--catalog evolution` mantém as 29 operações originais e acrescenta `get_player_analysis`. Os filtros tipados e `outputSchema` aparecem em `tools/list`. Duas operações financeiras requerem opt-in do host, e o vínculo a jogador reduz a lista. O escopo comum tem `workspace`, `career_id`, `season_index`, `snapshot_id` e, opcionalmente, `expected_revision`. Leituras de descoberta aceitam `mode=active` para resolver o teto configurado. Listas usam `limit` e `cursor`.
+O catálogo padrão preserva seis operações v1. `--catalog evolution` mantém as 29 operações originais e acrescenta `get_player_analysis` e `get_sporting_report`. Os filtros tipados e `outputSchema` aparecem em `tools/list`. Duas operações financeiras requerem opt-in do host, e o vínculo a jogador reduz a lista. O escopo comum tem `workspace`, `career_id`, `season_index`, `snapshot_id` e, opcionalmente, `expected_revision`. Leituras de descoberta aceitam `mode=active` para resolver o teto configurado. Listas usam `limit` e `cursor`.
 
 | Operação | Filtros e projeções principais |
 | --- | --- |
 | `get_career_context`, `list_available_snapshots` | Corte explícito ou teto. A lista filtra temporada de destino e datas. |
 | `list_matches`, `get_match_details`, `get_match_statistics`, `compare_matches` | Calendário por datas, time e competição. Detalhe, estatísticas por equipe ou participantes de um fixture e comparação entre dois fixtures. |
-| `search_players`, `get_player_profile`, `get_player_history` | Nome literal e time. Ficha ou atributos. Série de cortes pela mesma encarnação. |
+| `search_players`, `get_player_profile`, `get_player_history` | Nome literal e time. Ficha ou atributos. A seção `feet` preserva o identificador do pé dominante e o valor registrado de perna ruim separadamente. Série de cortes pela mesma encarnação. |
+| `get_sporting_report` | [Relatórios de desempenho e evolução](response-contract.md#relatorios-nativos) do clube gerido. Consulta de seções, relatório estruturado completo e Markdown paginado. Disponível apenas no catálogo sem vínculo individual. |
 | `get_player_performance`, `compare_player_periods`, `compare_players`, `compare_snapshots` | Atuações ou agregado, competição e datas. Comparação de janelas, de dois jogadores ou de um atributo registrado em dois cortes. |
 | `get_player_analysis` | Produtos nativos do Atlas para o atleta do elenco gerido. `commission` lê forma, amostra, posição observada e comparação funcional. `monthly` lê o relatório mensal por atleta, incluindo os adversários de divisão superior classificados no próprio relatório. As duas seções aceitam o vínculo ao jogador. |
 | `get_current_squad` | Clube, posição nominal, composição, inscrições ou profundidade nominal. |

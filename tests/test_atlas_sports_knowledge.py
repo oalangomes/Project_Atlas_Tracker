@@ -12,14 +12,17 @@ from jsonschema import Draft202012Validator
 
 from atlas.commission import _commission_metrics
 from atlas.intelligence_products import build_products
+from atlas.monthly_report_api import compact_report, markdown_download, report_period
 from atlas.monthly_reports import build_season_report
+from atlas.player_attribute_markdown import attribute_markdown_download
+from atlas.player_attribute_reports import build_attribute_report
 from atlas.rotation_analysis import initial_starters
 from scripts.atlas_cycle6_hybrid import install_database
 from scripts.atlas_cycle8_reconciliation import copy_database
 from scripts.atlas_cycle9_authority import Authority
 from scripts.atlas_recovery_rehearsal import readonly
 from scripts.atlas_sports_knowledge import ReadOnlyAuthority, SportsKnowledge, TOOLS
-from scripts.atlas_sports_mcp import MAX_LINE, SportsTools, Stdio, ToolError, encode, open_read, tool_result
+from scripts.atlas_sports_mcp import MAX_LINE, MAX_RESPONSE, SportsTools, Stdio, ToolError, encode, open_read, tool_result
 from scripts.atlas_sports_readers import performance_summary, player_fixture_quality
 from scripts.storage_codec_prototype import copy_all, create_variant
 from scripts.storage_player_state_migration import stage
@@ -139,6 +142,94 @@ class SportsKnowledgeTests(unittest.TestCase):
             self.assertTrue(answer["data"]["verified"])
             self.assertEqual(answer["provenance"], [ref])
 
+    def test_preferred_side_and_weak_foot_have_independent_sources(self):
+        with patch("scripts.atlas_sports_readers.profile_row",
+                   return_value={"preferred_foot_id": 1, "raw_json": '{"weak_foot":"5"}'}):
+            feet = self.call("get_player_profile", section="feet", player_id=7)
+            value = feet["data"]["items"][0]["value"]
+            self.assertEqual((value["preferred_foot_id"], value["weak_foot"]), (1, 5))
+        with patch("scripts.atlas_sports_readers.profile_row",
+                   return_value={"preferred_foot_id": 1, "raw_json": "{}"}):
+            feet = self.call("get_player_profile", section="feet", player_id=7)
+            self.assertEqual(feet["status"], "partial")
+            self.assertIsNone(feet["data"]["items"][0]["value"]["weak_foot"])
+
+    def test_native_report_pages_match_monthly_api_and_revalidate(self):
+        name = "get_sporting_report"
+        query = dict(report="performance", month="2026-01")
+        catalog = self.call(name, report="performance", section="catalog")
+        self.assertEqual(catalog["quality"]["partial_months"], ["2026-01"])
+        with closing(open_read(self.path, Event(), immutable=True)) as conn:
+            season = build_season_report(conn, self.sample.career, 1, self.sample.cut)
+        screen = compact_report(report_period(season, "2026-01", "2026-01", compare_previous_month=True))
+        self.assertEqual(screen["fixtureCount"], 1)  # Neither the foreign fixture nor the future result.
+        revision = catalog["context"]["data_revision"]
+        for section in ("full", "markdown"):
+            rows = {}
+            params = dict(**query, section=section, expected_revision=revision, limit=1)
+            while True:
+                page = self.call(name, **params)
+                self.assertEqual(page["status"], "partial")
+                self.assertLessEqual(len(encode(tool_result(page))), MAX_RESPONSE)
+                item, = page["data"]["items"]
+                self.assertNotIn(item["item_id"], rows)
+                rows[item["item_id"]] = item["value"]
+                cursor = page["data"]["next_cursor"]
+                if not cursor:
+                    break
+                params["cursor"] = cursor
+            self.assertGreater(len(rows), 1)
+            if section == "full":
+                self.assertEqual(rows["summary:team"]["fixtureCount"], screen["fixtureCount"])
+                self.assertEqual(rows[f"matches:{self.sample.match}"], screen["months"][0]["matches"][0])
+                self.assertEqual(rows["player_months:7:2026-01"]["statistics"], screen["playerStatistics"][7])
+            else:
+                self.assertEqual("".join(r["content"] for r in rows.values()), markdown_download(season, query["month"])["content"])
+            ref, = page["provenance"]
+            proof = dict(tool=name, item_id=ref["item_id"], reference_id=ref["reference_id"],
+                         data_revision=revision, query_parameters=page["context"]["query_parameters"])
+            self.assertTrue(self.api.call("get_data_provenance", proof, Event())["data"]["verified"])
+            proof["query_parameters"] = proof["query_parameters"] | {"month": "2025-12"}
+            self.assertFalse(self.api.call("get_data_provenance", proof, Event())["data"]["verified"])
+
+    def test_attribute_report_permissions_apply_to_text_structured_data_and_cache(self):
+        name = "get_sporting_report"
+        params = dict(report="attributes", scope="professional", month="2026-01")
+        with closing(open_read(self.path, Event(), immutable=True)) as conn:
+            native = build_attribute_report(conn, self.sample.career, 1, self.sample.cut, month="2026-01")
+        with closing(SportsKnowledge(self.api.legacy, private_fields=True)) as private:
+            for section in ("players", "markdown"):
+                query = params | {"section": section}
+                public = self.call(name, **query)
+                self.assertEqual(public["quality"]["contracts"], "withheld")
+                authorized = private.call(name, self.args | query, Event())
+                value = authorized["data"]["items"][0]["value"]
+                if section == "players":
+                    self.assertEqual(value["contract"], native["players"][0]["contract"])
+                    self.assertNotIn("contract", public["data"]["items"][0]["value"])
+                else:
+                    self.assertIsNone(authorized["data"]["next_cursor"])
+                    self.assertEqual("".join(i["value"]["content"] for i in authorized["data"]["items"]),
+                                     attribute_markdown_download(native)["content"])
+                    self.assertNotIn("### Contrato", "".join(i["value"]["content"] for i in public["data"]["items"]))
+        self.assertNotIn(name, self.open_catalog(immutable=True, player=7).tool_names)
+        self.assertEqual(self.call(name, **params, section="players", player_id=99)["status"], "empty")
+        self.assertEqual(self.call(name, **params, query="no such player", section="players")["status"], "empty")
+
+    def test_report_rejects_invalid_combinations_and_cursor_reuse(self):
+        name = "get_sporting_report"
+        for extra in ({"month": "2026-13"}, {"month": "2026-01", "semester": 1}, {"start_month": "2026-01"},
+                      {"scope": "season"}, {"player_id": 7}, {"semester": 3}, {"private_fields": True},
+                      {"start_month": "2026-01", "end_month": "2025-07"},
+                      {"start_month": "2025-07", "end_month": "2025-08",
+                       "other_start_month": "2025-10", "other_end_month": "2025-11"}):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.call(name, report="performance", **extra)["status"], "error")
+        self.assertEqual(self.call(name, report="attributes", section="matches")["status"], "error")
+        page = self.call(name, report="performance", section="full", limit=1)
+        wrong = self.call(name, report="attributes", section="full", cursor=page["data"]["next_cursor"])
+        self.assertEqual(wrong["error"]["code"], "invalid_cursor")
+
     def test_page_revision_zero_and_verifiable_filtered_reference(self):
         page = self.call("get_match_statistics", fixture_id=self.sample.match, limit=1)
         next_page = self.call("get_match_statistics", fixture_id=self.sample.match, cursor=page["data"]["next_cursor"])
@@ -245,10 +336,17 @@ class SportsKnowledgeTests(unittest.TestCase):
         with closing(SportsKnowledge(tools, authority=published)) as catalog:
             before = catalog.call("get_career_context", self.args, Event())["context"]
             self.assertEqual(before["epoch"], generation.epoch)
+            query = self.args | {"report": "performance", "section": "full", "limit": 1}
+            page = catalog.call("get_sporting_report", query, Event())
+            cursor = page["data"]["next_cursor"]
+            self.assertTrue(cursor)
             with authority.database(generation).transaction() as conn:
                 conn.execute("INSERT INTO app_meta VALUES('sports_mcp_control_revision','changed')")
             rejected = catalog.call("get_career_context", self.args | {"expected_revision": before["data_revision"]}, Event())
             self.assertEqual(rejected["error"]["code"], "revision_changed")
+            for constraint in ({"cursor": cursor}, {"expected_revision": before["data_revision"]}):
+                result = catalog.call("get_sporting_report", query | constraint, Event())
+                self.assertEqual(result["error"]["code"], "revision_changed")
             with patch.object(published, "current", return_value=type(generation)(2, "H", copy)):
                 self.assertEqual(catalog.call("get_career_context", self.args, Event())["error"]["code"], "generation_changed")
 

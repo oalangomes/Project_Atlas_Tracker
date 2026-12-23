@@ -7,9 +7,32 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from atlas.server_http import ApiHandler
+from atlas.semester_report import build_semester_report
+from scripts.atlas_sports_reports import _project
+from tests.test_monthly_report_api import sample_report
 
 
 class SemesterReportApiTests(unittest.TestCase):
+    def test_mcp_uses_civil_semester_and_preserves_native_coverage_and_players(self):
+        report = sample_report()
+        august = report["months"][0]
+        report["snapshotCareerDate"] = "2026-01-07"
+        report["months"].append({**august, "month": "2026-01",
+                                 "matches": [{**august["matches"][0], "date": "2026-01-02", "fixtureId": 8}]})
+        cut = dict(id=2, managed_team_ea_id=10, career_date="2026-01-07", content_hash="test")
+        for semester in (1, 2):
+            query = dict(report="performance", semester=semester, section="full")
+            rows, _, _ = _project(report, cut, query, ["2025-08", "2026-01"], None, False)
+            native = build_semester_report(report, semester)
+            summary = rows[0]["value"]
+            for key in ("metrics", "includedMonths", "excludedMonths", "coverage", "periodLabel"):
+                self.assertEqual(summary[key], native[key])
+            self.assertEqual([r["value"] for r in rows if r["item_id"].startswith("players:")], native["players"])
+            self.assertEqual(summary["fixtureCount"], 1)
+            bounds = ("2026-01", "2026-06") if semester == 1 else ("2025-07", "2025-12")
+            self.assertEqual((summary["period"]["startMonth"], summary["period"]["endMonth"]), bounds)
+            self.assertEqual(summary["period"]["partial"], semester == 1)
+
     def test_route_reads_the_database_without_writing_and_validates_the_semester(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "atlas.sqlite3"

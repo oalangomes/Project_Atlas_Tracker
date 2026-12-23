@@ -28,7 +28,7 @@ A revisão da arquitetura e a correção de identidade dos totais Hub foram veri
 
 **Atlas Intelligence · planejamento da implementação.** A [Comissão Técnica agêntica](atlas-intelligence-architecture.md) é a direção principal do Atlas Intelligence. Ela reúne as competências esportivas em uma conversa com investigação sob demanda. A Comissão nativa continua em operação como padrão do Atlas e referência para comparação.
 
-A arquitetura, os [casos de uso e critérios de aceite](atlas-intelligence-use-cases.md) e o [plano de implementação por etapas](atlas-intelligence-implementation-plan.md) foram aprovados. A [Etapa 1](atlas-intelligence-stage-1.md) registra o contexto por edição e os controles para o fechamento da janela de transferências, primeira avaliação integrada prevista. Etapa 2 pendente.
+A arquitetura, os [casos de uso e critérios de aceite](atlas-intelligence-use-cases.md) e o [plano de implementação por etapas](atlas-intelligence-implementation-plan.md) foram aprovados. A [Etapa 1](atlas-intelligence-stage-1.md) registra o contexto por edição e os controles para o fechamento da janela de transferências, primeira avaliação integrada prevista. A [Etapa 2](atlas-intelligence-stage-2.md) disponibiliza relatórios nativos pelo Sports MCP e registra a validação local de CT-03. A investigação sob demanda da Etapa 3 permanece pendente.
 
 ### Marcos históricos e componentes reutilizáveis
 

@@ -82,7 +82,7 @@ Permitir somente as operações esportivas necessárias, com os controles de cam
 
 ### D3 · Reutilizar os relatórios do Atlas pelo MCP
 
-Reaproveitar os geradores de [desempenho](monthly-reports.md) e [evolução de atributos](player-attribute-reports.md), inclusive [seleção do período](../atlas/monthly_report_api.py) e [apresentação em Markdown](../atlas/monthly_report_markdown.py). O catálogo já oferece leituras mensais individuais, comparações e tática salva. A exposição geral dos relatórios completos e de suas seções é proposta.
+Reaproveitar os geradores de [desempenho](monthly-reports.md) e [evolução de atributos](player-attribute-reports.md), inclusive [seleção do período](../atlas/monthly_report_api.py) e [apresentação em Markdown](../atlas/monthly_report_markdown.py). O catálogo já oferece leituras mensais individuais, comparações e tática salva. A [Etapa 2](atlas-intelligence-stage-2.md) disponibiliza os relatórios completos e suas seções em `get_sporting_report`.
 
 | Necessidade | Comportamento esperado |
 | --- | --- |
@@ -92,7 +92,7 @@ Reaproveitar os geradores de [desempenho](monthly-reports.md) e [evolução de a
 | Equivalência | Mesmo gerador, filtros, unidades, fontes e cobertura da tela. Em atributos, o filtro mensal restringe o detalhe. Cadastro e contrato referem-se ao corte |
 | Consolidação | Identificar partidas por carreira e partida vinculada. Usar o agregado nativo ou parcelas disjuntas. Impedir dupla contagem entre relatórios sobrepostos |
 
-Manter a semântica do [contrato de resposta](sports-mcp/response-contract.md) para estados, paginação, revisão e proveniência. Métricas e taxas vêm dos cálculos do Atlas. Se o produto nativo não sustenta um recorte, delimitar o parecer e registrar a lacuna. A escolha entre ampliar operações existentes e registrar novas ferramentas fica para a especificação técnica.
+Manter a semântica do [contrato de resposta](sports-mcp/response-contract.md) para estados, paginação, revisão e proveniência. Métricas e taxas vêm dos cálculos do Atlas. Se o produto nativo não sustenta um recorte, delimitar o parecer e registrar a lacuna. O [contrato de relatórios](sports-mcp/response-contract.md#relatorios-nativos) preserva o vínculo individual das operações anteriores.
 
 ### D4 · Tempo do jogo e tempo do conhecimento
 

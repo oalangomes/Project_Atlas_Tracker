@@ -6,6 +6,8 @@ Em **Desempenho → Atlas Intelligence**, selecione a carreira e a data no selet
 
 ## Produtos e leitura
 
+A [Etapa 2](atlas-intelligence-stage-2.md) disponibiliza relatórios pelo catálogo Evolution. O OpenCode ainda recebe o pacote fixo. As consultas durante uma investigação fazem parte da Etapa 3.
+
 | Especialista no OpenCode | Solicitação | O que conferir antes de usar |
 | --- | --- | --- |
 | Player Analyst | Jogador do elenco e alternativa opcional | Cadastro e funções, produção na posição observada, forma na Comissão, janelas e exposições de cada taxa. |

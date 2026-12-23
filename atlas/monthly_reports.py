@@ -121,8 +121,8 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
                   fo.home_team_name homeTeam,fo.away_team_name awayTeam,
                   fo.home_score homeScore,fo.away_score awayScore
            FROM fixture_observations fo JOIN fixtures f ON f.id=fo.fixture_id
-           WHERE fo.snapshot_id=? AND fo.managed_team_involved=1 AND fo.is_completed=1
-           ORDER BY fo.date,f.id""", (snapshot_id,))]
+           WHERE fo.snapshot_id=? AND f.career_id=? AND fo.managed_team_involved=1 AND fo.is_completed=1
+           ORDER BY fo.date,f.id""", (snapshot_id, career_id))]
     fixtures = [row for row in fixtures if row["date"] and row["date"][:10] <= snapshot["career_date"][:10]]
     evidence = {row["fixtureId"]: row["evidence"]
                 for row in snapshot_fixture_evidence(conn, dict(snapshot))}
