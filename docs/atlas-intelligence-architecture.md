@@ -8,6 +8,8 @@
 
 ## Experiência do treinador
 
+A [Etapa 4](atlas-intelligence-stage-4.md) disponibiliza a conversa experimental na Comissão Técnica, com continuidade no corte, edição anterior consultável e retrospectiva explícita. Os demais acessos e horizontes da tabela descrevem a evolução prevista.
+
 | Entrada | Resultado esperado | Continuidade |
 | --- | --- | --- |
 | Conversa livre | Responder a uma pergunta curta no contexto da discussão e do corte visível | Uma correção reabre as conclusões afetadas |

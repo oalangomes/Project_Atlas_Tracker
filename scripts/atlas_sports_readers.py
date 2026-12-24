@@ -311,7 +311,8 @@ def profile(legacy, conn, cut, args, offset, size):
     raw = parse_raw(data.pop("raw_json"))
     if args.get("section") == "feet":
         # Same imported fields as player_comparison. Never derive a side from a rating.
-        value = {"player_id": player, "identity": identity.public(), "preferred_foot_id": data["preferred_foot_id"],
+        value = {"player_id": player, "display_name": data.get("display_name"),
+                 "identity": identity.public(), "preferred_foot_id": data["preferred_foot_id"],
                  "weak_foot": as_int(raw.get("weak_foot"))}
         known = sum(value[k] is not None for k in ("preferred_foot_id", "weak_foot"))
         return [fact("feet", value, "player.feet", snapshot(cut),
@@ -712,7 +713,7 @@ def squad(legacy, conn, cut, args, offset, size):
     if team is None:
         return [], {"unavailable": True}, ["managed_team_missing"]
     if args.get("section") in ("commission", "team_identity", "pools", "planning", "tactics", "sectors"):
-        if team != cut["managed_team_ea_id"] or "position" in args:
+        if team != cut["managed_team_ea_id"] or {"position", "player_id"} & args.keys():
             raise QueryError("scope_denied")
         return squad_analysis(conn, cut, args["section"], offset, size)
     base = """SELECT r.player_ea_id player_id,p.display_name,r.primary_position,
@@ -720,8 +721,9 @@ def squad(legacy, conn, cut, args, offset, size):
         FROM roster_states r LEFT JOIN player_states p ON p.snapshot_id=r.snapshot_id
         AND p.ea_player_id=r.player_ea_id AND p.team_ea_id=r.team_ea_id
         WHERE r.snapshot_id=? AND r.team_ea_id=? AND r.primary_position IS coalesce(?,r.primary_position)
+        AND r.player_ea_id=coalesce(?,r.player_ea_id)
         ORDER BY r.player_ea_id"""
-    params = (cut["id"], team, args.get("position"))
+    params = (cut["id"], team, args.get("position"), args.get("player_id"))
     if args.get("section") == "depth" and "position" not in args:
         raise QueryError("filter_required")
     if args.get("section") == "composition":
@@ -734,9 +736,14 @@ def squad(legacy, conn, cut, args, offset, size):
         return ([fact("squad", values, "squad.composition", snapshot(cut), kind="deterministic_calculation")]
                 if rows else []), {}, ["slot_does_not_prove_match_usage"]
     rows = conn.execute(base + " LIMIT ? OFFSET ?", (*params, size + 1, offset))
-    return page(rows, lambda row: fact(row["player_id"], {k: row[k] for k in row.keys() if k != "raw_json"}
-                                       | {"team_id": team}, "squad.registration", snapshot(cut)), size), {}, [
-                                           "slot_does_not_prove_match_usage"]
+
+    def project(row):
+        value = {k: row[k] for k in row.keys() if k != "raw_json"} | {"team_id": team}
+        if "player_id" in args:
+            value["identity"] = identity_for(conn, cut, row["player_id"]).public()
+        return fact(row["player_id"], value, "squad.registration", snapshot(cut))
+
+    return page(rows, project, size), {}, ["slot_does_not_prove_match_usage"]
 
 
 def squad_analysis(conn, cut, section, offset, size):

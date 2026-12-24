@@ -17,6 +17,8 @@ OPTIONS = {
     "perfil": ("jogador",), "comissao": ("jogador",), "taxas": ("jogador",),
     "desempenho": ("jogador", "mes"), "evolucao": ("jogador", "mes"),
     "partida": ("partida",), "transferencias": ("jogador",), "mes": ("mes",),
+    "cobertura": (), "jogos": ("mes",), "buscar": ("nome",), "pe": ("jogador",),
+    "situacao": ("jogador", "etapa"),
 }
 DESCRIPTIONS = {
     "elenco": "Inscritos profissionais pela posição nominal (ex. LB).",
@@ -30,13 +32,19 @@ DESCRIPTIONS = {
     "partida": "Posições observadas no pós-jogo pelo ID da partida.",
     "transferencias": "Eventos de mercado detectados na temporada pelo ID do atleta.",
     "mes": "Gols da equipe no mês YYYY-MM, com cobertura.",
+    "cobertura": "Grupos de adequação nativos, profundidade e opções que podem se repetir entre setores.",
+    "jogos": "Descobrir IDs das partidas concluídas do clube em um mês YYYY-MM.",
+    "buscar": "Localizar ID de um jogador do clube por fragmento literal do nome.",
+    "pe": "Pé dominante e nota de perna ruim, como campos distintos.",
+    "situacao": "Consultar a inscrição de um atleta neste corte, na base ou no profissional.",
 }
 SCHEMA = object_schema({
     "motivo": {"type": "string", "minLength": 3, "maxLength": 240},
     "fonte": {"type": "string", "enum": list(OPTIONS)},
     "posicao": {"type": "string", "enum": sorted(CANONICAL_POSITIONS)},
     "mes": {"type": "string", "minLength": 7, "maxLength": 7},
-    "jogador": POSITIVE, "partida": POSITIVE,
+    "jogador": POSITIVE, "partida": POSITIVE, "nome": {"type": "string", "minLength": 3, "maxLength": 60},
+    "etapa": {"type": "string", "enum": ["base", "profissional"]},
 }, ("motivo", "fonte"))
 
 
@@ -47,6 +55,8 @@ def check(args):
     if fields != set(OPTIONS[args["fonte"]]):
         raise ToolError("invalid_arguments")
     if "mes" in args and not re.fullmatch("[0-9]{4}-(0[1-9]|1[0-2])", args["mes"]):
+        raise ToolError("invalid_arguments")
+    if "nome" in args and (len(args["nome"].strip()) < 3 or "\x00" in args["nome"]):
         raise ToolError("invalid_arguments")
 
 

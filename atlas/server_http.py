@@ -119,7 +119,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 or (origin and origin != "http://" + host)):
             self._json({"error": "local_only"}, HTTPStatus.FORBIDDEN, apply_presentation=False)
             return
-        route = re.fullmatch(r"/api/intelligence(?:/([0-9a-f]{32})(?:/(review|cancel))?)?", path)
+        route = re.fullmatch(r"/api/intelligence(?:/([0-9a-f]{32})(?:/(review|cancel|decision))?)?", path)
         if not route:
             raise ValueError("invalid_route")
         key, action = route.groups()
@@ -141,6 +141,8 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 data = service.cancel(key, career)
             elif action == "review":
                 data = service.review(key, career, payload.get("decision"), payload.get("reviewer"), payload.get("note"))
+            elif action == "decision" and set(payload) == {"career_id", "text"}:
+                data = service.confirm_decision(key, career, payload["text"])
             else:
                 raise ValueError("invalid_route")
         self._json(data, apply_presentation=False)

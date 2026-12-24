@@ -42,6 +42,7 @@ class InvestigationTests(unittest.TestCase):
         sample.setUpClass()
         cls.addClassCleanup(sample.doClassCleanups)
         cls.path, cls.scope = sample.path, sample.args
+        cls.earlier = sample.sample.fixture.a1.database_snapshot_id
 
     def setUp(self):
         self.directory = Path(self.enterContext(TemporaryDirectory()))
@@ -293,3 +294,92 @@ class InvestigationTests(unittest.TestCase):
             job = self.finish()
         self.assertEqual(job["error"], "model_changed")
         self.assertNotIn("result", job)
+
+    def test_conversation_reopens_each_edition_and_retrospective_uses_later_receipts(self):
+        first_cut = self.body | {"snapshot_id": self.earlier, "turn_kind": "question"}
+        cut = self.service._cut
+        prompts = []
+
+        def dated_cut(job, cancelled):
+            # An earlier snapshot imported in a separate wall-clock second.
+            return cut(job, cancelled) | {
+                "imported_at": "2026-01-01T12:00:00Z" if job["snapshot_id"] == self.earlier
+                else "2026-01-02T12:00:00Z"}
+
+        def runner(argv, directory, env, timeout, **kwargs):
+            if argv[-1] == "--version":
+                return subprocess.CompletedProcess(argv, 0, b"opencode v2.4.6", b"")
+            prompt = json.JSONDecoder().raw_decode(kwargs["payload"].decode())[0]
+            prompts.append(prompt)
+            args = dict(motivo="Confirmar a inscrição", fonte="situacao", jogador=7, etapa="profissional")
+            (directory / "request.json").write_bytes(encode(args))
+            kwargs["on_poll"](directory)
+            reply = json.loads((directory / "answer.json").read_bytes())
+            player_ref, = reply["dados"]
+            candidate = {"achados": [player_ref], "interpretacao": {
+                "texto": "A inscrição de {" + player_ref + "} orienta a próxima consulta.", "refs": [player_ref]}}
+            if prompt["tipo_de_turno"] != "question":
+                candidate["revisao"] = {"texto": "Conferir utilização antes de mudar o parecer.", "refs": []}
+            return subprocess.CompletedProcess(argv, 0, tool_event(args, reply) + transport(candidate), b"")
+
+        with patch.object(self.service, "_cut", side_effect=dated_cut), patch(
+                "atlas.intelligence_engine.run_process", side_effect=runner):
+            self.body = first_cut
+            first = self.finish()
+            self.assertEqual(first["status"], "completed", first.get("error"))
+            self.assertIn("Player a", first["result"]["sections"][1]["text"])
+            self.service.review(first["id"], 1, "approved", "Test", "Edição revisada")
+            approved = self.service.detail(first["id"], 1)
+            self.assertNotIn("coach_decision", approved)
+            with self.assertRaisesRegex(ValueError, "invalid_previous_edition"):
+                self.service.submit(self.body | {"snapshot_id": self.scope["snapshot_id"],
+                    "turn_kind": "observation", "previous_id": first["id"]})
+            self.body |= {"turn_kind": "observation", "previous_id": first["id"], "question": "Mudou de lado."}
+            second = self.finish()
+            self.assertEqual(second["status"], "completed", second.get("error"))
+            self.assertIn("Observação do treinador", second["markdown"])
+            self.body |= {"turn_kind": "preference", "previous_id": second["id"], "question": "Dar espaço à base."}
+            third = self.finish()
+            self.assertEqual(third["status"], "completed", third.get("error"))
+            self.service.review(third["id"], 1, "rejected", "Test", "Sem profundidade")
+            with self.assertRaisesRegex(ValueError, "invalid_previous_edition"):
+                self.service.submit(self.body | {"previous_id": third["id"]})
+            self.assertEqual([item["edition"] for item in prompts[2]["edicoes_anteriores"]],
+                             [first["id"], second["id"]])
+            self.assertNotIn("coach_decision", second)
+            self.service.confirm_decision(second["id"], 1, "Manter o elenco nesta ocasião.")
+            with self.assertRaisesRegex(ValueError, "decision_not_confirmable"):
+                self.service.confirm_decision(second["id"], 1, "Reescrever a decisão.")
+            self.body |= {"turn_kind": "retrospective", "previous_id": second["id"],
+                          "question": "O que ocorreu no corte posterior?",
+                          "outcome_snapshot_id": self.scope["snapshot_id"]}
+            self.service.memory = ("unused", "unused")
+            with patch.object(self.service, "_memory") as memory:
+                retrospective = self.finish()
+                memory.assert_not_called()
+        self.assertEqual(retrospective["status"], "completed", retrospective.get("error"))
+        self.assertEqual(retrospective["context"]["mode"], "retrospective")
+        self.assertEqual(retrospective["context"]["cut"]["snapshot_id"], self.earlier)
+        self.assertEqual(retrospective["context"]["outcome"]["snapshot_id"], self.scope["snapshot_id"])
+        self.assertTrue(all(source["context"]["snapshot_id"] == self.scope["snapshot_id"]
+                            for source in retrospective["evidence"].values()))
+        self.assertEqual(retrospective["result"]["retrospective"]["decision"]["text"], "Manter o elenco nesta ocasião.")
+        reopened = self.new_service().detail(second["id"], 1)
+        self.assertEqual(reopened["product_sha256"], second["product_sha256"])
+        self.assertEqual(reopened["result"], second["result"])
+        self.assertIn("Decisão confirmada pelo treinador", reopened["markdown"])
+
+    def test_conversation_narrative_uses_specific_references_and_keeps_promotion_conditional(self):
+        query = self.investigation("O que recomenda sobre promoção?")
+        query.turn_kind = "preference"
+        query.consult(dict(fonte="base", posicao="RB", motivo="Conferir a academia"))
+        candidate = {"achados": ["F1"], "recomendacao": {"texto": "Consultar a academia de {F1}.", "refs": ["F1"]},
+                     "promover": {"texto": "Avaliar opções se elegíveis.", "refs": ["F1"]},
+                     "revisao": {"texto": "A preferência orienta a busca por opções internas.", "refs": []}}
+        sections = query.finish(candidate)["sections"]
+        self.assertEqual(sections[-1]["title"], "Condição da promoção")
+        self.assertIn("Club", sections[1]["text"])
+        for bad in ({"texto": "Consultar {F2}.", "refs": ["F1"]},
+                    {"texto": "Com 27 minutos.", "refs": ["F1"]}):
+            with self.assertRaisesRegex(EngineError, "unsupported_narrative"):
+                query.finish(candidate | {"recomendacao": bad})

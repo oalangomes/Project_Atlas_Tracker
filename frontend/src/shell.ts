@@ -212,10 +212,17 @@ function restoreHistoryPosition(entry: AtlasHistoryEntry) {
     content.scrollTop = entry.scrollTop ?? 0;
 }
 
-function navigate(route: string, data: JsonRecord = {}, push = true, trigger?: HTMLElement) {
+function navigate(route: string, data: JsonRecord = {}, push = true, trigger?: HTMLElement, sourceSnapshot?: number) {
+    if (push) rememberHistoryEntry(trigger);
+    if (sourceSnapshot != null && sourceSnapshot !== state.snapshotId) {
+        if (!state.snapshots.some(s => Number(s.id) === sourceSnapshot)) return;
+        state.snapshotId = state.compareTo = sourceSnapshot;
+        state.analysisSeasonIndex = state.movementSeasonIndex = null;
+        snapshotSelect.value = String(sourceSnapshot);
+        updateSystemUi();
+    }
     const entry = {route, data: {...data}, careerId: state.careerId, snapshotId: state.snapshotId};
     if (push) {
-        rememberHistoryEntry(trigger);
         state.history = state.history.slice(0, state.historyIndex + 1);
         state.history.push(entry);
         state.historyIndex = state.history.length - 1;
@@ -224,12 +231,18 @@ function navigate(route: string, data: JsonRecord = {}, push = true, trigger?: H
     }
     state.route = route;
     state.routeData = { ...data };
-    if (route === "season-report" && data.currentMonth) {
+    if (route === "season-report" && (data.currentMonth || /^\d{4}-\d{2}$/.test(data.reportMonth || ""))) {
         const snapshot = currentSnapshot();
         if (snapshot) {
-            state.seasonReportTab = "temporal";
-            temporalContext = {key: `${state.careerId}:${snapshot.id}`,
-                selection: {mode: "month", month: snapshot.career_date.slice(0, 7)}, search: ""};
+            const key = `${state.careerId}:${snapshot.id}`;
+            const selection: TemporalSelection = {mode: "month", month: data.reportMonth || snapshot.career_date.slice(0, 7)};
+            if (data.attributes) {
+                state.seasonReportTab = "attributes";
+                attributeReportContext = {key, selection, scope: "professional", search: ""};
+            } else {
+                state.seasonReportTab = "temporal";
+                temporalContext = {key, selection, search: ""};
+            }
         }
     }
     setActiveNav();

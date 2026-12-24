@@ -122,7 +122,7 @@ TOOLS = {
     "get_current_squad": Tool("Read registrations or composition. For the managed club, also retrieve native "
                               "Commission usage, team identity with rotation, saved tactics, season planning "
                               "or automatic position pools.",
-                              read.squad, {"team_id": POSITIVE, "position": POSITION,
+                                  read.squad, {"team_id": POSITIVE, "position": POSITION, "player_id": POSITIVE,
                                            "section": choice("registrations", "composition", "depth", "commission",
                                                              "team_identity", "pools", "tactics", "planning",
                                                              "sectors")}, paged=True),
@@ -152,7 +152,8 @@ TOOLS = {
     "get_transfer_history": Tool("Read player transfer events backed by a source cut and classified by origin.",
                                   domain.transfer_history, {**PERIOD, "player_id": POSITIVE}, ("player_id",), paged=True),
     "get_youth_squad": Tool("Read registrations and optional observed attributes in the youth academy.",
-                            domain.youth, {"section": choice("registrations", "attributes")}, paged=True),
+                            domain.youth, {"section": choice("registrations", "attributes"),
+                                           "player_id": POSITIVE}, paged=True),
     "get_player_financial_profile": Tool("Read authorized imported contract fields for one player.",
                                            domain.contracts, {"player_id": POSITIVE}, ("player_id",)),
     "get_squad_financial_summary": Tool("Read authorized wage coverage for the club's recorded registrations.",

@@ -2945,3 +2945,36 @@ test("intelligence discards the index if navigation supersedes the requested sna
     await pending;
     assert.equal(page.innerHTML, "new cutoff");
 });
+
+test("Commission corrections and retrospectives retain the edition's original cutoff", () => {
+    const {run} = app();
+    run('const first = {id:"a".repeat(32), snapshot_id:113, turn_kind:"question", status:"completed", qualification:"experimental"}');
+    const body = mode => JSON.parse(run(`JSON.stringify(intelTurnBody(1,119,"local"," Priorizar a base. ",${JSON.stringify(mode)},first,119))`));
+    assert.deepEqual(body("preference"), {career_id:1, snapshot_id:113, agent:"commission", model:"local",
+        question:"Priorizar a base.", turn_kind:"preference", previous_id:"a".repeat(32)});
+    assert.equal(body("retrospective").outcome_snapshot_id, 119);
+    assert.equal(run('intelCanContinue({...first,qualification:"rejected"})'), false);
+    const markup = run('intelDocument({...first, career_id:1, markdown:"# Parecer", created_at:"2026-01-11"},[])');
+    assert.match(markup, /data-intel-resume/);
+    assert.match(markup, /data-intel-retro/);
+    assert.match(markup, /data-intel-decision/);
+    assert.match(markup, /data-intel-review/);
+});
+
+test("Commission sources open the native month and restore the original selector on back", () => {
+    const {run} = app();
+    run(`render=async()=>{};
+        updateSystemUi=()=>{}; renderBreadcrumbs=()=>{}; setActiveNav=()=>{};
+        state.snapshotId=113; state.route="intelligence"; state.routeData={intelligenceEdition:"a".repeat(32)};
+        state.history=[{route:state.route,data:state.routeData,careerId:1,snapshotId:113}]; state.historyIndex=0;
+        const proof={tool:"get_sporting_report",context:{career_id:1,snapshot_id:119,
+                     query_parameters:{month:"2026-03",report:"attributes"}}};
+        const target=intelSource(proof);
+        navigate(target.route,target.data,true,undefined,proof.context.snapshot_id);`);
+    assert.equal(run("state.snapshotId"), 119);
+    assert.equal(run("state.seasonReportTab"), "attributes");
+    assert.equal(run("attributeReportContext.selection.month"), "2026-03");
+    run("goHistory(-1)");
+    assert.equal(run("state.snapshotId"), 113);
+    assert.equal(run("state.routeData.intelligenceEdition"), "a".repeat(32));
+});

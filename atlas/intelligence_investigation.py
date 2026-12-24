@@ -1,4 +1,5 @@
 """One scoped Commission investigation. The model selects evidence, Atlas supplies the factual text."""
+from calendar import monthrange
 from contextlib import closing, contextmanager
 import re
 from time import monotonic
@@ -8,6 +9,7 @@ from scripts.atlas_sports_knowledge import SportsKnowledge
 from scripts.atlas_sports_mcp import SportsTools, ToolError, encode
 from scripts.atlas_sports_readers import RATES
 from .intelligence_engine import EngineError
+from .intelligence_conversation import commentary
 from .intelligence_process import json_object
 from .intelligence_products import _Products
 from .positions import CANONICAL_POSITIONS
@@ -33,7 +35,7 @@ def open_investigation(database, scope, event, authority, cut, question, *, immu
         yield Investigation(catalog, scope, event, cut, question)
 
 
-def operation(args, start, end):
+def operation(args, start, end, club=None):
     check(args)
     source = args["fonte"]
     if "mes" in args and not start[:7] <= args["mes"] <= end[:7]:
@@ -48,7 +50,20 @@ def operation(args, start, end):
         return "get_match_statistics", {"section": "report", "fixture_id": args["partida"]}
     if source == "mes":
         return "get_sporting_report", {"section": "months", "report": "performance", "month": args["mes"]}
+    if source == "cobertura":
+        return "get_current_squad", {"section": "pools"}
+    if source == "jogos":
+        year, month = map(int, args["mes"].split("-"))
+        return "list_matches", {"team_id": club, "from_date": max(args["mes"] + "-01", start),
+                                "through_date": min(f"{args['mes']}-{monthrange(year, month)[1]}", end)}
+    if source == "buscar":
+        return "search_players", {"team_id": club, "query": args["nome"].strip()}
     player = {"player_id": args["jogador"]}
+    if source == "pe":
+        return "get_player_profile", player | {"section": "feet"}
+    if source == "situacao":
+        tool = "get_youth_squad" if args["etapa"] == "base" else "get_current_squad"
+        return tool, player | {"section": "registrations"}
     if source in ("desempenho", "evolucao"):
         report = ({"report": "performance"} if source == "desempenho" else
                   {"report": "attributes", "scope": "season"})
@@ -71,16 +86,30 @@ def _metrics(source, args, row, club):
     if source == "grupo":
         yield club, "inscritos", v["registrations"], "jogadores", {}
         return
+    if source == "cobertura":
+        options = ", ".join(o["name"] for o in v["options"] if o["name"]) or "sem opções observadas"
+        yield club, "grupo_posicional", row["item_id"], "posição", {
+            "posições": ", ".join(v["positions"]), "opções": options,
+            "candidatos": v["count"], "profundidade de referência": v["desiredDepth"]}
+        return
+    if source == "jogos":
+        if v["fixture_state"] == "completed":
+            label = f"{v['home_team_name']} × {v['away_team_name']}"
+            yield (v["fixture_id"], label), "partida_concluida", v["date"], "data", {}
+        return
     if source == "tatica":
         if v["active"] and v["defaultSheet"]:
             for p in v["players"]:
                 if p["position"] == args["posicao"]:
-                    yield (p["playerId"], p["name"]), "funcao_gravada", p["role"], "função", {"folha": v["sheet"]}
+                    yield (p["playerId"], p["name"]), "funcao_gravada", p["role"], "função", {
+                        "folha": v["sheet"], "posição": p["position"], "foco": p.get("focus")}
         return
     if source == "partida":
         if row["item_id"] == "match_players":
             for p in v:
-                yield (p["player_ea_id"], p["name"]), "posicao_observada", p["observed_position"], "posição", {}
+                yield (p["player_ea_id"], p["name"]), "posicao_observada", p["observed_position"], "posição", {
+                    "lado da partida": p.get("team_side"), "origem da posição": p.get("observed_position_source"),
+                    "minutos": p.get("minutes")}
         return
     if source == "mes":
         for field, label in (("goalsFor", "gols_marcados"), ("goalsAgainst", "gols_sofridos")):
@@ -92,7 +121,7 @@ def _metrics(source, args, row, club):
     if "jogador" in args and pid != args["jogador"]:
         raise ToolError("entity_mismatch")
     subject = (pid, v.get("display_name") or v.get("name"))
-    if source in ("elenco", "base", "perfil"):
+    if source in ("elenco", "base", "perfil", "buscar"):
         if "posicao" in args and v["primary_position"] != args["posicao"]:
             return
         yield subject, "posicao_" + source, v["primary_position"], "posição", {}
@@ -101,6 +130,15 @@ def _metrics(source, args, row, club):
             yield subject, "idade", v["age"], "anos", {}
         if "preferred_foot_id" in v:
             yield subject, "pe_dominante", v["preferred_foot_id"], "código", {}
+        if source == "perfil":
+            yield subject, "clube_registrado", v.get("team_name"), "nome", {}
+    elif source == "pe":
+        # The native feet section binds these distinct fields to the same identity.
+        yield subject, "pe_dominante", {1: "direito", 2: "esquerdo"}.get(v["preferred_foot_id"]), "lado", {}
+        yield subject, "perna_ruim", v["weak_foot"], "nota", {}
+    elif source == "situacao":
+        stage = "academia" if args["etapa"] == "base" else "profissional"
+        yield subject, "estagio_observado", stage, "registro", {}
     elif source == "desempenho":
         yield subject, "nota_mensal", v["averageRating"], "nota", {"jogos": v["matchesWithRating"]}
         yield subject, "minutos", v["minutes"], "min", {"jogos": v["matchesWithMinutes"]}
@@ -184,10 +222,14 @@ class Investigation:
         self.question = question
         self.advice_requested = bool(re.search(
             r"\b(?:o que (?:você )?(?:recomenda|sugere)|qual (?:a |sua )?(?:recomendação|sugestão)|"
-            r"recomende|sugira|devo|devemos)\b", question, re.I))
+            r"recomende|sugira|devo|devemos|mantemos|vale fechar)\b", question, re.I))
+        self.turn_kind = None
+        self.continuity = []
+        self.decision = None
         self.started = monotonic()
         self.start = cut["period_start"] or cut["career_date"]
         self.end = cut["career_date"]
+        self.club_id = cut["club"]
         self.club = (f"team:{cut['club']}", cut["club_name"])
         self.packet = _Products(catalog, scope, event, on_page=self._consume)
         self.trace, self.exchanges = [], []
@@ -231,12 +273,18 @@ class Investigation:
                 record = dict(entidade=entity, nome=display, periodo=period, metrica=metric, valor=value,
                               unidade=unit, amostra=sample, cobertura=row["coverage"], revisao=self.packet.revision,
                               referencia=row["reference_id"], item=row["item_id"], consulta=key)
+                if isinstance(row["value"], dict) and (identity := row["value"].get("identity")):
+                    record["identidade_temporal"] = identity["key"]
                 self.packet.add(ref, name, record, key)
                 data[ref] = {"id": entity, "fato": factual_text(record)}
+                if "identidade_temporal" in record:
+                    data[ref]["identidade_temporal"] = record["identidade_temporal"]
         status = evidence["status"] if data else "sem_evidencia"
         limit = {"base": "Idade e inscrição não comprovam elegibilidade para promoção.",
                  "elenco": "Posição cadastral não comprova disponibilidade.",
-                 "tatica": "Função gravada não comprova posição observada."}.get(source)
+                 "tatica": "Função gravada não comprova posição observada.",
+                 "cobertura": "As mesmas opções podem aparecer em grupos distintos. A adequação não prova cobertura simultânea.",
+                 "situacao": "O cadastro confirma somente o estágio observado. Não prova decisão, promoção ou termos."}.get(source)
         if not data or missing or status != "ok":
             self.packet.limits.append(f"{key} · {source} · {status} · ausências {', '.join(sorted(missing)) or 'ver cobertura'}")
         if limit:
@@ -257,7 +305,7 @@ class Investigation:
     def consult(self, args):
         if len(self.exchanges) >= MAX_CALLS:
             raise EngineError("call_budget_exceeded")
-        name, filters = operation(args, self.start, self.end)
+        name, filters = operation(args, self.start, self.end, self.club_id)
         answer = self._read(f"Q{len(self.exchanges) + 1}", name, filters, args)
         self.exchanges.append((args, answer))
         return answer
@@ -281,8 +329,9 @@ class Investigation:
 
     def finish(self, response):
         fields = ("interpretacao", "hipotese", "recomendacao", "limite")
+        narrative = (*fields, "revisao", "manter", "promover", "mercado") if self.turn_kind else fields
         if (not isinstance(response, dict) or "achados" not in response
-                or set(response) - {"achados", "comparacoes", *fields}
+                or set(response) - {"achados", "comparacoes", *narrative}
                 or not isinstance(response["achados"], list) or len(response["achados"]) > 12
                 or not isinstance(response.get("comparacoes", []), list) or len(response.get("comparacoes", [])) > 4):
             raise EngineError("invalid_investigation")
@@ -303,6 +352,13 @@ class Investigation:
         refs = list(dict.fromkeys(refs))
         if not refs and (not self.exchanges or any(reply["dados"] for _, reply in self.exchanges)):
             raise EngineError("missing_evidence")
+        if (self.turn_kind == "question" and self.advice_requested and re.search(r"\bjanela\b", self.question, re.I)):
+            coverage = [reply for args, reply in self.exchanges if args["fonte"] == "cobertura"]
+            compared = {args.get("posicao") for args, reply in self.exchanges if args["fonte"] == "elenco"
+                        and (not reply["dados"] or any(ref in refs for ref in reply["dados"]))}
+            if (not {"LB", "RB"} <= compared and
+                    not any(not reply["dados"] or any(ref in refs for ref in reply["dados"]) for reply in coverage)):
+                raise EngineError("unresolved_gap")
         positions = CANONICAL_POSITIONS.intersection(re.findall(r"\b[A-Z]{2,3}\b", self.question))
         for side, position in (("esquerd", "LB"), ("direit", "RB")):
             if re.search(r"latera(?:l|is)[- ](?:pela )?" + side, self.question, re.I):
@@ -329,14 +385,22 @@ class Investigation:
         statements = [f"{ref} · {factual_text(facts[ref]['dados'])}" for ref in refs]
         sections.insert(0, {"title": "Fatos verificados", "text": "\n".join(statements) or "Sem evidência suficiente.",
                             "refs": refs})
-        for key, title in zip(fields, ("Interpretação", "Hipótese", "Recomendação", "Limites"), strict=True):
-            text = response.get(key)
-            if text is None:
-                continue
-            if (not isinstance(text, str) or not text.strip() or len(text) > 800
-                    or UNSUPPORTED_TEXT.search(text)):
-                raise EngineError("unsupported_narrative")
-            sections.append({"title": title, "text": text.strip(), "refs": refs})
+        if self.turn_kind:
+            sections.extend(commentary(response, refs, facts, kind=self.turn_kind,
+                                       advice_requested=self.advice_requested, unsupported=UNSUPPORTED_TEXT))
+            if "promover" in response:
+                sections.append({"title": "Condição da promoção",
+                                 "text": "Confirmar a elegibilidade no corte antes de contar com o atleta no profissional.",
+                                 "refs": []})
+        else:
+            for key, title in zip(fields, ("Interpretação", "Hipótese", "Recomendação", "Limites"), strict=True):
+                text = response.get(key)
+                if text is None:
+                    continue
+                if (not isinstance(text, str) or not text.strip() or len(text) > 800
+                        or UNSUPPORTED_TEXT.search(text)):
+                    raise EngineError("unsupported_narrative")
+                sections.append({"title": title, "text": text.strip(), "refs": refs})
         if not refs and not response.get("limite"):
             raise EngineError("missing_limitation")
         if self.advice_requested and not (response.get("recomendacao") or response.get("limite")):
@@ -346,6 +410,7 @@ class Investigation:
             "expected_revision": self.packet.revision}, self.packet.cancelled)
         if page["status"] != "ok" or page["context"]["data_revision"] != self.packet.revision:
             raise EngineError(page.get("error", {}).get("code", "revision_changed"))
-        return {"sections": sections, "investigation": {"method": "commission/v1", "question": self.question,
+        method = "commission/conversation/v1" if self.turn_kind else "commission/v1"
+        return {"sections": sections, "investigation": {"method": method, "question": self.question,
                 "trace": self.trace, "verified": refs, "added_registrations": roster,
                 "comparisons": comparisons, **self.stats()}}

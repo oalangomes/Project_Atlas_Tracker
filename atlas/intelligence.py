@@ -15,6 +15,7 @@ import threading
 from uuid import uuid4
 
 from .intelligence_context import Cut, EditionContext, VERSION as CONTEXT_VERSION
+from .intelligence_conversation import MAX_TURNS, TURN_FIELDS, brief, validate_turn
 from .intelligence_memory import DepartmentMemory
 from .intelligence_process import isolated_env
 from scripts.atlas_sports_mcp import SportsTools, ToolError, open_read
@@ -73,6 +74,8 @@ def validate(body, models):
         allowed.add("question")
     elif body["agent"] in ("commission", "director") and type(body.get("include_experimental")) is bool:
         allowed.add("include_experimental")
+    validate_turn(body, allowed, ids)
+    allowed |= ids
     if set(body) != allowed or any(
             type(body[k]) is not int or not 0 < body[k] < 2**63 for k in ids):
         raise ValueError("invalid_context")
@@ -167,7 +170,9 @@ def markdown(job):
         lines += [f"Modo {context['mode']} · período {context['from_date']} a {context['through_date']} · "
                   f"importação {context['cut']['import_sequence']} · revisão `{context['cut']['data_revision']}`", ""]
     if investigation := job["result"].get("investigation"):
-        lines.extend(["## Pergunta do treinador", "", escape(investigation["question"]), "",
+        title = {"observation": "Observação do treinador", "preference": "Preferência declarada pelo treinador",
+                 "retrospective": "Pergunta retrospectiva"}.get(job.get("turn_kind"), "Pergunta do treinador")
+        lines.extend(["## " + title, "", escape(investigation["question"]), "",
                       "## Consultas da Comissão", ""])
         for step in investigation["trace"]:
             lines.append(f"- {step['key']} · {step['tool']} · {escape(step['input']['motivo'])} · "
@@ -175,6 +180,21 @@ def markdown(job):
         if added := investigation.get("added_registrations"):
             lines.extend(["", "Inscrições complementadas pelo Atlas · " + ", ".join(added)])
         lines.append("")
+    if previous := job.get("previous_id"):
+        lines.extend([f"Edição anterior · `{previous}`", ""])
+    if retrospective := job["result"].get("retrospective"):
+        outcome = job["context"]["outcome"]
+        lines.extend([f"## Retrospectiva · {job['career_date']} a {outcome['career_date']}", "",
+                      f"Observações posteriores · snapshot {outcome['snapshot_id']} · revisão `{outcome['data_revision']}`.",
+                      "Continuidade conferida pelo histórico local. O parecer original permanece na edição de origem.", "",
+                      "### Trechos do parecer original da Comissão", ""])
+        lines.extend(f"- {entry['title']} · {escape(entry['text'])}" for entry in retrospective["original"]["commission"])
+        decision = retrospective["decision"]
+        lines.extend(["", "### Decisão do treinador no registro consultado", "",
+                      escape(decision["text"]) if decision else "Em aberto, sem confirmação registrada.", ""])
+    if decision := job.get("coach_decision"):
+        lines.extend(["## Decisão confirmada pelo treinador", "", escape(decision["text"]),
+                      f"Confirmação registrada em {decision['confirmed_at']}.", ""])
     if job.get("has_candidate"):
         lines += ["## Texto recusado pelo Atlas", "",
                   "Material para auditoria. Não utilizar na decisão esportiva ou na memória.", ""]
@@ -218,7 +238,7 @@ def digest(job):
 
 def _request(job):
     return {k: job[k] for k in ("agent", "model", "player_id", "fixture_id", "comparison_id",
-                                 "include_experimental", "question") if k in job}
+                                 "include_experimental", "question", *TURN_FIELDS) if k in job}
 
 
 def _matches_context(job):
@@ -288,7 +308,7 @@ class Department:
             raise ValueError("job_not_found")
         return job
 
-    def detail(self, key, career_id):
+    def detail(self, key, career_id, *, include_markdown=True):
         with self.lock:
             job = self._job(key, career_id).copy()
             if job["status"] == "completed" or job.get("has_candidate"):
@@ -301,7 +321,8 @@ class Department:
                         or digest(product) != job["product_sha256"] or product["id"] != key):
                     raise ValueError("edition_mismatch")
                 job = {**product, **job}
-                job["markdown"] = markdown(job)
+                if include_markdown:
+                    job["markdown"] = markdown(job)
             return job
 
     def submit(self, body):
@@ -315,6 +336,18 @@ class Department:
             job = {**body, "id": key, "workspace": self.workspace, "status": "queued",
                    "created_at": now(), "qualification": "experimental", "review": None,
                    "season_index": None, "schema": "atlas-intelligence/v1"}
+            if job.get("turn_kind"):
+                event = threading.Event()
+                job.update(self._cut(job, event))
+                self._conversation(job)
+                if job.get("outcome_snapshot_id"):
+                    job["pinned_outcome"] = self._cut(job | {"snapshot_id": job["outcome_snapshot_id"]}, event)
+                    if (job["pinned_outcome"]["club"] != job["club"]
+                            or job["pinned_outcome"]["season_index"] != job["season_index"]
+                            or job["pinned_outcome"]["import_sequence"] < job["import_sequence"]
+                            or job["outcome_snapshot_id"] == job["snapshot_id"]
+                            or job["pinned_outcome"]["career_date"] <= job["career_date"]):
+                        raise ValueError("invalid_outcome_cut")
             self.save(job)
             self.jobs[key] = job
             self.pending[key] = threading.Event()
@@ -392,12 +425,41 @@ class Department:
         with ExitStack() as resources:
             self._analyze(job, event, resources)
 
+    def _conversation(self, job):
+        """Follow only the branch explicitly selected by the coach."""
+        editions = []
+        previous = job.get("previous_id")
+        retrospective = job.get("turn_kind") == "retrospective"
+        with self.lock:
+            while previous:
+                if len(editions) >= MAX_TURNS - 1:
+                    raise ValueError("conversation_limit")
+                other = self.detail(previous, job["career_id"], include_markdown=False)
+                if (other["status"] != "completed" or other["qualification"] == "rejected"
+                        or other.get("turn_kind") not in ("question", "observation", "preference")
+                        or any(job[k] != other[k] for k in (*SCOPE, *CUT_FIELDS))):
+                    raise ValueError("invalid_previous_edition")
+                editions.append(other)
+                previous = None if retrospective else other.get("previous_id")
+        return editions
+
     def _analyze(self, job, event, resources):
         from .intelligence_engine import EngineError, execute
         from .intelligence_products import build_products
 
         request = _request(job)
         cut = self._cut(job, event)
+        kind = job.get("turn_kind")
+        if kind and any(job[k] != cut[k] for k in cut):
+            raise ValueError("source_changed")
+        previous = self._conversation(job) if kind else []
+        evidence_scope = {k: job[k] for k in SCOPE} | {"season_index": cut["season_index"]}
+        evidence_cut = cut
+        if kind == "retrospective":
+            evidence_scope = evidence_scope | {"snapshot_id": job["outcome_snapshot_id"]}
+            evidence_cut = self._cut(evidence_scope, event)
+            if evidence_cut != job["pinned_outcome"]:
+                raise ValueError("source_changed")
         with self.lock:
             if event.is_set():
                 return
@@ -408,18 +470,35 @@ class Department:
         if "question" in request:
             from .intelligence_investigation import open_investigation
             investigation = resources.enter_context(open_investigation(
-                self.database, scope, event, self.authority, cut, request["question"], immutable=self.checkpoint))
+                self.database, evidence_scope, event, self.authority, evidence_cut, request["question"],
+                immutable=self.checkpoint))
+            if kind:
+                investigation.turn_kind = kind
+                investigation.continuity = [brief(other, include_opinion=i < 2)
+                                           for i, other in reversed(list(enumerate(previous)))]
             products = investigation.products
         else:
             products = build_products(self.database, scope, request, event, authority=self.authority)
         if event.is_set():
             return
-        anchor = Cut(**scope, **{k: cut[k] for k in CUT_FIELDS},
-                     data_revision=products["evidence"]["contexto"]["context"]["data_revision"])
+        native_cut = Cut(**evidence_scope, **{k: evidence_cut[k] for k in CUT_FIELDS},
+                         data_revision=products["evidence"]["contexto"]["context"]["data_revision"])
         entities = (products["identity"],)
         if alternative := products["evidence"].get("alternativa_perfil"):
             entities += (alternative["items"][0]["value"]["identity"]["key"],)
-        context = EditionContext(anchor, cut["period_start"] or cut["career_date"], cut["career_date"], entities)
+        period_start = cut["period_start"] or cut["career_date"]
+        if kind == "retrospective":
+            original = previous[0]
+            anchor = Cut(**original["context"]["cut"])
+            context = EditionContext(anchor, period_start, cut["career_date"], entities,
+                                     mode="retrospective", decision_date=cut["career_date"],
+                                     known_at=cut["imported_at"], outcome=native_cut,
+                                     cut_evidence=f"edition:{original['id']}:{original['product_sha256']}")
+            investigation.decision = original.get("coach_decision")
+        else:
+            # Live Evolution witnesses are local to each reader. Prior prose is
+            # conversation context; all factual references are issued anew here.
+            context = EditionContext(native_cut, period_start, cut["career_date"], entities)
         edition = {"context_version": CONTEXT_VERSION, "context": context.record()}
         with self.lock:
             if event.is_set():
@@ -427,7 +506,7 @@ class Department:
             job.update(edition)
             self.save(job)
         if investigation is not None:
-            prior, status = [], "disabled"
+            prior, status = [], "local_history" if previous else "disabled"
         else:
             prior, status = self._prior({**job, "identity": products["identity"]}, scope, event)
         # The M2 reader has re-opened the older snapshot and matched its proof.
@@ -442,7 +521,7 @@ class Department:
                 "observations": [{k: n[k] for k in ("scope", "identity", "references")} for n in grounded]}
         result = None
         try:
-            result = execute(self.database, scope, request, products, prior, event, executable=self.executable,
+            result = execute(self.database, evidence_scope, request, products, prior, event, executable=self.executable,
                              port=self.port, timeout=self.timeout,
                              **({"investigation": investigation} if investigation is not None else {}))
         except EngineError as exc:
@@ -473,14 +552,20 @@ class Department:
                         self.save(job)
         if event.is_set():
             return
-        if cut != self._cut(job, event):
+        if cut != self._cut(job, event) or (kind == "retrospective" and
+                                           evidence_cut != self._cut(evidence_scope, event)):
             raise ValueError("source_changed")
+        if kind == "retrospective":
+            result["retrospective"] = {"original": investigation.continuity[0],
+                                      "decision": investigation.decision}
         product = {**job, **products, "request": request, "prior": prior, "result": result}
         metadata = dict(status="completed", finished_at=now(), memory_status=status,
                         identity=products["identity"], product_sha256=digest(product))
         product.update(metadata)
         with self.lock:
             if not event.is_set():
+                if kind:
+                    self._conversation(job)
                 self._store(product)
                 job.update(metadata)
                 self.save(job)
@@ -499,6 +584,8 @@ class Department:
         history.sort(key=lambda j: (j["qualification"] == "approved", j.get("import_sequence", -1),
                                     j["created_at"]), reverse=True)
         for other in history:
+            if other.get("turn_kind"):
+                continue
             trial = (collective and job.get("include_experimental") and other["qualification"] == "experimental"
                      and other["snapshot_id"] == job["snapshot_id"] and other["agent"] != job["agent"])
             if (other["status"] != "completed" or (not trial and other["qualification"] != "approved")
@@ -566,8 +653,8 @@ class Department:
             job = self._job(key, career_id)
             if job["status"] != "completed" or job["review"]:
                 raise ValueError("not_reviewable")
-            product = self.detail(key, career_id)
-            product.pop("markdown")
+            product = self.detail(key, career_id, include_markdown=False)
+            product.pop("coach_decision", None)
             review = dict(decision=decision, reviewer=reviewer.strip(), note=note.strip(), created_at=now())
             product.update(qualification=decision, review=review)
             self._store(product)
@@ -586,6 +673,21 @@ class Department:
                 job.update(memory_status=status)
                 self.save(job)
         return job.copy()
+
+    def confirm_decision(self, key, career_id, text):
+        if not isinstance(text, str) or not 3 <= len(text.strip()) <= 1200 or "\x00" in text:
+            raise ValueError("invalid_decision")
+        with self.lock:
+            edition = self.detail(key, career_id, include_markdown=False)
+            if (edition["status"] != "completed" or edition["qualification"] == "rejected"
+                    or edition.get("turn_kind") not in ("question", "observation", "preference")
+                    or edition.get("coach_decision")):
+                raise ValueError("decision_not_confirmable")
+            job = self._job(key, career_id)
+            updated = job | {"coach_decision": {"text": text.strip(), "confirmed_at": now()}}
+            self.save(updated)
+            job.update(updated)
+            return job.copy()
 
 
 def configured(database):

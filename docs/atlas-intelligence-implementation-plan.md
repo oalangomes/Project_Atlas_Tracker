@@ -85,6 +85,8 @@ A ordem acima é a sequência recomendada de avaliação. Depois da etapa 1, a i
 
 ## 4 · Primeira entrega utilizável — conversa sobre a janela
 
+[Fluxo implementado, contrato e evidências da Etapa 4](atlas-intelligence-stage-4.md)
+
 **Dependência** — Etapas 2 e 3. Reutilizar a [interface experimental](../frontend/src/views_intelligence.ts), o [serviço HTTP](../atlas/server_http.py), a fila, o leitor de evidências, a revisão editorial e a recuperação de edições aprovadas.
 
 **Entregas** — Abrir uma conversa pelo Atlas, manter o corte visível entre perguntas e permitir acompanhar, cancelar, consultar fontes e voltar à edição anterior. Distinguir o que foi dito na sessão do que foi aprovado para recuperação futura. Disponibilizar a primeira retrospectiva com duas datas explícitas.

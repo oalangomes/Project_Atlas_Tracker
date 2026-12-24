@@ -4,6 +4,8 @@
 
 Em **Desempenho → Atlas Intelligence**, selecione a carreira e a data no seletor global. Confira clube e snapshot no cabeçalho. Escolha o especialista e o modelo instalado. Solicite o dossiê e continue usando as demais telas do Atlas. A página acompanha os trabalhos ativos e oferece cancelamento, histórico por carreira, download em Markdown e consulta das evidências. O atalho é `/?view=intelligence`. A Comissão Técnica nativa continua disponível na mesma navegação.
 
+Na **Comissão Técnica**, **Conversar com a Comissão** abre a [Etapa 4 experimental](atlas-intelligence-stage-4.md). Ela permite encadear perguntas, correções e prioridades no mesmo corte e abrir uma retrospectiva a partir de uma edição anterior.
+
 ## Produtos e leitura
 
 A [Etapa 2](atlas-intelligence-stage-2.md) disponibiliza relatórios pelo catálogo Evolution. A [Etapa 3](atlas-intelligence-stage-3.md) permite à Comissão investigar uma pergunta pelo serviço local. O formulário continua solicitando o pacote fixo.

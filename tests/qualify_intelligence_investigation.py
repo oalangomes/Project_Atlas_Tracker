@@ -1,4 +1,4 @@
-"""CT-04/06/07 local acceptance. Reads an existing stopped ARGILA H, never publishes opinions."""
+"""Commission investigation and CU-03 trials against an existing stopped ARGILA H."""
 import argparse
 from contextlib import closing
 import json
@@ -44,14 +44,18 @@ def control(service, scope):
         raise AssertionError("Mismatched minutes accepted")
 
 
-def run(service, scope, case, model):
-    started = monotonic()
-    job = service.submit({"agent": "commission", "career_id": scope["career_id"],
-                          "snapshot_id": scope["snapshot_id"], "model": model, "question": QUESTIONS[case]})
+def complete(service, body):
+    job = service.submit(body)
     worker = service.worker
     if worker:
         worker.join()
-    edition = service.detail(job["id"], scope["career_id"])
+    return service.detail(job["id"], body["career_id"])
+
+
+def run(service, scope, case, model):
+    started = monotonic()
+    edition = complete(service, {"agent": "commission", "career_id": scope["career_id"],
+                                 "snapshot_id": scope["snapshot_id"], "model": model, "question": QUESTIONS[case]})
     result = edition.get("result", {})
     record = {k: edition.get(k) for k in ("id", "question", "model", "status", "error", "qualification",
                                           "investigation_stats", "consultations", "product_sha256", "context")}
@@ -76,12 +80,37 @@ def run(service, scope, case, model):
     return record
 
 
+def window(service, model):
+    """Replay the agreed surrogate cut. Record evidence and stop a broken chain."""
+    request = {"career_id": 1, "snapshot_id": 137, "agent": "commission", "model": model}
+    turns = (
+        ("question", "A janela está fechando. Mantemos o elenco?"),
+        ("observation", "Contra o Stoke, Ítalo atuou pela direita. Isso muda sua avaliação da zaga, de Wiredu e de Ibrahim?"),
+        ("preference", "Preocupa-me a esquerda. Na direita temos jovens e quero dar oportunidades à base com o orçamento que temos."),
+        ("retrospective", "O que aconteceu com Taylor Allen (EA 248328) e Mauro Mbandi (EA 460028)? "
+                         "Confira o profissional e a academia no corte posterior e reveja o parecer."),
+    )
+    editions = []
+    for kind, question in turns:
+        body = request | {"turn_kind": kind, "question": question}
+        if editions:
+            body["previous_id"] = editions[-1]["id"]
+        if kind == "retrospective":
+            body["outcome_snapshot_id"] = 184
+        edition = complete(service, body)
+        editions.append(edition)
+        print(kind, edition["status"], edition.get("error"), edition.get("investigation_stats"), flush=True)
+        if edition["status"] != "completed":
+            break
+    return editions
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--authority", type=Path, required=True)
     parser.add_argument("--opencode", type=Path, required=True)
     parser.add_argument("--model", required=True)
-    parser.add_argument("--case", choices=(*QUESTIONS, "both", "control"), default="both")
+    parser.add_argument("--case", choices=(*QUESTIONS, "both", "control", "window"), default="both")
     parser.add_argument("--timeout", type=int, default=420)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -97,16 +126,22 @@ def main():
     with TemporaryDirectory() as tmp, closing(Department(
             generation.path, scope["workspace"], Path(tmp), authority=authority, checkpoint=True,
             executable=args.opencode, models=(args.model,), timeout=args.timeout)) as service:
-        output = {"scope": scope, "ct04": control(service, scope)}
-        for case in QUESTIONS:
-            if args.case == case or (args.case == "both" and case in ("short", "depth")):
-                record = output[case] = run(service, scope, case, args.model)
-                print(case, record["status"], record["error"], record["investigation_stats"], flush=True)
+        if args.case == "window":
+            output = {"workspace": scope["workspace"], "editions": window(service, args.model)}
+        else:
+            output = {"scope": scope, "ct04": control(service, scope)}
+            for case in QUESTIONS:
+                if args.case == case or (args.case == "both" and case in ("short", "depth")):
+                    record = output[case] = run(service, scope, case, args.model)
+                    print(case, record["status"], record["error"], record["investigation_stats"], flush=True)
     if authority.current() != generation or list(map(closed_file, files)) != before:
         raise RuntimeError("generation_changed")
     with args.output.open("x", encoding="utf-8") as stream:
         json.dump(output, stream, ensure_ascii=False, indent=2)
     if any(not output[k]["observed"] for k in QUESTIONS if k in output):
+        raise SystemExit(1)
+    if args.case == "window" and not (len(output["editions"]) == 4
+                                      and output["editions"][-1]["status"] == "completed"):
         raise SystemExit(1)
 
 

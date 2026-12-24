@@ -136,8 +136,8 @@ def transfer_history(legacy, conn, cut, args, offset, size):
 
 def youth(legacy, conn, cut, args, offset, size):
     rows = conn.execute("""SELECT player_ea_id player_id,display_name,overall,potential,primary_position,raw_json
-        FROM youth_player_states WHERE snapshot_id=? ORDER BY player_ea_id LIMIT ? OFFSET ?""",
-        (cut["id"], size + 1, offset))
+        FROM youth_player_states WHERE snapshot_id=? AND player_ea_id=coalesce(?,player_ea_id)
+        ORDER BY player_ea_id LIMIT ? OFFSET ?""", (cut["id"], args.get("player_id"), size + 1, offset))
 
     def project(row):
         value = dict(row)
@@ -145,6 +145,8 @@ def youth(legacy, conn, cut, args, offset, size):
         value["age"] = age_on_date(raw.get("birthdate_raw"), cut["career_date"])
         if args.get("section") == "attributes":
             value["attributes"] = recorded_attributes(raw)
+        if "player_id" in args:
+            value["identity"] = identity_for(conn, cut, row["player_id"]).public()
         return fact(row["player_id"], value, "academy.registration", snapshot(cut))
 
     return page(rows, project, size), {}, ["academy_observation_does_not_prove_promotion_or_future_quality"]
