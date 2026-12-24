@@ -489,6 +489,11 @@ function cacheableApiPath(path: string, options?: RequestInit): boolean {
     if (method !== "GET") return false;
     return /^\/api\/snapshots\/\d+\/(competitions\/\d+|world-leagues\/\d+|players\/\d+|clubs\/\d+|matches(?:\/\d+)?)$/.test(path);
 }
+const pendingRemoteWrites = new Map<string, { key: string; expires: number }>();
+function isPrivateWeb(): boolean {
+    return state.status?.remote === true
+        || document.querySelector?.('meta[name="atlas-mode"]')?.getAttribute?.("content") === "private-web";
+}
 async function api<T = JsonRecord>(path: string, options?: RequestInit): Promise<T> {
     const cacheable = cacheableApiPath(path, options);
     const cached = cacheable ? apiCache.get(path) : null;
@@ -515,11 +520,36 @@ async function api<T = JsonRecord>(path: string, options?: RequestInit): Promise
             ? performanceCollector()?.request(path, "network") : undefined;
         let status: number | undefined, bytes: number | undefined, failed = false;
         try {
-            const r = await fetch(path, { headers: { "Content-Type": "application/json", ...(options?.headers || {}) }, ...options });
+            const headers = { "Content-Type": "application/json", ...(options?.headers || {}) } as Record<string, string>;
+            const remoteWrite = options?.method?.toUpperCase() === "POST" && isPrivateWeb();
+            const identity = remoteWrite ? JSON.stringify([path, options.body]) : "";
+            if (remoteWrite) {
+                const now = Date.now();
+                for (const [existing, entry] of pendingRemoteWrites) {
+                    if (entry.expires < now) pendingRemoteWrites.delete(existing);
+                }
+                const entry = pendingRemoteWrites.get(identity) ?? { key: crypto.randomUUID(), expires: now + 600000 };
+                pendingRemoteWrites.set(identity, entry);
+                headers["X-Atlas-Intent"] = "write";
+                headers["Idempotency-Key"] = entry.key;
+            }
+            let r = await fetch(path, { ...options, headers });
+            let p = await r.json().catch(() => ({}));
+            if (remoteWrite && r.status === 202 && typeof p.remoteJobId === "string") {
+                const job = p.remoteJobId;
+                const deadline = Date.now() + 540000;
+                do {
+                    await new Promise(resolve => setTimeout(resolve, 1500));
+                    r = await fetch(`/api/web/jobs/${encodeURIComponent(job)}`);
+                    p = await r.json().catch(() => ({}));
+                } while (r.status === 202 && Date.now() < deadline);
+                if (r.status === 202) throw new Error("O Atlas ainda está processando esta solicitação.");
+            }
             status = r.status;
+            if (remoteWrite && (r.ok || (r.status < 500 && r.status !== 409 && r.status !== 429)))
+                pendingRemoteWrites.delete(identity);
             const length = r.headers?.get("Content-Length");
             if (length !== null && length !== undefined) bytes = Number(length);
-            const p = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(p.error || `HTTP ${r.status}`);
             return p;
         } catch (error) { failed = true; throw error; }

@@ -1,9 +1,14 @@
 ﻿param(
     [ValidateSet("start", "debug", "scan", "dependencies")]
-    [string]$Mode = "start"
+    [string]$Mode = "start",
+    [ValidateRange(1, 65535)]
+    [int]$PrivateWebPort
 )
 
 $ErrorActionPreference = "Stop"
+if ($PrivateWebPort -and $Mode -notin @("start", "debug")) {
+    throw "PrivateWebPort requires start or debug mode."
+}
 $AppDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $LogDir = Join-Path $env:LOCALAPPDATA "ProjectAtlasTracker\logs"
 New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
@@ -89,6 +94,8 @@ if (-not $DependenciesReady) {
     Write-AtlasLog "WARNING: Tracker is starting without DDS/WebP and Main DB processing."
 }
 $RunPath = Join-Path $AppDir "run.py"
+$PrivateWebArguments = @()
+if ($PrivateWebPort) { $PrivateWebArguments = @("--private-web-port", "$PrivateWebPort") }
 
 if ($Mode -eq "scan") {
     Set-Location $AppDir
@@ -98,13 +105,15 @@ if ($Mode -eq "scan") {
 
 if ($Mode -eq "debug") {
     Set-Location $AppDir
-    & $ActualPython $RunPath --no-browser 2>&1 | Tee-Object -FilePath $LogFile -Append
+    & $ActualPython $RunPath --no-browser @PrivateWebArguments 2>&1 | Tee-Object -FilePath $LogFile -Append
     exit $LASTEXITCODE
 }
 
 $ErrorLog = Join-Path $LogDir ("atlas_runtime_{0}.err.log" -f $Session)
 $OutputLog = Join-Path $LogDir ("atlas_runtime_{0}.out.log" -f $Session)
-$process = Start-Process -FilePath $ActualPython -ArgumentList @("`"$RunPath`"", "--desktop") -WorkingDirectory $AppDir -WindowStyle Hidden -RedirectStandardOutput $OutputLog -RedirectStandardError $ErrorLog -PassThru
+$LaunchMode = if ($PrivateWebPort) { "--no-browser" } else { "--desktop" }
+$RunArguments = @("`"$RunPath`"", $LaunchMode) + $PrivateWebArguments
+$process = Start-Process -FilePath $ActualPython -ArgumentList $RunArguments -WorkingDirectory $AppDir -WindowStyle Hidden -RedirectStandardOutput $OutputLog -RedirectStandardError $ErrorLog -PassThru
 Write-AtlasLog ("Started hidden process PID {0}" -f $process.Id)
 Start-Sleep -Milliseconds 900
 if ($process.HasExited -and $process.ExitCode -ne 0) {

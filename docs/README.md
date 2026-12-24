@@ -9,6 +9,7 @@
 | Entender ou operar o Storage V2 | [Referência técnica](storage-v2.md) · [operação, qualificação, backup e reversão](atlas-storage-v2-qualification.md) |
 | Diagnosticar fila, captura ou corte | [Pipeline incremental](incremental-ingestion.md) · [diagnóstico operacional](atlas-storage-v2-qualification.md#monitoramento-e-diagnóstico) · [auditoria de cobertura](coverage-audit.md) |
 | Desenvolver e validar | [Ambiente Windows, comandos e CI](continuous-integration.md) |
+| Preparar acesso web privado | [Configuração, ensaio local e aceite do deployment](atlas-private-web-deployment-plan.md) |
 | Solicitar e revisar dossiês | [Atlas Intelligence](atlas-intelligence.md) · [método esportivo](sports-methodology-library.md) · [qualificação do Sports MCP](sports-mcp/evolution-qualification.md#produtos-do-departamento-no-pr-30) |
 | Entender a comissão agêntica proposta | [Arquitetura e decisões](atlas-intelligence-architecture.md) · [casos de uso e critérios de aceite](atlas-intelligence-use-cases.md) |
 | Integrar consumidores | [Contratos HTTP e Sports MCP](architecture.md#contratos-de-integração) · [auditoria e expansão do Sports MCP](sports-mcp/README.md) · [Comissão Técnica](comissao-tecnica-atlas.md) · [relatórios](monthly-reports.md) · [catálogo de indicadores](indicator-catalog.md) |

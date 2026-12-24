@@ -201,6 +201,7 @@ def running_atlas_url(directory: Path) -> str | None:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Project Atlas Tracker")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--private-web-port", type=int, help="Enable the separate loopback listener for private web access")
     parser.add_argument("--desktop", action="store_true", help="Open the interface in a dedicated Edge app window")
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--ensure-running", action="store_true", help=argparse.SUPPRESS)
@@ -217,6 +218,9 @@ def main() -> int:
     parser.add_argument("--save-reader", choices=("legacy", "cohort"), help=argparse.SUPPRESS)
     parser.add_argument("--save-career-id", type=int, help="Atlas career ID for unified save ingestion on H")
     args = parser.parse_args()
+    if args.private_web_port is not None and (not 1 <= args.private_web_port <= 65535
+            or args.private_web_port == args.port or args.verify_storage or args.scan or args.import_snapshot):
+        parser.error("--private-web-port requires a distinct port and the normal server mode")
     if args.save_reader == "legacy":
         parser.error("The legacy save writer has been retired. Use an admitted H workspace.")
     if args.save_career_id is not None and args.save_career_id <= 0:
@@ -372,10 +376,23 @@ def main() -> int:
         watcher.on_results = reconcile_media_after_snapshot
         port = available_port(args.port)
         server = AtlasHttpServer(("127.0.0.1", port), state)
+        remote_server = None
+        if args.private_web_port is not None:
+            from atlas.remote_web import RemoteWebServer
+            origins = {item.strip() for item in os.environ.get("ATLAS_WEB_ORIGINS", "").split(",") if item.strip()}
+            try:
+                remote_server = RemoteWebServer(args.private_web_port, server, os.environ.get("ATLAS_WEB_TOKEN", ""), origins)
+            except (OSError, ValueError):
+                server.server_close()
+                raise
         automatic_reports = AutomaticMatchReportWorker(db)
         automatic_reports.start()
         watcher.start()
         media_watcher.start()
+        if remote_server is not None:
+            remote_thread = threading.Thread(target=remote_server.serve_forever, name="atlas-private-web", daemon=True)
+            remote_thread.start()
+            log(f"Private web listener active on 127.0.0.1:{args.private_web_port}.")
         url = f"http://127.0.0.1:{port}/"
         write_runtime_state(url, os.getpid())
         if os.name == "nt":
@@ -413,6 +430,10 @@ def main() -> int:
         except KeyboardInterrupt:
             log("Stopped by user.")
         finally:
+            if remote_server is not None:
+                remote_server.shutdown()
+                remote_server.server_close()
+                remote_thread.join()
             watcher.stop()
             automatic_reports.stop()
             media_watcher.stop()

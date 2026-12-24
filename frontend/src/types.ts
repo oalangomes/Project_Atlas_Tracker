@@ -3,6 +3,7 @@ type JsonRecord = Record<string, any>;
 
 interface StatusResponse extends JsonRecord {
   version: string;
+  remote?: boolean;
   workspace?: {
     id?: string;
     name?: string;
@@ -11,9 +12,9 @@ interface StatusResponse extends JsonRecord {
     currentWorkspaceId?: string;
     snapshotRoot?: string | null;
   };
-  snapshotRoot: string | null;
-  databasePath: string;
-  appDataPath: string;
+  snapshotRoot?: string | null;
+  databasePath?: string;
+  appDataPath?: string;
   careerCount: number;
   snapshotCount: number;
   failedImportCount: number;
