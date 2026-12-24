@@ -599,6 +599,11 @@ function cacheableApiPath(path, options) {
         return false;
     return /^\/api\/snapshots\/\d+\/(competitions\/\d+|world-leagues\/\d+|players\/\d+|clubs\/\d+|matches(?:\/\d+)?)$/.test(path);
 }
+const pendingRemoteWrites = new Map();
+function isPrivateWeb() {
+    return state.status?.remote === true
+        || document.querySelector?.('meta[name="atlas-mode"]')?.getAttribute?.("content") === "private-web";
+}
 async function api(path, options) {
     const cacheable = cacheableApiPath(path, options);
     const cached = cacheable ? apiCache.get(path) : null;
@@ -638,12 +643,39 @@ async function api(path, options) {
             ? performanceCollector()?.request(path, "network") : undefined;
         let status, bytes, failed = false;
         try {
-            const r = await fetch(path, { headers: { "Content-Type": "application/json", ...(options?.headers || {}) }, ...options });
+            const headers = { "Content-Type": "application/json", ...(options?.headers || {}) };
+            const remoteWrite = options?.method?.toUpperCase() === "POST" && isPrivateWeb();
+            const identity = remoteWrite ? JSON.stringify([path, options.body]) : "";
+            if (remoteWrite) {
+                const now = Date.now();
+                for (const [existing, entry] of pendingRemoteWrites) {
+                    if (entry.expires < now)
+                        pendingRemoteWrites.delete(existing);
+                }
+                const entry = pendingRemoteWrites.get(identity) ?? { key: crypto.randomUUID(), expires: now + 600000 };
+                pendingRemoteWrites.set(identity, entry);
+                headers["X-Atlas-Intent"] = "write";
+                headers["Idempotency-Key"] = entry.key;
+            }
+            let r = await fetch(path, { ...options, headers });
+            let p = await r.json().catch(() => ({}));
+            if (remoteWrite && r.status === 202 && typeof p.remoteJobId === "string") {
+                const job = p.remoteJobId;
+                const deadline = Date.now() + 540000;
+                do {
+                    await new Promise(resolve => setTimeout(resolve, 1500));
+                    r = await fetch(`/api/web/jobs/${encodeURIComponent(job)}`);
+                    p = await r.json().catch(() => ({}));
+                } while (r.status === 202 && Date.now() < deadline);
+                if (r.status === 202)
+                    throw new Error("O Atlas ainda está processando esta solicitação.");
+            }
             status = r.status;
+            if (remoteWrite && (r.ok || (r.status < 500 && r.status !== 409 && r.status !== 429)))
+                pendingRemoteWrites.delete(identity);
             const length = r.headers?.get("Content-Length");
             if (length !== null && length !== undefined)
                 bytes = Number(length);
-            const p = await r.json().catch(() => ({}));
             if (!r.ok)
                 throw new Error(p.error || `HTTP ${r.status}`);
             return p;
@@ -786,9 +818,10 @@ async function bootstrap() {
     setLoading();
     try {
         state.status = await api("/api/status");
-        const llmConfig = await api("/api/llm/config");
-        if (llmConfig) {
-            state.llmProvider = llmConfig.provider || "ollama";
+        if (!isPrivateWeb()) {
+            const llmConfig = await api("/api/llm/config");
+            if (llmConfig)
+                state.llmProvider = llmConfig.provider || "ollama";
         }
         applyAtlasLanguage();
         state.careers = await api("/api/careers");
@@ -803,7 +836,9 @@ async function bootstrap() {
         navigate(initialView === "commission" || initialView === "intelligence" ? initialView : "overview", {}, true);
     }
     catch (e) {
-        content.innerHTML = errorState("Application could not be loaded", e.message);
+        content.innerHTML = isPrivateWeb()
+            ? errorState("Atlas indisponível", "Verifique se o Atlas e o túnel estão ativos no PC. A página tenta reconectar automaticamente.")
+            : errorState("Application could not be loaded", e.message);
     }
     if (!new URLSearchParams(location.search).has("static"))
         setInterval(pollStatus, 5000);
@@ -1126,6 +1161,10 @@ async function render(resetScroll = true, restore) {
             content.scrollTop = 0;
         applyIcons(content);
         bindContent();
+        if (isPrivateWeb()) {
+            $$("[data-media-source], [data-remove-source], [data-media-control], [data-manual-backup], [data-action='scan'], [data-action='scan-media']", content)
+                .forEach(element => element.remove());
+        }
         displayedHistoryEntry = state.history[state.historyIndex];
         if (displayedHistoryEntry)
             displayedHistoryEntry.snapshotId = state.snapshotId;
@@ -1143,7 +1182,16 @@ async function render(resetScroll = true, restore) {
         finishPerformanceRun(perfRun, isCurrent() ? "error" : "superseded", true);
     }
 }
-function renderNoData() { const configured = Boolean(state.status?.snapshotRoot); content.innerHTML = `<div class="content-inner">${pageHead("Welcome to Project Atlas Tracker", "FC26 career statistics and world tracking")}${emptyState(configured ? "No career imported yet" : "Set up the snapshot folder", configured ? "Place a complete export in the ready folder and start a scan." : "Choose the shared root folder used by the LUA exporter and Project Atlas Tracker.", `<button class="button primary" data-action="${configured ? "scan" : "setup"}">${configured ? "Scan now" : "Open setup"}</button>`)}</div>`; applyIcons(content); bindContent(); }
+function renderNoData() {
+    if (isPrivateWeb()) {
+        content.innerHTML = `<div class="content-inner">${emptyState("Nenhuma carreira disponível", "Conclua a configuração e a primeira importação no Atlas do PC.")}</div>`;
+        return;
+    }
+    const configured = Boolean(state.status?.snapshotRoot);
+    content.innerHTML = `<div class="content-inner">${pageHead("Welcome to Project Atlas Tracker", "FC26 career statistics and world tracking")}${emptyState(configured ? "No career imported yet" : "Set up the snapshot folder", configured ? "Place a complete export in the ready folder and start a scan." : "Choose the shared root folder used by the LUA exporter and Project Atlas Tracker.", `<button class="button primary" data-action="${configured ? "scan" : "setup"}">${configured ? "Scan now" : "Open setup"}</button>`)}</div>`;
+    applyIcons(content);
+    bindContent();
+}
 function renderMatchRows(rows, limit = Infinity) {
     if (!rows.length)
         return `<div class="muted" style="font-size:11px;padding:12px">No matches available.</div>`;
@@ -6589,7 +6637,12 @@ async function refreshMediaProgress() {
         const panel = $("#mediaProgress", content);
         if (panel) {
             panel.innerHTML = mediaProgressMarkup(progress);
-            $$('[data-media-control]', panel).forEach((button) => button.onclick = () => handleAction(`media-${button.dataset.mediaControl}`));
+            $$('[data-media-control]', panel).forEach(button => {
+                if (isPrivateWeb())
+                    button.remove();
+                else
+                    button.onclick = () => handleAction(`media-${button.dataset.mediaControl}`);
+            });
         }
         const indexJustFinished = previousPhase === "indexing" && !progress.active;
         const queueJustFinished = Number(previousPending || 0) > 0 && lastMediaPending === 0;
@@ -6664,6 +6717,10 @@ async function renderMedia(isCurrent) {
         startMediaProgressPolling();
 }
 async function renderSetup(isCurrent) {
+    if (isPrivateWeb()) {
+        content.innerHTML = `<div class="content-inner">${emptyState("Configuração no PC", "Use o Atlas desktop para gerenciar workspaces, fontes de mídia, a pasta de exports e as credenciais.")}</div>`;
+        return;
+    }
     const [reference, media, workspaces, llm] = await Promise.all([
         api("/api/reference/status"),
         api("/api/media/status"),
@@ -7513,6 +7570,8 @@ const matchStatsRoutes = new Set([
     "player", "snapshots", "imports", "chronology", "squad", "club", "competition", "competitions",
 ]);
 let statusPollInProgress = false;
+let remotePollFailures = 0;
+let remotePollAfter = 0;
 function matchStatsChanged(previous, next) {
     if (previous?.revision && next?.revision)
         return previous.revision !== next.revision;
@@ -7521,7 +7580,7 @@ function matchStatsChanged(previous, next) {
         previous?.pending !== next?.pending;
 }
 async function pollStatus() {
-    if (statusPollInProgress || loadingCareer)
+    if (statusPollInProgress || loadingCareer || Date.now() < remotePollAfter)
         return;
     statusPollInProgress = true;
     try {
@@ -7534,12 +7593,14 @@ async function pollStatus() {
         const nextStatus = await api("/api/status");
         if (selection !== careerSelectionVersion)
             return;
-        const snapshotChanged = Number(nextStatus.snapshotCount || 0) !== Number(previousStatus?.snapshotCount || 0);
+        const recovered = remotePollFailures > 0 || (isPrivateWeb() && !previousStatus);
+        const snapshotChanged = Number(nextStatus.snapshotCount || 0) !== Number(previousStatus?.snapshotCount || 0)
+            || (isPrivateWeb() && nextStatus.lastImportAt !== previousStatus?.lastImportAt);
         const statsChanged = matchStatsChanged(previousStatus?.matchStats, nextStatus.matchStats);
-        if (snapshotChanged || statsChanged)
+        if (snapshotChanged || statsChanged || recovered)
             clearApiCache();
         let clockChanged = false;
-        if (snapshotChanged)
+        if (snapshotChanged || recovered)
             await refreshCareerBootstrap(!followedLatest || state.snapshotId !== previousSnapshot, nextStatus);
         else {
             const careerId = state.careerId;
@@ -7557,15 +7618,25 @@ async function pollStatus() {
         }
         if (selection !== careerSelectionVersion)
             return;
+        remotePollFailures = 0;
+        remotePollAfter = 0;
         const refreshMatchStats = statsChanged && matchStatsRoutes.has(state.route);
-        if (snapshotChanged || clockChanged || refreshMatchStats || state.pendingLiveRender) {
+        if (snapshotChanged || clockChanged || refreshMatchStats || recovered || state.pendingLiveRender) {
             state.pendingLiveRender = false;
             await render();
             if (snapshotChanged || clockChanged)
                 toast(snapshotChanged ? "New snapshot data loaded" : `Career date updated to ${dateText(state.careerClock?.careerDate)}`);
         }
     }
-    catch { }
+    catch {
+        if (isPrivateWeb()) {
+            remotePollFailures++;
+            remotePollAfter = Date.now() + Math.min(30000, 5000 * 2 ** Math.min(remotePollFailures, 3));
+            const watcher = $("#watcherText");
+            if (watcher)
+                watcher.textContent = "PC desconectado · tentando reconectar";
+        }
+    }
     finally {
         statusPollInProgress = false;
     }

@@ -29,6 +29,7 @@ from .db import StaleGeneration, open_logical_read
 
 class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
     server_version = f"ProjectAtlas/{__version__}"
+    remote_request = False
 
     @property
     def state(self) -> AppState:
@@ -114,7 +115,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
     def _intelligence(self, path, *, query=None, payload=None):
         origin = self.headers.get("Origin")
         host = self.headers.get("Host", "")
-        if (self.client_address[0] not in {"127.0.0.1", "::1"}
+        if not self.remote_request and (self.client_address[0] not in {"127.0.0.1", "::1"}
                 or not re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?", host, re.I)
                 or (origin and origin != "http://" + host)):
             self._json({"error": "local_only"}, HTTPStatus.FORBIDDEN, apply_presentation=False)
@@ -514,8 +515,15 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 if not latest:
                     raise ValueError("Commission analysis requires at least one snapshot.")
                 snapshot_id = int(latest["id"])
-            from .commission import get_commission_for_database
-            self._json(get_commission_for_database(self.state.database, career_id, snapshot_id))
+            if self.remote_request:
+                from .commission import get_commission
+                with self.state.database.connect() as conn:
+                    conn.execute("PRAGMA query_only=ON")
+                    conn.execute("BEGIN")
+                    self._json(get_commission(conn, career_id, snapshot_id, _persist=False))
+            else:
+                from .commission import get_commission_for_database
+                self._json(get_commission_for_database(self.state.database, career_id, snapshot_id))
             return
 
         match = re.fullmatch(r"/api/snapshots/(\d+)/dashboard", path)
@@ -836,7 +844,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         if match:
             if (not os.environ.get("ATLAS_INTELLIGENCE_OPENCODE")
                     or not os.environ.get("ATLAS_INTELLIGENCE_WORKSPACE")
-                    or self.client_address[0] not in {"127.0.0.1", "::1"}):
+                    or (not self.remote_request and self.client_address[0] not in {"127.0.0.1", "::1"})):
                 self._json({"error": "player_analyst_disabled"}, HTTPStatus.NOT_FOUND, apply_presentation=False)
                 return
             if self.headers.get_content_type() != "application/json":

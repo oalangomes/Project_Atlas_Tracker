@@ -21,7 +21,10 @@ async function refreshMediaProgress() {
         const panel = $("#mediaProgress", content);
         if (panel) {
             panel.innerHTML = mediaProgressMarkup(progress);
-            $$('[data-media-control]', panel).forEach((button: any) => button.onclick = () => handleAction(`media-${button.dataset.mediaControl}`));
+            $$<HTMLButtonElement>('[data-media-control]', panel).forEach(button => {
+                if (isPrivateWeb()) button.remove();
+                else button.onclick = () => handleAction(`media-${button.dataset.mediaControl}`);
+            });
         }
         const indexJustFinished = previousPhase === "indexing" && !progress.active;
         const queueJustFinished = Number(previousPending || 0) > 0 && lastMediaPending === 0;
@@ -83,6 +86,10 @@ async function renderMedia(isCurrent: () => boolean) {
     if (progress.active || Number(progress.queue || 0) > 0 || Number(progress.processing?.processing || 0) > 0) startMediaProgressPolling();
 }
 async function renderSetup(isCurrent: () => boolean) {
+    if (isPrivateWeb()) {
+        content.innerHTML = `<div class="content-inner">${emptyState("Configuração no PC", "Use o Atlas desktop para gerenciar workspaces, fontes de mídia, a pasta de exports e as credenciais.")}</div>`;
+        return;
+    }
     const [reference, media, workspaces, llm] = await Promise.all([
         api("/api/reference/status"),
         api("/api/media/status"),

@@ -13,10 +13,9 @@ async function bootstrap() {
     try {
         state.status = await api<StatusResponse>("/api/status");
         
-        // Load LLM configuration from DB
-        const llmConfig = await api<JsonRecord>("/api/llm/config");
-        if (llmConfig) {
-            state.llmProvider = llmConfig.provider || "ollama";
+        if (!isPrivateWeb()) {
+            const llmConfig = await api<JsonRecord>("/api/llm/config");
+            if (llmConfig) state.llmProvider = llmConfig.provider || "ollama";
         }
 
         applyAtlasLanguage();
@@ -31,7 +30,9 @@ async function bootstrap() {
         navigate(initialView === "commission" || initialView === "intelligence" ? initialView : "overview", {}, true);
     }
     catch (e) {
-        content.innerHTML = errorState("Application could not be loaded", e.message);
+        content.innerHTML = isPrivateWeb()
+            ? errorState("Atlas indisponível", "Verifique se o Atlas e o túnel estão ativos no PC. A página tenta reconectar automaticamente.")
+            : errorState("Application could not be loaded", e.message);
     }
     if (!new URLSearchParams(location.search).has("static"))
         setInterval(pollStatus, 5000);
@@ -337,6 +338,10 @@ async function render(resetScroll = true, restore?: AtlasHistoryEntry) {
         if (resetScroll) content.scrollTop = 0;
         applyIcons(content);
         bindContent();
+        if (isPrivateWeb()) {
+            $$("[data-media-source], [data-remove-source], [data-media-control], [data-manual-backup], [data-action='scan'], [data-action='scan-media']", content)
+                .forEach(element => element.remove());
+        }
         displayedHistoryEntry = state.history[state.historyIndex];
         if (displayedHistoryEntry) displayedHistoryEntry.snapshotId = state.snapshotId;
         if (restore) restoreHistoryPosition(restore);
@@ -349,7 +354,16 @@ async function render(resetScroll = true, restore?: AtlasHistoryEntry) {
         finishPerformanceRun(perfRun, isCurrent() ? "error" : "superseded", true);
     }
 }
-function renderNoData() { const configured = Boolean(state.status?.snapshotRoot); content.innerHTML = `<div class="content-inner">${pageHead("Welcome to Project Atlas Tracker", "FC26 career statistics and world tracking")}${emptyState(configured ? "No career imported yet" : "Set up the snapshot folder", configured ? "Place a complete export in the ready folder and start a scan." : "Choose the shared root folder used by the LUA exporter and Project Atlas Tracker.", `<button class="button primary" data-action="${configured ? "scan" : "setup"}">${configured ? "Scan now" : "Open setup"}</button>`)}</div>`; applyIcons(content); bindContent(); }
+function renderNoData() {
+    if (isPrivateWeb()) {
+        content.innerHTML = `<div class="content-inner">${emptyState("Nenhuma carreira disponível", "Conclua a configuração e a primeira importação no Atlas do PC.")}</div>`;
+        return;
+    }
+    const configured = Boolean(state.status?.snapshotRoot);
+    content.innerHTML = `<div class="content-inner">${pageHead("Welcome to Project Atlas Tracker", "FC26 career statistics and world tracking")}${emptyState(configured ? "No career imported yet" : "Set up the snapshot folder", configured ? "Place a complete export in the ready folder and start a scan." : "Choose the shared root folder used by the LUA exporter and Project Atlas Tracker.", `<button class="button primary" data-action="${configured ? "scan" : "setup"}">${configured ? "Scan now" : "Open setup"}</button>`)}</div>`;
+    applyIcons(content);
+    bindContent();
+}
 function renderMatchRows(rows: any, limit: any = Infinity) {
     if (!rows.length)
         return `<div class="muted" style="font-size:11px;padding:12px">No matches available.</div>`;

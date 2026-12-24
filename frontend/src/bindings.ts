@@ -665,6 +665,8 @@ const matchStatsRoutes = new Set([
     "player", "snapshots", "imports", "chronology", "squad", "club", "competition", "competitions",
 ]);
 let statusPollInProgress = false;
+let remotePollFailures = 0;
+let remotePollAfter = 0;
 
 function matchStatsChanged(
     previous: StatusResponse["matchStats"], next: StatusResponse["matchStats"],
@@ -677,7 +679,7 @@ function matchStatsChanged(
 }
 
 async function pollStatus() {
-    if (statusPollInProgress || loadingCareer) return;
+    if (statusPollInProgress || loadingCareer || Date.now() < remotePollAfter) return;
     statusPollInProgress = true;
     try {
         const previousStatus = state.status;
@@ -688,12 +690,14 @@ async function pollStatus() {
         const oldCareerDate = String(state.careerClock?.careerDate || "");
         const nextStatus = await api<StatusResponse>("/api/status");
         if (selection !== careerSelectionVersion) return;
-        const snapshotChanged = Number(nextStatus.snapshotCount || 0) !== Number(previousStatus?.snapshotCount || 0);
+        const recovered = remotePollFailures > 0 || (isPrivateWeb() && !previousStatus);
+        const snapshotChanged = Number(nextStatus.snapshotCount || 0) !== Number(previousStatus?.snapshotCount || 0)
+            || (isPrivateWeb() && nextStatus.lastImportAt !== previousStatus?.lastImportAt);
         const statsChanged = matchStatsChanged(previousStatus?.matchStats, nextStatus.matchStats);
-        if (snapshotChanged || statsChanged)
+        if (snapshotChanged || statsChanged || recovered)
             clearApiCache();
         let clockChanged = false;
-        if (snapshotChanged)
+        if (snapshotChanged || recovered)
             await refreshCareerBootstrap(!followedLatest || state.snapshotId !== previousSnapshot, nextStatus);
         else {
             const careerId = state.careerId;
@@ -710,15 +714,24 @@ async function pollStatus() {
             updateSystemUi();
         }
         if (selection !== careerSelectionVersion) return;
+        remotePollFailures = 0;
+        remotePollAfter = 0;
         const refreshMatchStats = statsChanged && matchStatsRoutes.has(state.route);
-        if (snapshotChanged || clockChanged || refreshMatchStats || state.pendingLiveRender) {
+        if (snapshotChanged || clockChanged || refreshMatchStats || recovered || state.pendingLiveRender) {
             state.pendingLiveRender = false;
             await render();
             if (snapshotChanged || clockChanged)
                 toast(snapshotChanged ? "New snapshot data loaded" : `Career date updated to ${dateText(state.careerClock?.careerDate)}`);
         }
     }
-    catch { }
+    catch {
+        if (isPrivateWeb()) {
+            remotePollFailures++;
+            remotePollAfter = Date.now() + Math.min(30000, 5000 * 2 ** Math.min(remotePollFailures, 3));
+            const watcher = $("#watcherText");
+            if (watcher) watcher.textContent = "PC desconectado · tentando reconectar";
+        }
+    }
     finally {
         statusPollInProgress = false;
     }

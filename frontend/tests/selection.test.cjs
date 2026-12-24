@@ -234,6 +234,28 @@ function app() {
     return {page, requests, run, networkApi};
 }
 
+test("private web shows an interrupted connection and refreshes the selected cut on return", async () => {
+    const {page, requests, run} = app();
+    run(`state.status = {remote:true, snapshotCount:2, lastImportAt:"unchanged"};
+        state.snapshots.reverse();
+        var recovered = [];
+        refreshCareerBootstrap = async (preserve, status) => { recovered.push(preserve); state.status = status; };
+        render = async () => { recovered.push(state.snapshotId); };`);
+    const lost = run("pollStatus()");
+    requests[0].reject(new Error("offline"));
+    await lost;
+    assert.match(page.textContent, /PC desconectado/);
+    assert.ok(run("remotePollAfter > Date.now()"));
+    await run("pollStatus()");
+    assert.equal(requests.length, 1);
+    run("remotePollAfter = 0");
+    const back = run("pollStatus()");
+    requests[1].resolve({remote:true, snapshotCount:2, lastImportAt:"unchanged"});
+    await back;
+    assert.equal(run("JSON.stringify(recovered)"), "[true,113]");
+    assert.equal(run("remotePollFailures"), 0);
+});
+
 function chronologyDom(page, events) {
     const harness={mounts:0,active:null,cards:[],groups:[],controls:{},html:""};
     Object.defineProperty(page,'innerHTML',{get(){return harness.html},set(html){
