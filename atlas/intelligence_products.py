@@ -24,6 +24,9 @@ class _Products:
         self.facts, self.evidence, self.limits = {}, {}, []
 
     def read(self, key, tool, **filters):
+        # Discovery normalizes an explicit exact mode to the pinned scope.
+        if TOOLS[tool].discover and filters.get("mode") == "exact":
+            filters.pop("mode")
         query = self.scope | filters
         args = query.copy()
         if TOOLS[tool].paged:
@@ -44,9 +47,11 @@ class _Products:
                 status = page["status"]
             context = page["context"]
             revision = context["data_revision"]
-            if (context["layout"] != "H" or any(context.get(k) != v for k, v in self.scope.items())
-                    or context["query_parameters"] != query or (self.revision and self.revision != revision)):
+            if self.revision and self.revision != revision:
                 raise ToolError("revision_changed")
+            if (context["layout"] != "H" or any(context.get(k) != v for k, v in self.scope.items())
+                    or context["query_parameters"] != query):
+                raise ToolError("invalid_response")
             self.revision = revision
             # These rows come straight from the guarded reader, never the model.
             # Bind the original source and all fields to the Evolution receipt.

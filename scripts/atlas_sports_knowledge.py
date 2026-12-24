@@ -190,8 +190,8 @@ def envelope(status, *, context=None, data=None, provenance=(), quality=None, wa
 
 
 def failed(code):
-    return envelope("error") | {"error": {"code": code,
-                                          "retryable": code in {"source_read_failed", "source_busy", "revision_changed"}}}
+    retryable = {"source_read_failed", "source_busy", "revision_changed", "revision_unstable"}
+    return envelope("error") | {"error": {"code": code, "retryable": code in retryable}}
 
 
 class ReadOnlyAuthority(Authority):
@@ -255,8 +255,18 @@ class SportsKnowledge:
         if (identity != self.selection if self.legacy.immutable else identity[:2] != self.selection[:2]):
             raise QueryError("generation_changed")
         if self.observer is not None:
-            return [self.session, self.observer.execute("PRAGMA data_version").fetchone()[0]]
+            # A restricted WAL reader can invalidate its cache on *every*
+            # autocommit read. Never pin a revision to such an observer, nor
+            # silently adopt a newer version if a writer crossed this check.
+            version = self._data_version()
+            check = self._data_version()
+            if version != check:
+                raise QueryError("revision_unstable" if check != self._data_version() else "revision_changed")
+            return [self.session, version]
         return self.selection
+
+    def _data_version(self):
+        return self.observer.execute("PRAGMA data_version").fetchone()[0]
 
     def describe(self, name):
         if name == PROVENANCE:

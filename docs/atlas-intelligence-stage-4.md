@@ -28,7 +28,7 @@ Os testes sintéticos exercitam os vínculos entre edições, revisão e recusa,
 
 Em ARGILA H, época 2, a leitura de inscrições confirmou Mbandi como RB da academia no corte 137 de 30/08/2026 e no 184 de 01/01/2027. Allen consta como CB do profissional no 184. A autoridade permaneceu na época 2. São registros de inscrição no Plymouth, com alcance limitado a esses cortes.
 
-Com H ativo, a conversa em 137 e 187 parou em `revision_changed` antes da inferência. O catálogo do head anterior do PR #30 devolveu o mesmo erro nesses cortes. A observação registrou mudança em `PRAGMA data_version` e presença de WAL. A reprodução real dos três turnos, a contraprova de elegibilidade, a retrospectiva integrada e a avaliação esportiva seguem pendentes.
+Na primeira rodada com H ativo, a conversa em 137 e 187 parou em `revision_changed` antes da inferência. O catálogo do head anterior do PR #30 devolveu o mesmo erro nesses cortes. A presença de WAL, por si só, não explica a recusa. A [estabilização no Luna](atlas-intelligence-estabilizacao-luna.md) documenta a gravação vazia do indexador, as condições do leitor e a nova rodada. Para repetir com o Atlas e o watcher ativos, use o [executor online](atlas-intelligence-homologacao-luna-etapas-2-3-4.md#atlas-ativo-no-luna).
 
 Para repetir a sequência com o H existente em repouso, use um novo arquivo de evidência fora da autoridade. O qualificador recusa bancos com arquivos auxiliares ativos. As edições do ensaio ficam isoladas, com ai-memory desativado.
 

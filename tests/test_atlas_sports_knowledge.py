@@ -11,7 +11,8 @@ from unittest.mock import patch
 from jsonschema import Draft202012Validator
 
 from atlas.commission import _commission_metrics
-from atlas.intelligence_products import build_products
+from atlas.intelligence_products import _Products, build_products
+from atlas.media_sources import MediaSourceMixin
 from atlas.monthly_report_api import compact_report, markdown_download, report_period
 from atlas.monthly_reports import build_season_report
 from atlas.player_attribute_markdown import attribute_markdown_download
@@ -65,6 +66,18 @@ class SportsKnowledgeTests(unittest.TestCase):
 
     def setUp(self):
         self.api = self.open_catalog(immutable=True)
+
+    def test_packet_exact_scope_and_distinct_response_errors(self):
+        packet = _Products(self.api, self.args, Event())
+        expected = packet.read("implicit", "get_career_context")
+        self.assertEqual(packet.read("explicit", "get_career_context", mode="exact"), expected)
+        for field, value, code in (("query_parameters", {}, "invalid_response"),
+                                   ("data_revision", "0" * 64, "revision_changed")):
+            page = self.api.call("get_career_context", self.args, Event())
+            page["context"][field] = value
+            with patch.object(self.api, "call", return_value=page), self.assertRaisesRegex(ToolError, code):
+                packet.read("wrong", "get_career_context")
+            self.assertNotIn("wrong", packet.evidence)
 
     def test_player_union_counts_fixtures_and_keeps_club_coverage_separate(self):
         rows = []
@@ -334,8 +347,20 @@ class SportsKnowledgeTests(unittest.TestCase):
         with self.assertRaisesRegex(ToolError, "authority_required"):
             SportsKnowledge(tools)
         with closing(SportsKnowledge(tools, authority=published)) as catalog:
+            for versions, code in [([2, 3, 4], "revision_unstable"), ([2, 3, 3], "revision_changed"),
+                                   ([2, 2, 3, 3], "revision_changed")]:
+                with patch.object(catalog, "_data_version", side_effect=versions):
+                    failed = catalog.call("get_career_context", self.args, Event())
+                    self.assertEqual(failed["error"], {"code": code, "retryable": True})
+                    self.assertIsNone(failed["data"])
             before = catalog.call("get_career_context", self.args, Event())["context"]
             self.assertEqual(before["epoch"], generation.epoch)
+            media = MediaSourceMixin()
+            media.database = authority.database(generation)
+            with patch.object(media.database, "transaction", side_effect=AssertionError("empty write")):
+                self.assertEqual(media.reconcile_assignments()["checked"], 0)
+            pinned = self.args | {"expected_revision": before["data_revision"]}
+            self.assertEqual(catalog.call("get_career_context", pinned, Event())["status"], "ok")
             query = self.args | {"report": "performance", "section": "full", "limit": 1}
             page = catalog.call("get_sporting_report", query, Event())
             cursor = page["data"]["next_cursor"]
@@ -349,6 +374,27 @@ class SportsKnowledgeTests(unittest.TestCase):
                 self.assertEqual(result["error"]["code"], "revision_changed")
             with patch.object(published, "current", return_value=type(generation)(2, "H", copy)):
                 self.assertEqual(catalog.call("get_career_context", self.args, Event())["error"]["code"], "generation_changed")
+
+    def test_media_reconciliation_only_writes_real_changes(self):
+        media = MediaSourceMixin()
+        sample = legacy_tests.SportsMcpTests()
+        sample.setUp()
+        self.addCleanup(sample.doCleanups)
+        media.database = sample.db
+        with media.database.transaction() as conn:
+            conn.execute("""INSERT INTO media_assets(media_type,source_path,original_name,source_hash,status,
+                processing_state,imported_at,updated_at) VALUES ('other','a','a','a','unknown','not_required','a','a')""")
+        with patch.object(media, "_entity_id_sets", return_value=(set(),) * 6), \
+                patch.object(media, "_recognize", return_value={}), \
+                patch.object(media, "_classify", return_value=("unknown", None, None, "other")) as classify, \
+                patch.object(media.database, "transaction", wraps=media.database.transaction) as write:
+            self.assertEqual(media.reconcile_assignments(),
+                             dict(checked=1, changed=0, assigned=0, stillUnresolved=1))
+            write.assert_not_called()
+            classify.return_value = ("unknown", "missing", None, "other")
+            self.assertEqual(media.reconcile_assignments()["changed"], 1)
+            self.assertEqual(media.reconcile_assignments()["changed"], 0)
+            write.assert_called_once()
 
     def test_no_write_cancel_and_time_budget(self):
         with self.path.open("rb") as stream:

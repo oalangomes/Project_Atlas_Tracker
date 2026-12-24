@@ -27,7 +27,7 @@ def control(service, scope):
     event = Event()
     cut = service._cut(scope, event)
     with open_investigation(service.database, scope, event, service.authority, cut,
-                            "Qual a taxa de passes-chave de Robertson?", immutable=True) as investigation:
+                            "Qual a taxa de passes-chave de Robertson?", immutable=service.checkpoint) as investigation:
         answer = investigation.consult({"fonte": "taxas", "jogador": 259677, "motivo": "Conferir amostra"})
         facts = investigation.packet.facts
         ref, = [key for key in answer["dados"] if facts[key]["dados"]["metrica"] == "key_passes_per90"]
@@ -80,18 +80,20 @@ def run(service, scope, case, model):
     return record
 
 
+WINDOW_TURNS = (
+    ("question", "A janela está fechando. Mantemos o elenco?"),
+    ("observation", "Contra o Stoke, Ítalo atuou pela direita. Isso muda sua avaliação da zaga, de Wiredu e de Ibrahim?"),
+    ("preference", "Preocupa-me a esquerda. Na direita temos jovens e quero dar oportunidades à base com o orçamento que temos."),
+    ("retrospective", "O que aconteceu com Taylor Allen (EA 248328) e Mauro Mbandi (EA 460028)? "
+                      "Confira o profissional e a academia no corte posterior e reveja o parecer."),
+)
+
+
 def window(service, model):
     """Replay the agreed surrogate cut. Record evidence and stop a broken chain."""
     request = {"career_id": 1, "snapshot_id": 137, "agent": "commission", "model": model}
-    turns = (
-        ("question", "A janela está fechando. Mantemos o elenco?"),
-        ("observation", "Contra o Stoke, Ítalo atuou pela direita. Isso muda sua avaliação da zaga, de Wiredu e de Ibrahim?"),
-        ("preference", "Preocupa-me a esquerda. Na direita temos jovens e quero dar oportunidades à base com o orçamento que temos."),
-        ("retrospective", "O que aconteceu com Taylor Allen (EA 248328) e Mauro Mbandi (EA 460028)? "
-                         "Confira o profissional e a academia no corte posterior e reveja o parecer."),
-    )
     editions = []
-    for kind, question in turns:
+    for kind, question in WINDOW_TURNS:
         body = request | {"turn_kind": kind, "question": question}
         if editions:
             body["previous_id"] = editions[-1]["id"]

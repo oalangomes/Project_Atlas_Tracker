@@ -144,10 +144,34 @@ Mantenha perguntas, corte, permissões, parâmetros e limites equivalentes. Regi
 Use os [testes da investigação](../tests/test_intelligence_investigation.py) e a suíte de regressão do guia da [Etapa 4](atlas-intelligence-stage-4.md). Execute o conjunto abaixo na raiz do projeto, com o ambiente existente.
 
 ```powershell
-.venv/Scripts/python.exe -B -m unittest tests.test_intelligence_investigation tests.test_intelligence tests.test_intelligence_context tests.test_intelligence_engine tests.test_atlas_sports_knowledge tests.test_atlas_sports_mcp
+.venv/Scripts/python.exe -B -m unittest tests.test_intelligence_live tests.test_intelligence_investigation tests.test_intelligence tests.test_intelligence_context tests.test_intelligence_engine tests.test_atlas_sports_knowledge tests.test_atlas_sports_mcp tests.test_movement_media
 ```
 
-**Atenção ao corte fixo.** O [qualificador de relatórios](../tests/qualify_intelligence_reports.py) usa H/184. O [qualificador de investigação](../tests/qualify_intelligence_investigation.py) em `--case window` usa H/137 → H/184. Os casos curtos desse script também estão fixados em H/184. Para a bateria atual use o corte descoberto na seção 2 no fluxo real. Se precisar de um executor temporário, reutilize `Department`, o encadeamento e as validações do serviço, sem substituir a investigação por consultas manuais.
+### Atlas ativo no Luna
+
+Execute o [qualificador online](../tests/qualify_intelligence_live.py) com o usuário Windows do Atlas, com acesso normal ao registro e ao WAL. Ele exige a autoridade de ARGILA, o watcher ativo e a carreira 1 do Plymouth. Confere o corte atual pela API local na porta 8765 e abre o H em leitura. As edições da Comissão são temporárias, sem memória externa. Cada comando exige um arquivo novo.
+
+```powershell
+$h = Join-Path $env:LOCALAPPDATA "ProjectAtlasTracker/workspaces/ws_f5151a33099c"
+$dir = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ("atlas-luna-" + [guid]::NewGuid()))
+$cli = ".tools/windows/opencode-2.4.6/opencode.exe"
+.venv/Scripts/python.exe -B -m tests.qualify_intelligence_live --authority $h --hold 128 --output "$dir/ciclo.jsonl"
+.venv/Scripts/python.exe -B -m tests.qualify_intelligence_live --authority $h --case reports --output "$dir/relatorios.jsonl"
+.venv/Scripts/python.exe -B -m tests.qualify_intelligence_live --authority $h --case projections --output "$dir/projecoes.jsonl"
+.venv/Scripts/python.exe -B -m tests.qualify_intelligence_live --authority $h --case history --output "$dir/historico.jsonl"
+foreach ($model in "qwen3.5:9b","gpt-oss:20b") {
+    $nome = $model.Replace(":","-")
+    .venv/Scripts/python.exe -B -m tests.qualify_intelligence_live --authority $h --case battery --opencode $cli --model $model --timeout 120 --output "$dir/$nome.jsonl"
+}
+```
+
+Leia o resultado de cada comando antes de prosseguir. A prova longa mantém a mesma revisão entre consultas sem prender uma transação durante a espera. Ela precisa atravessar uma varredura de mídia. Se houver `revision_changed`, preserve a recusa. Apenas o diagnóstico curto pode recomeçar automaticamente uma vez em sessão nova, antes da primeira edição, com corte e geração reconfirmados. Em caso de `revision_unstable`, o observador mudou em três leituras seguidas. Confira acesso ao WAL e possíveis escritores concorrentes. Esse diagnóstico sozinho não identifica a causa.
+
+O intervalo de partidas começa no primeiro snapshot da temporada do clube. Uma resposta `partial` com dados mantém a ressalva de cobertura. As amostras de atletas e a contraprova de dezembro são específicas deste cenário. Revise-as se o elenco ou a temporada mudar. Os modos `projections` e `history` exercitam consultas dirigidas e controles de integridade. Somente `battery` solicita inferência local. O teto de 120 segundos por edição é de ensaio. O executor registra a primeira falha de cada conversa e os turnos bloqueados. Uma saída 1 pode indicar uma edição recusada com os demais cenários já executados. Examine o JSONL. Conclusão técnica exige ainda revisão dos fatos, da autonomia e da utilidade esportiva.
+
+### Qualificadores históricos com H em repouso
+
+O [qualificador de relatórios](../tests/qualify_intelligence_reports.py) usa H/184. O [qualificador de investigação](../tests/qualify_intelligence_investigation.py) em `--case window` usa H/137 → H/184. Os casos curtos desse script também estão fixados em H/184.
 
 Somente se o H estiver em repouso, a autoridade e os caminhos forem confirmados e os cortes históricos existirem, use o comando histórico abaixo. Ajuste o modelo explicitamente para cada rodada. O resultado técnico de quatro edições não avalia sozinho os sete critérios nem executa a contraprova.
 
