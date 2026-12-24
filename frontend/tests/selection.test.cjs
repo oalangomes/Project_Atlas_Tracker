@@ -1765,15 +1765,31 @@ test("the match table preserves distinct sources and missing values", () => {
     assert.match(run('matchComparisonRow("Shots", null, 0)'), /class="left">–<.*<strong>0<\/strong>/s);
 });
 
+test("individual reports group supplied rate records without recomputing from appearance totals", () => {
+    const {run} = app();
+    const group = run(`reportStatGroups({matches:2, values:{ground_passes_completed:5, key_passes:0},
+        coverage:{ground_passes_completed:2, key_passes:1}, rates:{
+            ground_passes_completed:{foundation:"passes", perGame:2.5, perMinute:0.125, per90:11.25, minutes:40, games:2, coveragePct:50},
+            key_passes:{foundation:"criacao", perGame:0, perMinute:0, per90:0, minutes:30, games:1, coveragePct:25}}}, 4)`);
+    assert.match(group, /Criação[\s\S]*key_passes[\s\S]*0,000000\/min[\s\S]*25,0%/);
+    assert.match(group, /ground_passes_completed[\s\S]*2,500\/jogo[\s\S]*0,125000\/min[\s\S]*11,250\/90[\s\S]*40 min · 50,0%/);
+    assert.equal((group.match(/data-player-metric=/g) || []).length, 2);
+});
+
 test("individual report stats separate sources, retain a real zero and link to the exact fixture appearance", () => {
     const {run} = app();
-    const stats = {appearances:3,
+    const stats = {appearances:3, matchesWithRating:2,
+        strength:{own:70,opponent:73,gap:3,games:2,eligible:3,partial:1},
+        regularity:{medianRating:7.5,ratingAtLeast7:100,ratingAtLeast8:50,ratingAtLeast9:0,
+            counts:{ratingAtLeast7:2,ratingAtLeast8:1,ratingAtLeast9:0}},
         matchStats:{matches:2, values:{shots:0, passes:24, saves:5}, coverage:{shots:1, passes:2, saves:2}},
         careerFile:{matches:1, values:{ground_passes_completed:7}, coverage:{ground_passes_completed:1}},
         officialDeltas:{matches:1,values:{goals_derived:2},coverage:{goals_derived:1}},
         fixtures:[{fixtureId:1723,date:"2026-03-29",opponent:"Bradford",historyMinutes:90,detailedMinutes:91.25,
             historyRating:7.39,detailedRating:7.4,hasMatchStats:true}]};
     const card = run(`temporalPlayerStatisticsMarkup(${JSON.stringify(stats)}, 242289)`);
+    assert.match(card, /Constância das notas[\s\S]*Mediana[\s\S]*7,5[\s\S]*≥ 9[\s\S]*\(0\/2\)/);
+    assert.match(card, /GER em campo[\s\S]*70[\s\S]*73[\s\S]*2\/3[\s\S]*1 com GER parcial/);
     assert.match(card, /data-player-metric="shots"[\s\S]*?<strong>0 <small>\(1\/3\)/);
     assert.match(card, /Arquivo da carreira[\s\S]*?data-player-metric="ground_passes_completed"/);
     assert.match(card, /Diferença entre snapshots[\s\S]*?data-player-metric="goals_derived"/);

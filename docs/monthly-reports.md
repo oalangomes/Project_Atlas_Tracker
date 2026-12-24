@@ -119,6 +119,45 @@ carreira em `artifacts/`, que fica fora do Git.
   o total público mantém a precisão existente do agregador.
   Médias de nota indicam o número de jogos avaliados. Amostra curta usa o limiar
   existente de `commission.assess_sample`.
+- **Constância das notas** usa uma nota válida por atuação (maior que zero e até
+  dez), com prioridade para MatchStats. A mediana e os percentuais de notas
+  ≥ 7, ≥ 8 e ≥ 9 usam as notas originais, sem ponderação por minutos. Os cortes
+  são cumulativos. Uma nota 9 entra nos três. O período reúne os jogos únicos.
+  Sem notas, mediana e percentuais ficam indisponíveis.
+- **GER em campo** usa os jogadores de cada lado com minutos positivos no
+  MatchStats e GER válido em `player_states` no snapshot do export. Titulares e
+  substitutos pesam igualmente. A tela mostra quantos têm GER sobre quantos
+  jogaram. O consolidado usa a média das partidas com dados de ambos os lados,
+  cada jogo com peso igual. A diferença é rival menos nosso time. No individual
+  entram apenas jogos com participação do atleta e minutos positivos. A média
+  inclui o próprio atleta e não pressupõe simultaneidade em campo. O contexto
+  pré-jogo continua descrevendo o elenco disponível.
+- **Taxas individuais por fundamento** seguem o [registro de campos](../atlas/report_rates.py).
+  O relatório distingue 83 indicadores em finalização, criação, passes, drible e posse,
+  defesa, duelos, disciplina e goleiro. São 74 contadores do MatchStats, cinco tipos de
+  passe do save, três saldos ou somas (NPK-xG + xA, gols sem pênalti menos NPK-xG e saldo
+  de posses) e gols evitados. Os três compostos exigem os dois componentes na amostra
+  completa da fonte. Minutagem, notas, GER, porcentagens, razões e cobranças da disputa
+  de pênaltis mantêm as unidades próprias. Pênaltis durante o jogo entram nas taxas.
+- Cada entrada em `statistics.<fonte>.rates` traz `foundation`, `total`, `perGame`,
+  `perMinute`, `per90`, `minutes`, `games` e `coveragePct`. O Atlas divide o total
+  pelos jogos com o indicador ou pelos minutos desses mesmos jogos. Por 90 usa
+  90 vezes o total sobre os minutos. A cobertura percentual compara esses jogos
+  com todas as atuações distintas do atleta no recorte. Zero registrado conta.
+  Sem minutos positivos em algum registro do indicador, o total continua em
+  `values` e a taxa fica ausente. A projeção mensal legada `per90` mantém seu
+  critério de cobertura completa.
+- `matchStats` exige minutos do próprio export. `careerFile` e `officialDeltas`
+  usam a minutagem daquele jogador na mesma partida, priorizando o MatchStats
+  e recorrendo ao histórico se o campo faltar. O save acrescenta as enfiadas
+  rasteiras e altas, os passes rasteiros e altos e os de bola parada concluídos.
+  Com o fallback já habilitado e conciliado, também entram chutes, chutes no alvo,
+  bloqueios, cortes e duelos aéreos ganhos nas partidas sem export elegível.
+  Os deltas separam gols e assistências. `goalkeeperContext` preserva as amostras
+  próprias de defesas, gols sofridos e gols evitados. Não somar fontes sobrepostas.
+- A Comissão consulta [taxas por fundamento pelo Sports MCP](sports-mcp/response-contract.md#relatorios-nativos),
+  as notas e o GER mensal em `desempenho`, o GER coletivo em `mes` e a regularidade
+  da temporada em `taxas`.
 - `match_stats.reconstruct_match_stats` atribui deltas oficiais por partida apenas
   quando exatamente um novo jogo foi concluído entre snapshots consecutivos.
   Totais acumulados de `season_stat_states` não são rateados entre meses e não são
