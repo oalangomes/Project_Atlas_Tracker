@@ -91,8 +91,8 @@ class SettingsService:
         result["language"] = normalize_language(value.get("language", result["language"]))
         return result
 
-    def get(self) -> dict[str, Any]:
-        return self._normalized(self._read_global_payload())
+    def get(self, *, migrate: bool = True) -> dict[str, Any]:
+        return self._normalized(self._read_global_payload(migrate=migrate))
 
     def world_simulation_context(self, model_id: str, *, migrate: bool = True) -> tuple[str, bool]:
         raw = self._read_global_payload() if migrate else self._read_global_payload(migrate=False)

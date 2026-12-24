@@ -1,13 +1,15 @@
 """Commission turns reuse immutable dossier editions and their validated sources."""
 import re
 
-from .intelligence_engine import EngineError
+from .intelligence_engine import rejection
 
 
 KINDS = ("question", "observation", "preference", "retrospective")
 TURN_FIELDS = ("turn_kind", "previous_id", "outcome_snapshot_id")
 MAX_TURNS = 8
 MARKER = re.compile(r"\{(F[1-9][0-9]*)\}")
+EXAMPLE_TEXT = {"interpretacao": "Explique o achado decisivo.", "recomendacao": "Indique uma ação concreta.",
+                "limite": "Diga quando rever."}
 
 
 def validate_turn(body, allowed, ids):
@@ -53,28 +55,38 @@ def commentary(response, refs, facts, *, kind, advice_requested, unsupported):
         "manter": "Manter o elenco", "promover": "Avaliar promoção", "mercado": "Avaliar mercado",
     }
     if advice_requested and not ("recomendacao" in response or "limite" in response):
-        raise EngineError("missing_recommendation")
+        raise rejection("missing_recommendation", "recomendacao", "needs_action_or_limit", None)
     if kind in ("observation", "preference", "retrospective") and "revisao" not in response:
-        raise EngineError("missing_revision")
+        raise rejection("missing_revision", "revisao", "missing", None)
     sections = []
     for key, title in labels.items():
         if key not in response:
             continue
         value = response[key]
-        if (not isinstance(value, dict) or set(value) != {"texto", "refs"}
-                or not isinstance(value["texto"], str) or not 0 < len(value["texto"].strip()) <= 800
-                or not isinstance(value["refs"], list) or len(value["refs"]) > 12
-                or any(not isinstance(ref, str) or ref not in refs for ref in value["refs"])
+        code = "invalid_narrative_references"
+        if not isinstance(value, dict) or set(value) != {"texto", "refs"}:
+            raise rejection(code, key, "expected_text_and_refs", value)
+        if not isinstance(value["texto"], str) or not 0 < len(value["texto"].strip()) <= 800:
+            raise rejection(code, key + ".texto", "expected_short_text", value["texto"])
+        if (not isinstance(value["refs"], list) or len(value["refs"]) > 12
                 or (not value["refs"] and key not in ("limite", "revisao"))):
-            raise EngineError("invalid_narrative_references")
+            raise rejection(code, key + ".refs", "invalid_list", value["refs"])
+        for index, ref in enumerate(value["refs"]):
+            if not isinstance(ref, str) or ref not in refs:
+                raise rejection(code, f"{key}.refs[{index}]", "not_in_findings", ref)
         text = value["texto"].strip()
-        if unsupported.search(MARKER.sub("", text)) or set(MARKER.findall(text)) - set(value["refs"]):
-            raise EngineError("unsupported_narrative")
+        if text in EXAMPLE_TEXT.values():
+            raise rejection("unsupported_narrative", key + ".texto", "copied_template", text)
+        if match := unsupported.search(MARKER.sub("", text)):
+            reason = "literal_number" if match[0].isdigit() else "unsupported_assertion"
+            raise rejection("unsupported_narrative", key + ".texto", reason, text)
+        if set(MARKER.findall(text)) - set(value["refs"]):
+            raise rejection("unsupported_narrative", key + ".texto", "unbound_marker", text)
 
         def subject(match):
             name = facts[match[1]]["dados"]["nome"]
             if not name:
-                raise EngineError("invalid_narrative_references")
+                raise rejection(code, key + ".texto", "unnamed_subject", text)
             return name
 
         sections.append({"title": title, "text": MARKER.sub(subject, text),

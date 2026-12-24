@@ -2,62 +2,27 @@
 from collections import Counter
 from datetime import date, timedelta
 from itertools import chain, islice
-from math import isfinite
 
+from atlas import sporting_match_queries as matches_domain
 from atlas.commission import _briefing_facts, _commission_metrics, _weighted_rating
 from atlas.defense_context import defense_context
 from atlas.fc26_save_career_setup import snapshot_save_career_setup, squad_save_tactics
 from atlas.goalkeeper_metrics import contexts_for_exports, summarize_keeper_matches
-from atlas.match_stats import aggregate_detailed_stats, detailed_match_teams, linked_match_export
+from atlas.match_stats import aggregate_detailed_stats, detailed_match_teams
 from atlas.monthly_reports import build_season_report
 from atlas.player_attributes import recorded_attributes
 from atlas.player_identity import compatible_player_record, player_identities
 from atlas.positions import (MODEL_ID as FIT_MODEL, SQUAD_POSITION_POOLS, player_position_fit, squad_pool_profiles,
                              trusted_actual_position)
-from atlas.report_player_statistics import player_statistics
-from atlas.rotation_analysis import initial_starters
+from atlas.report_player_statistics import player_statistics, recorded_rating
 from atlas.server_utils import age_on_date, as_int, parse_raw
+from atlas.sporting_match_queries import MATCH_FIELDS, export_source, fixture_rows, match_export, metrics, result_item
+from atlas.sporting_query_facts import QueryError, capped, fact, numeric, page, period, snapshot
 from atlas.youth_trajectory import academy_journey
 
 
-MAX_SAMPLE = 500
-
-
-class QueryError(ValueError):
-    pass
-
-
-def period(args, cut, prefix="", *, schedule=False):
-    first, last = args.get(prefix + "from_date"), args.get(prefix + "through_date", cut["career_date"])
-    try:
-        for value in (first, last):
-            if value is not None and date.fromisoformat(value).isoformat() != value:
-                raise ValueError
-    except ValueError:
-        raise QueryError("invalid_period") from None
-    if (not schedule and last > cut["career_date"]) or (first and first > last):
-        raise QueryError("invalid_period")
-    return first or "", last
-
-
-def capped(cursor):
-    rows = list(islice(cursor, MAX_SAMPLE + 1))
-    if len(rows) > MAX_SAMPLE:
-        raise QueryError("budget_exceeded")
-    return rows
-
-
-def fact(key, value, metric, source, *, kind="observed", unit=None, coverage="available", denominator=None):
-    return {"item_id": str(key), "value": value, "metric_id": metric, "metric_version": 1,
-            "value_kind": kind, "unit": unit, "coverage": coverage, "denominator": denominator, "source": source}
-
-
-def snapshot(cut):
-    return {"kind": "snapshot", "snapshot_id": cut["id"], "content_sha256": cut["content_hash"]}
-
-
-def page(rows, project, size):
-    return [project(row) for row in islice(rows, size + 1)]
+RATES = {"npk_expected_goals": "npk_xg_per90", "expected_assists": "xa_per90", "shots": "shots_per90",
+         "key_passes": "key_passes_per90"}
 
 
 def career_context(legacy, conn, cut, args, offset, size):
@@ -79,175 +44,16 @@ def snapshots(legacy, conn, cut, args, offset, size):
     return page(rows, lambda r: fact(r["id"], dict(r), "snapshot.observation", snapshot(r)), size), {}, []
 
 
-FIXTURES = """SELECT f.id fixture_id,f.home_team_ea_id,f.away_team_ea_id,f.competition_object_id,
-    o.date,o.time,o.competition_name,o.home_team_name,o.away_team_name,o.is_completed,o.managed_team_involved
-    FROM fixture_observations o JOIN fixtures f ON f.id=o.fixture_id AND f.career_id=?
-    WHERE o.snapshot_id=?"""
-
-
-def fixture_rows(conn, cut, args, *, completed=False, team=None, schedule=False, bound="", extra=()):
-    dates = {"through_date": "9999-12-31", **args} if schedule else args
-    first, ceiling = period(dates, cut, schedule=schedule)
-    return conn.execute(FIXTURES + """ AND o.date BETWEEN ? AND ?
-        AND (? IS NULL OR ? IN (f.home_team_ea_id,f.away_team_ea_id))
-        AND f.competition_object_id IS coalesce(?,f.competition_object_id)
-        AND (NOT ? OR o.is_completed=1)
-        ORDER BY o.date,o.time,f.id""" + bound,
-        (cut["career_id"], cut["id"], first, ceiling, team, team, args.get("competition_id"), completed, *extra))
-
-
-def result_item(legacy, conn, cut, row):
-    data = legacy._fixture_results(conn, cut, row["fixture_id"]).fetchone()
-    result = legacy._result_item(cut, data, item_id=str(row["fixture_id"]))
-    value = dict(row) | result["value"]
-    value["fixture_state"] = ("completed" if value["is_completed"] == 1 else "scheduled"
-                              if value["is_completed"] == 0 else "unknown")
-    if not value["date"] or value["date"] > cut["career_date"]:
-        for key in ("home_score", "away_score", "home_penalties", "away_penalties", "is_completed"):
-            value[key] = None
-        result.update(source=snapshot(cut), coverage="absent")
-        value["fixture_state"] = "scheduled" if value["date"] else "unknown"
-    return fact(row["fixture_id"], value, "fixture.result", result["source"],
-                unit="goal", coverage=result["coverage"], denominator={"fixtures": 1})
-
-
 def matches(legacy, conn, cut, args, offset, size):
-    rows = fixture_rows(conn, cut, args, team=args.get("team_id"), schedule=True, bound=" LIMIT ? OFFSET ?",
-                        extra=(size + 1, offset))
-    return page(rows, lambda row: result_item(legacy, conn, cut, row), size), {}, []
-
-
-def fixture(conn, cut, fixture_id):
-    row = conn.execute(FIXTURES + " AND f.id=?", (cut["career_id"], cut["id"], fixture_id)).fetchone()
-    if row is None:
-        raise QueryError("entity_not_found")
-    return row
+    return matches_domain.matches(conn, cut, args, offset, size)
 
 
 def match_details(legacy, conn, cut, args, offset, size):
-    row = fixture(conn, cut, args["fixture_id"])
-    result = result_item(legacy, conn, cut, row)
-    export = match_export(conn, cut, result)
-    return [result], {"statistics_status": ("unavailable" if export is None else
-                                            "partial" if export["export_status"] == "partial_save_recovery"
-                                            else "available")}, []
-
-
-def match_export(conn, cut, row, *, include_partial=True):
-    if row["coverage"] != "available" or not row["value"]["date"] or row["value"]["date"] > cut["career_date"]:
-        return None
-    source = row["source"]
-    from_hub = source["kind"] == "hub_result"
-    export = linked_match_export(conn, row["value"]["fixture_id"], career_id=cut["career_id"],
-                                 season_index=cut["season_index"], as_of_import_sequence=cut["import_sequence"],
-                                 include_partial_recovery=include_partial, confirmed_only=not from_hub,
-                                 hub_capture_id=source.get("capture_id") if from_hub else None)
-    if export is None:
-        return None
-    return export if conn.execute("""SELECT 1 FROM snapshots WHERE id=? AND career_id=?
-        AND (import_sequence,id)<=(?,?) AND career_date<=?""",
-        (export["snapshot_id"], cut["career_id"], cut["import_sequence"], cut["id"], cut["career_date"])).fetchone() else None
-
-
-def export_source(export):
-    return {"kind": "match_export", "export_id": export["id"], "snapshot_id": export["snapshot_id"],
-            "content_sha256": export["content_hash"], "linkage_method": export["linkage_method"]}
-
-
-MATCH_FIELDS = ("minutes_played", "game_rating", "goals", "npk_goals", "pk_goals", "assists", "shots",
-                "passes", "passes_completed", "npk_expected_goals", "expected_assists", "xg", "shots_on_target",
-                "key_passes", "tackles", "interceptions", "own_goals", "yellow_card_events", "red_dismissals",
-                "blocks", "clearances", "defense_duels_won", "defense_duels_attempted", "possession_won",
-                "possession_lost", "saves", "shots_against", "goals_conceded")
-RATES = {"npk_expected_goals": "npk_xg_per90", "expected_assists": "xa_per90", "shots": "shots_per90",
-         "key_passes": "key_passes_per90"}
-
-
-def numeric(value):
-    return value if type(value) in (int, float) and isfinite(value) else None
-
-
-def metrics(stats, *, partial=False, participant=True):
-    fields = ("shots", "passes", "xg") if partial else tuple(field for field in MATCH_FIELDS if field != "xg")
-    if not participant:
-        fields = tuple(field for field in fields if field not in {"minutes_played", "game_rating"})
-    return {field: number for field in fields if (number := numeric(stats.get(field))) is not None}
+    return matches_domain.match_details(conn, cut, args, offset, size)
 
 
 def match_statistics(legacy, conn, cut, args, offset, size):
-    row = fixture(conn, cut, args["fixture_id"])
-    if args.get("section") == "report":
-        if "player_id" in args:
-            raise QueryError("invalid_arguments")
-        if not row["managed_team_involved"]:
-            raise QueryError("scope_denied")
-        result = result_item(legacy, conn, cut, row)
-        export = match_export(conn, cut, result, include_partial=False)
-        if export is None:
-            return [], {"unavailable": True}, ["no_complete_managed_matchstats"]
-        return match_report(conn, cut, export, args["fixture_id"], offset, size)
-    export = match_export(conn, cut, result_item(legacy, conn, cut, row))
-    if export is None:
-        return [], {"unavailable": True}, ["no_eligible_matchstats"]
-    partial = export["export_status"] == "partial_save_recovery"
-    source = export_source(export)
-    coverage = "partial" if partial else "available"
-    if args.get("section", "teams") == "teams":
-        teams = detailed_match_teams(conn, export["id"], partial_recovery=partial)
-        items = [fact(t["teamIndex"], {"team_id": t["teamEaId"],
-                      "metrics": metrics(t["stats"], partial=partial, participant=False)},
-                      "team.matchstats", source, coverage=coverage) for t in teams]
-        return items[offset:offset + size + 1], {"unavailable": not items, "teams": len(items)}, []
-    if partial:
-        return [], {"unavailable": True}, ["partial_export_has_no_complete_participant_population"]
-    rows = conn.execute("""SELECT player_ea_id,team_index,minutes_played,game_rating,stats_json
-        FROM match_player_detailed_stats WHERE export_id=? AND player_ea_id=coalesce(?,player_ea_id)
-        ORDER BY team_index,player_ea_id LIMIT ? OFFSET ?""",
-        (export["id"], args.get("player_id"), size + 1, offset))
-
-    def participant(row):
-        overrides = {key: row[key] for key in ("minutes_played", "game_rating") if row[key] is not None}
-        stats = metrics(parse_raw(row["stats_json"]) | overrides)
-        return fact(f'{row["team_index"]}:{row["player_ea_id"]}',
-                    {"player_id": row["player_ea_id"], "team_index": row["team_index"], "metrics": stats},
-                    "player.matchstats", source)
-
-    return page(rows, participant, size), {}, []
-
-
-def match_report(conn, cut, export, fixture_id, offset, size):
-    context, _, _ = _briefing_facts(conn, cut["career_id"], cut["id"], "match", fixture_id, None,
-                                   "pt-BR", confirmed_matchstats=True)
-    facts = {entry["id"]: entry for entry in context["facts"]}
-    if facts.get("match_evidence", {}).get("value", {}).get("source", {}).get("exportId") != export["id"]:
-        raise QueryError("revision_changed")
-    lineups = {}
-    for side in (0, 1):
-        lineups[side] = initial_starters(conn.execute(
-            "SELECT player_ea_id,stats_json FROM match_player_detailed_stats WHERE export_id=? AND team_index=?",
-            (export["id"], side)))
-    rows = []
-    for key in ("pre_match_competitive_context", "opponent_history", "matchstats", "goalkeeper_evidence",
-                "match_comparisons", "match_players"):
-        if key not in facts:
-            continue
-        entry = facts[key]
-        value = entry["value"]
-        if key == "match_players":
-            players = []
-            for player in value:
-                starters = lineups.get(player["team_index"])
-                stats = {k: v for k, v in player["stats"].items() if k in (
-                    "goals_derived", "assists", "shots", "key_passes", "interceptions", "tackles", "saves")}
-                players.append({k: player[k] for k in ("player_ea_id", "name", "team_side", "registered_position",
-                                                       "observed_position", "observed_position_source", "minutes",
-                                                       "rating")} | stats | {
-                    "starter": player["player_ea_id"] in starters if starters else None})
-            value = players
-        source = snapshot(cut) | {"reader": "commission._briefing_facts", "report_version": context["report_version"],
-                                  "export": export_source(export), "basis": entry["source"]}
-        rows.append(fact(key, value, "match.report." + key, source, kind="deterministic_calculation"))
-    return rows[offset:offset + size + 1], {}, ["no_event_timing_or_spatial_inference"]
+    return matches_domain.match_statistics(conn, cut, args, offset, size)
 
 
 def search_players(legacy, conn, cut, args, offset, size):
@@ -515,7 +321,7 @@ def performance_rows(legacy, conn, cut, args):
         row = fixtures[fixture_id]
         imported = history.get(fixture_id)
         source = snapshot(cut) if imported else None
-        match = result_item(legacy, conn, cut, row)
+        match = result_item(conn, cut, row)
         export = match_export(conn, cut, match, include_partial=False)
         detail = None
         if (export is not None and identity.includes(export["snapshot_id"])
@@ -526,9 +332,9 @@ def performance_rows(legacy, conn, cut, args):
         if imported is None and detail is None:
             continue
         history_minutes = numeric(imported["minutes_played"]) if imported else None
-        history_rating = numeric(imported["rating"]) if imported else None
+        history_rating = recorded_rating(numeric(imported["rating"])) if imported else None
         detail_minutes = numeric(detail["minutes_played"]) if detail else None
-        detail_rating = numeric(detail["game_rating"]) if detail else None
+        detail_rating = recorded_rating(numeric(detail["game_rating"])) if detail else None
         output.append(({"fixtureId": fixture_id, "date": row["date"], "competition": row["competition_name"],
                         "minutes": detail_minutes if detail_minutes is not None else history_minutes,
                         "rating": detail_rating if detail_rating is not None else history_rating,
@@ -542,10 +348,11 @@ def performance_rows(legacy, conn, cut, args):
     return sorted(output, key=lambda pair: (pair[0]["date"], pair[0]["fixtureId"]), reverse=True), len(fixtures)
 
 
-def performance_summary(rows, eligible):
+def performance_summary(rows, eligible, *, compact=False):
     combined = [r for r, _ in rows]
     stats = player_statistics(combined)
-    value = {k: stats[k] for k in ("appearances", "minutes", "matchesWithMinutes", "averageRating", "matchesWithRating")}
+    value = {k: stats[k] for k in ("appearances", "minutes", "matchesWithMinutes", "averageRating",
+                                    "matchesWithRating", "regularity")}
     history = [r for r, source in rows if source["history"] is not None]
     rated = [{"rating": r["historyRating"], "minutes_played": r["historyMinutes"]}
              for r in history if (r["historyMinutes"] or 0) >= 15]
@@ -562,12 +369,16 @@ def performance_summary(rows, eligible):
     value["snapshot_history"] = {"recorded_fixtures": len(history), "appearances_15_minutes": len(rated),
                                  "minutes": sum(known_minutes) if known_minutes else None,
                                  "weighted_rating_15_minutes": _weighted_rating(rated)}
+    rates = stats["matchStats"]["rates"]
+    if compact:
+        # Both sides of an unpaged comparison must fit a single MCP response.
+        rates = {key: rate for key, rate in rates.items() if key in MATCH_FIELDS}
     value["matchstats"] = {"covered_participants": sum(s["matchstats"] is not None for _, s in rows),
                            "coverage": {key: count for key, count in sample_coverage.items()
                                         if key in (*MATCH_FIELDS, "pass_accuracy_pct_derived")},
                            "values": {key: val for key, val in stats["matchStats"]["values"].items()
                                       if key in (*MATCH_FIELDS, "pass_accuracy_pct_derived")},
-                           "per90": per90}
+                           "per90": per90, "rates": rates}
     return value, {"eligible_fixtures": eligible, "observed_fixtures": len(rows),
                    "fixtures_with_history": len(history), "fixtures_with_matchstats": value["matchstats"]["covered_participants"]}
 
@@ -617,7 +428,7 @@ def compare_periods(legacy, conn, cut, args, offset, size):
     for index, (first, last) in enumerate(windows):
         narrowed = {**args, "from_date": first, "through_date": last}
         rows, eligible = performance_rows(legacy, conn, cut, narrowed)
-        summary, denominator = performance_summary(rows, eligible)
+        summary, denominator = performance_summary(rows, eligible, compact=True)
         qualities.append(player_fixture_quality(denominator))
         items.append(fact(index, {"from_date": first, "through_date": last, **summary}, "player.performance",
                           fixture_set(rows), kind="deterministic_calculation", denominator=denominator,
@@ -653,7 +464,7 @@ def compare_players(legacy, conn, cut, args, offset, size):
     output = []
     for player in ids:
         rows, eligible = performance_rows(legacy, conn, cut, {**args, "player_id": player})
-        summary, quality = performance_summary(rows, eligible)
+        summary, quality = performance_summary(rows, eligible, compact=True)
         output.append(fact(player, {"player_id": player, **summary}, "player.performance", fixture_set(rows),
                            kind="deterministic_calculation", denominator=quality,
                            coverage="partial" if len(rows) < eligible or not rows else "available"))
@@ -688,24 +499,7 @@ def compare_snapshots(legacy, conn, cut, args, offset, size):
 
 
 def compare_matches(legacy, conn, cut, args, offset, size):
-    if args["fixture_id"] == args["other_fixture_id"]:
-        raise QueryError("invalid_arguments")
-    output = []
-    for key in ("fixture_id", "other_fixture_id"):
-        row = fixture(conn, cut, args[key])
-        if not row["date"] or row["date"] > cut["career_date"]:
-            raise QueryError("cut_unavailable")
-        score = result_item(legacy, conn, cut, row)
-        export = match_export(conn, cut, score, include_partial=False)
-        teams = [] if export is None else detailed_match_teams(conn, export["id"])
-        output.append(fact(row["fixture_id"], {"fixture": score["value"],
-                           "teams": [{"team_id": team["teamEaId"], "metrics": metrics(team["stats"], participant=False)}
-                                     for team in teams]},
-                           "fixture.comparable_observations",
-                           {"kind": "fixture_sources", "result": score["source"],
-                            "matchstats": export_source(export) if export else None},
-                           coverage="available" if teams else "partial"))
-    return output, {}, ["align_team_side_metric_and_denominator_before_comparing"]
+    return matches_domain.compare_matches(conn, cut, args, offset, size)
 
 
 def squad(legacy, conn, cut, args, offset, size):
@@ -858,7 +652,7 @@ def team_period(legacy, conn, cut, args):
     samples = []
     sources = []
     for row in rows:
-        result = result_item(legacy, conn, cut, row)
+        result = result_item(conn, cut, row)
         if result["coverage"] != "available":
             continue
         own, other = result["value"]["home_score"], result["value"]["away_score"]

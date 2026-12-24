@@ -17,12 +17,18 @@ import time
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+if __name__ == "__main__":
+    from atlas.sports_read_identity import start_runtime
+
+    start_runtime()
+
 from atlas.db import open_logical_read
 from atlas.match_stats import DETAILED_MODEL_ID, detailed_match_teams, detailed_player_matches, linked_match_export
 from atlas.metric_evidence import EVIDENCE_VERSION, snapshot_fixture_evidence
 from atlas.player_attributes import recorded_attributes
 from atlas.player_identity import player_identities
 from atlas.server_utils import age_on_date, parse_raw
+from atlas.sporting_match_queries import fixture_results, observed_result
 
 
 VERSIONS = ("2025-11-25", "2025-06-18")
@@ -95,6 +101,8 @@ def _read_authorizer(action, arg1, arg2, database, caller):
         return sqlite3.SQLITE_OK
     if action == sqlite3.SQLITE_FUNCTION and arg2 != "load_extension":
         return sqlite3.SQLITE_OK
+    if action == sqlite3.SQLITE_PRAGMA and arg1 == "database_list" and arg2 is None:
+        return sqlite3.SQLITE_OK  # Internal source binding only. Tools accept no SQL text.
     if action == sqlite3.SQLITE_PRAGMA and arg1 == "table_info" and arg2 == "fixture_observations":
         return sqlite3.SQLITE_OK  # Commission checks the presence of optional fixture fields.
     return sqlite3.SQLITE_DENY
@@ -204,43 +212,13 @@ class SportsTools:
         return {"kind": "match_export", **dict(proof)}
 
     def _result_item(self, cut, observation, *, item_id):
-        score = dict(observation)
-        fixture_id = score.pop("fixture_id")
-        capture = score.pop("hub_capture_id")
-        from_hub = score.pop("result_source") == "fc26_hub"
-        # Keep penalties from the same provenance as the result. The calendar
-        # view may coalesce missing Hub shootout scores from the snapshot.
-        hub_penalties = (score.pop("hub_home_penalties"), score.pop("hub_away_penalties"))
-        origin = "fc26_hub" if from_hub else "snapshot"
-        proof = self._snapshot_ref(cut)
-        if from_hub:
-            score["home_penalties"], score["away_penalties"] = hub_penalties
-            proof = {"kind": "hub_result", "snapshot_id": cut["id"], "fixture_id": fixture_id, "capture_id": capture}
-        complete = score["is_completed"] == 1 and score["home_score"] is not None and score["away_score"] is not None
-        if not complete:
-            for field in ("home_score", "away_score", "home_penalties", "away_penalties"):
-                score[field] = None
+        score, proof, complete = observed_result(cut, observation)
+        origin = "fc26_hub" if proof["kind"] == "hub_result" else "snapshot"
         return item(item_id, score, origin=origin, metric="fixture.result", version=1, unit="goal",
-                    denominator={"fixtures": 1}, identity={"fixture_id": fixture_id},
+                    denominator={"fixtures": 1}, identity={"fixture_id": observation["fixture_id"]},
                     coverage="available" if complete else "absent", source=proof)
 
-    @staticmethod
-    def _fixture_results(conn, cut, fixture_id=None):
-        query = """SELECT o.fixture_id,o.date,o.is_completed,o.home_score,o.away_score,o.home_penalties,
-                          o.away_penalties,o.result_source,o.home_team_name,o.away_team_name,
-                          h.capture_id hub_capture_id,h.home_penalties hub_home_penalties,
-                          h.away_penalties hub_away_penalties
-                   FROM current_fixture_observations o
-                   JOIN fixtures f ON f.id=o.fixture_id AND f.career_id=?
-                   LEFT JOIN hub_match_results h USING(snapshot_id,fixture_id)
-                   WHERE o.snapshot_id=?"""
-        params = (cut["career_id"], cut["id"])
-        if fixture_id is not None:
-            return conn.execute(query + " AND o.fixture_id=?", (*params, fixture_id))
-        return conn.execute(query + """ AND o.managed_team_involved=1 AND o.is_completed=1
-                                      AND o.date>'' AND o.date<=?
-                                      ORDER BY o.date DESC,o.time DESC,o.fixture_id DESC""",
-                            (*params, cut["career_date"]))
+    _fixture_results = staticmethod(fixture_results)
 
     def _recent_form(self, conn, cut):
         values = [self._result_item(cut, row, item_id=str(row["fixture_id"]))
@@ -436,7 +414,7 @@ class SportsTools:
     def _proof(name, subject, scope, row):
         return {"tool": name, "subject_id": subject, "item_id": row["item_id"], "sha256": digest([scope, row])}
 
-    def call(self, name, args, cancelled):
+    def call(self, name, args, cancelled, *, request_id=None):
         if cancelled.is_set():
             raise ToolError("cancelled")
         if name not in self.tool_names or not validate(args, tool_description(name, self.tool_names)["inputSchema"]):
@@ -475,7 +453,9 @@ class SportsTools:
             result["items"].append({**row, "evidence_refs": [self._proof(name, subject, scope, row)]})
             cursor_at = offset + len(result["items"])
             result["next_cursor"] = self._cursor(query, revision, cursor_at) if cursor_at < len(items) else None
-            if len(encode(tool_result(result))) > MAX_RESPONSE:
+            wrapped = tool_result(result)
+            payload = encode(wrapped) if request_id is None else rpc_line(request_id, result=wrapped)
+            if len(payload) > MAX_RESPONSE:
                 result["items"].pop()
                 if not result["items"]:
                     raise ToolError("payload_too_large")
@@ -489,6 +469,10 @@ def tool_result(value, failed=False):
             "content": [{"type": "text", "text": encode(value).decode()}]}
 
 
+def rpc_line(id_, **body):
+    return encode({"jsonrpc": "2.0", "id": id_, **body}) + b"\n"
+
+
 class Stdio:
     def __init__(self, tools, output, tool_names=DEFAULT_TOOLS):
         self.tools = tools
@@ -498,19 +482,50 @@ class Stdio:
         self.ready = False
         self.negotiated = False
         self.pending = None
+        self.list_cursors = {}
 
     def send(self, id_, value, *, code=None):
-        reply = {"jsonrpc": "2.0", "id": id_}
-        if code is None:
-            reply["result"] = value
-        else:
-            reply["error"] = {"code": code, "message": value}
-        self.output.write(encode(reply) + b"\n")
+        line = (rpc_line(id_, result=value) if code is None else
+                rpc_line(id_, error={"code": code, "message": value}))
+        self.write_line(line)
+
+    def write_line(self, line):
+        self.output.write(line)
         self.output.flush()
 
+    def list_tools(self, id_, params):
+        evolution = getattr(self.tools, "call_on_wire", None) is not None
+        offset = 0
+        if evolution and "cursor" in params:
+            cursor = params["cursor"]
+            if not isinstance(cursor, str) or cursor not in self.list_cursors:
+                self.send(id_, "Invalid cursor", code=-32602)
+                return
+            offset = self.list_cursors[cursor]
+        describe = getattr(self.tools, "describe", None)
+        descriptors = [describe(name) if describe else tool_description(name, self.tool_names)
+                       for name in self.tool_names[offset:]]
+        line = rpc_line(id_, result={"tools": descriptors})
+        if not evolution or len(line) <= MAX_RESPONSE:
+            self.write_line(line)
+            return
+        # Reserve room for the cursor in the same serialization used to send the page.
+        for count in range(len(descriptors) - 1, 0, -1):
+            next_offset = offset + count
+            token = next((token for token, at in self.list_cursors.items() if at == next_offset), None)
+            token = token or secrets.token_urlsafe(24)
+            line = rpc_line(id_, result={"tools": descriptors[:count], "nextCursor": token})
+            if len(line) <= MAX_RESPONSE:
+                self.list_cursors[token] = next_offset
+                self.write_line(line)
+                return
+        self.send(id_, "Tool descriptor exceeds response limit", code=-32603)
+
     def run_call(self, id_, name, args, cancelled):
+        call_on_wire = getattr(self.tools, "call_on_wire", None)
         try:
-            value = self.tools.call(name, args, cancelled)
+            value = (call_on_wire(name, args, cancelled, request_id=id_) if call_on_wire else
+                     self.tools.call(name, args, cancelled))
             result = tool_result(value, failed=value.get("schema_version") == "2.0" and value["status"] == "error")
         except ToolError as error:
             result = tool_result({"code": str(error)}, failed=True)
@@ -520,7 +535,20 @@ class Stdio:
         with self.lock:
             self.pending = None
             if not cancelled.is_set():
-                self.send(id_, result)
+                line = rpc_line(id_, result=result)
+                if call_on_wire and len(line) > MAX_RESPONSE:
+                    code = "payload_too_large"
+                    if result["structuredContent"].get("schema_version") == "2.0":
+                        from scripts.atlas_sports_knowledge import failed
+
+                        failure = failed(code)
+                    else:
+                        failure = {"code": code}
+                    line = rpc_line(id_, result=tool_result(failure, failed=True))
+                    if len(line) > MAX_RESPONSE:
+                        self.send(None, "Invalid Request ID", code=-32600)
+                        return
+                self.write_line(line)
 
     def message(self, msg):
         with self.lock:
@@ -557,9 +585,7 @@ class Stdio:
             elif not self.ready:
                 self.send(id_, "Server not initialized", code=-32002)
             elif method == "tools/list":
-                describe = getattr(self.tools, "describe", None)
-                self.send(id_, {"tools": [describe(name) if describe else tool_description(name, self.tool_names)
-                                          for name in self.tool_names]})
+                self.list_tools(id_, params)
             elif method == "tools/call" and isinstance(params.get("name"), str):
                 name = params["name"]
                 if name not in self.tool_names or "task" in params:

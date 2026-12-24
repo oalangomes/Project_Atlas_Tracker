@@ -39,6 +39,10 @@ class HotFolderWatcher:
         self.last_scan_at: float | None = None
         self.last_results: list[ImportResult] = []
 
+    @property
+    def thread_running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
             return

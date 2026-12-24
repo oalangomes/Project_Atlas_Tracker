@@ -19,7 +19,7 @@ from .match_stats import aggregate_detailed_stats, detailed_match, reconstruct_m
 from .metric_evidence import possession_summary, snapshot_fixture_evidence
 from .positions import broad_position_group, detailed_position_group, trusted_actual_position
 from .player_identity import player_identities
-from .report_player_statistics import SAVE_PASS_FIELDS
+from .report_player_statistics import SAVE_PASS_FIELDS, fixture_strength, recorded_rating, strength_summary
 from .server_utils import age_on_date, parse_raw
 
 
@@ -50,7 +50,7 @@ def _monthly_player(player: dict[str, Any], matches: list[dict[str, Any]],
     # Keep public totals at report precision, but round rates only after using
     # the source sum, as player comparisons do on the same sample.
     precise_summary = aggregate_detailed_stats(detailed, precise=True)
-    rated = [row for row in matches if _num(row.get("rating")) is not None]
+    rated = [row for row in matches if recorded_rating(_num(row.get("rating"))) is not None]
     minutes_rows = [row for row in matches if _num(row.get("minutes")) is not None]
     minutes = sum(int(row["minutes"]) for row in minutes_rows)
     ratings = [float(row["rating"]) for row in rated]
@@ -192,6 +192,7 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
                                season_index=season_index,
                                as_of_import_sequence=snapshot["import_sequence"])
         match["exportId"] = detail["exportId"] if detail else None
+        match["strength"] = fixture_strength(detail, team, opponent_id)
         match["teamStats"] = next((row["stats"] for row in detail["teams"] if row["teamEaId"] == team), None) if detail else None
         match["opponentStats"] = next((row["stats"] for row in detail["teams"] if row["teamEaId"] != team), None) if detail else None
         match["superior"] = (managed_level is not None and match["opponentLevel"] is not None
@@ -238,13 +239,13 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
             stats = detail_player.get("stats")
             rec = reconstructed.get(match["fixtureKey"], {}).get(pid)
             history_minutes = _num(perf.get("minutes_played"))
-            history_rating = _num(perf.get("rating"))
+            history_rating = recorded_rating(_num(perf.get("rating")))
             minutes, rating = history_minutes, history_rating
             if stats:
                 if stats.get("minutes_played") is not None:
                     minutes = stats["minutes_played"]
-                if stats.get("game_rating") is not None:
-                    rating = stats["game_rating"]
+                if (detail_rating := recorded_rating(_num(stats.get("game_rating")))) is not None:
+                    rating = detail_rating
             minutes, rating = _num(minutes), _num(rating)
             # MatchStats proves the side inside the match. For history-only rows,
             # apply the same verified participation rule as the match drawer.
@@ -264,6 +265,7 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
                 "opponent": match["opponent"], "competition": match["competition"],
                 "goalsFor": match["goalsFor"], "goalsAgainst": match["goalsAgainst"],
                 "minutes": minutes, "rating": rating, "detail": stats, "saveStats": save_stats,
+                "strength": match["strength"] if stats and (_num(stats.get("minutes_played")) or 0) > 0 else None,
                 "historyMinutes": history_minutes, "historyRating": history_rating,
                 "observationSnapshotId": perf.get("snapshot_id") if not stats and not save_stats else None,
                 "position": observed_positions.get(pid, {}).get("position"),
@@ -355,6 +357,7 @@ def build_season_report(conn: sqlite3.Connection, career_id: int, season_index: 
         possession = possession_summary(game["possessionPct"] for game in games)
         metric_coverage["possession_pct"] = possession["coveredMatches"]
         months.append({"month": month, "partial": month == snapshot["career_date"][:7],
+                       "strength": strength_summary(games),
                        "possessionShare": possession,
                        "snapshotIdForPlayerState": sid, "matches": games, "players": players,
                        "rosterChanges": roster_changes, "metricCoverage": metric_coverage,

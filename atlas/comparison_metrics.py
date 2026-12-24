@@ -6,11 +6,12 @@ uses a further intersection with positive minutes from that same MatchStats.
 from __future__ import annotations
 
 import math
-from statistics import mean, median, pstdev
+from statistics import mean, pstdev
 from typing import Any
 
 from .commission import RELIABLE_GAMES as MIN_GAMES, RELIABLE_MINUTES as MIN_MINUTES
 from .match_stats import aggregate_detailed_stats
+from .report_player_statistics import rating_distribution, recorded_rating
 
 COUNT_GROUPS = {
     "attack": ("goals_derived", "npk_goals", "assists", "npk_expected_goals", "expected_assists",
@@ -130,13 +131,11 @@ def comparison_metrics(samples: list[list[dict[str, Any]]], *, keeper: bool) -> 
 
 
 def regularity(appearances: list[dict[str, Any]]) -> dict[str, Any]:
-    ratings = [row["rating"] for row in appearances if row.get("rating") is not None]
+    ratings = [value for row in appearances if (value := recorded_rating(row.get("rating"))) is not None]
     minutes = [row["minutes"] for row in appearances if number(row.get("minutes")) is not None]
     return {"games": len(appearances), "minutes": sum(minutes) if minutes else None,
             "minutesGames": len(minutes), "meanMinutes": mean(minutes) if minutes else None,
             "ratedGames": len(ratings), "meanRating": mean(ratings) if ratings else None,
-            "medianRating": median(ratings) if ratings else None, "ratingStdDev": pstdev(ratings) if ratings else None,
+            **rating_distribution(ratings), "ratingStdDev": pstdev(ratings) if ratings else None,
             "bestRating": max(ratings) if ratings else None, "worstRating": min(ratings) if ratings else None,
-            **{key: 100 * sum(test(value) for value in ratings) / len(ratings) if ratings else None
-               for key, test in (("ratingAtLeast7", lambda v: v >= 7), ("ratingAtLeast8", lambda v: v >= 8),
-                                 ("ratingBelow65", lambda v: v < 6.5))}}
+            "ratingBelow65": 100 * sum(value < 6.5 for value in ratings) / len(ratings) if ratings else None}

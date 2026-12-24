@@ -4,12 +4,16 @@ import json
 import re
 import sqlite3
 from collections import Counter, defaultdict
+from contextlib import closing
 from datetime import date, datetime
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from .media_utils import competition_name_key, season_start_from_date
 from .automatic_match_reports import automatic_match_reports_enabled
+from .db import open_logical_read
 from .fixture_identity import observed_fixture_metadata
 from .match_stats import reconstruct_match_stats, detailed_match
 from .match_lineups import match_lineup_phases, save_match_formation_estimates
@@ -20,6 +24,8 @@ from .pre_match_selection import match_recommendation, pre_match_results, select
 from .fc26_save_possession import fixture_save_player_passes, snapshot_save_passes, snapshot_save_possession
 from .metric_evidence import fixture_evidence, snapshot_fixture_evidence
 from .positions import trusted_actual_position
+from . import sporting_match_queries as sporting
+from .sporting_query_facts import QueryError
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
     competition_format_info, contract_role_label, fixture_group_value, parse_fc_date,
@@ -112,7 +118,95 @@ def pre_match_history(conn: sqlite3.Connection, snapshot: sqlite3.Row, fixture: 
     return history
 
 
+MATCH_PERIOD = {"team_id", "competition_id", "from_date", "through_date"}
+MATCH_PAGINATION = {"limit", "offset"}
+MATCH_MAX_OFFSET = 5_000
+MATCH_VIEWS = {
+    "calendar": (sporting.matches, MATCH_PERIOD | MATCH_PAGINATION | {"fixture_state"}),
+    "summary": (sporting.match_details, set()),
+    "teams": (sporting.match_statistics, MATCH_PAGINATION),
+    "participants": (sporting.match_statistics, MATCH_PAGINATION | {"player_id"}),
+    "report": (sporting.match_statistics, MATCH_PAGINATION),
+    "comparison": (sporting.compare_matches, {"other_fixture_id"}),
+    "tactics": (sporting.tactics, MATCH_PERIOD),
+}
+MATCH_ERRORS = {
+    "entity_not_found": HTTPStatus.NOT_FOUND,
+    "cut_unavailable": HTTPStatus.NOT_FOUND,
+    "scope_denied": HTTPStatus.FORBIDDEN,
+    "revision_changed": HTTPStatus.CONFLICT,
+}
+
+
+def match_integer(raw: str, *, minimum: int = 1, maximum: int = 2**53 - 1) -> int:
+    if not re.fullmatch(r"[0-9]{1,16}", raw) or not minimum <= int(raw) <= maximum:
+        raise QueryError("invalid_arguments")
+    return int(raw)
+
+
+def match_query(view: str, query: dict[str, list[str]], fixture_id: str | None) -> tuple[dict[str, Any], int, int]:
+    allowed = MATCH_VIEWS[view][1]
+    if query["view"] != [view] or set(query) - allowed - {"view"} or any(len(values) != 1 for values in query.values()):
+        raise QueryError("invalid_arguments")
+    values = {key: value[0] for key, value in query.items() if key != "view"}
+    limit = match_integer(values.pop("limit", "20"), maximum=50)
+    offset = match_integer(values.pop("offset", "0"), minimum=0, maximum=MATCH_MAX_OFFSET)
+    for key in ("team_id", "competition_id", "player_id", "other_fixture_id"):
+        if key in values:
+            values[key] = match_integer(values[key])
+    if "fixture_state" in values and values["fixture_state"] not in sporting.FIXTURE_STATES:
+        raise QueryError("invalid_arguments")
+    if view == "comparison" and "other_fixture_id" not in values:
+        raise QueryError("invalid_arguments")
+    if fixture_id is not None:
+        values["fixture_id"] = match_integer(fixture_id)
+    if view in {"teams", "participants", "report"}:
+        values["section"] = view
+    return values, offset, limit
+
+
 class MatchQueryMixin:
+    def _match_route_query(self, query: dict[str, list[str]]) -> dict[str, list[str]]:
+        if getattr(self, "path", None):
+            explicit = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            if "view" in explicit:
+                return explicit
+        return query
+
+    def _typed_match_response(self, view: str, raw_snapshot: str, query: dict[str, list[str]],
+                              *, fixture_id: str | None = None) -> None:
+        if self.remote_request:
+            self._json({"error": "scope_denied"}, HTTPStatus.FORBIDDEN, apply_presentation=False)
+            return
+        try:
+            snapshot_id = match_integer(raw_snapshot)
+            filters, offset, limit = match_query(view, query, fixture_id)
+            reader = MATCH_VIEWS[view][0]
+            with closing(open_logical_read(self.state.database.path)) as conn:
+                conn.row_factory = sqlite3.Row
+                conn.execute("BEGIN")
+                cut = conn.execute("SELECT * FROM snapshots WHERE id=?", (snapshot_id,)).fetchone()
+                if cut is None:
+                    raise QueryError("cut_unavailable")
+                try:
+                    self._require_raw_sporting_presentation(cut["career_id"])
+                except ValueError:
+                    raise QueryError("scope_denied") from None
+                rows, quality, warnings = reader(conn, cut, filters, offset, limit)
+                next_offset = offset + limit if len(rows) > limit else None
+                if next_offset is not None and next_offset > MATCH_MAX_OFFSET:
+                    warnings = [*warnings, "pagination_offset_limit_reached"]
+                    next_offset = None
+                payload = {"status": ("unavailable" if quality.get("unavailable") else "empty" if not rows else
+                                      "partial" if any(row["coverage"] != "available" for row in rows) else "ok"),
+                           "items": rows[:limit], "quality": quality, "warnings": warnings,
+                           "next_offset": next_offset}
+        except QueryError as exc:
+            code = str(exc)
+            self._json({"error": code}, MATCH_ERRORS.get(code, HTTPStatus.BAD_REQUEST), apply_presentation=False)
+            return
+        self._json(payload, apply_presentation=False)
+
     def _matches(self, snapshot_id: int) -> dict[str, Any]:
         with self.state.database.connect() as conn:
             snap = self._snapshot(conn, snapshot_id)

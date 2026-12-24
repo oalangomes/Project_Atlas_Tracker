@@ -11,6 +11,7 @@ from collections import Counter, defaultdict
 from typing import Any
 
 from .positions import TRUSTED_POSITION_SOURCES, trusted_actual_position, trusted_position_source
+from .report_rates import rate_record
 
 
 MODEL_ID = "atlas-goalkeeper-context-v1"
@@ -201,7 +202,8 @@ def contexts_for_exports(conn: Any, export_ids: list[int], *,
     return result
 
 
-def summarize_keeper_matches(sides: list[dict[str, Any]], *, include_denominators: bool = False) -> dict[str, Any]:
+def summarize_keeper_matches(sides: list[dict[str, Any]], *, include_denominators: bool = False,
+                             report_appearances: int | None = None) -> dict[str, Any]:
     """Aggregate only the fixtures where each contextual metric is comparable."""
     sample = Counter()
     saves = faced = direct_saves = save_minutes = 0.0
@@ -244,6 +246,13 @@ def summarize_keeper_matches(sides: list[dict[str, Any]], *, include_denominator
         "goalsPrevented": round(prevented, 3) if sample["goalsPrevented"] else None,
         "goalsPreventedPer90": round(prevented * 90 / prevented_minutes, 3) if prevented_minutes > 0 else None,
     }
+    if report_appearances:
+        # The three contextual samples can differ from one another and from raw player totals.
+        populations = (("saves", direct_saves, save_minutes, "savesPer90"),
+                       ("goals_conceded", conceded, conceded_minutes, "goalsConceded"),
+                       ("goalsPrevented", prevented, prevented_minutes, "goalsPrevented"))
+        result["rates"] = {field: rate_record(field, total, minutes, sample[key], report_appearances)
+                           for field, total, minutes, key in populations if minutes > 0}
     if include_denominators:
         # Preserve the exact populations already selected above. Total minutes
         # across all appearances need not be valid for each rate.

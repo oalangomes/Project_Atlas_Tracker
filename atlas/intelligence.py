@@ -526,6 +526,9 @@ class Department:
                              **({"investigation": investigation} if investigation is not None else {}))
         except EngineError as exc:
             # Never expose CLI logs, reasoning, tool events or malformed responses.
+            if investigation is not None and exc.diagnostic:
+                with self.lock:
+                    job["contract_error"] = exc.diagnostic
             if self.checkpoint and exc.raw and investigation is None:
                 audit = self.root / job["id"]
                 (audit / "rejected.jsonl").write_bytes(exc.raw)

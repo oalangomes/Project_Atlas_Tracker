@@ -4,6 +4,8 @@
 
 O stdio anuncia a versão de servidor `2.0.0` quando iniciado com `--catalog evolution`. As ferramentas v1 preservam seu próprio resultado. Os nomes e schemas de entrada por operação são descobertos por `tools/list`.
 
+O limite de 60 KiB do Evolution inclui a linha JSON-RPC completa com o ID, as duas representações dos dados da ferramenta e a quebra de linha. `tools/list` pode retornar `nextCursor` quando o catálogo excede o limite. Envie esse valor como `params.cursor` no próximo `tools/list` até concluir a descoberta. O cursor vale na mesma sessão.
+
 | Campo | Forma implementada |
 | --- | --- |
 | `schema_version` e `status` | `2.0` e um de `ok`, `empty`, `partial`, `unavailable`, `error`. `empty` significa consulta válida com população vazia. Ausência da fonte elegível pode ser `unavailable`. |
@@ -15,6 +17,14 @@ O stdio anuncia a versão de servidor `2.0.0` quando iniciado com `--catalog evo
 | `error` | Código seguro e `retryable` em `status=error`. O MCP sinaliza `isError`. Rejeições de protocolo se mantêm no nível JSON-RPC. |
 
 Passe `expected_revision` nas consultas que precisam compartilhar a revisão de uma descoberta anterior. Para revalidar uma evidência, envie a `get_data_provenance` o nome `tool`, `item_id`, `reference_id`, `data_revision` e `query_parameters` devolvidos. A ferramenta reexecuta a projeção no escopo e responde `data.verified`. Fontes legais para uma interpretação esportiva dependem da semântica da alegação. IDs de liga, objeto de competição, jogador/encarnação e fixture têm namespaces próprios.
+
+### Identidade para comparar leituras
+
+`context.read_identity` do Evolution contém `scope`, `policy`, `contract`, `build` e `data`. Os GETs HTTP de relatórios publicam os mesmos campos em `X-Atlas-Sports-Read-Identity`, mantendo o corpo da resposta. O status local informa a versão do contrato e o build que o processo consegue atestar. Qualquer campo ausente ou nulo deixa a comparação inconclusiva. No desempenho, a vista desktop `snapshot` e o Evolution podem comparar as fontes SQLite consumidas no mesmo corte. A apresentação da UI, o perfil remoto, atributos e semestre ainda carecem de testemunho comparável. [Matriz de verificação](../atlas-intelligence-matriz-paridade.md)
+
+`data_revision` permanece opaco e vinculado à sessão Evolution. A revisão incorpora o build e a política efetiva. Se houver alteração, o consumidor deve refazer a consulta, obter outro cursor e recuperar os recibos desse contexto. O V1 conserva seu formato de recibo.
+
+O testemunho de desempenho é incremental e mede até 32 MiB de entradas SQL codificadas. Ao ultrapassar esse orçamento, a leitura pode retornar seus dados com a identidade de fonte inconclusiva. A memória do leitor e a latência em H operacional ainda precisam de medição.
 
 <a id="relatorios-nativos"></a>
 
@@ -29,11 +39,41 @@ Passe `expected_revision` nas consultas que precisam compartilhar a revisão de 
 | `start_month` e `end_month` | Meses inclusivos. O desempenho remove a comparação com o mês anterior ao início. Um segundo par `other_start_month` e `other_end_month` permite unificar dois intervalos de desempenho que se sobrepõem. Intervalos disjuntos devem ser consultados separadamente. |
 | `semester` | Somente desempenho. `1` seleciona janeiro a junho, `2` seleciona julho a dezembro. A síntese e os atletas usam o agregado semestral da tela. O Markdown usa o exportador de intervalo com as datas do semestre civil, mesmo que parcial. |
 | `scope` e `query` | Somente atributos. Grupo `professional` por padrão, `youth`, `loans` ou `season`. Busca nativa por nome ou ID. O período restringe o detalhe mensal. Cadastro, grupo, comparação da temporada e contrato autorizado continuam vinculados ao corte. |
+| `language` | Disponível no Markdown de atributos. Aceita `pt-BR` por padrão, `en-GB` e `es-ES`. |
 | `section` | `months` traz os resumos mensais, `matches` as partidas do desempenho, `players` o agregado individual e `player_months` o detalhe mensal. As duas últimas aceitam `player_id`. `full` reúne a síntese e as seções estruturadas. `markdown` entrega blocos de texto em ordem de `index`. Concatenar `content` sem inserir separadores até `next_cursor=null`. |
+| `section=rates` | Somente em `report=performance`. Aceita `player_id` e `foundation` opcionais. O catálogo descreve `foundations`, `rateFields` e `rateSources`. Cada item assinado contém um jogador, um fundamento e uma fonte no período selecionado. |
+
+Para obter os passes de dezembro, acrescente ao escopo fixado os filtros
+`{"report":"performance","section":"rates","player_id":258523,"foundation":"passes","month":"2026-12"}`.
+Sem mês, semestre ou intervalo, a consulta cobre a temporada até o corte.
+Leia `value.rates` com os [totais, médias e denominadores nativos](../monthly-reports.md).
+O percentual de cobertura de um indicador é individual. O estado parcial da consulta
+também pode refletir o mês em curso ou uma lacuna coletiva.
+
+Em fichas longas de `players`, `player_months` e `full`, `statistics.fixtureParts`
+pode substituir `statistics.fixtures`. Percorra o mesmo cursor até o fim e concatene
+`value.fixtures` dos itens pelos IDs indicados, na ordem da lista. Todos têm recibo
+próprio. As taxas permanecem no item principal. Esses blocos não representam atletas extras.
 
 O relatório de desempenho reúne todas as competições e os amistosos concluídos do clube, com pontos de liga separados. A chave da partida é o par carreira e `fixtureId`. As taxas, amostras, fontes e posições observadas vêm da projeção nativa. `quality` informa unidades, meses, cobertura e filtros. Para conferir uma afirmação do Markdown, consulte também o item estruturado com os mesmos filtros. Cada bloco e item tem referência própria.
 
 O vínculo individual impede a operação de grupo. O host habilita dados de contrato com `--private-fields`. Por padrão, os dados privados são retirados antes do cache e da renderização. A projeção usa os snapshots autorizados, sem estimativa externa de valor de mercado, leitura de save atual ou personalizações de exibição. O catálogo mantém em memória apenas o último produto e a última projeção, condicionados à revisão, permissões e seleção. A verificação detalhada está no [registro de CT-03](../atlas-intelligence-stage-2.md).
+
+O HTTP aceita a mesma união inclusiva na rota `/sporting-reports`. Em `/sporting-reports/attributes`, `view=snapshot` seleciona o perfil público de atributos observados, com o filtro HTTP `q`. O perfil exclui dados financeiros na origem e informa quando a observação de PlayStyles do save atual é indisponível no corte. Uma configuração local de aliases ou ocultação incompatível recusa essa vista antes da pesquisa. A vista padrão `view=ui` continua com sua própria apresentação.
+
+### Calendário e partidas no HTTP local
+
+As vistas tipadas de `/api/snapshots/{id}/matches` e `/api/snapshots/{id}/matches/{fixture}` consultam o corte em leitura. Os resultados estruturados incluem `status`, `items`, `quality`, `warnings` e `next_offset`. As listagens admitem até 50 itens por consulta. No MCP, a navegação segue o cursor opaco e preserva recibos próprios.
+
+| Vista HTTP local | Operação Evolution | Seleção |
+| --- | --- | --- |
+| `calendar` na lista | `list_matches` | Equipe, competição, datas e `fixture_state` opcional, com `completed`, `scheduled` e `unknown`. |
+| `summary` no detalhe | `get_match_details` | Uma partida no corte. Resultados futuros ficam ausentes. |
+| `teams`, `participants` e `report` no detalhe | `get_match_statistics` | Seção do export elegível. Participantes aceitam `player_id`. A projeção preserva disponibilidade e proveniência. |
+| `comparison` no detalhe | `compare_matches` | Partida do caminho e `other_fixture_id` no mesmo corte. |
+| `tactics` na lista ou no detalhe | `get_tactical_metrics` | Posse observada no save por intervalo ou por partida, com cobertura. |
+
+O acesso remoto preserva a vista legada dessas rotas. As vistas tipadas do grupo de partidas estão habilitadas para o servidor desktop local. A paridade foi ensaiada com fixtures de teste. [Matriz de verificação](../atlas-intelligence-matriz-paridade.md)
 
 ### Participação do jogador e cobertura do clube
 

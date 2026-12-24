@@ -23,7 +23,7 @@ from scripts.atlas_cycle8_reconciliation import copy_database
 from scripts.atlas_cycle9_authority import Authority
 from scripts.atlas_recovery_rehearsal import readonly
 from scripts.atlas_sports_knowledge import ReadOnlyAuthority, SportsKnowledge, TOOLS
-from scripts.atlas_sports_mcp import MAX_LINE, MAX_RESPONSE, SportsTools, Stdio, ToolError, encode, open_read, tool_result
+from scripts.atlas_sports_mcp import MAX_LINE, MAX_RESPONSE, SportsTools, Stdio, ToolError, digest, encode, open_read, tool_result
 from scripts.atlas_sports_readers import performance_summary, player_fixture_quality
 from scripts.storage_codec_prototype import copy_all, create_variant
 from scripts.storage_player_state_migration import stage
@@ -167,6 +167,22 @@ class SportsKnowledgeTests(unittest.TestCase):
             self.assertEqual(feet["status"], "partial")
             self.assertIsNone(feet["data"]["items"][0]["value"]["weak_foot"])
 
+    def test_rate_catalog_scope_and_long_player_history(self):
+        from scripts.atlas_sports_reports import _player_rows
+        tool = "get_sporting_report"
+        catalog = self.call(tool, report="performance", section="catalog")["data"]["items"][0]["value"]
+        self.assertIn("rates", catalog["sections"])
+        self.assertIn("ground_passes_completed", catalog["rateFields"]["passes"])
+        for report, section in (("attributes", "rates"), ("performance", "summary")):
+            result = self.call(tool, report=report, section=section, foundation="passes")
+            self.assertEqual(result["error"]["code"], "invalid_arguments")
+        fixtures = [{"fixtureId": i, "opponent": "a" * 400} for i in range(70)]
+        player = {"playerEaId": 7, "statistics": {"fixtures": fixtures, "appearances": 70}}
+        head, *parts = _player_rows("players", 7, player, {})
+        self.assertEqual(head[2]["statistics"]["fixtureParts"], [f"{group}:{key}" for group, key, _, _ in parts])
+        self.assertEqual([f for _, _, row, _ in parts for f in row["fixtures"]], fixtures)
+        self.assertEqual(player["statistics"]["fixtures"], fixtures)
+
     def test_native_report_pages_match_monthly_api_and_revalidate(self):
         name = "get_sporting_report"
         query = dict(report="performance", month="2026-01")
@@ -260,6 +276,36 @@ class SportsKnowledgeTests(unittest.TestCase):
                          "invalid_arguments")
         self.assertEqual(self.call("get_match_statistics", fixture_id=self.sample.match, expected_revision="0" * 64)
                          ["error"]["code"], "revision_changed")
+
+    def test_evolution_revisions_bind_code_and_policy_without_changing_v1(self):
+        tool = "get_match_statistics"
+        params = {"fixture_id": self.sample.match, "limit": 1}
+        original = self.api.call("career_context", self.args, Event())
+        with patch("scripts.atlas_sports_knowledge.runtime_build", return_value="loaded-a"):
+            page = self.call(tool, **params)
+            proof = {k: page["provenance"][0][k] for k in ("item_id", "reference_id")} | {
+                "tool": tool, "data_revision": page["context"]["data_revision"],
+                "query_parameters": page["context"]["query_parameters"],
+            }
+            cursor = params | {"cursor": page["data"]["next_cursor"]}
+            self.assertTrue(self.api.call("get_data_provenance", proof, Event())["data"]["verified"])
+            self.assertEqual(self.call(tool, **cursor)["status"], "ok")
+            with closing(open_read(self.path, Event(), immutable=True)) as conn:
+                cut = self.api.legacy._scope(conn, self.args)
+                old_token = digest(["2.0", self.args["workspace"], self.args["career_id"], None, cut["id"],
+                                    cut["content_hash"], cut["import_sequence"], self.api._witness()])
+            self.assertEqual(self.call(tool, **params, expected_revision=old_token)["error"]["code"], "revision_changed")
+            with patch.object(self.api, "_read_policy", return_value="changed-policy"):
+                self.assertEqual(self.api.call("get_data_provenance", proof, Event())["error"]["code"], "revision_changed")
+                self.assertIn(self.call(tool, **cursor)["error"]["code"], ("invalid_cursor", "revision_changed"))
+        with patch("scripts.atlas_sports_knowledge.runtime_build", return_value="loaded-b"):
+            self.assertEqual(self.api.call("get_data_provenance", proof, Event())["error"]["code"], "revision_changed")
+            self.assertIn(self.call(tool, **cursor)["error"]["code"], ("invalid_cursor", "revision_changed"))
+            self.assertEqual(self.api.call("career_context", self.args, Event()), original)
+
+    def test_evicted_manifest_during_lazy_read_rejects_evolution_page(self):
+        with patch("scripts.atlas_sports_knowledge.runtime_build", side_effect=["loaded", None]):
+            self.assertEqual(self.call("get_career_context")["error"]["code"], "revision_changed")
 
     def test_host_only_private_and_player_scope(self):
         self.assertNotIn("get_player_financial_profile", self.api.tool_names)
@@ -355,6 +401,12 @@ class SportsKnowledgeTests(unittest.TestCase):
                     self.assertIsNone(failed["data"])
             before = catalog.call("get_career_context", self.args, Event())["context"]
             self.assertEqual(before["epoch"], generation.epoch)
+            identity = before["read_identity"]
+            self.assertEqual(identity["contract"], 1)
+            self.assertIsNotNone(identity["policy"])
+            self.assertIsNotNone(identity["scope"])
+            self.assertIsNotNone(identity["data"])
+            self.assertIsNone(identity["build"])
             media = MediaSourceMixin()
             media.database = authority.database(generation)
             with patch.object(media.database, "transaction", side_effect=AssertionError("empty write")):
@@ -363,6 +415,8 @@ class SportsKnowledgeTests(unittest.TestCase):
             self.assertEqual(catalog.call("get_career_context", pinned, Event())["status"], "ok")
             query = self.args | {"report": "performance", "section": "full", "limit": 1}
             page = catalog.call("get_sporting_report", query, Event())
+            Draft202012Validator(catalog.describe("get_sporting_report")["outputSchema"]).validate(page)
+            self.assertRegex(page["context"]["read_identity"]["data"], r"^[0-9a-f]{64}$")
             cursor = page["data"]["next_cursor"]
             self.assertTrue(cursor)
             with authority.database(generation).transaction() as conn:
@@ -430,6 +484,67 @@ class SportsKnowledgeTests(unittest.TestCase):
         with patch("scripts.atlas_sports_knowledge.MAX_RESPONSE", 100):
             self.assertEqual(self.call(name, fixture_id=self.sample.match)["error"]["code"], "payload_too_large")
 
+    def test_transport_pages_using_escaped_request_id_and_full_wire_size(self):
+        name = "get_match_statistics"
+        args = self.args | {"fixture_id": self.sample.match}
+        request_id = "⚽" * 128
+        output = io.BytesIO()
+        transport = Stdio(self.api, output, self.api.tool_names)
+        read_page = self.api._read
+        padding = ""
+
+        def padded_page(*args):
+            rows, quality, warnings = read_page(*args)
+            first, second = rows
+            second = second | {"value": second["value"] | {"wire_padding": padding}}
+            return [first, second], quality, warnings
+
+        with patch.object(self.api, "_read", side_effect=padded_page):
+            full = self.call(name, fixture_id=self.sample.match)
+            wrapped = tool_result(full)
+            size = len(encode({"jsonrpc": "2.0", "id": 1, "result": wrapped}) + b"\n")
+            # Each padding character appears in both MCP representations.
+            padding = "x" * ((MAX_RESPONSE - size) // 2)
+            transport.run_call(1, name, args, Event())
+            transport.run_call(request_id, name, args, Event())
+        short_line, line = output.getvalue().splitlines(keepends=True)
+        self.assertIn(len(short_line), {MAX_RESPONSE, MAX_RESPONSE - 1})
+        self.assertEqual(len(json.loads(short_line)["result"]["structuredContent"]["data"]["items"]), 2)
+        self.assertLessEqual(len(line), MAX_RESPONSE)
+        reply = json.loads(line)
+        self.assertEqual(reply["id"], request_id)
+        result = reply["result"]
+        self.assertEqual(json.loads(result["content"][0]["text"]), result["structuredContent"])
+        data = result["structuredContent"]["data"]
+        self.assertEqual(len(data["items"]), 1)
+        self.assertTrue(data["next_cursor"])
+
+    def test_private_tool_list_pages_within_the_wire_budget(self):
+        with closing(SportsKnowledge(self.api.legacy, private_fields=True)) as private:
+            output = io.BytesIO()
+            transport = Stdio(private, output, private.tool_names)
+            transport.message({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                               "params": {"protocolVersion": "2025-11-25"}})
+            transport.message({"jsonrpc": "2.0", "method": "notifications/initialized"})
+            request = {"jsonrpc": "2.0", "id": "⚽" * 128, "method": "tools/list"}
+            descriptors, params = [], {}
+            for _ in private.tool_names:
+                transport.message(request | {"params": params})
+                line = output.getvalue().splitlines(keepends=True)[-1]
+                self.assertLessEqual(len(line), MAX_RESPONSE)
+                page = json.loads(line)["result"]
+                descriptors.extend(page["tools"])
+                if "nextCursor" not in page:
+                    break
+                params = {"cursor": page["nextCursor"]}
+            self.assertTrue(params)
+            self.assertEqual(len(descriptors), 37)
+            self.assertEqual(descriptors, [private.describe(name) for name in private.tool_names])
+            for invalid in ("invalid", []):
+                transport.message(request | {"params": {"cursor": invalid}})
+                error = json.loads(output.getvalue().splitlines()[-1])["error"]
+                self.assertEqual(error["code"], -32602)
+
     def test_transport_rejects_oversized_input_and_a_second_active_call(self):
         output = io.BytesIO()
         transport = Stdio(self.api, output, self.api.tool_names)
@@ -444,11 +559,11 @@ class SportsKnowledgeTests(unittest.TestCase):
         started, release = Event(), Event()
         original = self.api.call
 
-        def blocking_call(*args):
+        def blocking_call(*args, **kwargs):
             started.set()
             if not release.wait(3):
                 raise RuntimeError("The test did not release the first call")
-            return original(*args)
+            return original(*args, **kwargs)
 
         request = {"jsonrpc": "2.0", "method": "tools/call", "id": 3,
                    "params": {"name": "get_career_context", "arguments": self.args}}

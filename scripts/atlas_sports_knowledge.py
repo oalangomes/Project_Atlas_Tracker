@@ -7,17 +7,21 @@ import sqlite3
 from threading import Event
 
 from atlas.player_attributes import VALUE_KEYS
+from atlas.sporting_report_witness import performance_options
+from atlas.sporting_match_queries import FIXTURE_STATES
+from atlas.sports_read_identity import IDENTITY_SCHEMA, SourceBinding, public_identity, read_policy, runtime_build
 from scripts import atlas_sports_domains as domain
 from scripts import atlas_sports_readers as read
 from scripts import atlas_sports_reports as reports
 from scripts.atlas_cycle9_authority import Authority
 from scripts.atlas_sports_readers import QueryError
 from scripts.atlas_sports_mcp import (MAX_RESPONSE, PAGE, POSITIVE, SCOPED, SEASON, TEXT,
-                                      ToolError, digest, encode, object_schema, open_read, tool_description,
+                                      ToolError, digest, encode, object_schema, open_read, rpc_line, tool_description,
                                       tool_result, validate)
 
 
 VERSION = "2.0"
+REVISION_CONTRACT = "sports-read-revision/v2"
 DATE = {"type": "string", "minLength": 10, "maxLength": 10}
 PERIOD = {"from_date": DATE, "through_date": DATE}
 FIXTURE_FILTERS = {**PERIOD, "team_id": POSITIVE, "competition_id": POSITIVE}
@@ -57,19 +61,24 @@ TOOLS = {
         "inclusive start_month/end_month, performance semester (1 Jan-Jun, 2 Jul-Dec), or omit for season. "
         "Optional overlapping other_start_month/other_end_month form a single performance interval. "
         "Attributes scope and query filter the group. Months only filter attribute detail. "
-        "Use player_id for players/player_months. Full returns structured sections, markdown returns ordered text.",
+        "Use player_id for players/player_months/rates. Performance rates groups totals, per game, per minute, "
+        "per 90 and coverage by foundation and source including saves. Filter by foundation or discover via catalog. "
+        "Full returns structured sections. Follow fixtureParts for large players. Markdown returns ordered text. "
+        "Attribute Markdown accepts language (pt-BR, en-GB, es-ES).",
         reports.read_report,
         {"report": choice("performance", "attributes"), "section": choice(*reports.SECTIONS),
+         "foundation": choice(*reports.RATE_GROUPS),
          "month": MONTH, "start_month": MONTH, "end_month": MONTH,
          "other_start_month": MONTH, "other_end_month": MONTH, "semester": {**POSITIVE, "maximum": 2},
-         "scope": choice(*reports.SCOPES), "query": TEXT, "player_id": POSITIVE},
+         "scope": choice(*reports.SCOPES), "query": TEXT, "player_id": POSITIVE,
+         "language": choice(*reports.ATTRIBUTE_LANGUAGES)},
         ("report",), paged=True),
     "get_career_context": Tool("Read career and club context. Active means the authorized ceiling.",
                                read.career_context, {}, discover=True),
     "list_available_snapshots": Tool("List dated snapshots at or below the authorized cut.",
                                      read.snapshots, {**PERIOD, "target_season": SEASON}, paged=True, discover=True),
-    "list_matches": Tool("List calendar and results by fixture, team, competition and date.",
-                         read.matches, FIXTURE_FILTERS, paged=True),
+    "list_matches": Tool("List calendar and results by fixture, team, competition, date and state.",
+                         read.matches, {**FIXTURE_FILTERS, "fixture_state": choice(*FIXTURE_STATES)}, paged=True),
     "get_match_details": Tool("Read calendar, result provenance and MatchStats availability for one fixture.",
                                read.match_details, {"fixture_id": POSITIVE}, ("fixture_id",)),
     "get_match_statistics": Tool("Read team metrics, complete participants, or the native managed post-match report.",
@@ -176,7 +185,8 @@ OUTPUT = {
     "additionalProperties": False,
     "properties": {
         "schema_version": {"const": VERSION}, "status": choice("ok", "empty", "partial", "unavailable", "error"),
-        "context": {"type": ["object", "null"]}, "data": {"type": ["object", "null"]},
+        "context": {"type": ["object", "null"], "properties": {"read_identity": IDENTITY_SCHEMA}},
+        "data": {"type": ["object", "null"]},
         "provenance": {"type": "array", "items": {"type": "object"}},
         "quality": {"type": "object"}, "warnings": {"type": "array", "items": {"type": "string"}},
         "error": {"type": "object"},
@@ -225,6 +235,7 @@ class SportsKnowledge:
                 raise ToolError("scope_denied")
         elif not legacy.immutable:
             raise ToolError("authority_required")
+        self._source_binding = SourceBinding.capture(authority, self.published, self.database, legacy.workspace)
         with closing(open_read(self.database, Event(), immutable=legacy.immutable)) as conn:
             relations = {r[0] for r in conn.execute("SELECT name FROM main.sqlite_schema WHERE type='table'")}
             if not {"hybrid_writes", "cuts", "observations", "versions"} <= relations:
@@ -268,6 +279,13 @@ class SportsKnowledge:
     def _data_version(self):
         return self.observer.execute("PRAGMA data_version").fetchone()[0]
 
+    def _read_policy(self):
+        return read_policy(
+            career=self.legacy.career, ceiling=self.legacy.through_snapshot, private_fields=self._private_fields,
+            player=self.legacy.player, presentation="raw", assessment=self.legacy.assessment,
+            options=performance_options(),
+        )
+
     def describe(self, name):
         if name == PROVENANCE:
             schema = object_schema(PROOF_FIELDS, PROOF_FIELDS)
@@ -306,13 +324,19 @@ class SportsKnowledge:
                                                 or args.get("player_id", self.legacy.player) != self.legacy.player):
             raise QueryError("scope_denied")
         epoch = self.published.epoch if self.published is not None else None
-        revision = digest([VERSION, args["workspace"], args["career_id"], epoch, cut["id"],
-                           cut["content_hash"], cut["import_sequence"], witness])
+        policy, build = self._read_policy(), runtime_build()
+        revision = digest([REVISION_CONTRACT, VERSION, args["workspace"], args["career_id"], epoch, cut["id"],
+                           cut["content_hash"], cut["import_sequence"], witness, policy, build])
         if expected_revision is not None and expected_revision != revision:
             raise QueryError("revision_changed")
         context = {k: args[k] for k in SCOPED} | {
             "layout": "H", "epoch": epoch, "career_date": cut["career_date"],
             "import_sequence": cut["import_sequence"], "data_revision": revision, "query_parameters": args,
+            "read_identity": public_identity(
+                conn, binding=self._source_binding, career=cut["career_id"], season=cut["season_index"],
+                snapshot=cut["id"], profile="career_context" if tool.reader is read.career_context else None,
+                policy=policy, build=build,
+            ),
         }
         return cut, args, context
 
@@ -321,13 +345,29 @@ class SportsKnowledge:
         return {"reference_id": digest([VERSION, name, args, revision, row]),
                 "item_id": row["item_id"], "source": row["source"]}
 
+    def _check_read_identity(self, context, tool, query):
+        identity = context["read_identity"]
+        if (identity["policy"], identity["build"]) != (self._read_policy(), runtime_build()):
+            raise QueryError("revision_changed")
+        if identity["scope"] and tool.reader is reports.read_report and query["report"] == "performance":
+            identity["data"] = self._report_cache.get("source_witness")
+
     def _read(self, tool, conn, cut, query, offset, size, revision):
         if tool.reader is reports.read_report:
-            return tool.reader(self.legacy, conn, cut, query, offset, size, revision=revision,
-                               private_fields=self._private_fields, cache=self._report_cache)
+            # A changed startup proof must not reuse a projection prepared before the change.
+            cache_key = (runtime_build(), self._read_policy())
+            if self._report_cache.get("read_identity") != cache_key:
+                self._report_cache.clear()
+            result = tool.reader(self.legacy, conn, cut, query, offset, size, revision=revision,
+                                 private_fields=self._private_fields, cache=self._report_cache)
+            if cache_key != (runtime_build(), self._read_policy()):
+                self._report_cache.clear()
+            else:
+                self._report_cache["read_identity"] = cache_key
+            return result
         return tool.reader(self.legacy, conn, cut, query, offset, size)
 
-    def _page(self, name, args, conn, witness):
+    def _page(self, name, args, conn, witness, *, request_id=None):
         tool = TOOLS[name]
         cut, query, context = self._query(conn, tool, args, witness)
         revision = context["data_revision"]
@@ -337,6 +377,7 @@ class SportsKnowledge:
             raise QueryError("budget_exceeded")
         size = args.get("limit", 20)
         rows, quality, warnings = self._read(tool, conn, cut, query, offset, size, revision)
+        self._check_read_identity(context, tool, query)
         if context["epoch"] is None:
             warnings.append("authority_epoch_unavailable_on_checkpoint")
         status = ("unavailable" if quality.get("unavailable") else "empty" if not rows else
@@ -357,8 +398,12 @@ class SportsKnowledge:
             reply["provenance"].append(reference)
         while True:
             at = offset + len(data["items"])
-            data["next_cursor"] = self.legacy._cursor(key, revision, at) if at < offset + len(rows) else None
-            if len(encode(tool_result(reply))) <= MAX_RESPONSE:
+            has_more = at < offset + len(rows)
+            data["next_cursor"] = self.legacy._cursor(key, revision, at) if has_more and at <= MAX_OFFSET else None
+            reply["warnings"] = [*warnings]
+            if has_more and at > MAX_OFFSET:
+                reply["warnings"].append("pagination_offset_limit_reached")
+            if len(rpc_line(request_id, result=tool_result(reply))) <= MAX_RESPONSE:
                 return reply
             if len(data["items"]) <= 1:
                 raise QueryError("payload_too_large")
@@ -382,6 +427,7 @@ class SportsKnowledge:
             raise QueryError("revision_changed")
         for offset in range(0, MAX_OFFSET + 1, 50):
             rows, _, _ = self._read(tool, conn, cut, query, offset, 50, revision)
+            self._check_read_identity(context, tool, query)
             for row in rows[:50]:
                 if row["item_id"] == args["item_id"]:
                     reference = self._reference(name, query, revision, row)
@@ -392,7 +438,10 @@ class SportsKnowledge:
                 return envelope("ok", context=context, data={"verified": False})
         raise QueryError("budget_exceeded")
 
-    def call(self, name, args, cancelled):
+    def call_on_wire(self, name, args, cancelled, *, request_id):
+        return self.call(name, args, cancelled, request_id=request_id)
+
+    def call(self, name, args, cancelled, *, request_id=None):
         try:
             if name not in self.tool_names:
                 raise QueryError("invalid_arguments")
@@ -400,11 +449,11 @@ class SportsKnowledge:
                 raise QueryError("cancelled")
             witness = self._witness()
             if name in self.legacy.tool_names:
-                value = self.legacy.call(name, args, cancelled)
+                value = self.legacy.call(name, args, cancelled, request_id=request_id)
             else:
                 with closing(open_read(self.database, cancelled, immutable=self.legacy.immutable)) as conn:
                     value = (self._verify(args, conn, witness) if name == PROVENANCE
-                             else self._page(name, args, conn, witness))
+                             else self._page(name, args, conn, witness, request_id=request_id))
             if cancelled.is_set():
                 raise QueryError("cancelled")
             if witness != self._witness():

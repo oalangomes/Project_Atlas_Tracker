@@ -1,12 +1,11 @@
 """Read-only competition, tactical and advanced projections for Sports MCP."""
 from atlas.competition_leaders import aggregate_competition_players, competition_leaders
-from atlas.fc26_save_possession import snapshot_save_possession
-from atlas.metric_evidence import possession_summary, saved_possession_pct
 from atlas.player_attributes import recorded_attributes
 from atlas.server_utils import age_on_date, parse_raw
 
-from scripts.atlas_sports_readers import (QueryError, capped, fact, fixture, fixture_rows, identity_for,
-                                        page, period, profile_row, snapshot, team_performance)
+from atlas.sporting_match_queries import tactics as read_tactics
+from scripts.atlas_sports_readers import (QueryError, capped, fact, identity_for, page, period, profile_row,
+                                        snapshot, team_performance)
 
 
 def standings(legacy, conn, cut, args, offset, size):
@@ -73,35 +72,7 @@ def rankings(legacy, conn, cut, args, offset, size):
 
 
 def tactics(legacy, conn, cut, args, offset, size):
-    subject = args.get("team_id", cut["managed_team_ea_id"])
-    if subject is None:
-        return [], {"unavailable": True}, ["managed_team_missing"]
-    if args.get("fixture_id") is not None:
-        r = fixture(conn, cut, args["fixture_id"])
-        fixtures = [r] if r["date"] and r["date"] <= cut["career_date"] and r["is_completed"] == 1 else []
-    else:
-        fixtures = capped(fixture_rows(conn, cut, args, completed=True, team=subject))
-    if not fixtures:
-        return [], {"eligible_fixtures": 0}, []
-    possession = snapshot_save_possession(conn, cut, args.get("fixture_id"))
-    allowed = {row[0] for row in conn.execute("""SELECT id FROM snapshots WHERE career_id=? AND season_index=?
-        AND (import_sequence,id)<=(?,?) AND career_date<=?""",
-        (cut["career_id"], cut["season_index"], cut["import_sequence"], cut["id"], cut["career_date"]))}
-    possession = {key: value for key, value in possession.items() if value["sourceSnapshotId"] in allowed}
-    measures = [saved_possession_pct(possession.get(row["fixture_id"]), subject) for row in fixtures]
-    detail = possession_summary(measures)
-    sources = []
-    for row, value in zip(fixtures, measures, strict=True):
-        if value is not None:
-            record = possession[row["fixture_id"]]
-            sources.append({"fixture_id": row["fixture_id"], "snapshot_id": record["sourceSnapshotId"],
-                            "content_sha256": record["mxifSha256"]})
-    quality = {"eligible_fixtures": len(fixtures), "observed_fixtures": detail["coveredMatches"]}
-    item = fact("possession", {"team_id": subject, **detail}, "team.possession_mean",
-                {"kind": "career_file_observations", "sources": sources}, kind="deterministic_calculation",
-                unit="percent", denominator=quality,
-                coverage="available" if len(sources) == len(fixtures) else "partial")
-    return [item], quality | {"unavailable": not sources}, ["possession_does_not_measure_pressing_or_shape"]
+    return read_tactics(conn, cut, args, offset, size)
 
 
 def transfer_history(legacy, conn, cut, args, offset, size):

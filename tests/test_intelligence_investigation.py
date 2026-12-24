@@ -134,6 +134,95 @@ class InvestigationTests(unittest.TestCase):
         self.assertEqual(failed["consultations"][-1]["tool"], "get_sporting_report")
         self.assertNotIn("result", failed)
 
+    def test_repeated_projection_keeps_event_and_budget_without_reissuing_facts(self):
+        investigation = self.investigation()
+        args = dict(fonte="evolucao", jogador=7, mes="2026-01", motivo="Conferir evolução")
+        first = investigation.consult(args)
+        before = investigation.stats()
+        again = investigation.consult(args | {"motivo": "Outro motivo"})
+        self.assertEqual((again["consulta"], again["reutilize"], again["refs"]), ("Q2", "Q1", ["F4"]))
+        self.assertEqual(again["consultas_restantes"], first["consultas_restantes"] - 1)
+        self.assertEqual(investigation.pages, before["pages"])
+        self.assertEqual(investigation.bytes, before["evidence_bytes"] + len(encode(again)))
+        self.assertEqual(investigation.finish(response("F4"))["investigation"]["verified"], ["F4"])
+        events = b"".join(tool_event(*pair) for pair in investigation.exchanges) + transport(response("F4"))
+        _completed(events, investigation.exchanges)
+        with self.assertRaisesRegex(EngineError, "tool_trace_mismatch"):
+            _completed(tool_event(args, first) + transport(response("F4")), investigation.exchanges)
+        for position in ("LB", "RB"):
+            answer = investigation.consult(dict(fonte="base", posicao=position, motivo="Ver inscrições"))
+            self.assertNotIn("reutilize", answer)
+
+    def test_conversation_rejections_report_only_controlled_fields_and_types(self):
+        q = self.investigation()
+        q.turn_kind = "question"
+        for bad, field, reason in (
+                ({"privado": True}, "$", "unexpected_fields"),
+                ({"achados": ["F1"] * 13}, "achados", "too_many"),
+                ({"achados": ["privado"]}, "achados[0]", "unverified_fact"),
+                ({"interpretacao": "privado"}, "interpretacao", "expected_text_and_refs"),
+                ({"interpretacao": {"texto": "privado", "refs": ["F2"]}}, "interpretacao.refs[0]", "not_in_findings"),
+                ({"interpretacao": {"texto": "privado 1", "refs": ["F1"]}}, "interpretacao.texto", "literal_number")):
+            with self.subTest(field=field), self.assertRaises(EngineError) as raised:
+                q.finish({"achados": ["F1"]} | bad)
+            diagnostic = raised.exception.diagnostic
+            self.assertEqual((diagnostic["field"], diagnostic["reason"]), (field, reason))
+            self.assertNotIn("privado", str(diagnostic))
+
+    def test_malformed_final_object_has_safe_diagnostic(self):
+        for payload, reason in ((transport(["privado"]), "expected_object"),
+                                (transport({}).replace(b"{}", b"privado"), "invalid_json")):
+            with self.assertRaisesRegex(EngineError, "invalid_cli_output") as raised:
+                _completed(payload, [])
+            self.assertEqual(raised.exception.diagnostic, dict(field="$", reason=reason, type="str"))
+
+    def test_assessment_requires_consulted_support_for_conclusion_and_action(self):
+        q = self.investigation("Qual o diagnóstico do time?")
+        q.turn_kind = "question"
+        candidate = {"achados": ["F1"], "interpretacao": {"texto": "Parecer.", "refs": ["F1"]}}
+        with self.assertRaisesRegex(EngineError, "unresolved_gap"):
+            q.finish(candidate)
+        answer = q.consult(dict(fonte="evolucao", jogador=7, mes="2026-01", motivo="Conferir evolução"))
+        with self.assertRaisesRegex(EngineError, "unsupported_narrative"):
+            q.finish(answer["exemplo_de_formato"])
+        candidate["achados"].append("F4")
+        with self.assertRaisesRegex(EngineError, "unresolved_gap"):
+            q.finish(candidate)
+        candidate["interpretacao"]["refs"] = ["F4"]
+        with self.assertRaisesRegex(EngineError, "unresolved_gap"):
+            q.finish(candidate | {"recomendacao": {"texto": "Observar.", "refs": ["F1"]}})
+        q.finish(candidate | {"recomendacao": {"texto": "Observar.", "refs": ["F4"]}})
+        q.finish(candidate | {"limite": {"texto": "Falta avaliar o desempenho.", "refs": []}})
+
+    def test_monthly_participation_check_requires_interpretation_and_minutes(self):
+        q = self.investigation("Ele jogou em janeiro? Confere?")
+        q.turn_kind = "question"
+        with self.assertRaisesRegex(EngineError, "unresolved_gap"):
+            q.finish({"achados": ["F1"]})
+        with patch("atlas.intelligence_investigation._metrics", return_value=[
+                ((7, "Ana"), "minutos", 37, "min", {"jogos": 1})]):
+            q.consult(dict(fonte="desempenho", jogador=7, mes="2026-01", motivo="Conferir presença"))
+        self.assertEqual(q.packet.facts["F4"]["dados"]["metrica"], "minutos")
+        candidate = {"achados": ["F4"]}
+        with self.assertRaisesRegex(EngineError, "unresolved_gap"):
+            q.finish(candidate)
+        q.finish(candidate | {"interpretacao": {"texto": "Há participação registrada.", "refs": ["F4"]}})
+
+    def test_failed_conversation_persists_diagnostic_without_model_payload(self):
+        self.body["turn_kind"] = "question"
+
+        def runner(argv, *args, **kwargs):
+            data = (b"opencode v2.4.6" if argv[-1] == "--version" else
+                    transport({"achados": ["F1"], "interpretacao": "conteudo privado"}))
+            return subprocess.CompletedProcess(argv, 0, data, b"")
+
+        with patch("atlas.intelligence_engine.run_process", side_effect=runner):
+            failed = self.finish()
+        self.assertEqual(failed["error"], "invalid_narrative_references")
+        self.assertEqual(failed["contract_error"], dict(field="interpretacao", reason="expected_text_and_refs", type="str"))
+        self.assertNotIn("conteudo privado", json.dumps(failed))
+        self.assertFalse((self.directory / failed["id"] / "rejected.jsonl").exists())
+
     def test_ct04_rejects_wrong_entity_exposure_metric_and_invented_zero(self):
         q = self.investigation()
         q.consult(dict(fonte="evolucao", jogador=7, mes="2026-01", motivo="Conferir a variação"))
@@ -152,6 +241,38 @@ class InvestigationTests(unittest.TestCase):
             q.finish(response("F4") | {"comparacoes": [["F4"]]})
         with self.assertRaisesRegex(EngineError, "incompatible_comparison"):
             q.finish(response("F4") | {"comparacoes": [["F4", "F3"]]})
+
+    def test_foundation_uses_native_save_rates_and_verifiable_references(self):
+        from atlas.monthly_reports import build_season_report
+
+        def sample(*args):
+            report = build_season_report(*args)
+            player = next(p for m in report["months"] for p in m["players"] if p["playerEaId"] == 7)
+            player["appearances"] = [dict(fixtureId=1, minutes=30, saveStats={"ground_passes_completed": 5},
+                                          detail={"passes": 7, "minutes_played": 30})]
+            return report
+
+        query = dict(fonte="fundamento", fundamento="passes", jogador=7, periodo="2026-01", motivo="Avaliar passes")
+        q = self.investigation()
+        with patch("atlas.monthly_reports.build_season_report", side_effect=sample):
+            result = q.consult(query)
+        by_metric = {q.packet.facts[ref]["dados"]["metrica"]: ref for ref in result["dados"]}
+        self.assertEqual(set(by_metric), {"matchStats.passes", "careerFile.ground_passes_completed"})
+        ref = by_metric["careerFile.ground_passes_completed"]
+        fact = q.packet.facts[ref]["dados"]
+        self.assertEqual((fact["valor"], fact["amostra"]["por minuto"]), (15, 5/30))
+        self.assertIn("0,166667/min", result["dados"][ref]["fato"])
+        self.assertIn("Save", result["dados"][ref]["fato"])
+        self.assertEqual(q.consult(query)["estado"], "repetida")
+        self.assertTrue(q.finish(response(ref))["investigation"]["verified"])
+        for change in (dict(fundamento="invalido"), dict(periodo="2026-13"), dict(periodo="2026-02"),
+                       dict(periodo="2026-01/2025-12"), dict(snapshot_id=1)):
+            with self.subTest(change=change), self.assertRaises(ToolError):
+                operation(query | change, q.start, q.end)
+        name, filters = operation(query | {"periodo": "2025-12/2026-01"}, "2025-07-01", "2026-01-20")
+        self.assertEqual(name, "get_sporting_report")
+        self.assertEqual(filters, dict(report="performance", section="rates", player_id=7, foundation="passes",
+                                       start_month="2025-12", end_month="2026-01"))
 
     def test_paired_minutes_direction_and_distinct_ratings(self):
         row = {"value": {"matchstats": {"per90": {"shots_per90": {"value": 0, "minutes": 93}},

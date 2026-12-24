@@ -1,15 +1,20 @@
 """Read native Atlas sporting reports through the scoped Evolution catalog."""
 from copy import deepcopy
 
-from atlas.monthly_report_api import compact_report, markdown_download, report_period, validate_report_period
-from atlas.monthly_reports import build_season_report
+from atlas.monthly_report_api import compact_report, markdown_download
 from atlas.player_attribute_markdown import attribute_markdown_download
-from atlas.player_attribute_reports import SCOPES, _months, build_attribute_report
+from atlas.player_attribute_reports import SCOPES, _months
+from atlas.report_player_statistics import period_player_statistics
+from atlas.report_rates import GROUP_LABELS, RATE_GROUPS, SOURCE_LABELS
 from atlas.semester_report import build_semester_report
+from atlas.sporting_report_witness import witnessed_performance_report
+from atlas.sporting_report_queries import (ATTRIBUTE_LANGUAGES, performance_interval, select_performance,
+                                          semester_interval, snapshot_attributes)
+from scripts.atlas_sports_mcp import MAX_RESPONSE, encode, tool_result
 from scripts.atlas_sports_readers import QueryError, fact, snapshot
 
 
-SECTIONS = ("catalog", "summary", "months", "matches", "players", "player_months", "full", "markdown")
+SECTIONS = ("catalog", "summary", "months", "matches", "players", "player_months", "rates", "full", "markdown")
 PERIOD_KEYS = {"month", "start_month", "end_month", "semester", "other_start_month", "other_end_month"}
 
 
@@ -19,8 +24,11 @@ def _selection(args):
     performance = args["report"] == "performance"
     keys = PERIOD_KEYS.intersection(args)
     if (section == "catalog" and keys
-            or "player_id" in args and section not in ("players", "player_months")
+            or "player_id" in args and section not in ("players", "player_months", "rates")
+            or "foundation" in args and section != "rates"
+            or section == "rates" and not performance
             or performance and ("scope" in args or "query" in args)
+            or "language" in args and (performance or section != "markdown")
             or not performance and (section == "matches" or "semester" in args or "other_start_month" in args)):
         raise QueryError("invalid_arguments")
     if not keys or keys == {"semester"}:
@@ -33,29 +41,17 @@ def _selection(args):
     else:
         raise QueryError("invalid_arguments")
     try:
-        validate_report_period(start, end)
-        if "other_start_month" in args:
-            left, right = args["other_start_month"], args["other_end_month"]
-            validate_report_period(left, right)
-            if left > end or right < start:
-                raise QueryError("invalid_period")
-            start, end = min(start, left), max(end, right)
+        return performance_interval(start, end, other_start=args.get("other_start_month"),
+                                    other_end=args.get("other_end_month"))
     except ValueError:
         raise QueryError("invalid_period") from None
-    return start, end
 
 
 def _native(conn, cut, args, period, private_fields):
     scope = (conn, cut["career_id"], cut["season_index"], cut["id"])
-    if args["report"] == "performance":
-        return build_season_report(*scope)
-    report = build_attribute_report(*scope, scope=args.get("scope", "professional"), search=args.get("query", ""),
-                                    start_month=period[0] if period else None, end_month=period[1] if period else None)
-    if not private_fields:
-        # Redact before caching, rendering, pagination and evidence hashing.
-        for player in report["players"]:
-            del player["contract"], player["market"]
-    return report
+    return snapshot_attributes(*scope, scope=args.get("scope", "professional"), search=args.get("query", ""),
+                               start_month=period[0] if period else None, end_month=period[1] if period else None,
+                               private_fields=private_fields)
 
 
 def _text(download):
@@ -71,7 +67,7 @@ def _attributes(report, args, quality):
     player_id = args.get("player_id")
     full = section == "full"
     if section == "markdown":
-        yield from _text(attribute_markdown_download(report))
+        yield from _text(attribute_markdown_download(report, args.get("language", "pt-BR")))
         return
     if section == "summary" or full:
         yield "summary", "group", {k: v for k, v in report.items() if k not in ("players", "labels")}, None
@@ -94,26 +90,71 @@ def _attributes(report, args, quality):
                 }, {"comparableAttributes": month["comparison"]["comparableAttributes"]}
 
 
+def _rates(months, args):
+    """One bounded, independently signed group per player, foundation and source."""
+    pid = args.get("player_id")
+    selected = [{"players": [p for p in m["players"] if pid is None or p["playerEaId"] == pid]} for m in months]
+    players = {}
+    identities = {}
+    for month in selected:
+        for player in month["players"]:
+            key = player["playerEaId"]
+            players[key] = player
+            if player.get("identity") and player.get("appearances"):
+                identity = player["identity"]
+                if identities.setdefault(key, identity)["key"] != identity["key"]:
+                    raise QueryError("ambiguous_identity")
+    groups = [args["foundation"]] if "foundation" in args else RATE_GROUPS
+    for key, stats in sorted(period_player_statistics(selected).items()):
+        for group in groups:
+            for source in SOURCE_LABELS:
+                rates = (stats.get(source) or {}).get("rates", {})
+                fields = {k: rates[k] for k in RATE_GROUPS[group] if k in rates}
+                if fields:
+                    yield "rates", f"{key}:{group}:{source}", {
+                        "playerEaId": key, "name": players[key]["name"], "identity": identities.get(key),
+                        "foundation": group, "source": source, "rates": fields, "appearances": stats["appearances"],
+                        "partial": any(r["games"] < stats["appearances"] for r in fields.values()),
+                    }, {"appearances": stats["appearances"]}
+
+
+def _player_rows(section, key, player, denominator):
+    # Keep the consolidated rates in the parent. Page long fixture histories separately,
+    # leaving space for the double-encoded receipt, cut and quality metadata.
+    stats = player["statistics"]
+    if not stats["fixtures"] or len(encode(tool_result(player))) <= MAX_RESPONSE - 8192:
+        yield section, key, player, denominator
+        return
+    fixtures = stats["fixtures"]
+    parts = {f"{section}:{key}:{i}": fixtures[i:i+16] for i in range(0, len(fixtures), 16)}
+    summary = {k: v for k, v in stats.items() if k != "fixtures"}
+    summary["fixtureParts"] = [f"fixtures:{part}" for part in parts]
+    yield section, key, {**player, "statistics": summary}, denominator
+    for part, games in parts.items():
+        yield "fixtures", part, {"playerEaId": player["playerEaId"], "fixtures": games}, {"fixtures": len(games)}
+
+
 def _performance(season, args, period):
     section = args.get("section", "summary")
     full = section == "full"
     player_id = args.get("player_id")
     semester = build_semester_report(season, args["semester"]) if "semester" in args else None
     if semester is not None:
-        months = semester["includedMonths"]
-        if not months:
+        try:
+            period = semester_interval(semester)
+        except ValueError:
+            raise QueryError("ambiguous_semester") from None
+        if period is None:
             return
-        # The temporal screen exports the civil half, including months without fixtures.
-        year = months[0][:4]
-        if months[-1][:4] != year:
-            raise QueryError("ambiguous_semester")
-        period = (year + "-01", year + "-06") if args["semester"] == 1 else (year + "-07", year + "-12")
-    selected = (report_period(season, *period, compare_previous_month="month" in args) if period else season)
+    selected = select_performance(season, *(period or ()), standalone_month="month" in args)
     if not selected["months"] and (section != "markdown" or "month" in args):
         return
     if section == "markdown":
         # A standalone month uses the native preceding baseline, unlike a one-month interval.
         yield from _text(markdown_download(season if "month" in args else selected, args.get("month")))
+        return
+    if section == "rates":
+        yield from _rates(selected["months"], args)
         return
     view = compact_report(selected)
     if section == "summary" or full:
@@ -130,7 +171,7 @@ def _performance(season, args, period):
                        for pid, stats in sorted(view["playerStatistics"].items()))
         for player in players:
             if player_id is None or player_id == player["playerEaId"]:
-                yield "players", player["playerEaId"], player, {"fixtures": view["fixtureCount"]}
+                yield from _player_rows("players", player["playerEaId"], player, {"fixtures": view["fixtureCount"]})
     for month, native in zip(view["months"], selected["months"], strict=True):
         label = month["month"]
         if section == "months" or full:
@@ -143,9 +184,9 @@ def _performance(season, args, period):
             for player, original in zip(month["players"], native["players"], strict=True):
                 pid = player["playerEaId"]
                 if player_id is None or player_id == pid:
-                    yield "player_months", f"{pid}:{label}", {
+                    yield from _player_rows("player_months", f"{pid}:{label}", {
                         "month": label, "identity": original.get("identity"), **player
-                    }, {key: player[key] for key in ("minutes", "matchesWithRating", "matchesWithMinutes", "detailedMatches")}
+                    }, {key: player[key] for key in ("minutes", "matchesWithRating", "matchesWithMinutes", "detailedMatches")})
 
 def _project(report, cut, args, calendar, period, private_fields):
     performance = args["report"] == "performance"
@@ -166,7 +207,10 @@ def _project(report, cut, args, calendar, period, private_fields):
                        fixtures=len(fixtures), fixture_key=["career_id", "fixtureId"],
                        results=sum(m["resultCoverage"] for m in months), exports=sum(m["exports"] for m in months),
                        months_without_matches=sorted(set(selected) - {m["month"] for m in months}),
-                       units={"minutes": "minutes", "averageRating": "rating", "per90": "per_90_minutes",
+                       units={"minutes": "minutes", "averageRating": "rating", "medianRating": "rating",
+                              "ratingAtLeast7": "percent", "ratingAtLeast8": "percent", "ratingAtLeast9": "percent",
+                              "per90": "per_90_minutes", "perMinute": "per_minute", "strength": "overall_points",
+                              "perGame": "per_covered_game", "coveragePct": "percent_of_player_appearances",
                               "pointsPct": "percent", "possessionPct": "percent"})
         reader = "monthly_reports.build_season_report"
         if not fixtures:
@@ -191,9 +235,11 @@ def _project(report, cut, args, calendar, period, private_fields):
     source = snapshot(cut) | {"reader": reader, "team_id": cut["managed_team_ea_id"]}
     if section == "catalog":
         value = {"reports": ["performance", "attributes"], "availableMonths": calendar,
-                 "sections": [s for s in SECTIONS if performance or s != "matches"],
+                 "sections": [s for s in SECTIONS if performance or s not in ("matches", "rates")],
                  "periods": ["season", "month", "interval"] + (["semester"] if performance else []),
                  "scopes": list(SCOPES) if not performance else [], **quality}
+        if performance:
+            value.update(foundations=GROUP_LABELS, rateFields=RATE_GROUPS, rateSources=SOURCE_LABELS)
         return [fact("catalog", value, "reports.catalog", source)], quality, warnings
     if not selected and performance:
         return [], quality, [*warnings, "period_outside_observed_season"]
@@ -221,15 +267,13 @@ def read_report(legacy, conn, cut, args, offset, size, *, revision, private_fiel
            period if args["report"] == "attributes" else None)
     if cache.get("key") != key:
         cache.clear()
-        native = _native(conn, cut, args, period, private_fields)
         if args["report"] == "performance":
-            first = conn.execute("""SELECT MIN(career_date) FROM snapshots WHERE career_id=? AND season_index=?
-                AND managed_team_ea_id=? AND (import_sequence,id)<=(?,?) AND career_date<=?""",
-                (cut["career_id"], cut["season_index"], cut["managed_team_ea_id"],
-                 cut["import_sequence"], cut["id"], cut["career_date"])).fetchone()[0]
+            native, first, witness = witnessed_performance_report(conn, cut["career_id"], cut["season_index"], cut["id"])
             start = min([first[:7], *(m["month"] for m in native["months"])])
             calendar = _months(start, cut["career_date"][:7])
+            cache["source_witness"] = witness
         else:
+            native = _native(conn, cut, args, period, private_fields)
             calendar = native["availableMonths"]
         cache.update(key=key, native=native, calendar=calendar)
     if cache.get("query") != args:
