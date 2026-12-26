@@ -2,20 +2,25 @@
 
 ## Catálogo Evolution
 
-O catálogo padrão preserva seis operações v1. `--catalog evolution` adiciona as 29 operações desta tabela e anuncia os filtros tipados e `outputSchema` por `tools/list`. Duas operações financeiras requerem opt-in do host, e o vínculo a jogador reduz a lista. O escopo comum tem `workspace`, `career_id`, `season_index`, `snapshot_id` e, opcionalmente, `expected_revision`. Leituras de descoberta aceitam `mode=active` para resolver o teto configurado. Listas usam `limit` e `cursor`.
+O catálogo padrão preserva seis operações v1. `--catalog evolution` inclui as leituras nativas, e seus filtros tipados e `outputSchema` aparecem em `tools/list`. Duas operações financeiras requerem opt-in do host, e o vínculo a jogador reduz a lista. O escopo comum tem `workspace`, `career_id`, `season_index`, `snapshot_id` e, opcionalmente, `expected_revision`. Leituras de descoberta aceitam `mode=active` para resolver o teto configurado. Listas usam `limit` e `cursor`.
 
 | Operação | Filtros e projeções principais |
 | --- | --- |
 | `get_career_context`, `list_available_snapshots` | Corte explícito ou teto. A lista filtra temporada de destino e datas. |
 | `list_matches`, `get_match_details`, `get_match_statistics`, `compare_matches` | Calendário por datas, time e competição. Detalhe, estatísticas por equipe ou participantes de um fixture e comparação entre dois fixtures. |
-| `search_players`, `get_player_profile`, `get_player_history` | Nome literal e time. Ficha ou atributos. Série de cortes pela mesma encarnação. |
+| `search_players`, `get_player_profile`, `get_player_history` | Nome literal e time. Ficha ou atributos. A seção `feet` preserva o identificador do pé dominante e o valor registrado de perna ruim separadamente. Série de cortes pela mesma encarnação. |
+| `get_sporting_report` | [Relatórios de desempenho e evolução](response-contract.md#relatorios-nativos) e [produtos coletivos](response-contract.md#consultas-coletivas-por-snapshot). Seções, relatório estruturado completo e Markdown paginado. Catálogo sem vínculo individual. |
 | `get_player_performance`, `compare_player_periods`, `compare_players`, `compare_snapshots` | Atuações ou agregado, competição e datas. Comparação de janelas, de dois jogadores ou de um atributo registrado em dois cortes. |
+| `get_player_analysis` | Produtos nativos do Atlas para o atleta do elenco gerido. `commission` lê forma, amostra, posição observada e comparação funcional. `monthly` lê o relatório mensal por atleta, incluindo os adversários de divisão superior classificados no próprio relatório. As duas seções aceitam o vínculo ao jogador. |
 | `get_current_squad` | Clube, posição nominal, composição, inscrições ou profundidade nominal. |
+| `get_comparison_facets`, `get_club_summary` | Opções registradas de jogador, mês e competição. Identidade e força do elenco capturado de um clube. |
 | `get_team_performance`, `compare_team_periods`, `get_team_trends`, `get_tactical_metrics` | Clube, competição e intervalo. Comparação opcional de dois clubes sob os mesmos filtros. Posse validada por jogo ou período. |
-| `get_competition_context`, `get_competition_standings`, `get_competition_performance`, `get_competition_player_rankings` | ID de objeto para competição, ID de liga para tabela, filtros de time e métrica nos líderes. |
-| `search_transfer_targets`, `get_transfer_history`, `get_youth_squad` | Nome, posição, clube e potencial na população profissional observada. Trilhas datadas de transferência. Registros e atributos da base. |
+| `get_rotation_report`, `get_commission_ratings` | Rotação por temporada, mando e adversário. Nota ponderada da Comissão com amostra, calculada sem persistência. |
+| `get_competition_context`, `get_competition_standings`, `get_competition_performance`, `get_competition_player_rankings` | Objetos, grupos, classificação de liga ou objeto, desempenho e líderes. `section=full` pagina todos os elegíveis e o padrão mantém os cinco primeiros. |
+| `search_transfer_targets`, `get_transfer_history`, `get_loan_events`, `get_youth_squad` | Prospecção no snapshot, registros de transferência e empréstimo observados, atributos e trajetória da base. |
 | `get_player_financial_profile`, `get_squad_financial_summary` | Campos contratuais e cobertura salarial habilitados pelo host via `--private-fields` em escopo sem vínculo a jogador. |
 | `get_data_quality_report`, `get_data_provenance` | Cobertura de exportação por partida do clube e revalidação de item com a consulta original. A participação individual está no denominador do leitor de desempenho. |
+| `get_indicator_catalog`, `get_capture_quality`, `get_coverage_summary` | Catálogo nativo completo por família, evidência esportiva de captura por partida e resumo de cobertura do corte. |
 
 ## Schemas compartilhados da v1
 

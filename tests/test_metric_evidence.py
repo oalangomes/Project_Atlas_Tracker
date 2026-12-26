@@ -50,7 +50,7 @@ class MetricEvidenceTests(unittest.TestCase):
                 CREATE TABLE match_player_detailed_stats(export_id INTEGER,team_index INTEGER,game_rating REAL,
                     minutes_played INTEGER,player_ea_id INTEGER,stats_json TEXT);
                 CREATE TABLE player_states(snapshot_id INTEGER,ea_player_id INTEGER,display_name TEXT,
-                    primary_position TEXT,team_ea_id INTEGER);
+                    primary_position TEXT,team_ea_id INTEGER,overall INTEGER);
                 INSERT INTO snapshots VALUES (1,1,0,1),(2,1,0,2),(3,2,0,2),(4,1,0,3);
                 INSERT INTO fixture_observations VALUES
                     (1,10,'2025-08-01','A','B',1,1),(1,11,'2025-08-02','A','C',1,1),

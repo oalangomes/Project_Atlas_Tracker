@@ -61,7 +61,7 @@ def aggregate_competition_players(observed, simulated=(), *, aliases=None):
     return result
 
 
-def competition_leaders(players, *, hub_overlay=False):
+def competition_leaders(players, *, hub_overlay=False, limit=5):
     """Rank known counters independently, retaining zero after participation."""
     def identity(row):
         player_id = int(row['player_ea_id'])
@@ -86,12 +86,12 @@ def competition_leaders(players, *, hub_overlay=False):
             other = count(row, secondary)
             ranked.append(((-value, other is None, -(other or 0), *identity(row)), row))
         ranked.sort(key=lambda item: item[0])
-        return [row for _, row in ranked[:5]]
+        return [row for _, row in ranked[:limit]]
 
     scorers = counter_leaders('goals', 'assists')
     assists = counter_leaders('assists', 'goals')
     maximum = max((count(row, 'appearances') or 0 for row in players), default=0)
     minimum = max(3, round(maximum * .25)) if maximum else 3
     rated = [row for row in players if row['ratedAppearances'] >= minimum and (row.get('average_rating') or 0) > 0]
-    ratings = sorted(rated, key=lambda row: (-row['average_rating'], -row['ratedAppearances'], *identity(row)))[:5]
+    ratings = sorted(rated, key=lambda row: (-row['average_rating'], -row['ratedAppearances'], *identity(row)))[:limit]
     return scorers, assists, ratings, minimum

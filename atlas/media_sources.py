@@ -10,6 +10,7 @@ import re
 import shutil
 import threading
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -343,7 +344,6 @@ class MediaSourceMixin:
         they were indexed before the relevant career snapshot existed. Reconciliation
         only revisits database metadata; it does not hash, decode or copy source files.
         """
-        player_ids, club_ids, competition_ids, stadium_ids, sponsor_ids, supplier_ids = self._entity_id_sets()
         with self.database.connect() as conn:
             rows = conn.execute(
                 """SELECT a.*,s.source_type FROM media_assets a
@@ -353,10 +353,16 @@ class MediaSourceMixin:
                 (max(1, int(limit)),),
             ).fetchall()
 
+        if not rows:
+            return {"checked": 0, "changed": 0, "assigned": 0, "stillUnresolved": 0}
+        player_ids, club_ids, competition_ids, stadium_ids, sponsor_ids, supplier_ids = self._entity_id_sets()
         changed = assigned = still_unresolved = 0
         enqueue_ids: list[int] = []
         stamp = now_iso()
-        with self.database.transaction() as conn:
+        # Even an empty H transaction advances hybrid_writes and invalidates
+        # live MCP receipts. Open the batch only at the first actual change.
+        with ExitStack() as batch:
+            writer = None
             for row in rows:
                 source_type = str(row["source_type"] or "auto")
                 info = self._recognize(source_type, str(row["original_name"] or Path(str(row["source_path"])).name))
@@ -379,7 +385,9 @@ class MediaSourceMixin:
                     row["ignored_reason"], row["processing_state"],
                 )
                 if new_values != old_values:
-                    conn.execute(
+                    if writer is None:
+                        writer = batch.enter_context(self.database.transaction())
+                    writer.execute(
                         """UPDATE media_assets SET media_type=?,entity_type=?,ea_id=?,season_start=?,variant=?,kit_type=?,
                                   status=?,warning=?,ignored_reason=?,processing_state=?,processing_error=NULL,updated_at=?
                            WHERE id=?""",

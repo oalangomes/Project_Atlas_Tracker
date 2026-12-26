@@ -6,13 +6,13 @@ from typing import Any
 
 from .monthly_report_markdown import render_month, render_season
 from .metric_evidence import possession_summary
-from .report_player_statistics import period_player_statistics, player_statistics
+from .report_player_statistics import period_player_statistics, player_statistics, strength_summary
 
 
 _TEAM_METRICS = ("expected_goals_derived", "npk_expected_goals", "shots", "passes")
 _MATCH_FIELDS = ("fixtureId", "date", "opponent", "opponentLeague", "competition",
                  "venue", "result", "goalsFor", "goalsAgainst", "superior", "exportId",
-                 "standouts", "possessionPct")
+                  "standouts", "possessionPct", "strength")
 _PLAYER_FIELDS = ("playerEaId", "name", "category", "position", "positionFamily", "age", "overall",
                   "potential", "role", "minutes", "matchesWithRating", "averageRating",
                   "matchesWithMinutes",
@@ -20,7 +20,7 @@ _PLAYER_FIELDS = ("playerEaId", "name", "category", "position", "positionFamily"
                   "sampleCode",
                   "best", "worst", "observedPositions", "comparison", "reconstructed",
                   "reconstructedMatches", "superiorOpponents")
-_MONTH_FIELDS = ("month", "partial", "snapshotIdForPlayerState", "competitions",
+_MONTH_FIELDS = ("month", "partial", "snapshotIdForPlayerState", "competitions", "strength",
                  "pointsLeague", "goalsFor", "goalsAgainst", "resultCoverage",
                  "pointsPct", "exports", "metricCoverage", "rosterChanges", "possessionShare")
 
@@ -86,6 +86,7 @@ def compact_report(report: dict[str, Any]) -> dict[str, Any]:
                                         "teamName", "fixtureCount", "playerCount",
                                         "availableMonths", "period", "possessionShare") if key in report} | {
                                             "months": months, "playerStatistics": period_players,
+                                            "strength": strength_summary([g for m in months for g in m["matches"]]),
                                         }
 
 

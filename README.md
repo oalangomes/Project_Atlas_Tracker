@@ -6,6 +6,10 @@ Storage V2 use the generation published by their local authority registry.
 See the [Storage V2 reference](docs/storage-v2.md) and the
 [operations and recovery guide](docs/atlas-storage-v2-qualification.md).
 
+[Atlas Intelligence](docs/atlas-intelligence.md) adds seven experimental OpenCode
+specialists to the Performance menu. It reads native reports through Sports MCP.
+The existing coaching staff and reports remain available without a local model.
+
 ## Development planning
 
 The [product roadmap](docs/roadmap.md) shows delivered milestones and the next

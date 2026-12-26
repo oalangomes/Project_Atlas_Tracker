@@ -99,6 +99,8 @@ class ComparisonMetricTests(unittest.TestCase):
         self.assertEqual(many["medianRating"], 6.75)
         self.assertEqual(many["ratingAtLeast7"], 50)
         self.assertEqual(many["ratingAtLeast8"], 25)
+        self.assertEqual(many["ratingAtLeast9"], 0)
+        self.assertEqual(regularity([{"rating": 9}, {"rating": None}])["ratingAtLeast9"], 100)
         self.assertEqual(many["ratingBelow65"], 25)
         self.assertEqual(many["meanMinutes"], 50)
         self.assertEqual(many["minutesGames"], 3)

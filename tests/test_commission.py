@@ -146,7 +146,7 @@ class CommissionMetricTests(unittest.TestCase):
                 team0_ea_id INTEGER,team1_ea_id INTEGER,linkage_status TEXT);
             CREATE TABLE match_player_detailed_stats(export_id INTEGER,team_index INTEGER,game_rating REAL,
                 minutes_played INTEGER,player_ea_id INTEGER,stats_json TEXT);
-            CREATE TABLE player_states(snapshot_id INTEGER,ea_player_id INTEGER,display_name TEXT,primary_position TEXT,team_ea_id INTEGER);
+            CREATE TABLE player_states(snapshot_id INTEGER,ea_player_id INTEGER,display_name TEXT,primary_position TEXT,team_ea_id INTEGER,overall INTEGER);
             CREATE TABLE match_team_detailed_stats(export_id INTEGER,team_index INTEGER,team_ea_id INTEGER,stats_json TEXT);
             INSERT INTO snapshots VALUES(1,1,0,1),(2,1,1,2);
             INSERT INTO match_stat_exports VALUES(1,55,1,1,NULL,'old','complete_participant_export',1.0,100,1929,'linked');
@@ -704,7 +704,7 @@ class CommissionMetricTests(unittest.TestCase):
             CREATE TABLE match_team_detailed_stats(export_id INTEGER,team_index INTEGER,team_ea_id INTEGER,stats_json TEXT);
             CREATE TABLE match_player_detailed_stats(export_id INTEGER,player_ea_id INTEGER,team_index INTEGER,
                 minutes_played INTEGER,game_rating REAL,stats_json TEXT);
-            CREATE TABLE player_states(snapshot_id INTEGER,ea_player_id INTEGER,display_name TEXT,primary_position TEXT,team_ea_id INTEGER);
+            CREATE TABLE player_states(snapshot_id INTEGER,ea_player_id INTEGER,display_name TEXT,primary_position TEXT,team_ea_id INTEGER,overall INTEGER);
             CREATE TABLE player_match_performances(snapshot_id INTEGER,player_ea_id INTEGER,fixture_key TEXT,
                 date TEXT,rating REAL,minutes_played INTEGER,actual_position TEXT,actual_position_source TEXT,raw_json TEXT);
             INSERT INTO careers VALUES(1);

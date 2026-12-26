@@ -800,7 +800,7 @@ async function bootstrap() {
         updateSystemUi();
         if (initialView === "commission")
             state.analysisTab = "commission";
-        navigate(initialView === "commission" ? "commission" : "overview", {}, true);
+        navigate(initialView === "commission" || initialView === "intelligence" ? initialView : "overview", {}, true);
     }
     catch (e) {
         content.innerHTML = errorState("Application could not be loaded", e.message);
@@ -991,10 +991,19 @@ function restoreHistoryPosition(entry) {
     }
     content.scrollTop = entry.scrollTop ?? 0;
 }
-function navigate(route, data = {}, push = true, trigger) {
+function navigate(route, data = {}, push = true, trigger, sourceSnapshot) {
+    if (push)
+        rememberHistoryEntry(trigger);
+    if (sourceSnapshot != null && sourceSnapshot !== state.snapshotId) {
+        if (!state.snapshots.some(s => Number(s.id) === sourceSnapshot))
+            return;
+        state.snapshotId = state.compareTo = sourceSnapshot;
+        state.analysisSeasonIndex = state.movementSeasonIndex = null;
+        snapshotSelect.value = String(sourceSnapshot);
+        updateSystemUi();
+    }
     const entry = { route, data: { ...data }, careerId: state.careerId, snapshotId: state.snapshotId };
     if (push) {
-        rememberHistoryEntry(trigger);
         state.history = state.history.slice(0, state.historyIndex + 1);
         state.history.push(entry);
         state.historyIndex = state.history.length - 1;
@@ -1004,12 +1013,19 @@ function navigate(route, data = {}, push = true, trigger) {
     }
     state.route = route;
     state.routeData = { ...data };
-    if (route === "season-report" && data.currentMonth) {
+    if (route === "season-report" && (data.currentMonth || /^\d{4}-\d{2}$/.test(data.reportMonth || ""))) {
         const snapshot = currentSnapshot();
         if (snapshot) {
-            state.seasonReportTab = "temporal";
-            temporalContext = { key: `${state.careerId}:${snapshot.id}`,
-                selection: { mode: "month", month: snapshot.career_date.slice(0, 7) }, search: "" };
+            const key = `${state.careerId}:${snapshot.id}`;
+            const selection = { mode: "month", month: data.reportMonth || snapshot.career_date.slice(0, 7) };
+            if (data.attributes) {
+                state.seasonReportTab = "attributes";
+                attributeReportContext = { key, selection, scope: "professional", search: "" };
+            }
+            else {
+                state.seasonReportTab = "temporal";
+                temporalContext = { key, selection, search: "" };
+            }
         }
     }
     setActiveNav();
@@ -1075,7 +1091,7 @@ function setActiveNav() {
     $("#backButton").disabled = state.historyIndex <= 0;
     $("#forwardButton").disabled = state.historyIndex + 1 >= state.history.length;
 }
-function renderBreadcrumbs() { const labels = { overview: tr("crumbOverview"), "match-center": tr("crumbMatches"), schedule: tr("navSchedule"), results: tr("navResults"), match: tr("crumbMatch"), competitions: tr("navCompetitions"), competition: tr("navCompetitions"), "world-competition": tr("navCompetitions"), squad: tr("menuSquad"), "player-comparison": tr("menuComparePlayers"), player: tr("crumbPlayer"), club: tr("crumbOverview"), contracts: tr("navContracts"), loans: tr("navLoans"), transfers: tr("navTransfers"), youth: tr("navYouth"), compare: tr("navCompare"), chronology: tr("navChronology"), "manual-data": tr("navManual"), analysis: tr("crumbAnalysis"), commission: tr("crumbCommission"), records: tr("navRecords"), "season-report": tr("navSeasonReport"), snapshots: tr("navSnapshots"), imports: tr("navImports"), media: tr("navMedia"), setup: tr("crumbSetup") }; const club = currentSnapshot()?.managed_team_name || currentCareer()?.initial_team_name || "Career"; $("#breadcrumbs").innerHTML = `<button data-crumb="overview">${esc(club)}</button><span>›</span><b>${labels[state.route] || esc(state.route)}</b>`; $$('[data-crumb]').forEach((b) => b.onclick = () => navigate(b.dataset.crumb || "overview")); }
+function renderBreadcrumbs() { const labels = { overview: tr("crumbOverview"), "match-center": tr("crumbMatches"), schedule: tr("navSchedule"), results: tr("navResults"), match: tr("crumbMatch"), competitions: tr("navCompetitions"), competition: tr("navCompetitions"), "world-competition": tr("navCompetitions"), squad: tr("menuSquad"), "player-comparison": tr("menuComparePlayers"), player: tr("crumbPlayer"), club: tr("crumbOverview"), contracts: tr("navContracts"), loans: tr("navLoans"), transfers: tr("navTransfers"), youth: tr("navYouth"), compare: tr("navCompare"), chronology: tr("navChronology"), "manual-data": tr("navManual"), analysis: tr("crumbAnalysis"), commission: tr("crumbCommission"), intelligence: "Atlas Intelligence", records: tr("navRecords"), "season-report": tr("navSeasonReport"), snapshots: tr("navSnapshots"), imports: tr("navImports"), media: tr("navMedia"), setup: tr("crumbSetup") }; const club = currentSnapshot()?.managed_team_name || currentCareer()?.initial_team_name || "Career"; $("#breadcrumbs").innerHTML = `<button data-crumb="overview">${esc(club)}</button><span>›</span><b>${labels[state.route] || esc(state.route)}</b>`; $$('[data-crumb]').forEach((b) => b.onclick = () => navigate(b.dataset.crumb || "overview")); }
 async function refreshCareerBootstrap(preserveSnapshot = true, status) {
     const selection = careerSelectionVersion, snapshotId = state.snapshotId;
     const [nextStatus, careers] = await Promise.all([status ?? api("/api/status"), api("/api/careers")]);
@@ -1117,7 +1133,7 @@ async function render(resetScroll = true, restore) {
         setLoading();
     }
     const perfRun = beginPerformanceRun();
-    const routes = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "player-comparison": renderPlayerComparison, "match-center": renderMatchCenter, schedule: current => renderMatchList("schedule", current), results: current => renderMatchList("results", current), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
+    const routes = { overview: renderOverview, analysis: renderAnalysis, commission: renderAnalysis, intelligence: renderIntelligence, records: renderRecords, "season-report": renderSeasonReport, squad: renderSquad, "player-comparison": renderPlayerComparison, "match-center": renderMatchCenter, schedule: current => renderMatchList("schedule", current), results: current => renderMatchList("results", current), match: renderMatch, competitions: renderCompetitions, competition: renderCompetition, "world-competition": renderWorldCompetition, contracts: renderContracts, loans: renderLoans, transfers: renderTransfers, youth: renderYouth, compare: renderCompare, chronology: renderChronology, "manual-data": renderManualData, snapshots: renderSnapshots, imports: renderImports, media: renderMedia, setup: renderSetup, player: renderPlayer, club: renderClub };
     try {
         await (routes[route] || renderOverview)(isCurrent);
         if (!isCurrent())
@@ -2003,7 +2019,7 @@ async function loadAnalysis(active, isCurrent) {
         const body = technicalCommission(commission, reportCache);
         const seasons = (commission.seasonOptions || []).map((option) => `<option value="${Number(option.latest_snapshot_id)}" ${option.season_index === commission.selectedSeasonIndex ? "selected" : ""}>${esc(option.label)}</option>`);
         const filter = `<div class="page-filter-bar"><label class="page-filter"><span>${esc(temporalText("season"))}</span><select data-commission-season>${seasons.join("")}</select></label><span class="filter-hint">Snapshot #${Number(commission.snapshot_id)} · ${dateText(commission.career_date)}</span></div>`;
-        content.innerHTML = `<div class="content-inner wide">${pageHead(state.route === "commission" ? "Technical commission" : "Analysis", `${esc(commission.managed_team_name || "Active career")} · ${esc(commission.selectedSeasonLabel)}`, `<button class="button" data-route="results">Results</button><button class="button" data-route="squad">Squad</button>`)}${state.route === "commission" ? "" : analysisTabs(active)}${filter}${body}</div>`;
+        content.innerHTML = `<div class="content-inner wide">${pageHead(state.route === "commission" ? "Technical commission" : "Analysis", `${esc(commission.managed_team_name || "Active career")} · ${esc(commission.selectedSeasonLabel)}`, `<button class="button primary" data-route="intelligence">${intelText("talk")}</button><button class="button" data-route="results">Results</button><button class="button" data-route="squad">Squad</button>`)}${state.route === "commission" ? "" : analysisTabs(active)}${filter}${body}</div>`;
         return;
     }
     if (active === "rotation") {
@@ -2051,6 +2067,597 @@ async function renderRecords(isCurrent) {
       ${recordCatalog(d.records || {})}
       <div class="grid two-col analysis-grid"><section class="card pad"><h3 class="card-title">Calculation rule</h3><p class="chart-note">All of a player’s competitions are summed within the selected period. Records use career imports available at the selected snapshot.</p></section>${qualityPanel(d.quality)}</div>
     </div>`;
+}
+const intelligenceLabels = {
+    talk: ["Conversar com a Comissão", "Talk to the Commission", "Hablar con la Comisión"],
+    conversation: ["Conversa experimental", "Experimental conversation", "Conversación experimental"],
+    dossier: ["Dossiê da Comissão com pacote fixo", "Fixed-packet Commission dossier", "Informe de la Comisión con paquete fijo"],
+    question: ["Pergunta", "Question", "Pregunta"],
+    observation: ["Correção ou observação do treinador", "Coach correction or observation", "Corrección u observación del entrenador"],
+    preference: ["Prioridade do treinador", "Coach priority", "Prioridad del entrenador"],
+    retrospective: ["Retrospectiva", "Retrospective", "Retrospectiva"],
+    prompt: ["O que quer investigar neste corte?", "What should we investigate at this cutoff?", "¿Qué quiere investigar en este corte?"],
+    turnKind: ["Tipo de mensagem", "Message type", "Tipo de mensaje"],
+    send: ["Enviar à Comissão", "Ask the Commission", "Enviar a la Comisión"],
+    resume: ["Continuar neste corte", "Continue at this cutoff", "Continuar en este corte"],
+    original: ["Abrir edição anterior", "Open previous edition", "Abrir edición anterior"],
+    newThread: ["Iniciar outra conversa", "Start another conversation", "Iniciar otra conversación"],
+    outcome: ["Corte posterior", "Later cutoff", "Corte posterior"],
+    inspectSource: ["Abrir fonte no Atlas", "Open source in Atlas", "Abrir fuente en Atlas"],
+    local_history: ["histórico local", "local history", "historial local"],
+    localContinuity: ["Continuidade limitada ao histórico local selecionado.", "Continuity limited to the selected local history.", "Continuidad limitada al historial local seleccionado."],
+    coachDecision: ["Decisão esportiva do treinador", "Coach's sporting decision", "Decisión deportiva del entrenador"],
+    undecided: ["Em aberto, sem decisão confirmada.", "Open, with no confirmed decision.", "Abierta, sin decisión confirmada."],
+    confirmDecision: ["Confirmar minha decisão", "Confirm my decision", "Confirmar mi decisión"],
+    decisionHint: ["Registre a decisão que tomou. A revisão editorial é feita abaixo.", "Record the decision you made. Use the review below for editorial approval.", "Registre la decisión tomada. Use la revisión de abajo para la aprobación editorial."],
+    invalid_previous_edition: ["Edição anterior indisponível, reprovada ou de outro corte.", "Previous edition unavailable, rejected or from another cutoff.", "Edición anterior no disponible, rechazada o de otro corte."],
+    invalid_outcome_cut: ["Selecione um corte posterior da mesma carreira, clube e temporada.", "Select a later cutoff in the same career, club and season.", "Seleccione un corte posterior de la misma carrera, club y temporada."],
+    conversation_limit: ["Esta conversa atingiu o limite de edições.", "This conversation reached its edition limit.", "Esta conversación alcanzó su límite de ediciones."],
+    revision_changed: ["Os dados mudaram durante a consulta.", "Data changed during the query.", "Los datos cambiaron durante la consulta."],
+    unsupported_narrative: ["O Atlas recusou uma afirmação sem suporte no parecer.", "Atlas refused an unsupported statement.", "Atlas rechazó una afirmación sin respaldo."],
+    invalid_narrative_references: ["O parecer retornou referências incompatíveis.", "The report returned incompatible references.", "El informe devolvió referencias incompatibles."],
+    request: ["Solicitar dossiê", "Request dossier", "Solicitar informe"],
+    specialist: ["Especialista", "Specialist", "Especialista"],
+    model: ["Modelo local", "Local model", "Modelo local"],
+    missing: ["Nenhum modelo configurado", "No configured model", "Sin modelo configurado"],
+    memory: ["Memória configurada", "Memory configured", "Memoria configurada"],
+    noMemory: ["Sem memória configurada", "Memory not configured", "Memoria sin configurar"],
+    search: ["Buscar por nome ou ID EA", "Search by name or EA ID", "Buscar por nombre o ID EA"],
+    player: ["Jogador", "Player", "Jugador"],
+    comparison: ["Comparar com o elenco (opcional)", "Compare with squad (optional)", "Comparar con la plantilla (opcional)"],
+    fixture: ["Partida encerrada", "Completed match", "Partido finalizado"],
+    none: ["Nenhum resultado neste corte", "No results at this cutoff", "Sin resultados en este corte"],
+    queued: ["Na fila", "Queued", "En cola"],
+    running: ["Em execução", "Running", "En curso"],
+    failed: ["Falhou", "Failed", "Falló"],
+    timeout: ["Tempo esgotado", "Timed out", "Tiempo agotado"],
+    cancelled: ["Cancelado", "Cancelled", "Cancelado"],
+    completed: ["Concluído", "Completed", "Finalizado"],
+    cancel: ["Cancelar", "Cancel", "Cancelar"],
+    read: ["Ler dossiê", "Read dossier", "Leer informe"],
+    examine: ["Examinar texto recusado", "Inspect rejected text", "Examinar texto rechazado"],
+    refused: ["Texto recusado pelo Atlas. Disponível apenas para auditoria, sem possibilidade de aprovação.",
+        "Atlas rejected this text. It is available for audit only and cannot be approved.",
+        "Atlas rechazó este texto. Solo está disponible para auditoría y no admite aprobación."],
+    approved: ["Aprovado", "Approved", "Aprobado"],
+    rejected: ["Reprovado", "Rejected", "Rechazado"],
+    experimental: ["Experimental", "Experimental", "Experimental"],
+    background: ["A execução continua ao sair desta tela. A revisão vale apenas para o dossiê selecionado.",
+        "Jobs continue when you leave. Reviews apply only to the selected dossier.",
+        "El análisis continúa al salir. La revisión solo se aplica al informe seleccionado."],
+    history: ["Histórico da carreira", "Career history", "Historial de la carrera"],
+    empty: ["Nenhuma solicitação nesta carreira.", "No requests for this career.", "Sin solicitudes en esta carrera."],
+    refresh: ["Atualizar", "Refresh", "Actualizar"],
+    waiting: ["Carregando…", "Loading…", "Cargando…"],
+    evidence: ["Consultar evidências", "Inspect evidence", "Consultar evidencias"],
+    review: ["Revisão esportiva", "Sporting review", "Revisión deportiva"],
+    reviewer: ["Responsável", "Reviewer", "Responsable"],
+    note: ["Fundamentação", "Rationale", "Justificación"],
+    save: ["Registrar revisão definitiva", "Save final review", "Guardar revisión definitiva"],
+    decision: ["Decisão", "Decision", "Decisión"],
+    dismiss: ["Fechar", "Close", "Cerrar"],
+    other: ["Dossiê de outro snapshot", "Dossier from another snapshot", "Informe de otro snapshot"],
+    download: ["Baixar Markdown", "Download Markdown", "Descargar Markdown"],
+    disabled: ["desativada", "disabled", "desactivada"],
+    recalled: ["histórico recuperado", "history recalled", "historial recuperado"],
+    memoryEmpty: ["sem parecer anterior", "no previous review", "sin revisión anterior"],
+    unavailable: ["indisponível", "unavailable", "no disponible"],
+    recorded: ["parecer salvo", "review saved", "revisión guardada"],
+    write_failed: ["falha ao salvar na memória", "memory write failed", "error al guardar en memoria"],
+    local_model_unavailable: ["Modelo local indisponível", "Local model unavailable", "Modelo local no disponible"],
+    opencode_unavailable: ["OpenCode indisponível", "OpenCode unavailable", "OpenCode no disponible"],
+    source_changed: ["Fonte alterada durante a execução", "Source changed during execution", "Fuente modificada durante la ejecución"],
+    invalid_references: ["Referências inválidas", "Invalid references", "Referencias no válidas"],
+    facts: ["Dados do Atlas", "Atlas data", "Datos de Atlas"],
+    compareDrafts: ["Confrontar também hipóteses experimentais deste corte", "Also assess experimental hypotheses from this snapshot", "Contrastar también hipótesis experimentales de este corte"],
+    draftNote: ["Por padrão, só pareceres aprovados são reutilizados. Hipóteses experimentais ficam fora da memória.",
+        "Only approved reports are reused by default. Experimental hypotheses stay out of memory.",
+        "Por defecto se reutilizan solo informes aprobados. Las hipótesis experimentales quedan fuera de la memoria."],
+    draftsRequested: ["Hipóteses experimentais solicitadas", "Experimental hypotheses requested", "Hipótesis experimentales solicitadas"],
+};
+function intelText(key) {
+    const lang = atlasLanguage();
+    return intelligenceLabels[key]?.[lang === "en-GB" ? 1 : lang === "es-ES" ? 2 : 0] ?? key;
+}
+function intelSynthesis(agent) {
+    return agent === "director" || agent === "commission";
+}
+function intelBody(career_id, snapshot_id, agent, model, player, comparison, fixture, includeDrafts = false) {
+    const scope = { career_id, snapshot_id, agent, model };
+    if (intelSynthesis(agent) && includeDrafts)
+        return { ...scope, include_experimental: true };
+    if (agent === "match")
+        return { ...scope, fixture_id: Number(fixture) };
+    if (agent !== "player" && agent !== "scout")
+        return scope;
+    if (comparison && Number(player) === Number(comparison))
+        throw new Error(comparisonLabels().duplicate);
+    return { ...scope, player_id: Number(player), ...(comparison && { comparison_id: Number(comparison) }) };
+}
+function intelPending(job) {
+    return job.status === "queued" || job.status === "running";
+}
+function intelTurnBody(career_id, snapshot_id, model, question, turn_kind, previous, outcome) {
+    return { career_id, snapshot_id: previous?.snapshot_id ?? snapshot_id, agent: "commission",
+        model, question: question.trim(), turn_kind, ...(previous && { previous_id: previous.id }),
+        ...(turn_kind === "retrospective" && { outcome_snapshot_id: outcome }) };
+}
+function intelRefused(job) {
+    return job.status === "failed" && job.has_candidate === true && job.qualification === "rejected";
+}
+function intelTime(iso) {
+    const date = new Date(iso);
+    return esc(Number.isNaN(date.getTime()) ? iso : date.toLocaleString(atlasLanguage()));
+}
+function intelHeading(job, agents) {
+    const name = agents.find(a => a.id === job.agent)?.title || job.agent;
+    const cut = state.snapshots.find(s => s.id === job.snapshot_id);
+    const subject = job.player_id ? ` · EA ${esc(job.player_id)}${job.comparison_id ? " × EA " + esc(job.comparison_id) : ""}`
+        : job.fixture_id ? ` · ${tr("crumbMatch")} #${esc(job.fixture_id)}` : "";
+    const grade = job.qualification === "approved" ? "good" : job.qualification === "rejected" ? "bad" : "";
+    return `<div><strong>${esc(job.turn_kind ? intelText(job.turn_kind) : name)}${subject}</strong> <span class="status-badge ${grade}">${esc(intelText(job.qualification))}</span>
+        ${job.question ? `<small>${esc(job.question)}</small>` : ""}
+        <small>${esc(job.agent)} · ${esc(job.model)} · ${intelTime(job.created_at)}</small>
+        <small>${esc(job.club_name || cut?.managed_team_name || "")} · ${esc(cut?.season_label || "T" + (job.season_index ?? cut?.season_index ?? "–"))}
+          · Snapshot #${esc(job.snapshot_id)} · ${dateText(job.career_date || cut?.career_date)}
+        ${job.context?.outcome ? ` → #${esc(job.context.outcome.snapshot_id)} · ${dateText(job.context.outcome.career_date)}` : ""}
+        ${job.memory_status ? " · " + (job.memory_status === "local_history" ? "" : "ai-memory ") + esc(intelText(job.memory_status === "empty" ? "memoryEmpty" : job.memory_status)) : ""}</small>
+        ${job.include_experimental ? `<small class="warning">${intelText("draftsRequested")}</small>` : ""}</div>`;
+}
+function intelHistory(jobs, agents) {
+    const t = intelText;
+    return jobs.map(job => `<div class="intel-job">
+        ${intelHeading(job, agents)}
+        <div><b>${esc(t(job.status))}</b>${job.error && job.error !== job.status ? `<small class="negative">${esc(t(job.error))}</small>` : ""}</div>
+        ${intelPending(job) ? `<button class="button" data-intel-cancel="${esc(job.id)}">${t("cancel")}</button>`
+        : job.status === "completed" || intelRefused(job)
+            ? `<button class="button" data-intel-read="${esc(job.id)}">${t(intelRefused(job) ? "examine" : "read")}</button>` : ""}
+    </div>`).join("") || `<p class="card-body muted">${t("empty")}</p>`;
+}
+function intelCanContinue(job) {
+    return !!job.turn_kind && job.turn_kind !== "retrospective" && job.status === "completed"
+        && job.qualification !== "rejected";
+}
+function intelSource(source) {
+    const query = source.context?.query_parameters || {};
+    switch (source.tool) {
+        case "list_matches": return { route: "results", data: {} };
+        case "get_match_statistics": return { route: "match", data: { id: rawId(query.fixture_id), evidenceSection: "coverage" } };
+        case "get_current_squad": return { route: "squad", data: {} };
+        case "get_youth_squad": return { route: "youth", data: {} };
+        case "get_player_analysis": return { route: "player", data: { id: rawId(query.player_id), tab: "analysis" } };
+        case "get_player_profile": return { route: "player", data: { id: rawId(query.player_id), tab: "attributes" } };
+        case "get_player_performance": return { route: "player", data: { id: rawId(query.player_id), tab: "stats" } };
+        case "get_sporting_report": return { route: "season-report", data: { reportMonth: query.month, attributes: query.report === "attributes" } };
+        case "get_career_context": return { route: "overview", data: {} };
+        case "get_transfer_history": return { route: "transfers", data: {} };
+        default: return null;
+    }
+}
+function intelSources(job) {
+    return Object.entries(job.evidence ?? {}).map(([key, source]) => {
+        const cut = source.context;
+        const link = rawId(cut?.snapshot_id) && cut?.career_id === job.career_id && intelSource(source);
+        return `<details data-history-detail="intel-${esc(key)}"><summary>${esc(key)} · ${esc(source.tool)} ·
+            ${esc(source.facts?.join(", ") || source.status)} · #${esc(cut?.snapshot_id ?? job.snapshot_id)}</summary>
+            ${link ? `<button type="button" class="button" data-intel-source="${esc(key)}">${intelText("inspectSource")}</button>` : ""}
+            <pre>${esc(JSON.stringify(source, null, 2))}</pre></details>`;
+    }).join("");
+}
+function intelDocument(job, agents) {
+    const t = intelText;
+    const paragraphs = (job.markdown || "").split(/^```json\r?\n([\s\S]*?)^```\s*$/gm).map((block, i) => {
+        if (i % 2)
+            return `<details><summary>${t("facts")}</summary><pre>${esc(block)}</pre></details>`;
+        return block.split(/\r?\n/).filter(Boolean).map(line => {
+            const heading = line.match(/^#{1,4}\s+(.+)$/);
+            return heading ? `<h3>${esc(heading[1])}</h3>` : `<p>${esc(line)}</p>`;
+        }).join("");
+    }).join("");
+    const review = job.review;
+    return `<header class="card-header">${intelHeading(job, agents)}
+        <div class="page-actions"><button class="button" data-intel-download>${t("download")}</button>
+        <button class="button" data-intel-close>${t("dismiss")}</button></div></header>
+        ${intelRefused(job) ? `<div class="negative card-body"><strong>${t("refused")}</strong>
+            ${job.error ? `<p>${esc(t(job.error))}</p>` : ""}</div>` : ""}
+        ${job.snapshot_id !== state.snapshotId ? `<p class="warning card-body">${t("other")} #${esc(job.snapshot_id)}</p>` : ""}
+        ${job.turn_kind ? `<div class="card-body page-actions">
+          ${job.previous_id ? `<button class="button" data-intel-previous="${esc(job.previous_id)}">${t("original")}</button>` : ""}
+          ${intelCanContinue(job) ? `<button class="button primary" data-intel-resume>${t("resume")}</button>
+          <button class="button" data-intel-retro>${t("retrospective")}</button>` : ""}
+        </div>` : ""}
+        ${job.memory_status === "local_history" ? `<p class="data-note">${t("localContinuity")}</p>` : ""}
+        <div class="intel-document">${paragraphs}</div>
+        ${job.evidence != null ? `<details data-history-detail="intel-sources" class="card-body"><summary>${t("evidence")}</summary>${intelSources(job)}</details>` : ""}
+        ${intelCanContinue(job) || job.coach_decision ? `<div class="card-body"><h3 class="card-title">${t("coachDecision")}</h3>
+          ${job.coach_decision ? `<p>${esc(job.coach_decision.text)} · ${intelTime(job.coach_decision.confirmed_at)}</p>`
+        : `<p>${t("undecided")}</p><form data-intel-decision class="intel-fields">
+              <label>${t("decisionHint")}<textarea name="text" class="filter-input" required minlength="3" maxlength="1200"></textarea></label>
+              <button class="button" type="submit">${t("confirmDecision")}</button><p role="alert" class="negative"></p>
+             </form>`}</div>` : ""}
+        ${job.status === "completed" ? `<div class="card-body"><h3 class="card-title">${t("review")}</h3>
+        ${review ? `<strong>${esc(t(review.decision))} · ${esc(review.reviewer)} · ${intelTime(review.created_at)}</strong><p>${esc(review.note)}</p>`
+        : job.qualification === "experimental" ? `<form data-intel-review class="intel-fields">
+          <label>${t("reviewer")}<input class="filter-input" required name="reviewer" maxlength="100"></label>
+          <label>${t("note")}<textarea class="filter-input" required name="note" maxlength="1500"></textarea></label>
+          <label>${t("decision")}<select class="filter-select" name="decision" required>
+            <option value="">${comparisonLabels().choose}</option><option value="approved">${t("approved")}</option><option value="rejected">${t("rejected")}</option>
+          </select></label>
+          <button class="button" type="submit">${t("save")}</button></form>` : ""}
+          <div role="alert" class="negative" data-intel-editorial-error></div></div>` : ""}`;
+}
+async function renderIntelligence(isCurrent) {
+    const career = state.careerId, snapshot = state.snapshotId, cut = currentSnapshot();
+    if (!career || !snapshot || !cut)
+        return;
+    const base = "/api/intelligence", path = `${base}?career_id=${career}&snapshot_id=${snapshot}`;
+    const index = await api(path);
+    if (!isCurrent())
+        return;
+    const t = intelText, option = (id, label) => temporalOption(id, label, "");
+    content.innerHTML = `<div class="content-inner intel">
+        ${pageHead("Atlas Intelligence", [cut.managed_team_name, cut.season_label, cut.career_date, "Snapshot #" + snapshot].filter(Boolean).join(" · "), `<button class="button" data-route="commission">${tr("navCommission")}</button>`)}
+        <section class="card">
+          <header class="card-header"><h2>${t("request")}</h2><span class="chip">ai-memory · ${t(index.memory ? "memory" : "noMemory")}</span></header>
+          <div class="card-body"><form class="intel-fields" data-intel-request>
+            <label><span>${t("specialist")} · <strong class="warning" data-intel-grade></strong></span>
+              <select class="filter-select" name="agent" required>
+              ${index.agents.some(a => a.id === "commission") ? option("conversation", t("conversation")) : ""}
+              ${index.agents.map(a => option(a.id, a.id === "commission" ? t("dossier") : a.title)).join("")}</select></label>
+            <label>${t("model")}<select class="filter-select" name="model" required>
+              ${index.models.map(model => option(model, model)).join("") || option("", t("missing"))}</select></label>
+            <label hidden>${t("search")}<input class="filter-input" type="search" name="query" maxlength="80"></label>
+            <label hidden>${t("player")}<select class="filter-select" name="player" required></select></label>
+            <label hidden>${t("comparison")}<select class="filter-select" name="comparison"></select></label>
+            <label hidden>${t("fixture")}<select class="filter-select" name="fixture" required></select></label>
+            <label class="intel-drafts" hidden><input type="checkbox" name="drafts"><span>${t("compareDrafts")}</span>
+              <small>${t("draftNote")}</small></label>
+            <div class="intel-fields" data-intel-conversation hidden>
+              <p class="data-note" data-intel-anchor hidden></p>
+              <button type="button" class="button" data-intel-new hidden>${t("newThread")}</button>
+              <label hidden>${t("turnKind")}<select class="filter-select" name="turn">
+                ${["question", "observation", "preference", "retrospective"].map(kind => option(kind, t(kind))).join("")}
+              </select></label>
+              <label hidden>${t("outcome")}<select class="filter-select" name="outcome"></select></label>
+              <label>${t("prompt")}<textarea class="filter-input" rows="4" name="question" minlength="3" maxlength="1200"></textarea></label>
+            </div>
+            <button class="button primary" type="submit" disabled>${t("request")}</button>
+          </form>
+          <small>${t("background")}</small>${index.disabled_reason ? `<p class="warning">${esc(index.disabled_reason)}</p>` : ""}<div role="alert" class="negative" data-intel-error></div></div>
+        </section>
+        <section class="card" data-intel-reader tabindex="-1" hidden></section>
+        <section class="card"><header class="card-header"><h2>${t("history")}</h2>
+          <button class="button" data-intel-refresh>${t("refresh")}</button></header>
+          <div role="alert" class="negative" data-intel-warning></div>
+          <div data-intel-jobs></div></section>
+    </div>`;
+    const form = $("[data-intel-request]", content);
+    const select = (name) => $(`[name="${name}"]`, form);
+    const agent = select("agent"), model = select("model"), player = select("player");
+    const grade = $("[data-intel-grade]", form);
+    const comparison = select("comparison"), fixture = select("fixture");
+    const query = $("[name=query]", form);
+    const drafts = $("[name=drafts]", form);
+    const question = $("[name=question]", form);
+    const turn = select("turn"), outcome = select("outcome");
+    const submit = $("button[type=submit]", form);
+    const composer = $("[data-intel-conversation]", form);
+    const anchor = $("[data-intel-anchor]", form);
+    const newThread = $("[data-intel-new]", form);
+    const error = $("[data-intel-error]", content);
+    const warning = $("[data-intel-warning]", content);
+    const jobs = $("[data-intel-jobs]", content);
+    const reader = $("[data-intel-reader]", content);
+    const endpoint = (id) => base + "/" + encodeURIComponent(id);
+    const post = (url, data) => api(url, { method: "POST", body: JSON.stringify(data) });
+    let selectionVersion = 0, loading = false, sending = false;
+    let roster;
+    let previous;
+    let requestedEdition;
+    const conversation = () => agent.value === "conversation";
+    function updateSubmit() {
+        submit.disabled = !!index.disabled_reason || sending || loading || !agent.value || !model.value
+            || (!player.disabled && !player.value) || (!fixture.disabled && !fixture.value)
+            || (conversation() && (question.value.trim().length < 3 || (!outcome.disabled && !outcome.value)));
+        submit.textContent = t(conversation() ? "send" : "request");
+    }
+    function display(field, visible) {
+        field.parentElement.hidden = field.disabled = !visible;
+    }
+    function showComposer() {
+        composer.hidden = question.disabled = !conversation();
+        question.required = conversation();
+        const continuing = conversation() && previous != null;
+        display(turn, continuing);
+        display(outcome, continuing && turn.value === "retrospective");
+        anchor.hidden = newThread.hidden = !continuing;
+        anchor.textContent = previous ? `${previous.club_name || ""} · ${dateText(previous.career_date)} · Snapshot #${previous.snapshot_id}` : "";
+        updateSubmit();
+    }
+    async function loadChoices() {
+        const mode = agent.value, term = query.value.trim(), version = ++selectionVersion;
+        grade.textContent = t(index.agents.find(a => a.id === mode)?.qualification || "experimental");
+        const individual = mode === "player" || mode === "scout";
+        display(player, individual);
+        display(comparison, individual);
+        display(query, mode === "scout");
+        display(fixture, mode === "match");
+        display(drafts, intelSynthesis(mode));
+        showComposer();
+        if (index.disabled_reason)
+            return;
+        drafts.checked = false;
+        error.textContent = "";
+        loading = true;
+        updateSubmit();
+        const fresh = () => version === selectionVersion && isCurrent();
+        const options = (html) => option("", html ? comparisonLabels().choose : t("none")) + html;
+        try {
+            if (individual) {
+                player.innerHTML = option("", t("waiting"));
+                if (roster === undefined) {
+                    const data = await api(`/api/snapshots/${snapshot}/player-comparison`);
+                    if (!fresh())
+                        return;
+                    roster = data.players.map(p => option(p.player_ea_id, [p.display_name, p.registered_position, "EA " + p.player_ea_id].filter(Boolean).join(" · "))).join("");
+                }
+                comparison.innerHTML = option("", "—") + roster;
+                if (mode === "scout" && term) {
+                    const found = await api(`/api/search?snapshot_id=${snapshot}&q=${encodeURIComponent(term)}`);
+                    if (!fresh())
+                        return;
+                    player.innerHTML = options(found.filter(p => p.type === "player")
+                        .map(p => option(p.id, [p.label, p.subtitle, "EA " + p.id].filter(Boolean).join(" · "))).join(""));
+                }
+                else
+                    player.innerHTML = options(roster);
+            }
+            else if (mode === "match") {
+                fixture.innerHTML = option("", t("waiting"));
+                const data = await api(`/api/snapshots/${snapshot}/matches`);
+                if (!fresh())
+                    return;
+                fixture.innerHTML = options(data.completed.slice().reverse().map((m) => option(m.fixture_id, `${m.date} · ${m.home_team_name} × ${m.away_team_name}${m.detailedStatsAvailable ? " · MatchStats" : ""}`)).join(""));
+            }
+        }
+        catch (e) {
+            if (fresh())
+                error.textContent = e.message;
+        }
+        finally {
+            if (fresh()) {
+                loading = false;
+                updateSubmit();
+            }
+        }
+    }
+    agent.onchange = loadChoices;
+    const search = debounce(() => { if (isCurrent() && agent.value === "scout")
+        void loadChoices(); }, 280);
+    query.oninput = () => { ++selectionVersion; loading = true; updateSubmit(); search(); };
+    player.onchange = fixture.onchange = updateSubmit;
+    question.oninput = outcome.onchange = updateSubmit;
+    turn.onchange = showComposer;
+    newThread.onclick = () => {
+        previous = undefined;
+        turn.value = "question";
+        question.value = "";
+        showComposer();
+        question.focus();
+    };
+    void loadChoices();
+    let readerVersion = 0;
+    function rememberEdition(id) {
+        if (id)
+            state.routeData.intelligenceEdition = id;
+        else
+            delete state.routeData.intelligenceEdition;
+        const entry = state.history[state.historyIndex];
+        if (entry?.route === "intelligence")
+            entry.data = { ...state.routeData };
+    }
+    function continueFrom(job, kind) {
+        if (kind !== "retrospective" && job.snapshot_id !== snapshot) {
+            navigate("intelligence", { intelligenceEdition: job.id, continueIntelligence: true }, true, undefined, job.snapshot_id);
+            return;
+        }
+        previous = job;
+        agent.value = "conversation";
+        if (index.models.includes(job.model))
+            model.value = job.model;
+        turn.value = kind;
+        outcome.innerHTML = option("", comparisonLabels().choose) + state.snapshots.filter(candidate => candidate.managed_team_ea_id === job.club && candidate.season_index === job.season_index
+            && !!job.career_date && candidate.career_date > job.career_date)
+            .map(candidate => option(candidate.id, `${dateText(candidate.career_date)} · #${candidate.id}`)).join("");
+        void loadChoices();
+        question.focus();
+    }
+    async function readDossier(id) {
+        const version = ++readerVersion;
+        reader.hidden = false;
+        reader.textContent = t("waiting");
+        reader.focus();
+        const fresh = () => isCurrent() && readerVersion === version;
+        try {
+            const job = await api(`${endpoint(id)}?career_id=${career}`);
+            if (!fresh())
+                return;
+            if (job.id !== id || job.career_id !== career || !(job.status === "completed" || intelRefused(job)))
+                throw new Error(t("failed"));
+            rememberEdition(id);
+            reader.innerHTML = intelDocument(job, index.agents);
+            $("[data-intel-close]", reader).onclick = () => {
+                reader.hidden = true;
+                reader.textContent = "";
+                rememberEdition();
+            };
+            const prior = $("[data-intel-previous]", reader);
+            if (prior && job.previous_id)
+                prior.onclick = () => void readDossier(job.previous_id);
+            const resume = $("[data-intel-resume]", reader);
+            if (resume)
+                resume.onclick = () => continueFrom(job, "question");
+            const retrospective = $("[data-intel-retro]", reader);
+            if (retrospective)
+                retrospective.onclick = () => continueFrom(job, "retrospective");
+            if (state.routeData.continueIntelligence) {
+                delete state.routeData.continueIntelligence;
+                rememberEdition(id);
+                if (intelCanContinue(job) && job.snapshot_id === snapshot)
+                    continueFrom(job, "question");
+            }
+            $$("[data-intel-source]", reader).forEach(button => button.onclick = () => {
+                const source = job.evidence?.[button.dataset.intelSource || ""];
+                const sourceCut = Number(rawId(source?.context?.snapshot_id));
+                const target = source && intelSource(source);
+                if (target && sourceCut && source.context.career_id === career)
+                    navigate(target.route, target.data, true, button, sourceCut);
+            });
+            $("[data-intel-download]", reader).onclick = () => {
+                const link = document.createElement("a");
+                link.href = URL.createObjectURL(new Blob([job.markdown || ""], { type: "text/markdown;charset=utf-8" }));
+                link.download = `atlas-${intelRefused(job) ? "rejected-" : ""}${job.id}.md`;
+                link.click();
+                setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+            };
+            const review = $("[data-intel-review]", reader);
+            if (review)
+                review.onsubmit = async (event) => {
+                    event.preventDefault();
+                    if (!fresh())
+                        return;
+                    const button = $("button", review);
+                    button.disabled = true;
+                    try {
+                        await post(endpoint(id) + "/review", { ...Object.fromEntries(new FormData(review)), career_id: career });
+                        if (fresh())
+                            void readDossier(id);
+                        if (isCurrent())
+                            void refresh();
+                    }
+                    catch (e) {
+                        if (fresh()) {
+                            $("[data-intel-editorial-error]", reader).textContent = t(e.message);
+                            button.disabled = false;
+                        }
+                    }
+                };
+            const decision = $("[data-intel-decision]", reader);
+            if (decision)
+                decision.onsubmit = async (event) => {
+                    event.preventDefault();
+                    if (!fresh())
+                        return;
+                    const button = $("button", decision);
+                    button.disabled = true;
+                    try {
+                        await post(endpoint(id) + "/decision", { career_id: career, text: new FormData(decision).get("text") });
+                        if (fresh())
+                            void readDossier(id);
+                    }
+                    catch (e) {
+                        if (fresh()) {
+                            $("[role=alert]", decision).textContent = t(e.message);
+                            button.disabled = false;
+                        }
+                    }
+                };
+        }
+        catch (e) {
+            if (fresh())
+                reader.textContent = e.message;
+        }
+    }
+    let historyVersion = 0, timer;
+    function showJobs(rows) {
+        const html = intelHistory(rows.filter(job => job.career_id === career), index.agents);
+        if (jobs.innerHTML !== html)
+            jobs.innerHTML = html;
+        window.clearTimeout(timer);
+        if (rows.some(intelPending))
+            timer = window.setTimeout(refresh, 3000);
+        const requested = rows.find(job => job.id === requestedEdition);
+        if (requested && !intelPending(requested)) {
+            requestedEdition = undefined;
+            if (requested.status === "completed" || intelRefused(requested))
+                void readDossier(requested.id);
+        }
+    }
+    async function refresh() {
+        if (!isCurrent())
+            return;
+        const version = ++historyVersion;
+        window.clearTimeout(timer);
+        try {
+            const data = await api(path);
+            if (!isCurrent() || version !== historyVersion)
+                return;
+            warning.textContent = "";
+            showJobs(data.jobs);
+        }
+        catch (e) {
+            if (isCurrent() && version === historyVersion)
+                warning.textContent = e.message;
+        }
+    }
+    $("[data-intel-refresh]", content).onclick = refresh;
+    jobs.onclick = async (event) => {
+        if (!isCurrent() || !(event.target instanceof HTMLButtonElement))
+            return;
+        const button = event.target, { intelRead, intelCancel } = button.dataset;
+        if (intelRead)
+            void readDossier(intelRead);
+        if (!intelCancel)
+            return;
+        button.disabled = true;
+        try {
+            await post(endpoint(intelCancel) + "/cancel", { career_id: career });
+            await refresh();
+        }
+        catch (e) {
+            if (isCurrent())
+                warning.textContent = e.message;
+        }
+        finally {
+            button.disabled = false;
+        }
+    };
+    form.onsubmit = async (event) => {
+        event.preventDefault();
+        if (!isCurrent() || submit.disabled)
+            return;
+        sending = true;
+        updateSubmit();
+        error.textContent = "";
+        try {
+            const isConversation = conversation();
+            const payload = isConversation
+                ? intelTurnBody(career, snapshot, model.value, question.value, previous ? turn.value : "question", previous, Number(outcome.value))
+                : intelBody(career, snapshot, agent.value, model.value, player.value, comparison.value, fixture.value, drafts.checked);
+            const job = await post(base, payload);
+            drafts.checked = false;
+            if (!isCurrent())
+                return;
+            if (isConversation) {
+                question.value = "";
+                requestedEdition = job.id;
+            }
+            toast(t("queued"));
+            await refresh();
+        }
+        catch (e) {
+            if (isCurrent())
+                error.textContent = t(e.message);
+        }
+        finally {
+            sending = false;
+            updateSubmit();
+        }
+    };
+    showJobs(index.jobs);
+    const initial = state.routeData.intelligenceEdition;
+    if (typeof initial === "string" && /^[a-f0-9]{32}$/.test(initial))
+        await readDossier(initial);
 }
 const temporalLabels = {
     title: ["Relatórios", "Reports", "Informes"],
@@ -2126,6 +2733,15 @@ const temporalLabels = {
     goalkeeperSample: ["Cobertura sobre {total} atuações no período; {context} têm registros para conferir o contexto de goleiro. Cada indicador usa sua própria amostra.", "Coverage out of {total} appearances in the period; {context} have records for checking goalkeeper context. Each indicator uses its own sample.", "Cobertura sobre {total} actuaciones del período; {context} tienen registros para comprobar el contexto del portero. Cada indicador usa su propia muestra."],
     minutes: ["Minutos (jogos)", "Minutes (matches)", "Minutos (partidos)"],
     rating: ["Nota média (jogos)", "Avg. rating (matches)", "Nota media (partidos)"],
+    consistency: ["Constância das notas", "Rating consistency", "Regularidad de las notas"],
+    fieldStrength: ["GER em campo · nosso / rival", "On-field OVR · us / opponent", "GRL en campo · propio / rival"],
+    strengthGap: ["Rival − nosso time", "Opponent − us", "Rival − nuestro equipo"],
+    partialStrength: ["com GER parcial", "with partial OVR", "con GRL parcial"],
+    rateHelp: ["Média por jogo coberto · por minuto · por 90 min · minutos válidos · cobertura das atuações",
+        "Per covered game · per minute · per 90 min · valid minutes · appearance coverage",
+        "Por partido cubierto · por minuto · por 90 min · minutos válidos · cobertura de actuaciones"],
+    medianRating: ["Mediana", "Median", "Mediana"],
+    ratedGames: ["Atuações com nota", "Rated appearances", "Actuaciones con nota"],
     overall: ["GER", "OVR", "Media"],
     potential: ["Potencial", "Potential", "Potencial"],
     position: ["Posição natural", "Natural position", "Posición natural"],
@@ -2411,21 +3027,38 @@ function temporalBody(report) {
         </section>
         <details class="card temporal-fixtures" data-history-detail="fixtures"${months.length === 1 ? " open" : ""}>
             <summary class="card-header"><h2>${temporalText("fixtures")}</h2><span>${num(games.length)}</span></summary>
+            ${temporalStrengthSummary(report.strength)}
             ${temporalFixtures(games)}
         </details>
         ${temporalSquad(report)}
     </div>`;
 }
+function temporalStrengthSummary(value) {
+    if (!value)
+        return "";
+    const gap = value.gap != null && value.gap > 0 ? "+" : "";
+    return `<p class="chart-note"><b>${temporalText("fieldStrength")}</b> · ${temporalNumber(value.own, 2)} / ${temporalNumber(value.opponent, 2)}
+        · ${temporalText("strengthGap")} ${gap}${temporalNumber(value.gap, 2)}
+        · ${num(value.games)}/${num(value.eligible)} ${temporalText("fixtures")}
+        ${value.partial ? `(${num(value.partial)} ${temporalText("partialStrength")})` : ""}</p>`;
+}
+function temporalFixtureStrength(value) {
+    if (!value)
+        return temporalText("noData");
+    return [value.own, value.opponent].map(side => `${temporalNumber(side.average, 2)} <small>(${num(side.known)}/${num(side.played)})</small>`).join(" / ");
+}
 function temporalFixtures(games) {
     return table([
         { label: temporalText("date") }, { label: temporalText("opponent") }, { label: temporalText("competition") },
         { label: temporalText("venue") }, { label: temporalText("score"), sortable: false },
+        { label: temporalText("fieldStrength"), sortable: false },
         { label: "xG / xGA", sortable: false }, { label: temporalText("shots"), cls: "num" },
         { label: temporalText("passes"), cls: "num" }, { label: temporalText("possession"), cls: "num" }, { label: "MatchStats" },
     ], games.map(game => `<tr><td>${dateText(game.date)}</td>
         <td>${matchLink(game.fixtureId, game.opponent || temporalText("noData"))}</td>
         <td>${esc(game.competition || temporalText("noData"))}</td><td>${temporalText(game.venue === "Casa" ? "home" : "away")}</td>
         <td><b>${temporalNumber(game.goalsFor)}–${temporalNumber(game.goalsAgainst)}</b></td>
+        <td>${temporalFixtureStrength(game.strength)}</td>
         <td>${temporalNumber(game.teamStats.expected_goals_derived, 2)} / ${temporalNumber(game.opponentStats.expected_goals_derived, 2)}</td>
         <td class="num">${temporalNumber(game.teamStats.shots)}</td><td class="num">${temporalNumber(game.teamStats.passes)}</td>
         <td class="num">${possessionPercent(game.possessionPct)}</td>
@@ -2497,6 +3130,16 @@ function temporalSquad(report) {
     </section>`;
 }
 const reportMetricNamesPt = {
+    secondary_assist: "Assistências secundárias", assists_from_dummy: "Assistências de corta-luz",
+    assists_from_shots: "Assistências de finalização", tracker_non_set_piece_shots: "Finalizações sem bola parada",
+    npk_finishing_delta: "Gols sem pênaltis − NPK-xG", xg_plus_xa: "NPK-xG + xA", expected_assists: "xA",
+    own_goals: "Gols contra", passes_incomplete_derived: "Passes errados", passes_intercepted: "Passes interceptados pelo rival",
+    offside_passes: "Passes em impedimento", crosses_blocked: "Cruzamentos bloqueados", knock_ons: "Adiantadas",
+    tracker_completed_through_passes_including_lobbed: "Enfiadas certas, incluindo as altas",
+    beaten_in_defensive_third: "Superado no terço defensivo", beaten_in_box: "Superado na área",
+    tackled_by_opponent: "Desarmes sofridos", dribbles_failed_derived: "Dribles errados",
+    offsides_caused: "Impedimentos provocados", save_punch_to_clearance: "Cortes com soco",
+    penalty_goals_conceded: "Gols de pênalti sofridos",
     goals_derived: "Gols", npk_goals: "Gols sem pênalti", assists: "Assistências", shots: "Finalizações",
     shots_on_target: "No alvo", shots_off_target_derived: "Fora do alvo", shots_blocked: "Chutes bloqueados",
     shot_on_target_pct: "Precisão das finalizações", key_passes: "Passes-chave", fk_goals: "Gols de falta",
@@ -2525,11 +3168,20 @@ const reportMetricNamesPt = {
     saving_crosses: "Cruzamentos interceptados", goals_conceded: "Gols sofridos", xg_per_shot: "NPK-xG por chute",
     xg_plus_xa_per90: "NPK-xG + xA por 90 min",
 };
+function reportRateLine(rate) {
+    if (!rate)
+        return "";
+    const game = atlasLanguage() === "pt-BR" ? "jogo" : atlasLanguage() === "es-ES" ? "partido" : "game";
+    const mean = rate.perGame == null ? "" : `${num(rate.perGame, 3)}/${game} · `;
+    const coverage = rate.coveragePct == null ? "" : ` · ${num(rate.coveragePct, 1)}%`;
+    return `<small class="table-subline">${mean}${num(rate.perMinute, 6)}/min · ${num(rate.per90, 3)}/90
+        <br>${appearanceNumber(rate.minutes)} min${coverage}</small>`;
+}
 function reportStatGroups(values, total) {
     const pt = atlasLanguage() === "pt-BR";
     const es = atlasLanguage() === "es-ES";
-    const sectionNames = pt ? ["Ataque e criação", "Drible e posse", "Defesa", "Duelos", "Disciplina", "Goleiro"]
-        : es ? ["Ataque y creación", "Regates y posesión", "Defensa", "Duelos", "Disciplina", "Portería"] : [];
+    const sectionNames = pt ? ["Finalização", "Drible e posse", "Defesa", "Duelos", "Disciplina", "Goleiro"]
+        : es ? ["Finalización", "Regates y posesión", "Defensa", "Duelos", "Disciplina", "Portería"] : [];
     const passing = matchPassingLabels();
     const groupExtras = [
         ["npk_goals", "shot_on_target_pct", "xg_per_shot", "xg_plus_xa_per90"], ["possession_balance"],
@@ -2537,8 +3189,16 @@ function reportStatGroups(values, total) {
     ];
     const groups = detailedStatGroups.map((group, index) => ({ label: sectionNames[index] || group.label,
         keys: [...group.keys, ...groupExtras[index]] }));
-    groups.splice(1, 0, { label: passing.group,
+    groups.splice(1, 0, { label: pt ? "Passes" : es ? "Pases" : "Passing",
         keys: [...detailedPassingKeys, "pressure_pass_accuracy_pct", ...extraPlayerPassingKeys] });
+    groups.splice(1, 0, { label: pt ? "Criação" : es ? "Creación" : "Chance creation", keys: [] });
+    const foundations = ["finalizacao", "criacao", "passes", "posse", "defesa", "duelos", "disciplina", "goleiro"];
+    const assigned = new Map(Object.entries(values.rates || {}).filter(([, rate]) => rate.foundation)
+        .map(([key, rate]) => [key, rate.foundation]));
+    for (const [index, group] of groups.entries()) {
+        group.keys = [...Array.from(assigned).filter(([, id]) => id === foundations[index]).map(([key]) => key),
+            ...group.keys.filter(key => !assigned.has(key))];
+    }
     const displayed = new Set(groups.flatMap(group => group.keys));
     groups.push({ label: pt ? "Outros indicadores" : es ? "Otros indicadores" : "Other metrics",
         keys: Object.keys(values.values).filter(key => key !== "minutes_played" && !displayed.has(key)) });
@@ -2546,8 +3206,10 @@ function reportStatGroups(values, total) {
     return groups.map(group => {
         const rows = group.keys.filter(key => values.values[key] != null).map(key => {
             const value = key === "xg_per_shot" ? num(values.values[key], 3) : detailedStatText(key, values.values[key]);
+            const rate = values.rates?.[key];
+            const rates = reportRateLine(rate);
             return `<div data-player-metric="${esc(key)}"><span>${esc(labels[key] || key.replaceAll("_", " "))}</span>
-                <strong>${value}${total === undefined ? "" : ` <small>(${num(values.coverage[key])}/${num(total)})</small>`}</strong></div>`;
+                <strong>${value}${total === undefined ? "" : ` <small>(${num(values.coverage[key])}/${num(total)})</small>`}${rates}</strong></div>`;
         });
         return rows.length ? `<section class="detailed-stat-group"><h4>${esc(group.label)}</h4>${rows.join("")}</section>` : "";
     }).join("");
@@ -2559,19 +3221,44 @@ function reportGoalkeeperMarkup(stats, total) {
     const words = language === "pt-BR" ? ["Defesas / chutes do rival no alvo", "Defesas por 90", "Gols sofridos por 90"]
         : language === "es-ES" ? ["Paradas / tiros a puerta del rival", "Paradas por 90", "Goles encajados por 90"]
             : ["Saves / opponent shots on target", "Saves per 90", "Goals conceded per 90"];
+    const totals = language === "pt-BR" ? ["Defesas", "Gols sofridos"] : language === "es-ES"
+        ? ["Paradas", "Goles encajados"] : ["Saves", "Goals conceded"];
+    const saves = stats.rates?.saves;
+    const conceded = stats.rates?.goals_conceded;
     const metrics = [
         { value: stats.saveRatePct, count: stats.sample.saveRate, name: words[0], suffix: " %" },
-        { value: stats.savesPer90, count: stats.sample.savesPer90, name: words[1], suffix: "" },
-        { value: stats.goalsConcededPer90, count: stats.sample.goalsConceded, name: words[2], suffix: "" },
-        { value: stats.goalsPrevented, count: stats.sample.goalsPrevented, name: "xGA − GA", suffix: "" },
-        { value: stats.goalsPreventedPer90, count: stats.sample.goalsPrevented, name: "xGA − GA / 90", suffix: "" },
+        { value: saves?.total ?? stats.savesPer90, count: stats.sample.savesPer90,
+            name: saves?.total != null ? totals[0] : words[1], suffix: "", rate: saves },
+        { value: conceded?.total ?? stats.goalsConcededPer90, count: stats.sample.goalsConceded,
+            name: conceded?.total != null ? totals[1] : words[2], suffix: "", rate: conceded },
+        { value: stats.goalsPrevented, count: stats.sample.goalsPrevented, name: "xGA − GA", suffix: "", rate: stats.rates?.goalsPrevented },
+        { value: stats.rates?.goalsPrevented ? null : stats.goalsPreventedPer90,
+            count: stats.sample.goalsPrevented, name: "xGA − GA / 90", suffix: "" },
     ];
     const rows = metrics.filter(metric => metric.value != null).map(metric => `<div><span>${esc(metric.name)}</span>
-        <strong>${num(metric.value, 2)}${metric.suffix}${total === undefined ? "" : ` <small>(${num(metric.count)}/${num(total)})</small>`}</strong></div>`);
+        <strong>${num(metric.value, 2)}${metric.suffix}${total === undefined ? "" : ` <small>(${num(metric.count)}/${num(total)})</small>`}${reportRateLine(metric.rate)}</strong></div>`);
     const sample = total !== undefined && stats.sample.appearances != null
         ? `<p class="muted">${esc(temporalText("goalkeeperSample").replace("{total}", num(total)).replace("{context}", num(stats.sample.appearances)))}</p>` : "";
     return rows.length ? `<div class="detailed-stat-groups"><section class="detailed-stat-group"><h4>${temporalText("goalkeeperContext")}</h4>
         <p class="muted">${temporalText("goalkeeperHelp")}</p>${sample}${rows.join("")}</section></div>` : "";
+}
+function temporalRatingConsistency(stats) {
+    const values = stats.regularity;
+    if (!values)
+        return "";
+    const rated = stats.matchesWithRating;
+    const rows = [7, 8, 9].map(cut => {
+        const key = `ratingAtLeast${cut}`;
+        const pct = values[key];
+        const result = pct == null ? temporalText("noData") :
+            `${num(pct, 1)}% <small>(${num(values.counts[key])}/${num(rated)})</small>`;
+        return `<div><span>≥ ${cut}</span><strong>${result}</strong></div>`;
+    });
+    return `<div class="detailed-stat-groups"><section class="detailed-stat-group">
+        <h4>${temporalText("consistency")}</h4>
+        <div><span>${temporalText("ratedGames")}</span><strong>${num(rated)}/${num(stats.appearances)}</strong></div>
+        <div><span>${temporalText("medianRating")}</span><strong>${temporalNumber(values.medianRating, 2)}</strong></div>
+        ${rows.join("")}</section></div>`;
 }
 function temporalPlayerStatisticsMarkup(stats, playerId) {
     const source = (values, name) => {
@@ -2579,6 +3266,7 @@ function temporalPlayerStatisticsMarkup(stats, playerId) {
             return "";
         const groups = reportStatGroups(values, stats.appearances);
         return groups ? `<div><h4>${esc(name)} <small>(${num(values.matches)}/${num(stats.appearances)})</small></h4>
+            ${values.rates && Object.keys(values.rates).length ? `<p class="muted">${temporalText("rateHelp")}</p>` : ""}
             <div class="detailed-stat-groups">${groups}</div></div>` : "";
     };
     const blocks = source(stats.matchStats, "MatchStats") + reportGoalkeeperMarkup(stats.goalkeeperContext, stats.appearances)
@@ -2591,12 +3279,13 @@ function temporalPlayerStatisticsMarkup(stats, playerId) {
         <td>${esc(game.position || temporalText("noData"))}</td>
         <td class="num">${appearanceValue(game.historyMinutes, game.detailedMinutes ?? game.minutes)}</td>
         <td class="num">${appearanceValue(game.historyRating, game.detailedRating ?? game.rating)}</td>
+        <td>${temporalFixtureStrength(game.strength)}</td>
         <td>${[game.hasMatchStats && "MatchStats", game.hasCareerFile && temporalText("saveFile"),
         game.hasOfficialDelta && temporalText("snapshotDelta")].filter(Boolean).join(" · ") || temporalText("noData")}</td></tr>`);
-    return `<p class="chart-note">${temporalText("metricsHelp")}</p>${blocks || `<p class="muted">${temporalText("missingIndividual")}</p>`}
+    return `${temporalStrengthSummary(stats.strength)}${temporalRatingConsistency(stats)}<p class="chart-note">${temporalText("metricsHelp")}</p>${blocks || `<p class="muted">${temporalText("missingIndividual")}</p>`}
         ${fixtures.length ? `<h4>${temporalText("playerFixtures")}</h4>${table([
         { label: temporalText("date") }, { label: temporalText("opponent") }, { label: tr("matchPosition") }, { label: temporalText("minutes"), cls: "num" },
-        { label: temporalText("rating"), cls: "num" }, { label: temporalText("source") },
+        { label: temporalText("rating"), cls: "num" }, { label: temporalText("fieldStrength") }, { label: temporalText("source") },
     ].map(column => ({ ...column, sortable: false })), fixtures)}` : ""}`;
 }
 function bindTemporalPlayerStatistics(report) {
@@ -4625,7 +5314,7 @@ const comparisonVocabulary = {
     financeUnavailable: ["Estado do modelo indisponível neste corte", "Model state unavailable at this cutoff", "Estado del modelo no disponible en este corte"],
     age: ["Idade", "Age", "Edad"], height: ["Altura (cm)", "Height (cm)", "Altura (cm)"], weight: ["Peso (kg)", "Weight (kg)", "Peso (kg)"], preferredFoot: ["Pé dominante", "Preferred foot", "Pie dominante"], weakFoot: ["Perna ruim", "Weak foot", "Pierna mala"], skillMoves: ["Estrelas de drible", "Skill moves", "Filigranas"],
     right: ["Direito", "Right", "Derecho"], left: ["Esquerdo", "Left", "Izquierdo"], contract: ["Vencimento do contrato", "Contract expiry", "Vencimiento del contrato"], market: ["Valor de mercado", "Market value", "Valor de mercado"], wage: ["Salário semanal", "Weekly wage", "Salario semanal"], estimate: ["Estimativa Atlas", "Atlas estimate", "Estimación Atlas"], observed: ["Contrato importado", "Imported contract", "Contrato importado"], evolution: ["Evolução de GER/POT", "OVR/POT development", "Evolución de GRL/POT"], insufficientHistory: ["Histórico insuficiente para evolução", "Insufficient development history", "Historial insuficiente para evolución"], attributes: ["Atributos individuais", "Individual attributes", "Atributos individuales"], pace: ["Velocidade", "Pace", "Ritmo"], shooting: ["Finalização", "Shooting", "Tiro"], dribbling: ["Condução", "Dribbling", "Regate"], physical: ["Físico", "Physical", "Físico"],
-    games: ["Atuações", "Appearances", "Actuaciones"], minutes: ["Minutos", "Minutes", "Minutos"], ratedGames: ["Jogos com nota", "Rated matches", "Partidos con nota"], meanMinutes: ["Minutos por atuação", "Minutes per appearance", "Minutos por actuación"], meanRating: ["Nota média", "Average rating", "Nota media"], medianRating: ["Mediana", "Median", "Mediana"], ratingStdDev: ["Desvio-padrão populacional", "Population standard deviation", "Desviación estándar poblacional"], bestRating: ["Melhor nota", "Best rating", "Mejor nota"], worstRating: ["Pior nota", "Worst rating", "Peor nota"], ratingAtLeast7: ["Notas ≥ 7,0", "Ratings ≥ 7.0", "Notas ≥ 7,0"], ratingAtLeast8: ["Notas ≥ 8,0", "Ratings ≥ 8.0", "Notas ≥ 8,0"], ratingBelow65: ["Notas < 6,5", "Ratings < 6.5", "Notas < 6,5"],
+    games: ["Atuações", "Appearances", "Actuaciones"], minutes: ["Minutos", "Minutes", "Minutos"], ratedGames: ["Jogos com nota", "Rated matches", "Partidos con nota"], meanMinutes: ["Minutos por atuação", "Minutes per appearance", "Minutos por actuación"], meanRating: ["Nota média", "Average rating", "Nota media"], medianRating: ["Mediana", "Median", "Mediana"], ratingStdDev: ["Desvio-padrão populacional", "Population standard deviation", "Desviación estándar poblacional"], bestRating: ["Melhor nota", "Best rating", "Mejor nota"], worstRating: ["Pior nota", "Worst rating", "Peor nota"], ratingAtLeast7: ["Notas ≥ 7,0", "Ratings ≥ 7.0", "Notas ≥ 7,0"], ratingAtLeast8: ["Notas ≥ 8,0", "Ratings ≥ 8.0", "Notas ≥ 8,0"], ratingAtLeast9: ["Notas ≥ 9,0", "Ratings ≥ 9.0", "Notas ≥ 9,0"], ratingBelow65: ["Notas < 6,5", "Ratings < 6.5", "Notas < 6,5"],
     goals_derived: ["Gols", "Goals", "Goles"], npk_goals: ["Gols sem pênalti", "Non-penalty goals", "Goles sin penalti"], assists: ["Assistências", "Assists", "Asistencias"], npk_expected_goals: ["NPK-xG", "NPK-xG", "NPK-xG"], expected_assists: ["xA", "xA", "xA"], shots: ["Finalizações", "Shots", "Remates"], shots_on_target: ["Finalizações no alvo", "Shots on target", "Remates a puerta"], key_passes: ["Passes decisivos", "Key passes", "Pases clave"],
     passes: ["Passes tentados", "Pass attempts", "Pases intentados"], passes_completed: ["Passes completos", "Completed passes", "Pases completados"], passes_incomplete_derived: ["Passes incompletos", "Incomplete passes", "Pases incompletos"], passes_under_pressure: ["Passes sob pressão", "Passes under pressure", "Pases bajo presión"], passes_completed_under_pressure: ["Passes completos sob pressão", "Completed passes under pressure", "Pases completados bajo presión"], crosses_attempted: ["Cruzamentos tentados", "Cross attempts", "Centros intentados"], crosses_delivered: ["Cruzamentos completos", "Completed crosses", "Centros completados"],
     dribbles: ["Dribles tentados", "Dribble attempts", "Regates intentados"], dribbles_completed: ["Dribles completos", "Completed dribbles", "Regates completados"], possession_lost: ["Perdas de posse", "Possession lost", "Pérdidas de posesión"], possession_won: ["Recuperações de posse", "Possession won", "Recuperaciones de posesión"], tackles: ["Desarmes", "Tackles", "Entradas"], interceptions: ["Interceptações", "Interceptions", "Intercepciones"], blocks: ["Bloqueios", "Blocks", "Bloqueos"], clearances: ["Cortes", "Clearances", "Despejes"],
@@ -4671,7 +5360,7 @@ function comparisonResults(result, competitionName, mode = "per90") {
     ];
     const profile = `<details class="card pad comparison-profile" data-history-detail="comparison-profile"><summary>${word("profile")} · ${dateText(result.careerDate)}</summary>${plainTable(namedColumns, profileRows.map(([label, format]) => `<tr><th scope="row">${esc(label)}</th>${players.map(p => `<td>${format(p)}</td>`).join("")}</tr>`))}
         ${comparisonAttributes(players, plainTable, namedColumns)}</details>`;
-    const regularityRows = ["medianRating", "ratingStdDev", "bestRating", "worstRating", "ratingAtLeast7", "ratingAtLeast8", "ratingBelow65"];
+    const regularityRows = ["medianRating", "ratingStdDev", "bestRating", "worstRating", "ratingAtLeast7", "ratingAtLeast8", "ratingAtLeast9", "ratingBelow65"];
     const regularity = `<section class="card pad comparison-rates"><h2>${word("regularity")}</h2>${plainTable([...namedColumns, copy.delta, word("relative")], regularityRows.map(key => {
         const values = players.map(p => p.filteredSummary?.[key] ?? null), percent = key.startsWith("ratingAt") || key === "ratingBelow65";
         const delta = values.every(x => x != null) ? values[0] - values[1] : null;

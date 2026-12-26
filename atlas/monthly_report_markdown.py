@@ -4,7 +4,8 @@ from __future__ import annotations
 from html import escape
 from typing import Any
 
-from .report_player_statistics import period_player_statistics, player_statistics
+from .report_player_statistics import RATING_THRESHOLDS, period_player_statistics, player_statistics, strength_summary
+from .report_rates import GROUP_LABELS, RATE_GROUPS, RATE_LABELS
 from .positions import detailed_position_group
 
 POSITION_FAMILIES = {
@@ -44,6 +45,7 @@ def _metric(stats: dict[str, Any] | None, field: str) -> str:
 
 
 _INDIVIDUAL_LABELS = {
+    **RATE_LABELS,
     "goals_derived": "Gols", "npk_goals": "Gols sem pênalti", "assists": "Assistências",
     "npk_expected_goals": "NPK-xG", "expected_assists": "xA", "shots": "Finalizações",
     "shots_on_target": "Finalizações no alvo", "passes": "Passes", "passes_completed": "Passes certos",
@@ -59,21 +61,70 @@ _INDIVIDUAL_LABELS = {
 }
 
 
+def _strength_line(summary):
+    if not summary["games"]:
+        return f"**GER médio em campo** · n/d (0/{summary['eligible']} jogos)"
+    gap = f"{summary['gap']:+.2f}".replace(".", ",")
+    return (f"**GER médio em campo** · nosso time {_fmt(summary['own'], 2)} · rival {_fmt(summary['opponent'], 2)} "
+            f"· rival − nosso time {gap} · {summary['games']}/{summary['eligible']} jogos "
+            f"({summary['partial']} com GER parcial)")
+
+
+def _fixture_strength(game):
+    strength = game.get("strength")
+    if not strength:
+        return "n/d"
+    return " / ".join(f"{_fmt(side['average'], 2)} ({side['known']}/{side['played']})"
+                      for side in (strength["own"], strength["opponent"]))
+
+
+def _rate_lines(source, total):
+    rates = source.get("rates", {})
+    for group, fields in RATE_GROUPS.items():
+        if not rates.keys() & fields.keys():
+            continue
+        yield f"**{GROUP_LABELS[group]}**"
+        yield ""
+        yield "| Indicador | Total | Por jogo | Por minuto | Por 90 min | Minutos válidos | Jogos | Cobertura |"
+        yield "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
+        for field in fields:
+            if rate := rates.get(field):
+                yield (f"| {_INDIVIDUAL_LABELS[field]} | {_fmt(rate['total'], 3)} | {_fmt(rate['perGame'], 3)} | "
+                       f"{_fmt(rate['perMinute'], 6)} | {_fmt(rate['per90'], 3)} | {_fmt(rate['minutes'], 2)} | "
+                       f"{rate['games']}/{total} | {_fmt(rate['coveragePct'], 1)}% |")
+        yield ""
+
+
 def _individual_stats_lines(stats: dict[str, Any]) -> list[str]:
     lines = []
     total = stats["appearances"]
+    if stats.get("strength"):
+        lines.extend((_strength_line(stats["strength"]), ""))
+    if regularity := stats.get("regularity"):
+        rated = stats["matchesWithRating"]
+        parts = [f"**Constância das notas** · {rated}/{total} atuações com nota",
+                 f"Mediana {_fmt(regularity['medianRating'], 2)}"]
+        for cut in RATING_THRESHOLDS:
+            key = f"ratingAtLeast{cut}"
+            result = f"{_fmt(regularity[key])}% ({regularity['counts'][key]}/{rated})" if rated else "n/d"
+            parts.append(f"≥ {cut} · {result}")
+        lines.extend((" · ".join(parts), ""))
     for key, label in (("matchStats", "MatchStats"), ("careerFile", "Arquivo da carreira"),
                        ("officialDeltas", "Diferença entre snapshots")):
         source = stats[key]
         if not source["values"]:
             continue
-        rows = [f"**{label}** ({source['matches']}/{total} atuações)", "",
-                "| Indicador | Valor | Jogos cobertos |", "| --- | ---: | ---: |"]
+        lines.extend((f"**{label}** ({source['matches']}/{total} atuações)", ""))
+        lines.extend(_rate_lines(source, total))
+        rows = []
         for metric, value in source["values"].items():
+            if metric in source.get("rates", {}):
+                continue
             name = _INDIVIDUAL_LABELS.get(metric, metric.replace("_", " "))
             suffix = "%" if "pct" in metric else ""
             rows.append(f"| {name} | {_fmt(value, 3)}{suffix} | {source['coverage'][metric]}/{total} |")
-        lines.extend((*rows, ""))
+        if rows:
+            lines.extend(("| Indicador | Valor | Jogos cobertos |", "| --- | ---: | ---: |", *rows, ""))
     keeper = stats["goalkeeperContext"]
     if keeper:
         metrics = (("saveRatePct", "saveRate", "Defesas / chutes do rival no alvo", "%"),
@@ -81,16 +132,19 @@ def _individual_stats_lines(stats: dict[str, Any]) -> list[str]:
                    ("goalsConcededPer90", "goalsConceded", "Gols sofridos por 90", ""),
                    ("goalsPrevented", "goalsPrevented", "xGA − GA", ""),
                    ("goalsPreventedPer90", "goalsPrevented", "xGA − GA por 90", ""))
+        if keeper.get("rates"):
+            metrics = metrics[:1]  # The rate table includes totals and both time units.
         rows = [f"| {label} | {_fmt(keeper[field], 3)}{suffix} | {keeper['sample'][sample]}/{total} |"
                 for field, sample, label, suffix in metrics if keeper[field] is not None]
-        if rows:
+        if rows or keeper.get("rates"):
             sample_lines = (
                 f"Cobertura sobre {_fmt(total)} atuações no período; {_fmt(keeper['sample']['appearances'])} "
                 "têm registros para conferir o contexto de goleiro. Cada indicador usa sua própria amostra.", ""
             ) if keeper["sample"].get("appearances") is not None else ()
-            lines.extend(("**Contexto do goleiro**", "", *sample_lines,
-                          "| Indicador | Valor | Jogos cobertos |",
-                          "| --- | ---: | ---: |", *rows, ""))
+            lines.extend(("**Contexto do goleiro**", "", *sample_lines))
+            if rows:
+                lines.extend(("| Indicador | Valor | Jogos cobertos |", "| --- | ---: | ---: |", *rows, ""))
+            lines.extend(_rate_lines(keeper, total))
     return lines or ["Estatísticas detalhadas: n/d.", ""]
 
 
@@ -237,8 +291,9 @@ def render_month(report: dict[str, Any], month: dict[str, Any],
     lines += ["", "### Cinco conclusões sustentadas por dados", ""]
     lines += [f"{i}. {finding}" for i, finding in enumerate(_five_findings(month, previous), 1)]
     lines += ["", "## Partidas", "",
-              "| Data | Adversário (liga) | Competição | Mando | Placar | xG / xGA* | NPK-xG / NPK-xGA | Finalizações | Passes | Posse do clube (%) | Destaques com nota | Export |",
-              "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+              _strength_line(strength_summary(games)), "",
+              "| Data | Adversário (liga) | Competição | Mando | Placar | GER nosso / rival (com GER / em campo) | xG / xGA* | NPK-xG / NPK-xGA | Finalizações | Passes | Posse do clube (%) | Destaques com nota | Export |",
+              "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     for game in games:
         stats = game["teamStats"]
         opp = game["opponentStats"]
@@ -246,7 +301,7 @@ def render_month(report: dict[str, Any], month: dict[str, Any],
         standouts = ", ".join(f"{p['name']} {_fmt(p['rating'])} ({_fmt(p['minutes'])} min)"
                               for p in game["standouts"][:2]) or "n/d"
         lines.append(f"| {game['date']} | {_clean(game['opponent'])} ({_clean(game['opponentLeague'])}) | {_clean(game['competition'])} | {game['venue']} | {score} | "
-                     f"{_metric(stats, 'expected_goals_derived')} / {_metric(opp, 'expected_goals_derived')} | "
+                     f"{_fixture_strength(game)} | {_metric(stats, 'expected_goals_derived')} / {_metric(opp, 'expected_goals_derived')} | "
                      f"{_metric(stats, 'npk_expected_goals')} / {_metric(opp, 'npk_expected_goals')} | "
                      f"{_metric(stats, 'shots')} | {_metric(stats, 'passes')} | {_fmt(game['possessionPct'])} | {_clean(standouts)} | {_fmt(game['exportId'])} |")
     lines += ["", "* xG total é derivado pelo Atlas de NPK-xG + 0,7 × pênaltis cometidos pelo adversário "
@@ -368,7 +423,7 @@ def render_season(report: dict[str, Any], *, navigation: bool = True) -> str:
     if navigation:
         lines += ["[Índice](README.md)", ""]
     lines += [
-             "## Trajetória mensal", "",
+             "## Trajetória mensal", "", _strength_line(strength_summary([g for m in months for g in m["matches"]])), "",
              "| Mês | J | V-E-D | Liga pts | GF-GA | Aproveitamento | Exports | Posse média do clube |", "|---|---:|---|---:|---|---:|---:|---|"]
     for m in months:
         rec = [sum(c[key] for c in m["competitions"].values()) for key in ("wins", "draws", "losses")]

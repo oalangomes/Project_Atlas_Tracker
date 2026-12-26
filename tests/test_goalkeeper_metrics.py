@@ -93,6 +93,18 @@ class GoalkeeperMetricsTests(unittest.TestCase):
         self.assertEqual(summary["saveRatePct"], 80.0)
         self.assertEqual(summary["savesPer90"], 4.0)
         self.assertEqual(summary["goalsPrevented"], 1.6)
+        self.assertNotIn("denominators", summary)
+        extended = summarize_keeper_matches([reconciled, mismatch, multiple], include_denominators=True)
+        bases = extended.pop("denominators")
+        self.assertEqual(extended, summary)
+        self.assertEqual(bases["saveRatePct"], {"saves": 4, "opponentShotsOnTarget": 5})
+        self.assertEqual(bases["savesPer90"], {"minutes": 180})
+        rates = summarize_keeper_matches([reconciled, multiple, self.side(team_conceded=2)],
+                                         report_appearances=4)["rates"]
+        self.assertEqual(rates["saves"]["minutes"], 180)
+        self.assertEqual(rates["goals_conceded"]["minutes"], 90)
+        self.assertEqual(rates["goalsPrevented"]["coveragePct"], 25)
+        self.assertAlmostEqual(rates["goalsPrevented"]["perMinute"], 0.8/90)
 
 
 class GoalkeeperBatchPositionTests(unittest.TestCase):

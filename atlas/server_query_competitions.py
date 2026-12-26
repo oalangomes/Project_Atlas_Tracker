@@ -13,10 +13,10 @@ from .competition_population import captured_league_population
 from .competition_leaders import aggregate_competition_players, competition_leaders
 from .competition_squads import competition_squads
 from .derived_receipts import HistoricalRecoveryPending
+from .sporting_competition_reads import fixture_groups, phase_standings
 from .server_utils import (
-    reconstruct_standings,
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
-    competition_format_info, contract_role_label, fixture_group_info, parse_fc_date,
+    competition_format_info, contract_role_label, parse_fc_date,
     parse_raw, rows_to_dicts, subtract_months, youth_potential_range,
 )
 
@@ -216,13 +216,6 @@ class CompetitionQueryMixin:
             as_int(competition["static_competition_id"]) if "static_competition_id" in competition.keys() else None,
             fixtures,
         )
-        table_fixtures = fixtures
-        if format_info["type"] == "hybrid" and format_info.get("leaguePhaseGroups"):
-            phase_groups = set(format_info["leaguePhaseGroups"])
-            table_fixtures = [
-                fixture for fixture in fixtures
-                if as_int(fixture.get("match_group_id")) in phase_groups
-            ]
         with self.state.database.connect() as conn:
             conn.execute("BEGIN")
             population = captured_league_population(conn, snapshot_id, format_info.get('participantLeagueId'))
@@ -246,27 +239,12 @@ class CompetitionQueryMixin:
             squads = competition_squads(
                 conn, snap, squad_participants, self.state, registered_league=registered,
             )
-        standings = reconstruct_standings(table_fixtures if format_info.get("hasTable") else [],
-                                         participant_population=population if format_info.get('hasTable') else None)
-        if not format_info.get('hasTable'):
-            standings['coverage']['status'] = 'not_applicable'
+        standings = phase_standings(fixtures, format_info, population)
         table = standings['rows']
         completed = [row for row in fixtures if row.get("is_completed")]
         upcoming = [row for row in fixtures if not row.get("is_completed")]
 
-        groups: dict[str, dict[str, Any]] = {}
-        for fixture in fixtures:
-            info = fixture_group_info(fixture)
-            group = groups.setdefault(info["key"], {**info, "fixtures": [], "completed": 0, "upcoming": 0})
-            if group["source"] != info["source"]:
-                group["source"] = "mixed"
-                group["label"] = f"Calendar group {group['value']}"
-            group["fixtures"].append(fixture)
-            if fixture.get("is_completed"):
-                group["completed"] += 1
-            else:
-                group["upcoming"] += 1
-        fixture_groups = sorted(groups.values(), key=lambda group: (group["order"], group["label"]))
+        grouped_fixtures = fixture_groups(fixtures)
 
         hub_overlay = any(row["stats_origin"] == "fc26_hub" for row in stats)
         stats = aggregate_competition_players(stats)
@@ -279,7 +257,7 @@ class CompetitionQueryMixin:
             fixtures, season_start, snapshot_id, team_identity_cache, competition_identity_cache
         )
         annotate_knockout_progress(
-            fixture_groups, enabled=format_info.get("type") in {"knockout", "playoff", "hybrid"}
+            grouped_fixtures, enabled=format_info.get("type") in {"knockout", "playoff", "hybrid"}
         )
         for row in table:
             team_id = int(row["team_id"])
@@ -300,7 +278,7 @@ class CompetitionQueryMixin:
             "identity": self.state.media.competition_identity(competition_id, snapshot_id=snapshot_id, competition_name=competition["competition_name"]),
             "format": format_info,
             "fixtures": fixtures,
-            "fixtureGroups": fixture_groups,
+            "fixtureGroups": grouped_fixtures,
             "completed": completed,
             "upcoming": upcoming,
             "participants": participant_items,
@@ -319,6 +297,6 @@ class CompetitionQueryMixin:
                 "upcoming": len(upcoming),
                 "participant_count": len(participant_map),
                 "managed_matches": sum(1 for row in fixtures if row.get("managed_team_involved")),
-                "group_count": len(fixture_groups),
+                "group_count": len(grouped_fixtures),
             },
         }
