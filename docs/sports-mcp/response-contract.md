@@ -61,6 +61,23 @@ O vínculo individual impede a operação de grupo. O host habilita dados de con
 
 O HTTP aceita a mesma união inclusiva na rota `/sporting-reports`. Em `/sporting-reports/attributes`, `view=snapshot` seleciona o perfil público de atributos observados, com o filtro HTTP `q`. O perfil exclui dados financeiros na origem e informa quando a observação de PlayStyles do save atual é indisponível no corte. Uma configuração local de aliases ou ocultação incompatível recusa essa vista antes da pesquisa. A vista padrão `view=ui` continua com sua própria apresentação.
 
+### Consultas coletivas por snapshot
+
+No Evolution, use `get_sporting_report` com `report=performance`, `section=collective` e um `product`. No HTTP desktop, use `GET /api/careers/{id}/sporting-reports/collective` com `season_index`, `snapshot_id` e a mesma seleção esportiva. Os filtros desconhecidos, repetidos e vazios são recusados na rota. A seleção aceita temporada até o corte, `month`, intervalo inclusivo ou `semester`. `evolution` usa apenas dois intervalos disjuntos e em ordem cronológica.
+
+O corpo HTTP e o fato `collective:summary` informam `product`, `teamEaId`, `windows`, `populations`, `warnings` e `rowCount`. O corpo HTTP traz `rows`. No Evolution, percorra `next_cursor` para recuperar os fatos `collective:{id}` na mesma ordem. Cada fato tem recibo próprio. Uma comparação informa denominadores dos dois lados no recibo. Fonte parcial, meses em andamento e população sem amostra elegível aparecem na cobertura. Use a identidade pública para conferir corte, política, build e a fonte SQLite testemunhada.
+
+| Produto | Seleção adicional |
+| --- | --- |
+| `ranking` | `foundation`, `metric`, `source`, `unit`, `direction` e `position` opcional. |
+| `comparison` | `player_id`, `other_player_id`, `foundation`, `source` e `unit`. |
+| `dossier` | `player_id`. O item inclui o seletor de detalhe `section=rates`. |
+| `consistency` | `player_id` e `position` opcionais. |
+| `evolution` | `left_start_month`, `left_end_month`, `right_start_month`, `right_end_month`, `foundation`, `source`, `unit` e `player_id` opcional. |
+| `opposition` | `player_id` opcional. O denominador distingue jogos da equipe de jogos com participação do atleta. |
+
+A consulta de grupo exige catálogo Evolution sem vínculo a jogador. No desktop, requer apresentação compatível com o perfil de observação. Aliases ativos ou ocultação local levam à recusa antes da leitura. A rota coletiva e as demais [consultas tipadas do Plano 02](../superpowers/plans/2026-12-24-atlas-inventario.md) ficam no HTTP desktop. As rotas de lista tipadas recebem `limit` de 1 a 50 e `offset`. O Evolution usa seu cursor opaco e os limites do envelope 2.0.
+
 ### Calendário e partidas no HTTP local
 
 As vistas tipadas de `/api/snapshots/{id}/matches` e `/api/snapshots/{id}/matches/{fixture}` consultam o corte em leitura. Os resultados estruturados incluem `status`, `items`, `quality`, `warnings` e `next_offset`. As listagens admitem até 50 itens por consulta. No MCP, a navegação segue o cursor opaco e preserva recibos próprios.

@@ -82,9 +82,9 @@ class PerformanceWitnessTests(unittest.TestCase):
             try:
                 route = f"/api/careers/{career}/sporting-reports?season_index={season}&snapshot_id={snapshot}&view=snapshot"
                 build = "a" * 64
-                def native_identity():
+                def native_identity(path=route):
                     with closing(HTTPConnection(*server.server_address, timeout=5)) as client:
-                        client.request("GET", route)
+                        client.request("GET", path)
                         response = client.getresponse()
                         body = json.loads(response.read())
                         self.assertEqual(response.status, 200, body)
@@ -99,6 +99,12 @@ class PerformanceWitnessTests(unittest.TestCase):
                     self.assertEqual(compare_identity(identity, page["context"]["read_identity"]), "comparable")
                     next_page = mcp.call("get_sporting_report", args | {"cursor": page["data"]["next_cursor"]}, Event())
                     self.assertEqual(next_page["context"]["read_identity"], identity)
+
+                    collective_route = (f"/api/careers/{career}/sporting-reports/collective?season_index={season}"
+                                        f"&snapshot_id={snapshot}&product=opposition")
+                    collective = mcp.call("get_sporting_report", args | {"section": "collective", "product": "opposition"}, Event())
+                    self.assertEqual(compare_identity(native_identity(collective_route),
+                                                      collective["context"]["read_identity"]), "comparable")
 
                     http_build.return_value = "b" * 64
                     self.assertEqual(compare_identity(native_identity(), identity), "build_mismatch")

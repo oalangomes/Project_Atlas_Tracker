@@ -156,12 +156,12 @@ class SportsKnowledgeTests(unittest.TestCase):
             self.assertEqual(answer["provenance"], [ref])
 
     def test_preferred_side_and_weak_foot_have_independent_sources(self):
-        with patch("scripts.atlas_sports_readers.profile_row",
+        with patch("atlas.sporting_domain_reads.profile_row",
                    return_value={"preferred_foot_id": 1, "raw_json": '{"weak_foot":"5"}'}):
             feet = self.call("get_player_profile", section="feet", player_id=7)
             value = feet["data"]["items"][0]["value"]
             self.assertEqual((value["preferred_foot_id"], value["weak_foot"]), (1, 5))
-        with patch("scripts.atlas_sports_readers.profile_row",
+        with patch("atlas.sporting_domain_reads.profile_row",
                    return_value={"preferred_foot_id": 1, "raw_json": "{}"}):
             feet = self.call("get_player_profile", section="feet", player_id=7)
             self.assertEqual(feet["status"], "partial")
@@ -538,7 +538,6 @@ class SportsKnowledgeTests(unittest.TestCase):
                     break
                 params = {"cursor": page["nextCursor"]}
             self.assertTrue(params)
-            self.assertEqual(len(descriptors), 37)
             self.assertEqual(descriptors, [private.describe(name) for name in private.tool_names])
             for invalid in ("invalid", []):
                 transport.message(request | {"params": {"cursor": invalid}})

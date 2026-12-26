@@ -1,6 +1,6 @@
 # Atlas Intelligence · Matriz de verificação das Etapas 2 a 4
 
-**Estado** — Paridade global inconclusiva. A execução do Plano 01 acrescentou controles sintéticos ao inventário e à identificação de versões. O aceite operacional continua em aberto.
+**Estado** — Paridade global inconclusiva. Os Planos 01 e 02 acrescentaram controles sintéticos, pares tipados e seis produtos coletivos. O aceite depende de uma execução operacional com build, corte e política comparáveis.
 
 Referências do projeto — [Plano vigente](atlas-intelligence-implementation-plan.md), [CU-03 e CT-01 a CT-08](atlas-intelligence-use-cases.md), [contrato do Sports MCP](sports-mcp/response-contract.md), [relatórios temporais](monthly-reports.md) e [homologação de 24/12](atlas-intelligence-homologacao-real-20261224.md).
 
@@ -50,6 +50,35 @@ As contagens derivam de `inventory_rows` e `candidate_targets`. Uma entrada `pen
 | MCP `evolution.player.read` | 0 | 70 | 0 |
 | MCP `legacy.managed` | 0 | 10 | 0 |
 | MCP `legacy.player` | 0 | 2 | 0 |
+
+## Execução do Plano 02
+
+O conjunto de pares disponível e seus filtros estão no [inventário bidirecional](superpowers/plans/2026-12-24-atlas-inventario.md) e no [contrato dos transportes](sports-mcp/response-contract.md#consultas-coletivas-por-snapshot). Após as correções de corte, identidade e denominadores, a revisão independente verificou os casos sintéticos em ambos os canais e executou 112 testes dirigidos.
+
+| Frente | Entrega verificada com fixtures | Pendência de equivalência |
+| --- | --- | --- |
+| A · Contexto, histórico e qualidade | Contexto explícito, catálogo global, seleção de cortes, diagnóstico de captura e resumo de disponibilidade do MatchStats. | Relógio vivo, aliases, comparação geral de snapshots e cronologia com datas incertas. Auditoria por indicador e recibos de origem fora das projeções assinadas. |
+| C · Jogadores, clubes e elenco | Pesquisa registrada e prospecção, ficha esportiva, histórico, atuações, opções de comparação, elenco, táticas gravadas e comparações por atleta, corte ou período. | Busca histórica e multientidade, ficha armazenada integral, filtros avançados da comparação de tela e variantes de apresentação e finanças do elenco. |
+| D · Painel, análise e Comissão | Tendência com meses vazios, dois períodos, comparação de equipes, rotação por adversário e notas ponderadas sem persistência. | Projeções completas do painel, análise multitemporada por área, filtro de setor e Comissão integral. |
+| E · Competições, movimentações e base | Catálogo e etapas observadas, classificação de liga e objeto, líderes em páginas, base, empréstimos e transferências com origem. | Atlas World misto precisa de leitura de geração armazenada com origem por linha. Retornos, taxas protegidas e variantes integrais de gestão permanecem pendentes. |
+| F · Financeiro e editorial | Contrato observado e cobertura salarial no desktop local e no Evolution gerido privado, com recusa e reuso de recibo testados em perfis sem acesso. | Finanças de período, comercial, contratos integrais, dados manuais, diário e edições pedem política equivalente e disponibilidade histórica. O resultado esportivo de uma fila depende do documento autorizado que a fila referencia. |
+| Produtos coletivos | Ranking, comparação, dossiê, constância, evolução e oposição com os dois canais, referências, valores esperados independentes e casos de indisponibilidade. | Identidade e evidência em execução H com o mesmo build. As ferramentas da Comissão dependem dessa prova. |
+
+No histórico de empréstimos, o recibo distingue o corte da primeira observação, o da última e a origem da data de término. Uma observação posterior sem data preserva a data e a origem anteriores. Ausência da data permanece nula.
+
+| Perfil | Leituras privadas desta etapa |
+| --- | --- |
+| HTTP desktop e proprietário remoto | O desktop tem as duas projeções tipadas no corte explícito. O adaptador remoto conserva Bearer e as rotas preexistentes de proprietário. |
+| Evolution gerido com `--private-fields` | Campos de contrato observado e cobertura salarial autorizados pelo host. Os recibos são vinculados a essa política. |
+| Evolution gerido padrão, Evolution vinculado a atleta, legado e ponte da Comissão | As duas operações financeiras acima ficam fora do catálogo. |
+
+As exclusões operacionais cobrem administração de workspace, configuração, binários, tarefas, logs de importação e gerenciamento de mídia. O contexto da carreira, o calendário, a competição e o diagnóstico de captura concentram as referências esportivas associadas. Um estado de tarefa que aponta para relatório continua sujeito ao acesso e ao corte do documento esportivo.
+
+A sonda identificou o corte H/189 na temporada 2 e consultou a rota coletiva com esse corte explícito. O processo desktop em `127.0.0.1:8765` sinalizou watcher ativo e build `6d9d98bbafe805757410b1703112a220a3e1e37183a0204bf527cb6cfcf5e8f1`. A rota devolveu HTTP 404 com o erro de endpoint inexistente. A prova operacional do Plano 02 fica `blocked`. O manifesto conserva `verified_pairs` vazio. As provas de equivalência desta etapa usaram fixtures sintéticas.
+
+O inventário atualizado registra 2.346 entradas. Das 2.321 esportivas, 2.037 têm candidato e aguardam prova operacional, e 284 seguem sem par no perfil. As 25 exclusões operacionais mantêm justificativa explícita.
+
+A suíte Python ampla executou 1.223 testes no Windows, com 1.195 aprovados e 28 ignorados. A regressão dirigida após o ajuste final dos recibos executou 159 testes, todos aprovados. O diff preparado passou em `git diff --cached --check`.
 
 ## Evidências de partida
 

@@ -58,6 +58,18 @@ class SportsSurfaceInventoryTests(unittest.TestCase):
         self.assertNotIn("mcp:evolution.managed.read:get_tactical_metrics:selection=fixture",
                          targets[f"http:desktop.local:{path}:view=tactics"])
 
+    def test_collective_candidates_match_product_and_window_in_both_directions(self):
+        manifest = load_manifest()
+        targets = candidate_targets(manifest)
+        path = "/api/careers/{id}/sporting-reports/collective"
+        http = f"http:desktop.local:{path}:period=disjoint,product=evolution"
+        mcp = "mcp:evolution.managed.read:get_sporting_report:period=disjoint,product=evolution,report=performance,section=collective"
+        self.assertIn(mcp, targets[http])
+        self.assertEqual(targets[mcp], [http])
+        self.assertTrue(all("product=evolution" in peer and "period=disjoint" in peer for peer in targets[http]))
+        self.assertFalse(any(key.startswith((f"http:remote.owner:{path}:", "mcp:evolution.player."))
+                             and (path in key or "section=collective" in key) for key in targets))
+
     def test_new_intelligence_query_key_causes_manifest_drift(self):
         original_source = source
 

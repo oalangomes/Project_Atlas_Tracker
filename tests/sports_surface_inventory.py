@@ -12,6 +12,7 @@ from threading import Event
 from unittest.mock import Mock, patch
 
 from atlas import player_attribute_reports, remote_web
+from atlas.collective_reports import COLLECTIVE_FIELDS, PRODUCTS
 from atlas.server_query_matches import MATCH_VIEWS
 from atlas.sporting_match_queries import FIXTURE_STATES
 from atlas.sporting_report_queries import ATTRIBUTE_LANGUAGES
@@ -115,7 +116,9 @@ def api_branches(tree):
     for name, reviewed in {
         "do_GET": {"urlparse(self.path)", "parsed.path.startswith('/api/')",
                    "parsed.path.startswith('/api/intelligence')",
-                   "self._api_get(parsed.path, parse_qs(parsed.query))", "self._serve_static(parsed.path)",
+                   "TYPED_SPORTING_PATH.fullmatch(parsed.path)",
+                   "self._api_get(parsed.path, parse_qs(parsed.query, keep_blank_values=typed_sporting))",
+                   "self._serve_static(parsed.path)",
                    "self._log_slow_request('GET', parsed.path, time.perf_counter() - started)"},
         "_api_get": {"path.startswith('/api/intelligence')", "self._intelligence(path, query=query)",
                      "{path}"},
@@ -273,6 +276,53 @@ def match_contract(branch, profile):
             "variants": sorted(variants), "view_fields": view_fields}
 
 
+COLLECTIVE_PATH = "/api/careers/{id}/sporting-reports/collective"
+TYPED_DIMENSIONS = {
+    "indicator-catalog": {"family": ("all", "selected")},
+    "career-context": {"mode": ("exact",)},
+    "snapshot-catalog": {"mode": ("exact",)},
+    "player-search": {"selection": ("name", "scouting", "team")},
+    "player-snapshot-delta": {"metric": knowledge.VALUE_KEYS},
+    "team-performance": {"selection": ("single", "comparison")},
+    "rotation": {"scope": ("season", "all_seasons")},
+    "competition-standings": {"selection": ("league", "competition")},
+    "competition-context": {"selection": ("list", "competition")},
+    "competition-rankings": {"metric": ("goals", "assists", "average_rating")},
+}
+
+
+def collective_variants(**other):
+    for product in PRODUCTS:
+        periods = ("disjoint",) if product == "evolution" else (*PERIODS, "semester1", "semester2")
+        for period in periods:
+            yield variant(product=product, period=period, **other)
+
+
+def typed_contract(path, branch):
+    calls = [node for node in ast.walk(branch) if isinstance(node, ast.Call)
+             and ast.unparse(node.func) in {"self._typed_sporting_arguments", "self._typed_sporting_page"}]
+    if not calls:
+        return None
+    if len(calls) != 1:
+        raise ValueError(f"Unclassified typed sporting dispatcher: {path}")
+    call, = calls
+    scope = {"season_index", "snapshot_id"}
+    if path == COLLECTIVE_PATH:
+        if ast.unparse(call.args[1]) != "COLLECTIVE_FIELDS":
+            raise ValueError("Unclassified collective filters")
+        return {"method": "GET", "fields": sorted(scope | COLLECTIVE_FIELDS),
+                "variants": sorted(collective_variants())}
+    if ast.unparse(call.func) != "self._typed_sporting_page":
+        raise ValueError(f"Unclassified typed page: {path}")
+    fields = scope | {"limit", "offset", *ast.literal_eval(call.args[2])}
+    dimensions = dict(TYPED_DIMENSIONS.get(path.rsplit("/", 1)[-1], {}))
+    for keyword in call.keywords:
+        if keyword.arg == "enums":
+            dimensions.update(ast.literal_eval(keyword.value))
+    return {"method": "GET", "fields": sorted(fields),
+            "variants": sorted(variant(**options) for options in choices(**dimensions))}
+
+
 def http_variants(path, branch):
     if path.startswith("/api/media/files/"):
         return {"default"}  # The format selector is the last path segment.
@@ -329,6 +379,7 @@ def discover_http():
                 branch = desktop[path]
                 fields = query_fields(branch)
                 contract = (match_contract(branch, profile) if path in MATCH_PATHS else
+                            typed_contract(path, branch) or
                             {"method": "GET", "fields": fields, "variants": sorted(http_variants(path, branch))})
                 if path.startswith("/api/intelligence"):
                     contract["nested_query_fields"] = intelligence_fields
@@ -387,7 +438,8 @@ def enum_fields(schema, prefix=""):
 def report_variants(enums, props):
     periods = PERIODS | {"semester1": {"semester": 1}, "semester2": {"semester": 2},
                          "union": UNION}
-    for fields in choices(report=enums["report"], section=enums["section"], period=periods,
+    for fields in choices(report=enums["report"], section=[value for value in enums["section"] if value != "collective"],
+                          period=periods,
                           scope=[None, *enums["scope"]], foundation=[None, *enums["foundation"]],
                           player=[False, True], search=[None, "query"], language=[None, *enums.get("language", ())]):
         if fields["report"] == "attributes" and fields["scope"] is None:
@@ -406,6 +458,10 @@ def report_variants(enums, props):
         if set(args) - props.keys():
             raise ValueError(f"Report selector absent from exposed schema: {args}")
         yield variant(**{key: value for key, value in fields.items() if value is not None and value is not False})
+    if "collective" in enums["section"]:
+        if set(enums.get("product", ())) != set(PRODUCTS) or COLLECTIVE_FIELDS - props.keys():
+            raise ValueError("Collective selector absent from exposed schema")
+        yield from collective_variants(report="performance", section="collective")
 
 
 def mcp_variants(name, schema, enabled):
@@ -421,9 +477,16 @@ def mcp_variants(name, schema, enabled):
     if name == "get_current_squad":
         return {variant(section=section, **({"position": "required"} if section == "depth"
                                              else {"position": "omitted"})) for section in enums["section"]}
+    if name == "get_indicator_catalog":
+        return {variant(family=selection) for selection in ("all", "selected")}
+    if name == "get_rotation_report":
+        return {variant(scope=value) for value in ("season", "all_seasons")}
+    if name == "get_competition_context":
+        return {variant(selection="list"), variant(selection="competition"), variant(section="groups")}
+    if name == "get_competition_standings":
+        return {variant(selection=selection) for selection in ("league", "competition")}
     product = {field: values for field, values in enums.items() if field != "posicao"}
     optional = {
-        "get_competition_context": {"selection": ("list", "competition")},
         "get_match_statistics": {"selection": ("all", "player")},
         "get_tactical_metrics": {"selection": ("fixture", "period")},
         "get_team_performance": {"selection": ("single", "comparison")},
@@ -539,6 +602,25 @@ def candidate_compatible(first, second):
     if first["state"] == "excluded" or player_bound(first):
         return False
     http, mcp = (first, second) if first["channel"] == "http" else (second, first)
+    if http["operation"] == COLLECTIVE_PATH or "section=collective" in mcp["variant"]:
+        return (http["operation"] == COLLECTIVE_PATH and http["profile"] == "desktop.local"
+                and mcp["variant"] == f"{http['variant']},report=performance,section=collective")
+    name = http["operation"].rsplit("/", 1)[-1]
+    if name == "competition-standings":
+        return mcp["variant"] == http["variant"]
+    if name == "competition-groups":
+        return mcp["variant"] == variant(section="groups")
+    if name == "competition-rankings":
+        return mcp["variant"] == f"{http['variant']},section=full"
+    if "/sporting-reports/" in http["operation"]:
+        if name in {"squad-registrations", "squad-context"}:
+            return mcp["variant"].endswith(http["variant"])
+        if name == "player-search":
+            return (mcp["inventory_id"] == "M26" or
+                    mcp["inventory_id"] == "M07" and http["variant"] == variant(selection="name"))
+        if name in TYPED_DIMENSIONS or name in {"player-profile", "player-history", "player-performance",
+                                                "player-analysis", "youth-observations"}:
+            return mcp["variant"] == http["variant"]
     if http["inventory_id"] == "H41" and http["variant"] == "view=roster":
         return mcp["inventory_id"] not in {"M29", "M30"}
     if mcp["inventory_id"] == "OPTION:fundamento":

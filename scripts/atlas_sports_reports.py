@@ -1,6 +1,8 @@
 """Read native Atlas sporting reports through the scoped Evolution catalog."""
 from copy import deepcopy
 
+from atlas.collective_reports import (COLLECTIVE_FIELDS, COMPARISON_UNITS, METRIC_SOURCES, PERCENT_METRICS, PRODUCTS,
+                                      UNITS, collective_calendar, normalize_collective, project_collective)
 from atlas.monthly_report_api import compact_report, markdown_download
 from atlas.player_attribute_markdown import attribute_markdown_download
 from atlas.player_attribute_reports import SCOPES, _months
@@ -10,12 +12,16 @@ from atlas.semester_report import build_semester_report
 from atlas.sporting_report_witness import witnessed_performance_report
 from atlas.sporting_report_queries import (ATTRIBUTE_LANGUAGES, performance_interval, select_performance,
                                           semester_interval, snapshot_attributes)
+from atlas.sporting_query_facts import require_native_history_cut
 from scripts.atlas_sports_mcp import MAX_RESPONSE, encode, tool_result
 from scripts.atlas_sports_readers import QueryError, fact, snapshot
 
 
-SECTIONS = ("catalog", "summary", "months", "matches", "players", "player_months", "rates", "full", "markdown")
+SECTIONS = ("catalog", "summary", "months", "matches", "players", "player_months", "rates", "full", "markdown",
+            "collective")
 PERIOD_KEYS = {"month", "start_month", "end_month", "semester", "other_start_month", "other_end_month"}
+_COLLECTIVE_CONTEXT = {"workspace", "career_id", "season_index", "snapshot_id", "report", "section"}
+_LEGACY_FIELDS = PERIOD_KEYS | {"foundation", "player_id"}
 
 
 def _selection(args):
@@ -23,7 +29,12 @@ def _selection(args):
     section = args.get("section", "summary")
     performance = args["report"] == "performance"
     keys = PERIOD_KEYS.intersection(args)
+    if section == "collective":
+        if not performance:
+            raise QueryError("invalid_arguments")
+        return normalize_collective({key: value for key, value in args.items() if key not in _COLLECTIVE_CONTEXT})
     if (section == "catalog" and keys
+            or (COLLECTIVE_FIELDS - _LEGACY_FIELDS).intersection(args)
             or "player_id" in args and section not in ("players", "player_months", "rates")
             or "foundation" in args and section != "rates"
             or section == "rates" and not performance
@@ -191,6 +202,8 @@ def _performance(season, args, period):
 def _project(report, cut, args, calendar, period, private_fields):
     performance = args["report"] == "performance"
     section = args.get("section", "summary")
+    if section == "collective":
+        return _collective(report, cut, period, calendar)
     last = cut["career_date"][:7]
     selected = [m for m in calendar if (not period or period[0] <= m <= period[1])
                 and ("semester" not in args or (1 if m[5:] <= "06" else 2) == args["semester"])]
@@ -235,11 +248,16 @@ def _project(report, cut, args, calendar, period, private_fields):
     source = snapshot(cut) | {"reader": reader, "team_id": cut["managed_team_ea_id"]}
     if section == "catalog":
         value = {"reports": ["performance", "attributes"], "availableMonths": calendar,
-                 "sections": [s for s in SECTIONS if performance or s not in ("matches", "rates")],
+                 "sections": [s for s in SECTIONS if performance or s not in ("matches", "rates", "collective")],
                  "periods": ["season", "month", "interval"] + (["semester"] if performance else []),
                  "scopes": list(SCOPES) if not performance else [], **quality}
         if performance:
-            value.update(foundations=GROUP_LABELS, rateFields=RATE_GROUPS, rateSources=SOURCE_LABELS)
+            value.update(foundations=GROUP_LABELS, rateFields=RATE_GROUPS, rateSources=SOURCE_LABELS,
+                         collectiveProducts=list(PRODUCTS), collectiveUnits=list(COMPARISON_UNITS),
+                         collectiveRankingUnits=list(UNITS),
+                         collectiveRateFieldsBySource={source: sorted(fields) for source, fields in METRIC_SOURCES.items()},
+                         collectiveMatchStatsPercentFields={group: list(fields) for group, fields in PERCENT_METRICS.items()
+                                                            if fields})
         return [fact("catalog", value, "reports.catalog", source)], quality, warnings
     if not selected and performance:
         return [], quality, [*warnings, "period_outside_observed_season"]
@@ -256,21 +274,69 @@ def _project(report, cut, args, calendar, period, private_fields):
     return rows, quality, warnings
 
 
+def _collective(report, cut, selection, calendar):
+    result = project_collective(report, selection, calendar=calendar)
+    items = result["rows"]
+    summary = {key: value for key, value in result.items() if key != "rows"}
+    quality = {"team_id": cut["managed_team_ea_id"], "cutoff": cut["career_date"],
+               "windows": result["windows"], "populations": result["populations"],
+               "unavailable": not any(item["state"] == "available" for item in items)}
+    source = snapshot(cut) | {"reader": "collective_reports.project_collective",
+                              "team_id": cut["managed_team_ea_id"]}
+    product = result["product"]
+    partial = any(window["partialMonths"] for window in result["windows"])
+    rows = []
+    for item in items:
+        incomplete = partial or item["state"] != "available" or _collective_incomplete(item)
+        rows.append(fact(f"collective:{item['id']}", item, f"reports.performance.collective.{product}", source,
+                         kind="deterministic_calculation", unit=item.get("unit"),
+                         denominator=_collective_denominator(item), coverage="partial" if incomplete else "available"))
+    incomplete = quality["unavailable"] or any(row["coverage"] == "partial" for row in rows)
+    header = fact("collective:summary", summary, f"reports.performance.collective.{product}.summary", source,
+                  kind="deterministic_calculation", denominator={"populations": result["populations"]},
+                  coverage="partial" if incomplete else "available")
+    return [header, *rows], quality, result["warnings"]
+
+
+def _collective_denominator(item):
+    if "left" in item:
+        return {side: _collective_denominator(item[side]) for side in ("left", "right")}
+    evidence = item.get("rate") or item.get("regularity") or item
+    denominator = {key: evidence[key] for key in ("eligible", "games", "ratedGames", "minutes", "denominator")
+                   if key in evidence}
+    return denominator or None
+
+
+def _collective_incomplete(item):
+    if "left" in item:
+        return any(_collective_incomplete(item[side]) for side in ("left", "right"))
+    evidence = item.get("rate") or item
+    return (evidence.get("coveragePct", 100) < 100
+            or "ratedGames" in item and item["ratedGames"] < item["games"]
+            or "eligible" in item and (item["games"] < item["eligible"] or item["partial"] > 0)
+            or any(group["state"] != "available" for group in item.get("foundations", ())))
+
+
 def read_report(legacy, conn, cut, args, offset, size, *, revision, private_fields, cache):
     """One native source and one projection per session. Never keep a database connection open."""
     if legacy.player is not None:
         raise QueryError("scope_denied")
-    if cut["managed_team_ea_id"] is None:
-        return [], {"unavailable": True}, ["managed_team_missing"]
     period = _selection(args)
+    if cut["managed_team_ea_id"] is None:
+        cache.clear()
+        if args.get("section") == "collective":
+            rows, quality, warnings = _collective(None, cut, period, None)
+            return rows[offset:offset + size + 1], quality, warnings
+        return [], {"unavailable": True}, ["managed_team_missing"]
+    if args.get("section") == "collective":
+        require_native_history_cut(conn, cut)
     key = (revision, private_fields, args["report"], args.get("scope"), args.get("query"),
            period if args["report"] == "attributes" else None)
     if cache.get("key") != key:
         cache.clear()
         if args["report"] == "performance":
             native, first, witness = witnessed_performance_report(conn, cut["career_id"], cut["season_index"], cut["id"])
-            start = min([first[:7], *(m["month"] for m in native["months"])])
-            calendar = _months(start, cut["career_date"][:7])
+            calendar = collective_calendar(native, first, cut["career_date"])
             cache["source_witness"] = witness
         else:
             native = _native(conn, cut, args, period, private_fields)

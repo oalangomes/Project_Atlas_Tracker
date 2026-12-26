@@ -6,7 +6,10 @@ import secrets
 import sqlite3
 from threading import Event
 
+from atlas.collective_reports import (COLLECTIVE_FIELDS, COMPARISON_UNITS, DIRECTIONS, OPTIONAL as PRODUCT_OPTIONAL,
+                                      PRODUCTS, REQUIRED as PRODUCT_REQUIRED)
 from atlas.player_attributes import VALUE_KEYS
+from atlas.report_rates import RATE_LABELS, SOURCE_LABELS
 from atlas.sporting_report_witness import performance_options
 from atlas.sporting_match_queries import FIXTURE_STATES
 from atlas.sports_read_identity import IDENTITY_SCHEMA, SourceBinding, public_identity, read_policy, runtime_build
@@ -39,6 +42,32 @@ def choice(*values):
     return {"type": "string", "enum": list(values)}
 
 
+COLLECTIVE_FILTERS = {
+    "product": choice(*PRODUCTS),
+    "metric": choice(*RATE_LABELS), "source": choice(*SOURCE_LABELS),
+    "unit": choice(*COMPARISON_UNITS), "direction": choice(*DIRECTIONS),
+    "other_player_id": POSITIVE, "position": POSITION,
+    **{f"{side}_{end}_month": MONTH for side in ("left", "right") for end in ("start", "end")},
+}
+
+
+def collective_schema():
+    windows = (set(), {"month"}, {"start_month", "end_month"}, {"semester"})
+    branches = []
+    for product in PRODUCTS:
+        product_windows = (set(),) if product == "evolution" else windows
+        for window in product_windows:
+            required = PRODUCT_REQUIRED[product] | window
+            allowed = required | PRODUCT_OPTIONAL.get(product, set()) | {"product"}
+            forbidden = (COLLECTIVE_FIELDS | {"scope", "query", "language", "other_start_month", "other_end_month"}) - allowed
+            properties = {"product": {"const": product}}
+            if product == "ranking":
+                properties["unit"] = choice(*(value for value in COMPARISON_UNITS if value != "percent"))
+            branches.append({"properties": properties, "required": sorted(required | {"product"}),
+                             "not": {"anyOf": [{"required": [key]} for key in sorted(forbidden)]}})
+    return {"properties": {"report": {"const": "performance"}}, "oneOf": branches}
+
+
 @dataclass(frozen=True)
 class Tool:
     description: str
@@ -51,8 +80,15 @@ class Tool:
     def schema(self):
         scoped = SCOPED if not self.discover else {**SCOPED, "mode": choice("exact", "active")}
         required = tuple(SCOPED) if not self.discover else ("workspace", "career_id")
-        return object_schema({**scoped, **self.filters, "expected_revision": REVISION,
-                              **(PAGE if self.paged else {})}, required + self.required)
+        schema = object_schema({**scoped, **self.filters, "expected_revision": REVISION,
+                                **(PAGE if self.paged else {})}, required + self.required)
+        if self.reader is reports.read_report:
+            schema.update({
+                "if": {"properties": {"section": {"const": "collective"}}, "required": ["section"]},
+                "then": collective_schema(),
+                "else": {"not": {"anyOf": [{"required": [key]} for key in COLLECTIVE_FILTERS]}},
+            })
+        return schema
 
 
 TOOLS = {
@@ -64,19 +100,28 @@ TOOLS = {
         "Use player_id for players/player_months/rates. Performance rates groups totals, per game, per minute, "
         "per 90 and coverage by foundation and source including saves. Filter by foundation or discover via catalog. "
         "Full returns structured sections. Follow fixtureParts for large players. Markdown returns ordered text. "
-        "Attribute Markdown accepts language (pt-BR, en-GB, es-ES).",
+        "Attribute Markdown accepts language (pt-BR, en-GB, es-ES). For performance section collective select "
+        "one product: ranking (foundation, metric, source, unit, direction), comparison (two players, foundation, "
+        "source and unit), dossier (one player), consistency or opposition (optional player), or evolution "
+        "(two disjoint month intervals, foundation, source and unit).",
         reports.read_report,
         {"report": choice("performance", "attributes"), "section": choice(*reports.SECTIONS),
          "foundation": choice(*reports.RATE_GROUPS),
          "month": MONTH, "start_month": MONTH, "end_month": MONTH,
          "other_start_month": MONTH, "other_end_month": MONTH, "semester": {**POSITIVE, "maximum": 2},
          "scope": choice(*reports.SCOPES), "query": TEXT, "player_id": POSITIVE,
-         "language": choice(*reports.ATTRIBUTE_LANGUAGES)},
+         "language": choice(*reports.ATTRIBUTE_LANGUAGES), **COLLECTIVE_FILTERS},
         ("report",), paged=True),
     "get_career_context": Tool("Read career and club context. Active means the authorized ceiling.",
                                read.career_context, {}, discover=True),
     "list_available_snapshots": Tool("List dated snapshots at or below the authorized cut.",
                                      read.snapshots, {**PERIOD, "target_season": SEASON}, paged=True, discover=True),
+    "get_indicator_catalog": Tool("List native indicator definitions and families, optionally by family ID.",
+                                  read.indicator_definitions, {"family": {**TEXT, "maxLength": 64}}, paged=True),
+    "get_capture_quality": Tool("Read sporting capture links and gaps at the selected cut.",
+                                read.capture_quality, {}, paged=True),
+    "get_coverage_summary": Tool("Count MatchStats availability states across dated managed matches at the cut.",
+                                  read.coverage_summary, {}),
     "list_matches": Tool("List calendar and results by fixture, team, competition, date and state.",
                          read.matches, {**FIXTURE_FILTERS, "fixture_state": choice(*FIXTURE_STATES)}, paged=True),
     "get_match_details": Tool("Read calendar, result provenance and MatchStats availability for one fixture.",
@@ -88,6 +133,10 @@ TOOLS = {
     "search_players": Tool("Find players by literal name fragment in a snapshot and optional team.",
                           read.search_players, SEARCH,
                           ("query",), paged=True),
+    "get_comparison_facets": Tool("List observed season filter values for a player comparison at the cut.",
+                                  read.comparison_facets, {}, paged=True),
+    "get_club_summary": Tool("Read one club's captured identity, roster count and competition context.",
+                             read.club_summary, {"team_id": POSITIVE}, ("team_id",)),
     "get_player_profile": Tool("Read a player's recorded overall, potential and profile at this snapshot. "
                                "Use attributes for recorded values, fit for native position suitability or roles "
                                "for the position-aware assessment. Feet separates preferred side from weak-foot rating.",
@@ -142,14 +191,24 @@ TOOLS = {
                                  tuple(WINDOWS)),
     "get_team_trends": Tool("Read monthly performance within one season cut with empty months retained.",
                             read.team_trends, TEAM_PERIOD, tuple(PERIOD), paged=True),
-    "get_competition_context": Tool("List captured competition object IDs and managed-club stage observations.",
-                                    domain.competition_context, {"competition_id": POSITIVE}, paged=True),
-    "get_competition_standings": Tool("Read the table captured for a league ID, distinct from competition ID.",
-                                      domain.standings, {"league_id": POSITIVE}, ("league_id",), paged=True),
+    "get_rotation_report": Tool("Read observed starting-lineup continuity by season, venue or opponent.",
+                                read.rotation, {"target_season": SEASON, "all_seasons": {"type": "boolean"},
+                                                "competition": TEXT, "venue": choice("home", "away"),
+                                                "opponent_tier": choice("stronger", "similar", "weaker", "unknown"),
+                                                "opponent_formation": TEXT, "opponent_id": POSITIVE}, paged=True),
+    "get_commission_ratings": Tool("Read native weighted ratings and sample criteria without persisting a report.",
+                                    read.commission_ratings, {}, paged=True),
+    "get_competition_context": Tool("List competition objects or read the selected object's context or groups.",
+                                    domain.competition_context, {"competition_id": POSITIVE,
+                                                                 "section": choice("context", "groups")}, paged=True),
+    "get_competition_standings": Tool("Read standings by one league ID or competition object ID.",
+                                      domain.standings, {"league_id": POSITIVE, "competition_id": POSITIVE}, paged=True),
     "get_competition_performance": Tool("Aggregate recorded team results in one competition object.",
                                         domain.competition_performance, TEAM_PERIOD, ("competition_id",)),
-    "get_competition_player_rankings": Tool("Read the top five on observed goals, assists or eligible match rating.",
+    "get_competition_player_rankings": Tool("Read leaders on observed goals, assists or eligible match rating. "
+                                            "Use section full for all eligible ranked players.",
                                             domain.rankings, {"competition_id": POSITIVE, "team_id": POSITIVE,
+                                                              "section": choice("top", "full"),
                                                               "metric": choice("goals", "assists", "average_rating")},
                                             ("competition_id",), paged=True),
     "get_tactical_metrics": Tool("Read validated career-file possession by match or period, with coverage.",
@@ -160,8 +219,10 @@ TOOLS = {
                                                                                  "maximum": 99}}, paged=True),
     "get_transfer_history": Tool("Read player transfer events backed by a source cut and classified by origin.",
                                   domain.transfer_history, {**PERIOD, "player_id": POSITIVE}, ("player_id",), paged=True),
-    "get_youth_squad": Tool("Read registrations and optional observed attributes in the youth academy.",
-                            domain.youth, {"section": choice("registrations", "attributes"),
+    "get_loan_events": Tool("Read observed loan events in the selected season at the cut.",
+                            domain.loans, {"player_id": POSITIVE, "team_id": POSITIVE}, paged=True),
+    "get_youth_squad": Tool("Read youth registrations, observed attributes or development history.",
+                            domain.youth, {"section": choice("registrations", "attributes", "development"),
                                            "player_id": POSITIVE}, paged=True),
     "get_player_financial_profile": Tool("Read authorized imported contract fields for one player.",
                                            domain.contracts, {"player_id": POSITIVE}, ("player_id",)),

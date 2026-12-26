@@ -171,6 +171,15 @@ carreira em `artifacts/`, que fica fora do Git.
   É classificação cadastral, sem modelo de dificuldade de partida. Diferenças de
   elenco entre fechamentos mensais são mudanças cadastrais, não prova de transação.
 
+## Produtos coletivos
+
+As seis projeções usam o mesmo relatório de desempenho do clube gerido e o mesmo corte no [HTTP desktop e no Sports MCP](sports-mcp/response-contract.md#consultas-coletivas-por-snapshot). A leitura mantém as fontes dos oito fundamentos e informa a população inicial, os elegíveis, as exclusões e a cobertura. Mês, intervalo, semestre ou temporada delimitam a amostra. A evolução recebe dois intervalos disjuntos e preserva a população de cada um.
+
+- **Ranking** ordena um indicador, fonte, unidade e direção informados pelo chamador. Para indicadores sujeitos à regra de classificação, exige 5 jogos e 300 minutos da própria métrica. O aviso de confiabilidade segue 5 jogos e 450 minutos. Empates exatos recebem a mesma posição e são exibidos por ID estável.
+- **Comparação e evolução** usam primeiro menos segundo entre atletas e final menos inicial entre períodos. A base zero conserva a diferença absoluta. Proporções comparáveis de MatchStats expressam a diferença em pontos percentuais. Vínculos, grupos posicionais incompatíveis e ausência de amostra podem impedir o cálculo.
+- **Constância e dossiê** usam notas válidas de partidas únicas com média aritmética, mediana e frequências cumulativas de ≥7, ≥8 e ≥9. O dossiê inclui uso, função registrada e observada, amostra de cada fundamento e o seletor que leva ao detalhe individual.
+- **Contexto da oposição** agrega a diferença de GER rival menos próprio nas partidas com os dois lados disponíveis. Considera o GER dos participantes com minutos positivos no snapshot ligado à evidência. A consulta individual limita-se aos jogos em que o atleta atuou.
+
 ## Limitações
 
 Partidas sem export detalhado elegível exibem `n/d` nas métricas que dependem

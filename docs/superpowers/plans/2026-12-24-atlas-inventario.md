@@ -66,6 +66,39 @@ A agrupa escopo, histórico e qualidade. B agrupa relatórios e partidas. C cobr
 | H54 | E | [645](../../../atlas/server_http.py#L645) · `/api/snapshots/{id}/youth` | M28, M10 | Inscrições, atributos, evolução, participação e mudança de estágio. Promoção só com prova. |
 | H55 | C | [650](../../../atlas/server_http.py#L650) · `/api/search` | M07, M26 | Busca por entidade e prospecção com filtros. Não confundir jogador encontrado e elegibilidade. |
 | H56 | O | [659](../../../atlas/server_http.py#L659) · `/api/imports` | — | Histórico de importações. Cobertura esportiva pertence a A. |
+| H57 | B | `/api/careers/{id}/sporting-reports/collective` | M01 | Seis produtos coletivos, seleção explícita por produto e janela. |
+| H58 | A | `/api/careers/{id}/sporting-reports/indicator-catalog` | M31 | Catálogo global por família. |
+| H59 | A | `/api/careers/{id}/sporting-reports/career-context` | M02 | Contexto exato da carreira autorizado no desktop. |
+| H60 | A | `/api/careers/{id}/sporting-reports/snapshot-catalog` | M03 | Cortes no histórico conhecido até o snapshot pedido. |
+| H61 | A | `/api/careers/{id}/sporting-reports/capture-quality` | M32 | Diagnóstico esportivo sem caminhos ou fila. |
+| H62 | A | `/api/careers/{id}/sporting-reports/coverage-summary` | M33 | Resumo de disponibilidade do MatchStats por partida elegível. |
+| H63 | C | `/api/careers/{id}/sporting-reports/player-search` | M07, M26 | Pesquisa literal ou prospecção de inscrições profissionais observadas. |
+| H64 | C | `/api/careers/{id}/sporting-reports/comparison-facets` | M34 | Facetas nativas dos filtros de comparação. |
+| H65 | C | `/api/careers/{id}/sporting-reports/club-summary` | M35 | Clube e força do elenco capturado. |
+| H66 | C | `/api/careers/{id}/sporting-reports/player-profile` | M08 | Perfil e atributos observados, adequação e pé. |
+| H67 | C | `/api/careers/{id}/sporting-reports/player-analysis` | M09 | Seções esportivas da ficha com cálculo somente leitura. |
+| H68 | C | `/api/careers/{id}/sporting-reports/player-history` | M10 | Histórico da encarnação no corte. |
+| H69 | C | `/api/careers/{id}/sporting-reports/player-performance` | M11 | Resumo e atuações individuais nas partidas do clube gerido. |
+| H70 | C | `/api/careers/{id}/sporting-reports/player-comparison` | M14 | Dois jogadores sob filtros idênticos de atuação. |
+| H71 | C | `/api/careers/{id}/sporting-reports/player-periods` | M12 | Comparação individual em períodos disjuntos. |
+| H72 | A | `/api/careers/{id}/sporting-reports/player-snapshot-delta` | M15 | Delta de atributo individual entre dois cortes elegíveis. |
+| H73 | C | `/api/careers/{id}/sporting-reports/squad-registrations` | M17 | Inscrição, composição e profundidade nominal. |
+| H74 | C | `/api/careers/{id}/sporting-reports/squad-context` | M17 | Tática salva, setores, grupos posicionais e planejamento do clube gerido. |
+| H75 | D | `/api/careers/{id}/sporting-reports/team-performance` | M18 | Período de uma equipe ou comparação entre duas. |
+| H76 | D | `/api/careers/{id}/sporting-reports/team-periods` | M19 | Janelas disjuntas para uma equipe e competição opcional. |
+| H77 | D | `/api/careers/{id}/sporting-reports/team-trends` | M20 | Série mensal de desempenho com meses vazios. |
+| H78 | D | `/api/careers/{id}/sporting-reports/rotation` | M36 | Continuidade por temporada, competição, mando, adversário e formação. |
+| H79 | D | `/api/careers/{id}/sporting-reports/commission-ratings` | M37 | Nota ponderada, função observada e amostra, sem persistir. |
+| H80 | E | `/api/careers/{id}/sporting-reports/competition-standings` | M22 | Classificação com ID de liga ou objeto de competição. |
+| H81 | E | `/api/careers/{id}/sporting-reports/competition-groups` | M21 | Grupos e fases capturados de um objeto de competição. |
+| H82 | E | `/api/careers/{id}/sporting-reports/competition-rankings` | M24 | Líderes elegíveis na classificação integral. |
+| H83 | E | `/api/careers/{id}/sporting-reports/youth-observations` | M28 | Inscrição, atributos e trajetória observada da base. |
+| H84 | E | `/api/careers/{id}/sporting-reports/loan-observations` | M38 | Empréstimos atribuídos a fonte conhecida no corte. |
+| H85 | E | `/api/careers/{id}/sporting-reports/transfer-observations` | M27 | Mudança observada de clube e respectivas datas. |
+| H86 | E | `/api/careers/{id}/sporting-reports/competition-context` | M21 | Catálogo capturado ou etapas observadas do clube gerido. |
+| H87 | E | `/api/careers/{id}/sporting-reports/competition-performance` | M23 | Desempenho observado no objeto de competição e janela. |
+| H88 | F | `/api/careers/{id}/sporting-reports/recorded-contract` | M29 | Contrato observado no corte, no desktop local e no catálogo gerido privado. |
+| H89 | F | `/api/careers/{id}/sporting-reports/wage-coverage` | M30 | Cobertura do campo salarial por inscrição sob a mesma política privada. |
 
 ## Do Sports MCP ao HTTP
 
@@ -103,6 +136,14 @@ Testar variantes dos schemas realmente expostos segundo o perfil. O pareamento d
 | M28 | `get_youth_squad` | section = registrations, attributes | H54 |
 | M29 | `get_player_financial_profile` | Filtros do schema | H45, H51 |
 | M30 | `get_squad_financial_summary` | Filtros do schema | H41, H51 |
+| M31 | `get_indicator_catalog` | Todos os indicadores ou família selecionada | H58 |
+| M32 | `get_capture_quality` | Fatos de captura por partida | H61 |
+| M33 | `get_coverage_summary` | Resumo da disponibilidade de MatchStats | H62 |
+| M34 | `get_comparison_facets` | Valores nativos de jogadores, meses e competições | H64 |
+| M35 | `get_club_summary` | ID do clube | H65 |
+| M36 | `get_rotation_report` | Temporada específica ou histórico elegível, mando, competição e adversário | H78 |
+| M37 | `get_commission_ratings` | Nota ponderada e amostra | H79 |
+| M38 | `get_loan_events` | Observações por atleta ou equipe | H84 |
 
 ### Rotas de prova, compatibilidade e perfis
 

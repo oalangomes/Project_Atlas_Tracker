@@ -20,6 +20,8 @@
 
 ---
 
+**Execução** — As caixas marcadas registram os controles sintéticos concluídos. Os pares implementados, as restrições e o estado operacional estão na [matriz de verificação](../../atlas-intelligence-matriz-paridade.md).
+
 ## Contrato de integração
 
 Depende da infraestrutura de [01 · Paridade](2026-12-24-atlas-01-paridade.md). O grupo B entra em P4. As demais famílias podem ser migradas separadamente. A tarefa de cada família só termina após verificar todas as linhas correspondentes do inventário, nos dois sentidos.
@@ -32,7 +34,7 @@ Depende da infraestrutura de [01 · Paridade](2026-12-24-atlas-01-paridade.md). 
 
 **Criar** `tests/test_sports_domain_parity.py` e `tests/sports_domain_cases.py`. Consumir `diff` e `index_unique` de `tests/sports_parity.py`. Produzir `assert_product(case, http, mcp, expected)` para projeções de domínio normalizadas independentemente. O argumento `case` é o TestCase. Os exemplos abaixo são casos controlados e os nomes canônicos são locais aos testes.
 
-- [ ] Escrever o controle que detecta duas respostas igualmente erradas. Usar números conhecidos calculados a partir da entrada do teste, nunca a saída de um dos adaptadores como referência do outro.
+- [x] Escrever o controle que detecta duas respostas igualmente erradas. Usar números conhecidos calculados a partir da entrada do teste, nunca a saída de um dos adaptadores como referência do outro.
 
 ```python
 def test_two_wrong_readers(self):
@@ -41,7 +43,7 @@ def test_two_wrong_readers(self):
         assert_product(self, wrong, wrong, {"games":3, "minutes":277})
 ```
 
-- [ ] Aplicar o comparador de P3 aos produtos e ao oráculo. Validar os envelopes públicos, revisões e permissões antes de chegar a este ponto.
+- [x] Aplicar o comparador de P3 aos produtos e ao oráculo. Validar os envelopes públicos, revisões e permissões antes de chegar a este ponto.
 
 ```python
 from tests.sports_parity import diff
@@ -114,7 +116,7 @@ Somente `evolution` exige duas janelas. Os outros cinco produtos seguem mês, in
 
 ### D6 · Classificação e constância
 
-- [ ] Rodar `.venv/Scripts/python.exe -B -m unittest tests.test_collective_reports`. Exigir inicialmente um líder por volume distinto do líder por tempo, empate estável sem usar nota arredondada e ausência de nota distinta de nota válida baixa. Interface de teste proposta `rank(rows: list[dict], unit: str, direction: str) -> list[dict]` para população já filtrada, homogênea e única.
+- [x] Rodar `.venv/Scripts/python.exe -B -m unittest tests.test_collective_reports`. Exigir inicialmente um líder por volume distinto do líder por tempo, empate estável sem usar nota arredondada e ausência de nota distinta de nota válida baixa. Interface de teste proposta `rank(rows: list[dict], unit: str, direction: str) -> list[dict]` para população já filtrada, homogênea e única.
 
 ```python
 def test_exposure_changes_leader(self):
@@ -124,7 +126,7 @@ def test_exposure_changes_leader(self):
     self.assertEqual(rank(rows, "per90", "desc")[0]["id"], 8)
 ```
 
-- [ ] Validar o campo contra `RATE_GROUPS` e a origem permitida. Aplicar elegibilidade a jogos e minutos do próprio indicador antes da ordenação. Reutilizar a regra de classificação de `_evidence_class` do MatchStats (5 jogos e 300 minutos) onde aplicável. Distinguir o aviso de confiabilidade de `assess_sample` (5 jogos válidos e 450 minutos). Testar 4 e 5 jogos, 299 e 300 minutos, 449 e 450 minutos. Expor amostras curtas separadas. Não extrapolar esse limiar para constância de notas. Para empate exato usar classificação 1, 1, 3 e ID estável para apresentação.
+- [x] Validar o campo contra `RATE_GROUPS` e a origem permitida. Aplicar elegibilidade a jogos e minutos do próprio indicador antes da ordenação. Reutilizar a regra de classificação de `_evidence_class` do MatchStats (5 jogos e 300 minutos) onde aplicável. Distinguir o aviso de confiabilidade de `assess_sample` (5 jogos válidos e 450 minutos). Testar 4 e 5 jogos, 299 e 300 minutos, 449 e 450 minutos. Expor amostras curtas separadas. Não extrapolar esse limiar para constância de notas. Para empate exato usar classificação 1, 1, 3 e ID estável para apresentação.
 
 ```python
 def rank(rows, unit, direction):
@@ -140,12 +142,12 @@ def rank(rows, unit, direction):
     return result
 ```
 
-- [ ] Reutilizar `rating_distribution` após `recorded_rating` sobre partidas únicas. Para notas 6,999, 7, 8 e 9, exigir mediana 7,5 e percentuais 75, 50 e 25. Nenhuma nota válida produz indicadores indisponíveis. Não usar a média ponderada da Comissão como média aritmética.
-- [ ] Validar uma janela curta sem elegíveis, posição sem participantes, zero registrado e direção crescente para perdas explicitamente solicitada. Não inferir que maior volume sempre significa melhor desempenho.
+- [x] Reutilizar `rating_distribution` após `recorded_rating` sobre partidas únicas. Para notas 6,999, 7, 8 e 9, exigir mediana 7,5 e percentuais 75, 50 e 25. Nenhuma nota válida produz indicadores indisponíveis. Não usar a média ponderada da Comissão como média aritmética.
+- [x] Validar uma janela curta sem elegíveis, posição sem participantes, zero registrado e direção crescente para perdas explicitamente solicitada. Não inferir que maior volume sempre significa melhor desempenho.
 
 ### D7 · Comparação e evolução
 
-- [ ] Criar testes de orientação usando `differences` já existente. A comparação entre jogadores preserva primeiro menos segundo. A evolução temporal é final menos inicial. Uma taxa com base zero mantém a diferença absoluta sem crescimento relativo.
+- [x] Criar testes de orientação usando `differences` já existente. A comparação entre jogadores preserva primeiro menos segundo. A evolução temporal é final menos inicial. Uma taxa com base zero mantém a diferença absoluta sem crescimento relativo.
 
 ```python
 from atlas.comparison_metrics import differences
@@ -156,18 +158,18 @@ def test_change_direction(self):
     self.assertIsNone(differences(None, 40)["absolute"])
 ```
 
-- [ ] Implementar `period_change(initial, final, *, percentage=False, signed=False)` somente após validar identidade, unidade, indicador, fonte e janelas. Exigir duas populações explícitas. Não misturar amostras de goleiro e jogador de linha.
+- [x] Implementar `period_change(initial, final, *, percentage=False, signed=False)` somente após validar identidade, unidade, indicador, fonte e janelas. Exigir duas populações explícitas. Não misturar amostras de goleiro e jogador de linha.
 
 ```python
 def period_change(initial, final, *, percentage=False, signed=False):
     return differences(final, initial, signed=percentage or signed)
 ```
 
-- [ ] Identificar pontos percentuais para diferenças de porcentagens. Recusar períodos sobrepostos nesta capacidade. Conferir transição dezembro/janeiro e jogador ausente em uma janela. Preservar as duas séries e a razão de indisponibilidade em vez de preencher com zero.
+- [x] Identificar pontos percentuais para diferenças de porcentagens. Recusar períodos sobrepostos nesta capacidade. Conferir transição dezembro/janeiro e jogador ausente em uma janela. Preservar as duas séries e a razão de indisponibilidade em vez de preencher com zero.
 
 ### D8 · Dossiê, força da oposição e entrega
 
-- [ ] Criar dois jogos com lados de tamanhos distintos e um sem GER rival. Testar o agregado nativo sem ponderar a média pelo tamanho das equipes. A diferença é do rival menos o clube do treinador.
+- [x] Criar dois jogos com lados de tamanhos distintos e um sem GER rival. Testar o agregado nativo sem ponderar a média pelo tamanho das equipes. A diferença é do rival menos o clube do treinador.
 
 ```python
 from atlas.report_player_statistics import strength_summary
@@ -181,6 +183,6 @@ def test_paired_strength(self):
     self.assertEqual((result["games"], result["eligible"], result["gap"]), (2, 3, 7))
 ```
 
-- [ ] Construir o dossiê de `player_statistics` e da mesma identidade temporal do perfil. Selecionar um resumo rastreável dos oito fundamentos, com uso, função, força em campo, regularidade, fonte e lacunas. Separar posição observada e gravada. O detalhe remete a `section=rates`. Não substituir a amostra do atleta pela média coletiva.
+- [x] Construir o dossiê de `player_statistics` e da mesma identidade temporal do perfil. Selecionar um resumo rastreável dos oito fundamentos, com uso, função, força em campo, regularidade, fonte e lacunas. Separar posição observada e gravada. O detalhe remete a `section=rates`. Não substituir a amostra do atleta pela média coletiva.
 - [ ] Descrever em `tests/test_collective_transport.py` cada produto em temporada, mês, filtro e cenário indisponível. Validar acessos cruzados, consulta com filtros inválidos e recibos. Comparar IDs, ordem, valores, unidades, cobertura e exclusões com `assert_product`. Executar `.venv/Scripts/python.exe -B -m unittest tests.test_collective_reports tests.test_collective_transport tests.test_sports_domain_parity tests.test_report_player_statistics tests.test_comparison_metrics tests.test_atlas_sports_knowledge`.
 - [ ] Disponibilizar as ferramentas da Comissão somente após prova pelos dois canais. Na regressão, retirar a nova capacidade afetada dos dois catálogos de modo coordenado, preservar produtos anteriores e reabrir a pendência de equivalência. Prosseguir ao [plano 03](2026-12-24-atlas-03-comissao.md) para a medição com agentes.

@@ -66,7 +66,7 @@ def _group_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _completed_fixtures(conn: sqlite3.Connection, career_id: int, season_indices: list[int],
-                        as_of_sequence: int) -> list[sqlite3.Row]:
+                        as_of_sequence: int, *, through_date: str | None = None) -> list[sqlite3.Row]:
     if not season_indices:
         return []
     marks = ",".join("?" for _ in season_indices)
@@ -88,8 +88,9 @@ def _completed_fixtures(conn: sqlite3.Connection, career_id: int, season_indices
                JOIN scoped_snapshots s ON s.id=fo.snapshot_id
                WHERE f.id IN (SELECT fixture_id FROM managed_candidates)
            ) SELECT * FROM observed WHERE rn=1 AND is_completed=1 AND managed_team_involved=1
+                 AND (? IS NULL OR date IS NULL OR date<=?)
            ORDER BY season_index,date,import_sequence,fixture_id""",
-        (career_id, *season_indices, as_of_sequence),
+        (career_id, *season_indices, as_of_sequence, through_date, through_date),
     ).fetchall()
 
 
@@ -113,7 +114,8 @@ def _linked_exports(conn: sqlite3.Connection, career_id: int, season_indices: li
 
 
 def rotation_continuity(conn: sqlite3.Connection, career_id: int, snapshot: sqlite3.Row,
-                        season_indices: list[int], filters: dict[str, str] | None = None) -> dict[str, Any]:
+                        season_indices: list[int], filters: dict[str, str] | None = None, *,
+                        opponent: int | None = None, through_date: str | None = None) -> dict[str, Any]:
     """Compare consecutive recorded XIs; all performance metrics are whole-match values."""
     selected = {key: str((filters or {}).get(key) or "") for key in
                 ("competition", "venue", "opponentTier", "opponentFormation")}
@@ -121,7 +123,8 @@ def rotation_continuity(conn: sqlite3.Connection, career_id: int, snapshot: sqli
         raise ValueError("Invalid venue filter.")
     if selected["opponentTier"] not in ("", "stronger", "similar", "weaker", "unknown"):
         raise ValueError("Invalid opponent tier filter.")
-    fixtures = _completed_fixtures(conn, career_id, season_indices, int(snapshot["import_sequence"]))
+    fixtures = _completed_fixtures(conn, career_id, season_indices, int(snapshot["import_sequence"]),
+                                   through_date=through_date)
     exports = _linked_exports(conn, career_id, season_indices, int(snapshot["import_sequence"]))
     possession = season_save_possession(conn, snapshot, season_indices)
     rows: list[dict[str, Any]] = []
@@ -215,6 +218,7 @@ def rotation_continuity(conn: sqlite3.Connection, career_id: int, snapshot: sqli
     filtered = [row for row in rows if
                 (not selected["competition"] or row["competition"] == selected["competition"])
                 and (not selected["venue"] or row["venue"] == selected["venue"])
+                and (opponent is None or row["opponentEaId"] == opponent)
                 and (not selected["opponentTier"] or row["opponentContext"]["tier"] == selected["opponentTier"])
                 and (not selected["opponentFormation"] or
                      (row["opponentInitialFormation"] or "unknown") == selected["opponentFormation"])]
@@ -228,7 +232,8 @@ def rotation_continuity(conn: sqlite3.Connection, career_id: int, snapshot: sqli
                            "changed": "0–7 starters retained from the immediately previous completed match in this season",
                            "minimumGroupMatches": 3, "opponentTier": "pre-match squad OVR gap: stronger >2, similar -2 to 2, weaker <-2",
                            "resultScope": "descriptive whole-match comparison; no substitution on/off or causal inference"},
-            "filters": selected, "filterOptions": options,
+            "filters": selected if opponent is None else {**selected, "opponentEaId": opponent},
+            "filterOptions": options,
             "coverage": {"completedMatches": len(rows), "linkedDetailedMatches": sum(row["sourceExportId"] is not None for row in filtered),
                          "knownInitialXi": sum(row["initialXiKnown"] for row in filtered),
                          "groupedMatches": len(known), "selectedMatches": len(filtered),

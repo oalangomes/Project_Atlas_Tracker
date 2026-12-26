@@ -11,6 +11,15 @@ class QueryError(ValueError):
     pass
 
 
+def require_native_history_cut(conn, cut):
+    """A sequence-only native reader needs a cut with compatible dates and IDs."""
+    incompatible = conn.execute("""SELECT 1 FROM snapshots WHERE career_id=? AND import_sequence<=?
+        AND ((import_sequence,id)>(?,?) OR career_date>?) LIMIT 1""",
+        (cut["career_id"], cut["import_sequence"], cut["import_sequence"], cut["id"], cut["career_date"])).fetchone()
+    if incompatible:
+        raise QueryError("cut_unavailable")
+
+
 def period(args, cut, prefix="", *, schedule=False):
     first, last = args.get(prefix + "from_date"), args.get(prefix + "through_date", cut["career_date"])
     try:

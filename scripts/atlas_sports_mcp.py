@@ -84,7 +84,9 @@ def digest(value):
 
 def validate(value, schema):
     kind = schema["type"]
-    if kind == "integer":
+    if kind == "boolean":
+        valid = type(value) is bool
+    elif kind == "integer":
         valid = type(value) is int and schema["minimum"] <= value <= schema["maximum"]
     elif kind == "string":
         valid = (isinstance(value, str) and (value in schema["enum"] if "enum" in schema else

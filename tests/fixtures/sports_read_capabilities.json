@@ -5610,6 +5610,1685 @@
       ],
       "candidate_refs": [],
       "inventory_id": "H02"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/capture-quality",
+      "family": "A",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M32"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M32"
+      ],
+      "inventory_id": "H61"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/career-context",
+      "family": "A",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "mode"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id"
+          ],
+          "variants": [
+            "mode=exact"
+          ],
+          "candidate_refs": [
+            "M02"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M02"
+      ],
+      "inventory_id": "H59"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/club-summary",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id",
+            "team_id"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M35"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M35"
+      ],
+      "inventory_id": "H65"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/collective",
+      "family": "B",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "period",
+        "product"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "direction",
+            "end_month",
+            "foundation",
+            "left_end_month",
+            "left_start_month",
+            "metric",
+            "month",
+            "other_player_id",
+            "player_id",
+            "position",
+            "product",
+            "right_end_month",
+            "right_start_month",
+            "season_index",
+            "semester",
+            "snapshot_id",
+            "source",
+            "start_month",
+            "unit"
+          ],
+          "variants": [
+            "period=disjoint,product=evolution",
+            "period=interval,product=comparison",
+            "period=interval,product=consistency",
+            "period=interval,product=dossier",
+            "period=interval,product=opposition",
+            "period=interval,product=ranking",
+            "period=month,product=comparison",
+            "period=month,product=consistency",
+            "period=month,product=dossier",
+            "period=month,product=opposition",
+            "period=month,product=ranking",
+            "period=season,product=comparison",
+            "period=season,product=consistency",
+            "period=season,product=dossier",
+            "period=season,product=opposition",
+            "period=season,product=ranking",
+            "period=semester1,product=comparison",
+            "period=semester1,product=consistency",
+            "period=semester1,product=dossier",
+            "period=semester1,product=opposition",
+            "period=semester1,product=ranking",
+            "period=semester2,product=comparison",
+            "period=semester2,product=consistency",
+            "period=semester2,product=dossier",
+            "period=semester2,product=opposition",
+            "period=semester2,product=ranking"
+          ],
+          "candidate_refs": [
+            "M01"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M01"
+      ],
+      "inventory_id": "H57"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/commission-ratings",
+      "family": "D",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M37"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M37"
+      ],
+      "inventory_id": "H79"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/comparison-facets",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M34"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M34"
+      ],
+      "inventory_id": "H64"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/competition-context",
+      "family": "E",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "selection"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "competition_id",
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id"
+          ],
+          "variants": [
+            "selection=competition",
+            "selection=list"
+          ],
+          "candidate_refs": [
+            "M21"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M21"
+      ],
+      "inventory_id": "H86"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/competition-groups",
+      "family": "E",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "competition_id",
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M21"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M21"
+      ],
+      "inventory_id": "H81"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/competition-performance",
+      "family": "E",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "competition_id",
+            "from_date",
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id",
+            "team_id",
+            "through_date"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M23"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M23"
+      ],
+      "inventory_id": "H87"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/competition-rankings",
+      "family": "E",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "metric"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "competition_id",
+            "limit",
+            "metric",
+            "offset",
+            "season_index",
+            "snapshot_id",
+            "team_id"
+          ],
+          "variants": [
+            "metric=assists",
+            "metric=average_rating",
+            "metric=goals"
+          ],
+          "candidate_refs": [
+            "M24"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M24"
+      ],
+      "inventory_id": "H82"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/competition-standings",
+      "family": "E",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "selection"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "competition_id",
+            "league_id",
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id"
+          ],
+          "variants": [
+            "selection=competition",
+            "selection=league"
+          ],
+          "candidate_refs": [
+            "M22"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M22"
+      ],
+      "inventory_id": "H80"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/coverage-summary",
+      "family": "A",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M33"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M33"
+      ],
+      "inventory_id": "H62"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/indicator-catalog",
+      "family": "A",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "family"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "family",
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id"
+          ],
+          "variants": [
+            "family=all",
+            "family=selected"
+          ],
+          "candidate_refs": [
+            "M31"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M31"
+      ],
+      "inventory_id": "H58"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/loan-observations",
+      "family": "E",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "player_id",
+            "season_index",
+            "snapshot_id",
+            "team_id"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M38"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M38"
+      ],
+      "inventory_id": "H84"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/player-analysis",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "section"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "player_id",
+            "season_index",
+            "section",
+            "snapshot_id"
+          ],
+          "variants": [
+            "section=commission",
+            "section=defense",
+            "section=keeper",
+            "section=monthly",
+            "section=monthly_summary"
+          ],
+          "candidate_refs": [
+            "M09"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M09"
+      ],
+      "inventory_id": "H67"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/player-comparison",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "competition_id",
+            "from_date",
+            "limit",
+            "offset",
+            "other_player_id",
+            "player_id",
+            "season_index",
+            "snapshot_id",
+            "through_date"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M14"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M14"
+      ],
+      "inventory_id": "H70"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/player-history",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "section"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "from_date",
+            "limit",
+            "offset",
+            "player_id",
+            "season_index",
+            "section",
+            "snapshot_id",
+            "through_date"
+          ],
+          "variants": [
+            "section=attributes",
+            "section=development",
+            "section=profile"
+          ],
+          "candidate_refs": [
+            "M10"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M10"
+      ],
+      "inventory_id": "H68"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/player-performance",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "section"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "competition_id",
+            "from_date",
+            "limit",
+            "offset",
+            "player_id",
+            "season_index",
+            "section",
+            "snapshot_id",
+            "through_date"
+          ],
+          "variants": [
+            "section=appearances",
+            "section=summary"
+          ],
+          "candidate_refs": [
+            "M11"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M11"
+      ],
+      "inventory_id": "H69"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/player-periods",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "competition_id",
+            "left_from_date",
+            "left_through_date",
+            "limit",
+            "offset",
+            "player_id",
+            "right_from_date",
+            "right_through_date",
+            "season_index",
+            "snapshot_id"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M12"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M12"
+      ],
+      "inventory_id": "H71"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/player-profile",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "section"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "player_id",
+            "season_index",
+            "section",
+            "snapshot_id"
+          ],
+          "variants": [
+            "section=attributes",
+            "section=feet",
+            "section=fit",
+            "section=profile",
+            "section=roles"
+          ],
+          "candidate_refs": [
+            "M08"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M08"
+      ],
+      "inventory_id": "H66"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/player-search",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "selection"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "minimum_potential",
+            "offset",
+            "position",
+            "query",
+            "season_index",
+            "snapshot_id",
+            "team_id"
+          ],
+          "variants": [
+            "selection=name",
+            "selection=scouting",
+            "selection=team"
+          ],
+          "candidate_refs": [
+            "M07",
+            "M26"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M07",
+        "M26"
+      ],
+      "inventory_id": "H63"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/player-snapshot-delta",
+      "family": "A",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "metric"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "earlier_snapshot_id",
+            "limit",
+            "metric",
+            "offset",
+            "player_id",
+            "season_index",
+            "snapshot_id"
+          ],
+          "variants": [
+            "metric=acceleration",
+            "metric=aggression",
+            "metric=agility",
+            "metric=balance",
+            "metric=ball_control",
+            "metric=composure",
+            "metric=crossing",
+            "metric=curve",
+            "metric=defensive_awareness",
+            "metric=dribbling",
+            "metric=finishing",
+            "metric=free_kick_accuracy",
+            "metric=gk_diving",
+            "metric=gk_handling",
+            "metric=gk_kicking",
+            "metric=gk_positioning",
+            "metric=gk_reflexes",
+            "metric=heading_accuracy",
+            "metric=interceptions",
+            "metric=jumping",
+            "metric=long_passing",
+            "metric=long_shots",
+            "metric=overall",
+            "metric=penalties",
+            "metric=positioning",
+            "metric=potential",
+            "metric=reactions",
+            "metric=short_passing",
+            "metric=shot_power",
+            "metric=sliding_tackle",
+            "metric=sprint_speed",
+            "metric=stamina",
+            "metric=standing_tackle",
+            "metric=strength",
+            "metric=vision",
+            "metric=volleys"
+          ],
+          "candidate_refs": [
+            "M15"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M15"
+      ],
+      "inventory_id": "H72"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/recorded-contract",
+      "family": "F",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "player_id",
+            "season_index",
+            "snapshot_id"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M29"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M29"
+      ],
+      "inventory_id": "H88"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/rotation",
+      "family": "D",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "scope"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "all_seasons",
+            "competition",
+            "limit",
+            "offset",
+            "opponent_formation",
+            "opponent_id",
+            "opponent_tier",
+            "season_index",
+            "snapshot_id",
+            "target_season",
+            "venue"
+          ],
+          "variants": [
+            "scope=all_seasons",
+            "scope=season"
+          ],
+          "candidate_refs": [
+            "M36"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M36"
+      ],
+      "inventory_id": "H78"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/snapshot-catalog",
+      "family": "A",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "mode"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "from_date",
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id",
+            "target_season",
+            "through_date"
+          ],
+          "variants": [
+            "mode=exact"
+          ],
+          "candidate_refs": [
+            "M03"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M03"
+      ],
+      "inventory_id": "H60"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/squad-context",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "section"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "season_index",
+            "section",
+            "snapshot_id",
+            "team_id"
+          ],
+          "variants": [
+            "section=commission",
+            "section=planning",
+            "section=pools",
+            "section=sectors",
+            "section=tactics",
+            "section=team_identity"
+          ],
+          "candidate_refs": [
+            "M17"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M17"
+      ],
+      "inventory_id": "H74"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/squad-registrations",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "section"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "player_id",
+            "position",
+            "season_index",
+            "section",
+            "snapshot_id",
+            "team_id"
+          ],
+          "variants": [
+            "section=composition",
+            "section=depth",
+            "section=registrations"
+          ],
+          "candidate_refs": [
+            "M17"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M17"
+      ],
+      "inventory_id": "H73"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/team-performance",
+      "family": "D",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "selection"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "competition_id",
+            "from_date",
+            "limit",
+            "offset",
+            "other_team_id",
+            "season_index",
+            "snapshot_id",
+            "team_id",
+            "through_date"
+          ],
+          "variants": [
+            "selection=comparison",
+            "selection=single"
+          ],
+          "candidate_refs": [
+            "M18"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M18"
+      ],
+      "inventory_id": "H75"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/team-periods",
+      "family": "D",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "competition_id",
+            "left_from_date",
+            "left_through_date",
+            "limit",
+            "offset",
+            "right_from_date",
+            "right_through_date",
+            "season_index",
+            "snapshot_id",
+            "team_id"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M19"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M19"
+      ],
+      "inventory_id": "H76"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/team-trends",
+      "family": "D",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "competition_id",
+            "from_date",
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id",
+            "team_id",
+            "through_date"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M20"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M20"
+      ],
+      "inventory_id": "H77"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/transfer-observations",
+      "family": "E",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "from_date",
+            "limit",
+            "offset",
+            "player_id",
+            "season_index",
+            "snapshot_id",
+            "through_date"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M27"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M27"
+      ],
+      "inventory_id": "H85"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/wage-coverage",
+      "family": "F",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "season_index",
+            "snapshot_id",
+            "team_id"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "M30"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M30"
+      ],
+      "inventory_id": "H89"
+    },
+    {
+      "operation": "/api/careers/{id}/sporting-reports/youth-observations",
+      "family": "E",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "HTTP dispatch AST",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "section"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "desktop.local"
+          ],
+          "method": "GET",
+          "fields": [
+            "limit",
+            "offset",
+            "player_id",
+            "season_index",
+            "section",
+            "snapshot_id"
+          ],
+          "variants": [
+            "section=attributes",
+            "section=development",
+            "section=registrations"
+          ],
+          "candidate_refs": [
+            "M28"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "M28"
+      ],
+      "inventory_id": "H83"
     }
   ],
   "mcp": [
@@ -6439,23 +8118,34 @@
           "fields": [
             "career_id",
             "cursor",
+            "direction",
             "end_month",
             "expected_revision",
             "foundation",
             "language",
+            "left_end_month",
+            "left_start_month",
             "limit",
+            "metric",
             "month",
             "other_end_month",
+            "other_player_id",
             "other_start_month",
             "player_id",
+            "position",
+            "product",
             "query",
             "report",
+            "right_end_month",
+            "right_start_month",
             "scope",
             "season_index",
             "section",
             "semester",
             "snapshot_id",
+            "source",
             "start_month",
+            "unit",
             "workspace"
           ],
           "required": [
@@ -6466,6 +8156,10 @@
             "workspace"
           ],
           "enums": {
+            "direction": [
+              "asc",
+              "desc"
+            ],
             "foundation": [
               "criacao",
               "defesa",
@@ -6481,6 +8175,99 @@
               "es-ES",
               "pt-BR"
             ],
+            "metric": [
+              "aerial_duels_attempted",
+              "aerial_duels_won",
+              "assists",
+              "assists_from_dummy",
+              "assists_from_shots",
+              "beat_with_pass",
+              "beaten_by_opponent",
+              "beaten_in_box",
+              "beaten_in_defensive_third",
+              "blocks",
+              "clearances",
+              "corners_won",
+              "crosses_attempted",
+              "crosses_blocked",
+              "crosses_delivered",
+              "defense_duels_attempted",
+              "defense_duels_won",
+              "dives_at_feet",
+              "dribbles",
+              "dribbles_completed",
+              "dribbles_failed_derived",
+              "expected_assists",
+              "fk_goals",
+              "fouls_committed",
+              "fouls_won",
+              "goalsPrevented",
+              "goals_conceded",
+              "goals_derived",
+              "ground_passes_completed",
+              "interceptions",
+              "key_passes",
+              "knock_ons",
+              "lobbed_passes_completed",
+              "lobbed_through_passes_completed",
+              "npk_expected_goals",
+              "npk_finishing_delta",
+              "npk_goals",
+              "nutmegs",
+              "offense_duels_attempted",
+              "offense_duels_won",
+              "offside_passes",
+              "offsides",
+              "offsides_caused",
+              "own_goals",
+              "passes",
+              "passes_completed",
+              "passes_completed_under_pressure",
+              "passes_incomplete_derived",
+              "passes_intercepted",
+              "passes_under_pressure",
+              "penalties_committed",
+              "penalties_won",
+              "penalty_goals_conceded",
+              "penalty_saves",
+              "pk_goals",
+              "possession_balance",
+              "possession_lost",
+              "possession_won",
+              "punches",
+              "red_dismissals",
+              "save_punch_to_clearance",
+              "saves",
+              "saving_crosses",
+              "saving_shots_on_target",
+              "secondary_assist",
+              "set_piece_passes_completed",
+              "shots",
+              "shots_against",
+              "shots_blocked",
+              "shots_off_target_derived",
+              "shots_on_target",
+              "skillmove_beats",
+              "slide_tackles",
+              "slide_tackles_won",
+              "stand_tackles",
+              "stand_tackles_won",
+              "tackled_by_opponent",
+              "tackles",
+              "through_passes_completed",
+              "tracker_completed_through_passes_including_lobbed",
+              "tracker_non_set_piece_shots",
+              "xg_plus_xa",
+              "yellow_card_events"
+            ],
+            "product": [
+              "comparison",
+              "consistency",
+              "dossier",
+              "evolution",
+              "opposition",
+              "ranking"
+            ],
             "report": [
               "attributes",
               "performance"
@@ -6493,6 +8280,7 @@
             ],
             "section": [
               "catalog",
+              "collective",
               "full",
               "markdown",
               "matches",
@@ -6501,9 +8289,22 @@
               "players",
               "rates",
               "summary"
+            ],
+            "source": [
+              "careerFile",
+              "goalkeeperContext",
+              "matchStats",
+              "officialDeltas"
+            ],
+            "unit": [
+              "per90",
+              "perGame",
+              "perMinute",
+              "percent",
+              "total"
             ]
           },
-          "schema_hash": "e1e02028d6504254b48144ba6dab4c749b01dead2abbc2b61b0dcd93ca31ebe4",
+          "schema_hash": "c1ee07bec8b03d76a8609636d3421b4da0d31f4d2aaf7e5373a2de9c761b0fe4",
           "variants": [
             "foundation=criacao,period=interval,player=True,report=performance,section=rates",
             "foundation=criacao,period=interval,report=performance,section=rates",
@@ -6673,6 +8474,7 @@
             "language=pt-BR,period=season,report=attributes,scope=season,section=markdown",
             "language=pt-BR,period=season,report=attributes,scope=youth,search=query,section=markdown",
             "language=pt-BR,period=season,report=attributes,scope=youth,section=markdown",
+            "period=disjoint,product=evolution,report=performance,section=collective",
             "period=interval,player=True,report=attributes,scope=loans,search=query,section=player_months",
             "period=interval,player=True,report=attributes,scope=loans,search=query,section=players",
             "period=interval,player=True,report=attributes,scope=loans,section=player_months",
@@ -6692,6 +8494,11 @@
             "period=interval,player=True,report=performance,section=player_months",
             "period=interval,player=True,report=performance,section=players",
             "period=interval,player=True,report=performance,section=rates",
+            "period=interval,product=comparison,report=performance,section=collective",
+            "period=interval,product=consistency,report=performance,section=collective",
+            "period=interval,product=dossier,report=performance,section=collective",
+            "period=interval,product=opposition,report=performance,section=collective",
+            "period=interval,product=ranking,report=performance,section=collective",
             "period=interval,report=attributes,scope=loans,search=query,section=full",
             "period=interval,report=attributes,scope=loans,search=query,section=markdown",
             "period=interval,report=attributes,scope=loans,search=query,section=months",
@@ -6767,6 +8574,11 @@
             "period=month,player=True,report=performance,section=player_months",
             "period=month,player=True,report=performance,section=players",
             "period=month,player=True,report=performance,section=rates",
+            "period=month,product=comparison,report=performance,section=collective",
+            "period=month,product=consistency,report=performance,section=collective",
+            "period=month,product=dossier,report=performance,section=collective",
+            "period=month,product=opposition,report=performance,section=collective",
+            "period=month,product=ranking,report=performance,section=collective",
             "period=month,report=attributes,scope=loans,search=query,section=full",
             "period=month,report=attributes,scope=loans,search=query,section=markdown",
             "period=month,report=attributes,scope=loans,search=query,section=months",
@@ -6842,6 +8654,11 @@
             "period=season,player=True,report=performance,section=player_months",
             "period=season,player=True,report=performance,section=players",
             "period=season,player=True,report=performance,section=rates",
+            "period=season,product=comparison,report=performance,section=collective",
+            "period=season,product=consistency,report=performance,section=collective",
+            "period=season,product=dossier,report=performance,section=collective",
+            "period=season,product=opposition,report=performance,section=collective",
+            "period=season,product=ranking,report=performance,section=collective",
             "period=season,report=attributes,scope=loans,search=query,section=catalog",
             "period=season,report=attributes,scope=loans,search=query,section=full",
             "period=season,report=attributes,scope=loans,search=query,section=markdown",
@@ -6910,6 +8727,11 @@
             "period=semester1,player=True,report=performance,section=player_months",
             "period=semester1,player=True,report=performance,section=players",
             "period=semester1,player=True,report=performance,section=rates",
+            "period=semester1,product=comparison,report=performance,section=collective",
+            "period=semester1,product=consistency,report=performance,section=collective",
+            "period=semester1,product=dossier,report=performance,section=collective",
+            "period=semester1,product=opposition,report=performance,section=collective",
+            "period=semester1,product=ranking,report=performance,section=collective",
             "period=semester1,report=performance,section=full",
             "period=semester1,report=performance,section=markdown",
             "period=semester1,report=performance,section=matches",
@@ -6921,6 +8743,11 @@
             "period=semester2,player=True,report=performance,section=player_months",
             "period=semester2,player=True,report=performance,section=players",
             "period=semester2,player=True,report=performance,section=rates",
+            "period=semester2,product=comparison,report=performance,section=collective",
+            "period=semester2,product=consistency,report=performance,section=collective",
+            "period=semester2,product=dossier,report=performance,section=collective",
+            "period=semester2,product=opposition,report=performance,section=collective",
+            "period=semester2,product=ranking,report=performance,section=collective",
             "period=semester2,report=performance,section=full",
             "period=semester2,report=performance,section=markdown",
             "period=semester2,report=performance,section=matches",
@@ -6945,9 +8772,10 @@
             "H03",
             "H31",
             "H32",
-            "H33"
+            "H33",
+            "H57"
           ],
-          "descriptor_hash": "cfac863ee4de20a37aeb91e93dc5640300817b9db76d7589bf253c815de8610c",
+          "descriptor_hash": "cba89666e7a3909c6617aae004f5a5c75c2fbdfadf3a23369456b3bf5fc76973",
           "protocol_versions": [
             "2025-11-25",
             "2025-06-18"
@@ -6958,7 +8786,8 @@
         "H03",
         "H31",
         "H32",
-        "H33"
+        "H33",
+        "H57"
       ],
       "candidate_families": [
         "A",
@@ -7025,7 +8854,8 @@
             "H18",
             "H19",
             "H20",
-            "H37"
+            "H37",
+            "H59"
           ],
           "descriptor_hash": "12fe3368299e9a1f08d1638443668d7d70847f9787d0c6a986e12e14b19ad3e8",
           "protocol_versions": [
@@ -7039,7 +8869,8 @@
         "H18",
         "H19",
         "H20",
-        "H37"
+        "H37",
+        "H59"
       ],
       "candidate_families": [
         "A",
@@ -7113,7 +8944,8 @@
           ],
           "candidate_refs": [
             "H21",
-            "H30"
+            "H30",
+            "H60"
           ],
           "descriptor_hash": "a1f66c6a6607e3b1bb4b703949e2db0cd8b57ec6c63a7d323fad019adbbd4712",
           "protocol_versions": [
@@ -7124,7 +8956,8 @@
       ],
       "candidate_refs": [
         "H21",
-        "H30"
+        "H30",
+        "H60"
       ],
       "candidate_families": [
         "A"
@@ -7434,7 +9267,8 @@
           ],
           "candidate_refs": [
             "H27",
-            "H55"
+            "H55",
+            "H63"
           ],
           "descriptor_hash": "8046b43660b79f23ed8ab50d3c70272d25a6e7f6adfc3d1bfdb6dd2400f2aca3",
           "protocol_versions": [
@@ -7445,7 +9279,8 @@
       ],
       "candidate_refs": [
         "H27",
-        "H55"
+        "H55",
+        "H63"
       ],
       "candidate_families": [
         "C"
@@ -7518,7 +9353,8 @@
             "section=roles"
           ],
           "candidate_refs": [
-            "H45"
+            "H45",
+            "H66"
           ],
           "descriptor_hash": "83e53f0bfb4cff44aaca32c7c2258a4b2b3e04284b311f2330527460c98d7c04",
           "protocol_versions": [
@@ -7528,7 +9364,8 @@
         }
       ],
       "candidate_refs": [
-        "H45"
+        "H45",
+        "H66"
       ],
       "candidate_families": [
         "C"
@@ -7602,7 +9439,8 @@
           ],
           "candidate_refs": [
             "H36",
-            "H45"
+            "H45",
+            "H67"
           ],
           "descriptor_hash": "35b535ac35a8a38b9cffe787eae781ffb67e7cf2b4da16c2dc123cb7d3714dbc",
           "protocol_versions": [
@@ -7613,7 +9451,8 @@
       ],
       "candidate_refs": [
         "H36",
-        "H45"
+        "H45",
+        "H67"
       ],
       "candidate_families": [
         "C",
@@ -7693,7 +9532,8 @@
           "candidate_refs": [
             "H30",
             "H45",
-            "H54"
+            "H54",
+            "H68"
           ],
           "descriptor_hash": "713e773bf6964c92c7363eb22a644f38b40c06009a7001c98532dfe6e207727f",
           "protocol_versions": [
@@ -7705,7 +9545,8 @@
       "candidate_refs": [
         "H30",
         "H45",
-        "H54"
+        "H54",
+        "H68"
       ],
       "candidate_families": [
         "A",
@@ -7784,7 +9625,8 @@
             "section=summary"
           ],
           "candidate_refs": [
-            "H45"
+            "H45",
+            "H69"
           ],
           "descriptor_hash": "b1230318936b2cdf6f1caacf405ef23e810d0419fdb5848923bf21503047829e",
           "protocol_versions": [
@@ -7794,7 +9636,8 @@
         }
       ],
       "candidate_refs": [
-        "H45"
+        "H45",
+        "H69"
       ],
       "candidate_families": [
         "C"
@@ -7867,7 +9710,8 @@
             "default"
           ],
           "candidate_refs": [
-            "H44"
+            "H44",
+            "H71"
           ],
           "descriptor_hash": "241488c74a85201033bbc6f6f2a55073700e26f7e6e8af38fd3e19809db4cd1a",
           "protocol_versions": [
@@ -7877,7 +9721,8 @@
         }
       ],
       "candidate_refs": [
-        "H44"
+        "H44",
+        "H71"
       ],
       "candidate_families": [
         "C"
@@ -8015,7 +9860,8 @@
             "default"
           ],
           "candidate_refs": [
-            "H44"
+            "H44",
+            "H70"
           ],
           "descriptor_hash": "c9d2523c6def58c2ab7404e06e080b3de01a98bf705d58b00187d744b257e8c6",
           "protocol_versions": [
@@ -8025,7 +9871,8 @@
         }
       ],
       "candidate_refs": [
-        "H44"
+        "H44",
+        "H70"
       ],
       "candidate_families": [
         "C"
@@ -8163,7 +10010,8 @@
             "metric=volleys"
           ],
           "candidate_refs": [
-            "H29"
+            "H29",
+            "H72"
           ],
           "descriptor_hash": "fce132c857dec1a4f44bbc612539484ead4259c2b45d8203cab0a3348694919c",
           "protocol_versions": [
@@ -8173,7 +10021,8 @@
         }
       ],
       "candidate_refs": [
-        "H29"
+        "H29",
+        "H72"
       ],
       "candidate_families": [
         "A"
@@ -8337,7 +10186,9 @@
             "H36",
             "H41",
             "H46",
-            "H47"
+            "H47",
+            "H73",
+            "H74"
           ],
           "descriptor_hash": "16fa224c2428199b8f4c360a80e6ea3cdcad92a87b5f83d2298e5ef1b402ecc9",
           "protocol_versions": [
@@ -8351,7 +10202,9 @@
         "H36",
         "H41",
         "H46",
-        "H47"
+        "H47",
+        "H73",
+        "H74"
       ],
       "candidate_families": [
         "C",
@@ -8422,7 +10275,8 @@
             "H35",
             "H37",
             "H42",
-            "H47"
+            "H47",
+            "H75"
           ],
           "descriptor_hash": "49d186283ee0ac89ce7641337e1852a82740b5ba921c0a81ce41897797ba9fe2",
           "protocol_versions": [
@@ -8435,7 +10289,8 @@
         "H35",
         "H37",
         "H42",
-        "H47"
+        "H47",
+        "H75"
       ],
       "candidate_families": [
         "B",
@@ -8509,7 +10364,8 @@
             "default"
           ],
           "candidate_refs": [
-            "H35"
+            "H35",
+            "H76"
           ],
           "descriptor_hash": "83a476de909a2bfd671672512a7890a2086ee2d9e2f4fcc381dc341de2e48db0",
           "protocol_versions": [
@@ -8519,7 +10375,8 @@
         }
       ],
       "candidate_refs": [
-        "H35"
+        "H35",
+        "H76"
       ],
       "candidate_families": [
         "D"
@@ -8589,7 +10446,8 @@
             "default"
           ],
           "candidate_refs": [
-            "H35"
+            "H35",
+            "H77"
           ],
           "descriptor_hash": "7efbc1b1b321f25e815f33cb486f404c569c38ddf796384b15f6b585bbfa1189",
           "protocol_versions": [
@@ -8599,7 +10457,8 @@
         }
       ],
       "candidate_refs": [
-        "H35"
+        "H35",
+        "H77"
       ],
       "candidate_families": [
         "D"
@@ -8646,6 +10505,7 @@
             "expected_revision",
             "limit",
             "season_index",
+            "section",
             "snapshot_id",
             "workspace"
           ],
@@ -8655,17 +10515,25 @@
             "snapshot_id",
             "workspace"
           ],
-          "enums": {},
-          "schema_hash": "131dc68a58eeea49016f284d684493eaa7c5ac6be6842dcd167f20b3d5271221",
+          "enums": {
+            "section": [
+              "context",
+              "groups"
+            ]
+          },
+          "schema_hash": "3f1912733eddebd4da5883e4d59b6f661a5af9b2b173e6b2b3ee16f236f8cd80",
           "variants": [
+            "section=groups",
             "selection=competition",
             "selection=list"
           ],
           "candidate_refs": [
             "H48",
-            "H50"
+            "H50",
+            "H81",
+            "H86"
           ],
-          "descriptor_hash": "e07cb72ffa0055ea8bbfad1f447160e5beb136a1033537f7ee389ee7aa91b95a",
+          "descriptor_hash": "efa986922bab0d87e7aced98d5c6be06d9016fe303d2c8d5a550c514965134b9",
           "protocol_versions": [
             "2025-11-25",
             "2025-06-18"
@@ -8674,7 +10542,9 @@
       ],
       "candidate_refs": [
         "H48",
-        "H50"
+        "H50",
+        "H81",
+        "H86"
       ],
       "candidate_families": [
         "E"
@@ -8716,6 +10586,7 @@
           ],
           "fields": [
             "career_id",
+            "competition_id",
             "cursor",
             "expected_revision",
             "league_id",
@@ -8726,20 +10597,21 @@
           ],
           "required": [
             "career_id",
-            "league_id",
             "season_index",
             "snapshot_id",
             "workspace"
           ],
           "enums": {},
-          "schema_hash": "9027cf2af0e6b6507883c0667a8136120c66f0ba05f05c470d631dab5d9e28b3",
+          "schema_hash": "943a3071634858d74bea08f1ffd1be825c3fa05e77513913f879889312716c9a",
           "variants": [
-            "default"
+            "selection=competition",
+            "selection=league"
           ],
           "candidate_refs": [
-            "H50"
+            "H50",
+            "H80"
           ],
-          "descriptor_hash": "74d69bbbfa50d9d47ce1afd678659d8514c2c81a622fc960b6b8941f49167c14",
+          "descriptor_hash": "460b853146664e58c3ff36f4f96b46198b94ed909b1cc52433247059f8efbe24",
           "protocol_versions": [
             "2025-11-25",
             "2025-06-18"
@@ -8747,7 +10619,8 @@
         }
       ],
       "candidate_refs": [
-        "H50"
+        "H50",
+        "H80"
       ],
       "candidate_families": [
         "E"
@@ -8812,7 +10685,8 @@
             "default"
           ],
           "candidate_refs": [
-            "H50"
+            "H50",
+            "H87"
           ],
           "descriptor_hash": "7e1ffb44cb4b74907333f874d39c1c28b69e9bbb6e7c6f1c94913990156d85f4",
           "protocol_versions": [
@@ -8822,7 +10696,8 @@
         }
       ],
       "candidate_refs": [
-        "H50"
+        "H50",
+        "H87"
       ],
       "candidate_families": [
         "E"
@@ -8872,6 +10747,7 @@
             "limit",
             "metric",
             "season_index",
+            "section",
             "snapshot_id",
             "team_id",
             "workspace"
@@ -8888,18 +10764,26 @@
               "assists",
               "average_rating",
               "goals"
+            ],
+            "section": [
+              "full",
+              "top"
             ]
           },
-          "schema_hash": "49816ba626a80d5308d7039f0c080eca341213fe0d5ab567aa09623e3b121972",
+          "schema_hash": "01503248fbeb7bba741c9d30eabc14bf24f122bf4da036a199d05e774e2c696c",
           "variants": [
-            "metric=assists",
-            "metric=average_rating",
-            "metric=goals"
+            "metric=assists,section=full",
+            "metric=assists,section=top",
+            "metric=average_rating,section=full",
+            "metric=average_rating,section=top",
+            "metric=goals,section=full",
+            "metric=goals,section=top"
           ],
           "candidate_refs": [
-            "H50"
+            "H50",
+            "H82"
           ],
-          "descriptor_hash": "ea8003ae8042ca4d90348a0ab840dbfabdbd9cd9fd6231d87245786835a44808",
+          "descriptor_hash": "32d1b2db4a7c19d1c396fe39ab3bbfd842f227c5c23f929aa73bd4e2efdd52ea",
           "protocol_versions": [
             "2025-11-25",
             "2025-06-18"
@@ -8907,7 +10791,8 @@
         }
       ],
       "candidate_refs": [
-        "H50"
+        "H50",
+        "H82"
       ],
       "candidate_families": [
         "E"
@@ -9055,7 +10940,8 @@
           ],
           "candidate_refs": [
             "H53",
-            "H55"
+            "H55",
+            "H63"
           ],
           "descriptor_hash": "fe916fdcad268cbcf2ca5d86d49fa7da1b01fe57d6d3e57cbc58de158354fb49",
           "protocol_versions": [
@@ -9066,7 +10952,8 @@
       ],
       "candidate_refs": [
         "H53",
-        "H55"
+        "H55",
+        "H63"
       ],
       "candidate_families": [
         "C",
@@ -9135,7 +11022,8 @@
           ],
           "candidate_refs": [
             "H52",
-            "H53"
+            "H53",
+            "H85"
           ],
           "descriptor_hash": "19c173c4f742d0b6fa8963d7d4598f663b6c3228c60d7a7bb1622912e4e0d2b2",
           "protocol_versions": [
@@ -9146,7 +11034,8 @@
       ],
       "candidate_refs": [
         "H52",
-        "H53"
+        "H53",
+        "H85"
       ],
       "candidate_families": [
         "E"
@@ -9207,18 +11096,21 @@
           "enums": {
             "section": [
               "attributes",
+              "development",
               "registrations"
             ]
           },
-          "schema_hash": "3121fb499a2c8fbd3db7539951c1a0bd4ee97b55a073c9f00e6fcbcc0606dc4d",
+          "schema_hash": "8ce441a9b3d66e98c7cc85c66384d116623378f450be1222d77945bfa2071673",
           "variants": [
             "section=attributes",
+            "section=development",
             "section=registrations"
           ],
           "candidate_refs": [
-            "H54"
+            "H54",
+            "H83"
           ],
-          "descriptor_hash": "be49b7811457b42f0d4206b1dcf176f54f9e9d2e902dbd1ac856f9b12c4d57d7",
+          "descriptor_hash": "5e582377c0eae4ac81fd075b7703326d93d56f9abb3e45ed889ebea2f19c5d1d",
           "protocol_versions": [
             "2025-11-25",
             "2025-06-18"
@@ -9226,7 +11118,8 @@
         }
       ],
       "candidate_refs": [
-        "H54"
+        "H54",
+        "H83"
       ],
       "candidate_families": [
         "E"
@@ -9285,19 +11178,27 @@
             "receipt.tool=compare_players",
             "receipt.tool=compare_snapshots",
             "receipt.tool=compare_team_periods",
+            "receipt.tool=get_capture_quality",
             "receipt.tool=get_career_context",
+            "receipt.tool=get_club_summary",
+            "receipt.tool=get_commission_ratings",
+            "receipt.tool=get_comparison_facets",
             "receipt.tool=get_competition_context",
             "receipt.tool=get_competition_performance",
             "receipt.tool=get_competition_player_rankings",
             "receipt.tool=get_competition_standings",
+            "receipt.tool=get_coverage_summary",
             "receipt.tool=get_current_squad",
             "receipt.tool=get_data_quality_report",
+            "receipt.tool=get_indicator_catalog",
+            "receipt.tool=get_loan_events",
             "receipt.tool=get_match_details",
             "receipt.tool=get_match_statistics",
             "receipt.tool=get_player_analysis",
             "receipt.tool=get_player_history",
             "receipt.tool=get_player_performance",
             "receipt.tool=get_player_profile",
+            "receipt.tool=get_rotation_report",
             "receipt.tool=get_sporting_report",
             "receipt.tool=get_tactical_metrics",
             "receipt.tool=get_team_performance",
@@ -9758,23 +11659,34 @@
           "fields": [
             "career_id",
             "cursor",
+            "direction",
             "end_month",
             "expected_revision",
             "foundation",
             "language",
+            "left_end_month",
+            "left_start_month",
             "limit",
+            "metric",
             "month",
             "other_end_month",
+            "other_player_id",
             "other_start_month",
             "player_id",
+            "position",
+            "product",
             "query",
             "report",
+            "right_end_month",
+            "right_start_month",
             "scope",
             "season_index",
             "section",
             "semester",
             "snapshot_id",
+            "source",
             "start_month",
+            "unit",
             "workspace"
           ],
           "required": [
@@ -9785,6 +11697,10 @@
             "workspace"
           ],
           "enums": {
+            "direction": [
+              "asc",
+              "desc"
+            ],
             "foundation": [
               "criacao",
               "defesa",
@@ -9800,6 +11716,99 @@
               "es-ES",
               "pt-BR"
             ],
+            "metric": [
+              "aerial_duels_attempted",
+              "aerial_duels_won",
+              "assists",
+              "assists_from_dummy",
+              "assists_from_shots",
+              "beat_with_pass",
+              "beaten_by_opponent",
+              "beaten_in_box",
+              "beaten_in_defensive_third",
+              "blocks",
+              "clearances",
+              "corners_won",
+              "crosses_attempted",
+              "crosses_blocked",
+              "crosses_delivered",
+              "defense_duels_attempted",
+              "defense_duels_won",
+              "dives_at_feet",
+              "dribbles",
+              "dribbles_completed",
+              "dribbles_failed_derived",
+              "expected_assists",
+              "fk_goals",
+              "fouls_committed",
+              "fouls_won",
+              "goalsPrevented",
+              "goals_conceded",
+              "goals_derived",
+              "ground_passes_completed",
+              "interceptions",
+              "key_passes",
+              "knock_ons",
+              "lobbed_passes_completed",
+              "lobbed_through_passes_completed",
+              "npk_expected_goals",
+              "npk_finishing_delta",
+              "npk_goals",
+              "nutmegs",
+              "offense_duels_attempted",
+              "offense_duels_won",
+              "offside_passes",
+              "offsides",
+              "offsides_caused",
+              "own_goals",
+              "passes",
+              "passes_completed",
+              "passes_completed_under_pressure",
+              "passes_incomplete_derived",
+              "passes_intercepted",
+              "passes_under_pressure",
+              "penalties_committed",
+              "penalties_won",
+              "penalty_goals_conceded",
+              "penalty_saves",
+              "pk_goals",
+              "possession_balance",
+              "possession_lost",
+              "possession_won",
+              "punches",
+              "red_dismissals",
+              "save_punch_to_clearance",
+              "saves",
+              "saving_crosses",
+              "saving_shots_on_target",
+              "secondary_assist",
+              "set_piece_passes_completed",
+              "shots",
+              "shots_against",
+              "shots_blocked",
+              "shots_off_target_derived",
+              "shots_on_target",
+              "skillmove_beats",
+              "slide_tackles",
+              "slide_tackles_won",
+              "stand_tackles",
+              "stand_tackles_won",
+              "tackled_by_opponent",
+              "tackles",
+              "through_passes_completed",
+              "tracker_completed_through_passes_including_lobbed",
+              "tracker_non_set_piece_shots",
+              "xg_plus_xa",
+              "yellow_card_events"
+            ],
+            "product": [
+              "comparison",
+              "consistency",
+              "dossier",
+              "evolution",
+              "opposition",
+              "ranking"
+            ],
             "report": [
               "attributes",
               "performance"
@@ -9812,6 +11821,7 @@
             ],
             "section": [
               "catalog",
+              "collective",
               "full",
               "markdown",
               "matches",
@@ -9820,9 +11830,22 @@
               "players",
               "rates",
               "summary"
+            ],
+            "source": [
+              "careerFile",
+              "goalkeeperContext",
+              "matchStats",
+              "officialDeltas"
+            ],
+            "unit": [
+              "per90",
+              "perGame",
+              "perMinute",
+              "percent",
+              "total"
             ]
           },
-          "schema_hash": "e1e02028d6504254b48144ba6dab4c749b01dead2abbc2b61b0dcd93ca31ebe4",
+          "schema_hash": "c1ee07bec8b03d76a8609636d3421b4da0d31f4d2aaf7e5373a2de9c761b0fe4",
           "variants": [
             "foundation=criacao,period=interval,player=True,report=performance,section=rates",
             "foundation=criacao,period=interval,report=performance,section=rates",
@@ -9992,6 +12015,7 @@
             "language=pt-BR,period=season,report=attributes,scope=season,section=markdown",
             "language=pt-BR,period=season,report=attributes,scope=youth,search=query,section=markdown",
             "language=pt-BR,period=season,report=attributes,scope=youth,section=markdown",
+            "period=disjoint,product=evolution,report=performance,section=collective",
             "period=interval,player=True,report=attributes,scope=loans,search=query,section=player_months",
             "period=interval,player=True,report=attributes,scope=loans,search=query,section=players",
             "period=interval,player=True,report=attributes,scope=loans,section=player_months",
@@ -10011,6 +12035,11 @@
             "period=interval,player=True,report=performance,section=player_months",
             "period=interval,player=True,report=performance,section=players",
             "period=interval,player=True,report=performance,section=rates",
+            "period=interval,product=comparison,report=performance,section=collective",
+            "period=interval,product=consistency,report=performance,section=collective",
+            "period=interval,product=dossier,report=performance,section=collective",
+            "period=interval,product=opposition,report=performance,section=collective",
+            "period=interval,product=ranking,report=performance,section=collective",
             "period=interval,report=attributes,scope=loans,search=query,section=full",
             "period=interval,report=attributes,scope=loans,search=query,section=markdown",
             "period=interval,report=attributes,scope=loans,search=query,section=months",
@@ -10086,6 +12115,11 @@
             "period=month,player=True,report=performance,section=player_months",
             "period=month,player=True,report=performance,section=players",
             "period=month,player=True,report=performance,section=rates",
+            "period=month,product=comparison,report=performance,section=collective",
+            "period=month,product=consistency,report=performance,section=collective",
+            "period=month,product=dossier,report=performance,section=collective",
+            "period=month,product=opposition,report=performance,section=collective",
+            "period=month,product=ranking,report=performance,section=collective",
             "period=month,report=attributes,scope=loans,search=query,section=full",
             "period=month,report=attributes,scope=loans,search=query,section=markdown",
             "period=month,report=attributes,scope=loans,search=query,section=months",
@@ -10161,6 +12195,11 @@
             "period=season,player=True,report=performance,section=player_months",
             "period=season,player=True,report=performance,section=players",
             "period=season,player=True,report=performance,section=rates",
+            "period=season,product=comparison,report=performance,section=collective",
+            "period=season,product=consistency,report=performance,section=collective",
+            "period=season,product=dossier,report=performance,section=collective",
+            "period=season,product=opposition,report=performance,section=collective",
+            "period=season,product=ranking,report=performance,section=collective",
             "period=season,report=attributes,scope=loans,search=query,section=catalog",
             "period=season,report=attributes,scope=loans,search=query,section=full",
             "period=season,report=attributes,scope=loans,search=query,section=markdown",
@@ -10229,6 +12268,11 @@
             "period=semester1,player=True,report=performance,section=player_months",
             "period=semester1,player=True,report=performance,section=players",
             "period=semester1,player=True,report=performance,section=rates",
+            "period=semester1,product=comparison,report=performance,section=collective",
+            "period=semester1,product=consistency,report=performance,section=collective",
+            "period=semester1,product=dossier,report=performance,section=collective",
+            "period=semester1,product=opposition,report=performance,section=collective",
+            "period=semester1,product=ranking,report=performance,section=collective",
             "period=semester1,report=performance,section=full",
             "period=semester1,report=performance,section=markdown",
             "period=semester1,report=performance,section=matches",
@@ -10240,6 +12284,11 @@
             "period=semester2,player=True,report=performance,section=player_months",
             "period=semester2,player=True,report=performance,section=players",
             "period=semester2,player=True,report=performance,section=rates",
+            "period=semester2,product=comparison,report=performance,section=collective",
+            "period=semester2,product=consistency,report=performance,section=collective",
+            "period=semester2,product=dossier,report=performance,section=collective",
+            "period=semester2,product=opposition,report=performance,section=collective",
+            "period=semester2,product=ranking,report=performance,section=collective",
             "period=semester2,report=performance,section=full",
             "period=semester2,report=performance,section=markdown",
             "period=semester2,report=performance,section=matches",
@@ -10264,9 +12313,10 @@
             "H03",
             "H31",
             "H32",
-            "H33"
+            "H33",
+            "H57"
           ],
-          "descriptor_hash": "cfac863ee4de20a37aeb91e93dc5640300817b9db76d7589bf253c815de8610c",
+          "descriptor_hash": "cba89666e7a3909c6617aae004f5a5c75c2fbdfadf3a23369456b3bf5fc76973",
           "protocol_versions": [
             "2025-11-25",
             "2025-06-18"
@@ -10277,7 +12327,8 @@
         "H03",
         "H31",
         "H32",
-        "H33"
+        "H33",
+        "H57"
       ],
       "candidate_families": [
         "A",
@@ -10344,7 +12395,8 @@
             "H18",
             "H19",
             "H20",
-            "H37"
+            "H37",
+            "H59"
           ],
           "descriptor_hash": "12fe3368299e9a1f08d1638443668d7d70847f9787d0c6a986e12e14b19ad3e8",
           "protocol_versions": [
@@ -10358,7 +12410,8 @@
         "H18",
         "H19",
         "H20",
-        "H37"
+        "H37",
+        "H59"
       ],
       "candidate_families": [
         "A",
@@ -10432,7 +12485,8 @@
           ],
           "candidate_refs": [
             "H21",
-            "H30"
+            "H30",
+            "H60"
           ],
           "descriptor_hash": "a1f66c6a6607e3b1bb4b703949e2db0cd8b57ec6c63a7d323fad019adbbd4712",
           "protocol_versions": [
@@ -10443,7 +12497,8 @@
       ],
       "candidate_refs": [
         "H21",
-        "H30"
+        "H30",
+        "H60"
       ],
       "candidate_families": [
         "A"
@@ -10753,7 +12808,8 @@
           ],
           "candidate_refs": [
             "H27",
-            "H55"
+            "H55",
+            "H63"
           ],
           "descriptor_hash": "8046b43660b79f23ed8ab50d3c70272d25a6e7f6adfc3d1bfdb6dd2400f2aca3",
           "protocol_versions": [
@@ -10764,7 +12820,8 @@
       ],
       "candidate_refs": [
         "H27",
-        "H55"
+        "H55",
+        "H63"
       ],
       "candidate_families": [
         "C"
@@ -10837,7 +12894,8 @@
             "section=roles"
           ],
           "candidate_refs": [
-            "H45"
+            "H45",
+            "H66"
           ],
           "descriptor_hash": "83e53f0bfb4cff44aaca32c7c2258a4b2b3e04284b311f2330527460c98d7c04",
           "protocol_versions": [
@@ -10847,7 +12905,8 @@
         }
       ],
       "candidate_refs": [
-        "H45"
+        "H45",
+        "H66"
       ],
       "candidate_families": [
         "C"
@@ -10921,7 +12980,8 @@
           ],
           "candidate_refs": [
             "H36",
-            "H45"
+            "H45",
+            "H67"
           ],
           "descriptor_hash": "35b535ac35a8a38b9cffe787eae781ffb67e7cf2b4da16c2dc123cb7d3714dbc",
           "protocol_versions": [
@@ -10932,7 +12992,8 @@
       ],
       "candidate_refs": [
         "H36",
-        "H45"
+        "H45",
+        "H67"
       ],
       "candidate_families": [
         "C",
@@ -11012,7 +13073,8 @@
           "candidate_refs": [
             "H30",
             "H45",
-            "H54"
+            "H54",
+            "H68"
           ],
           "descriptor_hash": "713e773bf6964c92c7363eb22a644f38b40c06009a7001c98532dfe6e207727f",
           "protocol_versions": [
@@ -11024,7 +13086,8 @@
       "candidate_refs": [
         "H30",
         "H45",
-        "H54"
+        "H54",
+        "H68"
       ],
       "candidate_families": [
         "A",
@@ -11103,7 +13166,8 @@
             "section=summary"
           ],
           "candidate_refs": [
-            "H45"
+            "H45",
+            "H69"
           ],
           "descriptor_hash": "b1230318936b2cdf6f1caacf405ef23e810d0419fdb5848923bf21503047829e",
           "protocol_versions": [
@@ -11113,7 +13177,8 @@
         }
       ],
       "candidate_refs": [
-        "H45"
+        "H45",
+        "H69"
       ],
       "candidate_families": [
         "C"
@@ -11186,7 +13251,8 @@
             "default"
           ],
           "candidate_refs": [
-            "H44"
+            "H44",
+            "H71"
           ],
           "descriptor_hash": "241488c74a85201033bbc6f6f2a55073700e26f7e6e8af38fd3e19809db4cd1a",
           "protocol_versions": [
@@ -11196,7 +13262,8 @@
         }
       ],
       "candidate_refs": [
-        "H44"
+        "H44",
+        "H71"
       ],
       "candidate_families": [
         "C"
@@ -11334,7 +13401,8 @@
             "default"
           ],
           "candidate_refs": [
-            "H44"
+            "H44",
+            "H70"
           ],
           "descriptor_hash": "c9d2523c6def58c2ab7404e06e080b3de01a98bf705d58b00187d744b257e8c6",
           "protocol_versions": [
@@ -11344,7 +13412,8 @@
         }
       ],
       "candidate_refs": [
-        "H44"
+        "H44",
+        "H70"
       ],
       "candidate_families": [
         "C"
@@ -11482,7 +13551,8 @@
             "metric=volleys"
           ],
           "candidate_refs": [
-            "H29"
+            "H29",
+            "H72"
           ],
           "descriptor_hash": "fce132c857dec1a4f44bbc612539484ead4259c2b45d8203cab0a3348694919c",
           "protocol_versions": [
@@ -11492,7 +13562,8 @@
         }
       ],
       "candidate_refs": [
-        "H29"
+        "H29",
+        "H72"
       ],
       "candidate_families": [
         "A"
@@ -11656,7 +13727,9 @@
             "H36",
             "H41",
             "H46",
-            "H47"
+            "H47",
+            "H73",
+            "H74"
           ],
           "descriptor_hash": "16fa224c2428199b8f4c360a80e6ea3cdcad92a87b5f83d2298e5ef1b402ecc9",
           "protocol_versions": [
@@ -11670,7 +13743,9 @@
         "H36",
         "H41",
         "H46",
-        "H47"
+        "H47",
+        "H73",
+        "H74"
       ],
       "candidate_families": [
         "C",
@@ -11741,7 +13816,8 @@
             "H35",
             "H37",
             "H42",
-            "H47"
+            "H47",
+            "H75"
           ],
           "descriptor_hash": "49d186283ee0ac89ce7641337e1852a82740b5ba921c0a81ce41897797ba9fe2",
           "protocol_versions": [
@@ -11754,7 +13830,8 @@
         "H35",
         "H37",
         "H42",
-        "H47"
+        "H47",
+        "H75"
       ],
       "candidate_families": [
         "B",
@@ -11828,7 +13905,8 @@
             "default"
           ],
           "candidate_refs": [
-            "H35"
+            "H35",
+            "H76"
           ],
           "descriptor_hash": "83a476de909a2bfd671672512a7890a2086ee2d9e2f4fcc381dc341de2e48db0",
           "protocol_versions": [
@@ -11838,7 +13916,8 @@
         }
       ],
       "candidate_refs": [
-        "H35"
+        "H35",
+        "H76"
       ],
       "candidate_families": [
         "D"
@@ -11908,7 +13987,8 @@
             "default"
           ],
           "candidate_refs": [
-            "H35"
+            "H35",
+            "H77"
           ],
           "descriptor_hash": "7efbc1b1b321f25e815f33cb486f404c569c38ddf796384b15f6b585bbfa1189",
           "protocol_versions": [
@@ -11918,7 +13998,8 @@
         }
       ],
       "candidate_refs": [
-        "H35"
+        "H35",
+        "H77"
       ],
       "candidate_families": [
         "D"
@@ -11965,6 +14046,7 @@
             "expected_revision",
             "limit",
             "season_index",
+            "section",
             "snapshot_id",
             "workspace"
           ],
@@ -11974,17 +14056,25 @@
             "snapshot_id",
             "workspace"
           ],
-          "enums": {},
-          "schema_hash": "131dc68a58eeea49016f284d684493eaa7c5ac6be6842dcd167f20b3d5271221",
+          "enums": {
+            "section": [
+              "context",
+              "groups"
+            ]
+          },
+          "schema_hash": "3f1912733eddebd4da5883e4d59b6f661a5af9b2b173e6b2b3ee16f236f8cd80",
           "variants": [
+            "section=groups",
             "selection=competition",
             "selection=list"
           ],
           "candidate_refs": [
             "H48",
-            "H50"
+            "H50",
+            "H81",
+            "H86"
           ],
-          "descriptor_hash": "e07cb72ffa0055ea8bbfad1f447160e5beb136a1033537f7ee389ee7aa91b95a",
+          "descriptor_hash": "efa986922bab0d87e7aced98d5c6be06d9016fe303d2c8d5a550c514965134b9",
           "protocol_versions": [
             "2025-11-25",
             "2025-06-18"
@@ -11993,7 +14083,9 @@
       ],
       "candidate_refs": [
         "H48",
-        "H50"
+        "H50",
+        "H81",
+        "H86"
       ],
       "candidate_families": [
         "E"
@@ -12035,6 +14127,7 @@
           ],
           "fields": [
             "career_id",
+            "competition_id",
             "cursor",
             "expected_revision",
             "league_id",
@@ -12045,20 +14138,21 @@
           ],
           "required": [
             "career_id",
-            "league_id",
             "season_index",
             "snapshot_id",
             "workspace"
           ],
           "enums": {},
-          "schema_hash": "9027cf2af0e6b6507883c0667a8136120c66f0ba05f05c470d631dab5d9e28b3",
+          "schema_hash": "943a3071634858d74bea08f1ffd1be825c3fa05e77513913f879889312716c9a",
           "variants": [
-            "default"
+            "selection=competition",
+            "selection=league"
           ],
           "candidate_refs": [
-            "H50"
+            "H50",
+            "H80"
           ],
-          "descriptor_hash": "74d69bbbfa50d9d47ce1afd678659d8514c2c81a622fc960b6b8941f49167c14",
+          "descriptor_hash": "460b853146664e58c3ff36f4f96b46198b94ed909b1cc52433247059f8efbe24",
           "protocol_versions": [
             "2025-11-25",
             "2025-06-18"
@@ -12066,7 +14160,8 @@
         }
       ],
       "candidate_refs": [
-        "H50"
+        "H50",
+        "H80"
       ],
       "candidate_families": [
         "E"
@@ -12131,7 +14226,8 @@
             "default"
           ],
           "candidate_refs": [
-            "H50"
+            "H50",
+            "H87"
           ],
           "descriptor_hash": "7e1ffb44cb4b74907333f874d39c1c28b69e9bbb6e7c6f1c94913990156d85f4",
           "protocol_versions": [
@@ -12141,7 +14237,8 @@
         }
       ],
       "candidate_refs": [
-        "H50"
+        "H50",
+        "H87"
       ],
       "candidate_families": [
         "E"
@@ -12191,6 +14288,7 @@
             "limit",
             "metric",
             "season_index",
+            "section",
             "snapshot_id",
             "team_id",
             "workspace"
@@ -12207,18 +14305,26 @@
               "assists",
               "average_rating",
               "goals"
+            ],
+            "section": [
+              "full",
+              "top"
             ]
           },
-          "schema_hash": "49816ba626a80d5308d7039f0c080eca341213fe0d5ab567aa09623e3b121972",
+          "schema_hash": "01503248fbeb7bba741c9d30eabc14bf24f122bf4da036a199d05e774e2c696c",
           "variants": [
-            "metric=assists",
-            "metric=average_rating",
-            "metric=goals"
+            "metric=assists,section=full",
+            "metric=assists,section=top",
+            "metric=average_rating,section=full",
+            "metric=average_rating,section=top",
+            "metric=goals,section=full",
+            "metric=goals,section=top"
           ],
           "candidate_refs": [
-            "H50"
+            "H50",
+            "H82"
           ],
-          "descriptor_hash": "ea8003ae8042ca4d90348a0ab840dbfabdbd9cd9fd6231d87245786835a44808",
+          "descriptor_hash": "32d1b2db4a7c19d1c396fe39ab3bbfd842f227c5c23f929aa73bd4e2efdd52ea",
           "protocol_versions": [
             "2025-11-25",
             "2025-06-18"
@@ -12226,7 +14332,8 @@
         }
       ],
       "candidate_refs": [
-        "H50"
+        "H50",
+        "H82"
       ],
       "candidate_families": [
         "E"
@@ -12374,7 +14481,8 @@
           ],
           "candidate_refs": [
             "H53",
-            "H55"
+            "H55",
+            "H63"
           ],
           "descriptor_hash": "fe916fdcad268cbcf2ca5d86d49fa7da1b01fe57d6d3e57cbc58de158354fb49",
           "protocol_versions": [
@@ -12385,7 +14493,8 @@
       ],
       "candidate_refs": [
         "H53",
-        "H55"
+        "H55",
+        "H63"
       ],
       "candidate_families": [
         "C",
@@ -12454,7 +14563,8 @@
           ],
           "candidate_refs": [
             "H52",
-            "H53"
+            "H53",
+            "H85"
           ],
           "descriptor_hash": "19c173c4f742d0b6fa8963d7d4598f663b6c3228c60d7a7bb1622912e4e0d2b2",
           "protocol_versions": [
@@ -12465,7 +14575,8 @@
       ],
       "candidate_refs": [
         "H52",
-        "H53"
+        "H53",
+        "H85"
       ],
       "candidate_families": [
         "E"
@@ -12526,18 +14637,21 @@
           "enums": {
             "section": [
               "attributes",
+              "development",
               "registrations"
             ]
           },
-          "schema_hash": "3121fb499a2c8fbd3db7539951c1a0bd4ee97b55a073c9f00e6fcbcc0606dc4d",
+          "schema_hash": "8ce441a9b3d66e98c7cc85c66384d116623378f450be1222d77945bfa2071673",
           "variants": [
             "section=attributes",
+            "section=development",
             "section=registrations"
           ],
           "candidate_refs": [
-            "H54"
+            "H54",
+            "H83"
           ],
-          "descriptor_hash": "be49b7811457b42f0d4206b1dcf176f54f9e9d2e902dbd1ac856f9b12c4d57d7",
+          "descriptor_hash": "5e582377c0eae4ac81fd075b7703326d93d56f9abb3e45ed889ebea2f19c5d1d",
           "protocol_versions": [
             "2025-11-25",
             "2025-06-18"
@@ -12545,7 +14659,8 @@
         }
       ],
       "candidate_refs": [
-        "H54"
+        "H54",
+        "H83"
       ],
       "candidate_families": [
         "E"
@@ -12605,7 +14720,8 @@
           ],
           "candidate_refs": [
             "H45",
-            "H51"
+            "H51",
+            "H88"
           ],
           "descriptor_hash": "9c7d0450a4e07cdcb99c9b3f372a53031abc63ef3afe84a8af4e3c72aca80b97",
           "protocol_versions": [
@@ -12616,7 +14732,8 @@
       ],
       "candidate_refs": [
         "H45",
-        "H51"
+        "H51",
+        "H88"
       ],
       "candidate_families": [
         "C",
@@ -12676,7 +14793,8 @@
           ],
           "candidate_refs": [
             "H41",
-            "H51"
+            "H51",
+            "H89"
           ],
           "descriptor_hash": "dc5b7274d81e55e07de004fcab9ae621d90c2d409d6a1417a14954ca2d382fe8",
           "protocol_versions": [
@@ -12687,7 +14805,8 @@
       ],
       "candidate_refs": [
         "H41",
-        "H51"
+        "H51",
+        "H89"
       ],
       "candidate_families": [
         "C",
@@ -12747,13 +14866,20 @@
             "receipt.tool=compare_players",
             "receipt.tool=compare_snapshots",
             "receipt.tool=compare_team_periods",
+            "receipt.tool=get_capture_quality",
             "receipt.tool=get_career_context",
+            "receipt.tool=get_club_summary",
+            "receipt.tool=get_commission_ratings",
+            "receipt.tool=get_comparison_facets",
             "receipt.tool=get_competition_context",
             "receipt.tool=get_competition_performance",
             "receipt.tool=get_competition_player_rankings",
             "receipt.tool=get_competition_standings",
+            "receipt.tool=get_coverage_summary",
             "receipt.tool=get_current_squad",
             "receipt.tool=get_data_quality_report",
+            "receipt.tool=get_indicator_catalog",
+            "receipt.tool=get_loan_events",
             "receipt.tool=get_match_details",
             "receipt.tool=get_match_statistics",
             "receipt.tool=get_player_analysis",
@@ -12761,6 +14887,7 @@
             "receipt.tool=get_player_history",
             "receipt.tool=get_player_performance",
             "receipt.tool=get_player_profile",
+            "receipt.tool=get_rotation_report",
             "receipt.tool=get_sporting_report",
             "receipt.tool=get_squad_financial_summary",
             "receipt.tool=get_tactical_metrics",
@@ -13096,7 +15223,8 @@
             "H18",
             "H19",
             "H20",
-            "H37"
+            "H37",
+            "H59"
           ],
           "descriptor_hash": "12fe3368299e9a1f08d1638443668d7d70847f9787d0c6a986e12e14b19ad3e8",
           "protocol_versions": [
@@ -13110,7 +15238,8 @@
         "H18",
         "H19",
         "H20",
-        "H37"
+        "H37",
+        "H59"
       ],
       "candidate_families": [
         "A",
@@ -13184,7 +15313,8 @@
           ],
           "candidate_refs": [
             "H21",
-            "H30"
+            "H30",
+            "H60"
           ],
           "descriptor_hash": "a1f66c6a6607e3b1bb4b703949e2db0cd8b57ec6c63a7d323fad019adbbd4712",
           "protocol_versions": [
@@ -13195,7 +15325,8 @@
       ],
       "candidate_refs": [
         "H21",
-        "H30"
+        "H30",
+        "H60"
       ],
       "candidate_families": [
         "A"
@@ -13261,7 +15392,8 @@
           ],
           "candidate_refs": [
             "H27",
-            "H55"
+            "H55",
+            "H63"
           ],
           "descriptor_hash": "8046b43660b79f23ed8ab50d3c70272d25a6e7f6adfc3d1bfdb6dd2400f2aca3",
           "protocol_versions": [
@@ -13272,7 +15404,8 @@
       ],
       "candidate_refs": [
         "H27",
-        "H55"
+        "H55",
+        "H63"
       ],
       "candidate_families": [
         "C"
@@ -13345,7 +15478,8 @@
             "section=roles"
           ],
           "candidate_refs": [
-            "H45"
+            "H45",
+            "H66"
           ],
           "descriptor_hash": "83e53f0bfb4cff44aaca32c7c2258a4b2b3e04284b311f2330527460c98d7c04",
           "protocol_versions": [
@@ -13355,7 +15489,8 @@
         }
       ],
       "candidate_refs": [
-        "H45"
+        "H45",
+        "H66"
       ],
       "candidate_families": [
         "C"
@@ -13429,7 +15564,8 @@
           ],
           "candidate_refs": [
             "H36",
-            "H45"
+            "H45",
+            "H67"
           ],
           "descriptor_hash": "35b535ac35a8a38b9cffe787eae781ffb67e7cf2b4da16c2dc123cb7d3714dbc",
           "protocol_versions": [
@@ -13440,7 +15576,8 @@
       ],
       "candidate_refs": [
         "H36",
-        "H45"
+        "H45",
+        "H67"
       ],
       "candidate_families": [
         "C",
@@ -13520,7 +15657,8 @@
           "candidate_refs": [
             "H30",
             "H45",
-            "H54"
+            "H54",
+            "H68"
           ],
           "descriptor_hash": "713e773bf6964c92c7363eb22a644f38b40c06009a7001c98532dfe6e207727f",
           "protocol_versions": [
@@ -13532,7 +15670,8 @@
       "candidate_refs": [
         "H30",
         "H45",
-        "H54"
+        "H54",
+        "H68"
       ],
       "candidate_families": [
         "A",
@@ -13611,7 +15750,8 @@
             "section=summary"
           ],
           "candidate_refs": [
-            "H45"
+            "H45",
+            "H69"
           ],
           "descriptor_hash": "b1230318936b2cdf6f1caacf405ef23e810d0419fdb5848923bf21503047829e",
           "protocol_versions": [
@@ -13621,7 +15761,8 @@
         }
       ],
       "candidate_refs": [
-        "H45"
+        "H45",
+        "H69"
       ],
       "candidate_families": [
         "C"
@@ -13694,7 +15835,8 @@
             "default"
           ],
           "candidate_refs": [
-            "H44"
+            "H44",
+            "H71"
           ],
           "descriptor_hash": "241488c74a85201033bbc6f6f2a55073700e26f7e6e8af38fd3e19809db4cd1a",
           "protocol_versions": [
@@ -13704,7 +15846,8 @@
         }
       ],
       "candidate_refs": [
-        "H44"
+        "H44",
+        "H71"
       ],
       "candidate_families": [
         "C"
@@ -13912,7 +16055,8 @@
             "metric=volleys"
           ],
           "candidate_refs": [
-            "H29"
+            "H29",
+            "H72"
           ],
           "descriptor_hash": "fce132c857dec1a4f44bbc612539484ead4259c2b45d8203cab0a3348694919c",
           "protocol_versions": [
@@ -13922,7 +16066,8 @@
         }
       ],
       "candidate_refs": [
-        "H29"
+        "H29",
+        "H72"
       ],
       "candidate_families": [
         "A"
@@ -14184,7 +16329,8 @@
             "H18",
             "H19",
             "H20",
-            "H37"
+            "H37",
+            "H59"
           ],
           "descriptor_hash": "12fe3368299e9a1f08d1638443668d7d70847f9787d0c6a986e12e14b19ad3e8",
           "protocol_versions": [
@@ -14198,7 +16344,8 @@
         "H18",
         "H19",
         "H20",
-        "H37"
+        "H37",
+        "H59"
       ],
       "candidate_families": [
         "A",
@@ -14272,7 +16419,8 @@
           ],
           "candidate_refs": [
             "H21",
-            "H30"
+            "H30",
+            "H60"
           ],
           "descriptor_hash": "a1f66c6a6607e3b1bb4b703949e2db0cd8b57ec6c63a7d323fad019adbbd4712",
           "protocol_versions": [
@@ -14283,7 +16431,8 @@
       ],
       "candidate_refs": [
         "H21",
-        "H30"
+        "H30",
+        "H60"
       ],
       "candidate_families": [
         "A"
@@ -14349,7 +16498,8 @@
           ],
           "candidate_refs": [
             "H27",
-            "H55"
+            "H55",
+            "H63"
           ],
           "descriptor_hash": "8046b43660b79f23ed8ab50d3c70272d25a6e7f6adfc3d1bfdb6dd2400f2aca3",
           "protocol_versions": [
@@ -14360,7 +16510,8 @@
       ],
       "candidate_refs": [
         "H27",
-        "H55"
+        "H55",
+        "H63"
       ],
       "candidate_families": [
         "C"
@@ -14433,7 +16584,8 @@
             "section=roles"
           ],
           "candidate_refs": [
-            "H45"
+            "H45",
+            "H66"
           ],
           "descriptor_hash": "83e53f0bfb4cff44aaca32c7c2258a4b2b3e04284b311f2330527460c98d7c04",
           "protocol_versions": [
@@ -14443,7 +16595,8 @@
         }
       ],
       "candidate_refs": [
-        "H45"
+        "H45",
+        "H66"
       ],
       "candidate_families": [
         "C"
@@ -14517,7 +16670,8 @@
           ],
           "candidate_refs": [
             "H36",
-            "H45"
+            "H45",
+            "H67"
           ],
           "descriptor_hash": "35b535ac35a8a38b9cffe787eae781ffb67e7cf2b4da16c2dc123cb7d3714dbc",
           "protocol_versions": [
@@ -14528,7 +16682,8 @@
       ],
       "candidate_refs": [
         "H36",
-        "H45"
+        "H45",
+        "H67"
       ],
       "candidate_families": [
         "C",
@@ -14608,7 +16763,8 @@
           "candidate_refs": [
             "H30",
             "H45",
-            "H54"
+            "H54",
+            "H68"
           ],
           "descriptor_hash": "713e773bf6964c92c7363eb22a644f38b40c06009a7001c98532dfe6e207727f",
           "protocol_versions": [
@@ -14620,7 +16776,8 @@
       "candidate_refs": [
         "H30",
         "H45",
-        "H54"
+        "H54",
+        "H68"
       ],
       "candidate_families": [
         "A",
@@ -14699,7 +16856,8 @@
             "section=summary"
           ],
           "candidate_refs": [
-            "H45"
+            "H45",
+            "H69"
           ],
           "descriptor_hash": "b1230318936b2cdf6f1caacf405ef23e810d0419fdb5848923bf21503047829e",
           "protocol_versions": [
@@ -14709,7 +16867,8 @@
         }
       ],
       "candidate_refs": [
-        "H45"
+        "H45",
+        "H69"
       ],
       "candidate_families": [
         "C"
@@ -14782,7 +16941,8 @@
             "default"
           ],
           "candidate_refs": [
-            "H44"
+            "H44",
+            "H71"
           ],
           "descriptor_hash": "241488c74a85201033bbc6f6f2a55073700e26f7e6e8af38fd3e19809db4cd1a",
           "protocol_versions": [
@@ -14792,7 +16952,8 @@
         }
       ],
       "candidate_refs": [
-        "H44"
+        "H44",
+        "H71"
       ],
       "candidate_families": [
         "C"
@@ -15000,7 +17161,8 @@
             "metric=volleys"
           ],
           "candidate_refs": [
-            "H29"
+            "H29",
+            "H72"
           ],
           "descriptor_hash": "fce132c857dec1a4f44bbc612539484ead4259c2b45d8203cab0a3348694919c",
           "protocol_versions": [
@@ -15010,7 +17172,8 @@
         }
       ],
       "candidate_refs": [
-        "H29"
+        "H29",
+        "H72"
       ],
       "candidate_families": [
         "A"
@@ -16288,6 +18451,511 @@
         "C"
       ],
       "inventory_id": "OPTION:fundamento"
+    },
+    {
+      "operation": "get_capture_quality",
+      "family": "A",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "Evolution tools/list",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "evolution.managed.read",
+            "evolution.managed.private"
+          ],
+          "fields": [
+            "career_id",
+            "cursor",
+            "expected_revision",
+            "limit",
+            "season_index",
+            "snapshot_id",
+            "workspace"
+          ],
+          "required": [
+            "career_id",
+            "season_index",
+            "snapshot_id",
+            "workspace"
+          ],
+          "enums": {},
+          "schema_hash": "8da420b66a97709cf94994b284ba138e79889c5d729308c88f89cae961d80e84",
+          "descriptor_hash": "dba8aa7f609b308d1226df38ddd792535481c25c58a610469decb874fe69c240",
+          "protocol_versions": [
+            "2025-11-25",
+            "2025-06-18"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "H61"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "H61"
+      ],
+      "inventory_id": "M32"
+    },
+    {
+      "operation": "get_club_summary",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "Evolution tools/list",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "evolution.managed.read",
+            "evolution.managed.private"
+          ],
+          "fields": [
+            "career_id",
+            "expected_revision",
+            "season_index",
+            "snapshot_id",
+            "team_id",
+            "workspace"
+          ],
+          "required": [
+            "career_id",
+            "season_index",
+            "snapshot_id",
+            "team_id",
+            "workspace"
+          ],
+          "enums": {},
+          "schema_hash": "6205c909b2786c69fdd39cbf49b652fd5f075ed95cb50f517e360ead53bee587",
+          "descriptor_hash": "232b3a3dd27acb959b7f6db6c2a63c6eff72ddf8a46d7c6e54e2b65ccfcff101",
+          "protocol_versions": [
+            "2025-11-25",
+            "2025-06-18"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "H65"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "H65"
+      ],
+      "inventory_id": "M35"
+    },
+    {
+      "operation": "get_commission_ratings",
+      "family": "D",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "Evolution tools/list",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "evolution.managed.read",
+            "evolution.managed.private"
+          ],
+          "fields": [
+            "career_id",
+            "cursor",
+            "expected_revision",
+            "limit",
+            "season_index",
+            "snapshot_id",
+            "workspace"
+          ],
+          "required": [
+            "career_id",
+            "season_index",
+            "snapshot_id",
+            "workspace"
+          ],
+          "enums": {},
+          "schema_hash": "8da420b66a97709cf94994b284ba138e79889c5d729308c88f89cae961d80e84",
+          "descriptor_hash": "bca43bb36dbc3ad3bba68b6266a98de8341d1c4c0626688f91548c5d11a571ee",
+          "protocol_versions": [
+            "2025-11-25",
+            "2025-06-18"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "H79"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "H79"
+      ],
+      "inventory_id": "M37"
+    },
+    {
+      "operation": "get_comparison_facets",
+      "family": "C",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "Evolution tools/list",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "evolution.managed.read",
+            "evolution.managed.private"
+          ],
+          "fields": [
+            "career_id",
+            "cursor",
+            "expected_revision",
+            "limit",
+            "season_index",
+            "snapshot_id",
+            "workspace"
+          ],
+          "required": [
+            "career_id",
+            "season_index",
+            "snapshot_id",
+            "workspace"
+          ],
+          "enums": {},
+          "schema_hash": "8da420b66a97709cf94994b284ba138e79889c5d729308c88f89cae961d80e84",
+          "descriptor_hash": "c2354534df6dd330ca1f88aa400de2ee96ccd8edef1e6c80521946164caa0d9a",
+          "protocol_versions": [
+            "2025-11-25",
+            "2025-06-18"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "H64"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "H64"
+      ],
+      "inventory_id": "M34"
+    },
+    {
+      "operation": "get_coverage_summary",
+      "family": "A",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "Evolution tools/list",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "evolution.managed.read",
+            "evolution.managed.private"
+          ],
+          "fields": [
+            "career_id",
+            "expected_revision",
+            "season_index",
+            "snapshot_id",
+            "workspace"
+          ],
+          "required": [
+            "career_id",
+            "season_index",
+            "snapshot_id",
+            "workspace"
+          ],
+          "enums": {},
+          "schema_hash": "5c76a84072da9b4a32cf3e5c365fc7765fb0185e780511601916d6613aa68c32",
+          "descriptor_hash": "4dfb5a55545d8fbd0fa104499d12ffcafb7562a5e782b5473e372a3ab5e1b100",
+          "protocol_versions": [
+            "2025-11-25",
+            "2025-06-18"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "H62"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "H62"
+      ],
+      "inventory_id": "M33"
+    },
+    {
+      "operation": "get_indicator_catalog",
+      "family": "A",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "Evolution tools/list",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "family"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "evolution.managed.read",
+            "evolution.managed.private"
+          ],
+          "fields": [
+            "career_id",
+            "cursor",
+            "expected_revision",
+            "family",
+            "limit",
+            "season_index",
+            "snapshot_id",
+            "workspace"
+          ],
+          "required": [
+            "career_id",
+            "season_index",
+            "snapshot_id",
+            "workspace"
+          ],
+          "enums": {},
+          "schema_hash": "af71e668aa50bd71568b23d73ef14b00a6655832677030bf05b8bf94d9330772",
+          "descriptor_hash": "c2431ad84770c86e1220e224580b54ccaadc204780d3275f273b23b20719083c",
+          "protocol_versions": [
+            "2025-11-25",
+            "2025-06-18"
+          ],
+          "variants": [
+            "family=all",
+            "family=selected"
+          ],
+          "candidate_refs": [
+            "H58"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "H58"
+      ],
+      "inventory_id": "M31"
+    },
+    {
+      "operation": "get_loan_events",
+      "family": "E",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "Evolution tools/list",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "evolution.managed.read",
+            "evolution.managed.private"
+          ],
+          "fields": [
+            "career_id",
+            "cursor",
+            "expected_revision",
+            "limit",
+            "player_id",
+            "season_index",
+            "snapshot_id",
+            "team_id",
+            "workspace"
+          ],
+          "required": [
+            "career_id",
+            "season_index",
+            "snapshot_id",
+            "workspace"
+          ],
+          "enums": {},
+          "schema_hash": "6670074731a393fa035cedb982543453539854ae5bac27346faa97daf873533c",
+          "descriptor_hash": "4a0abd65bf931562a90c34174ba9e4bffbf1dd49eeded82523f10d7c05f077bf",
+          "protocol_versions": [
+            "2025-11-25",
+            "2025-06-18"
+          ],
+          "variants": [
+            "default"
+          ],
+          "candidate_refs": [
+            "H84"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "H84"
+      ],
+      "inventory_id": "M38"
+    },
+    {
+      "operation": "get_rotation_report",
+      "family": "D",
+      "key": [
+        "channel",
+        "profile",
+        "operation",
+        "variant"
+      ],
+      "origin": "Evolution tools/list",
+      "cut_policy": "explicit career, season and snapshot; policy resolved by host",
+      "dimensions": [
+        "scope"
+      ],
+      "states": [
+        "pending"
+      ],
+      "order": "dispatch_defined",
+      "exceptions": [],
+      "proof": "tests.test_sports_surface_inventory.SportsSurfaceInventoryTests.test_manifest_matches_discovery",
+      "state": "pending",
+      "contracts": [
+        {
+          "profiles": [
+            "evolution.managed.read",
+            "evolution.managed.private"
+          ],
+          "fields": [
+            "all_seasons",
+            "career_id",
+            "competition",
+            "cursor",
+            "expected_revision",
+            "limit",
+            "opponent_formation",
+            "opponent_id",
+            "opponent_tier",
+            "season_index",
+            "snapshot_id",
+            "target_season",
+            "venue",
+            "workspace"
+          ],
+          "required": [
+            "career_id",
+            "season_index",
+            "snapshot_id",
+            "workspace"
+          ],
+          "enums": {
+            "opponent_tier": [
+              "similar",
+              "stronger",
+              "unknown",
+              "weaker"
+            ],
+            "venue": [
+              "away",
+              "home"
+            ]
+          },
+          "schema_hash": "ea18a674ac1880883d9a6f3c3d73c6b9f9337f8784f06ee4173147e86e12d095",
+          "descriptor_hash": "eafa470cb3dd8de9b72955375798f1ca0355ab550cc0b13b1451faf8dc6bfe99",
+          "protocol_versions": [
+            "2025-11-25",
+            "2025-06-18"
+          ],
+          "variants": [
+            "scope=all_seasons",
+            "scope=season"
+          ],
+          "candidate_refs": [
+            "H78"
+          ]
+        }
+      ],
+      "candidate_refs": [
+        "H78"
+      ],
+      "inventory_id": "M36"
     }
   ],
   "verified_pairs": []
