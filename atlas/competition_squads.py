@@ -7,6 +7,7 @@ from statistics import mean
 from typing import Any
 
 from .financial import external_weekly_wage
+from .competition_payroll import payroll_distribution
 from .server_utils import age_on_date, as_int, parse_raw
 
 
@@ -89,6 +90,7 @@ def competition_squads(
             "marketValue": sum(market_values) if market_values else None, "marketCount": len(market_values),
             "averageOverall": mean(ratings) if ratings else None, "overallCount": len(ratings),
             "averageAge": mean(ages) if ages else None, "ageCount": len(ages),
+            **payroll_distribution([wage["value"] for wage in wages]),
         })
 
     clubs.sort(key=lambda club: (
@@ -97,6 +99,7 @@ def competition_squads(
     stats = (
         ("weeklyPayroll", "payrollCount", True), ("marketValue", "marketCount", True),
         ("averageOverall", "overallCount", False), ("averageAge", "ageCount", False),
+        ("averageWeeklyWage", "payrollCount", True), ("medianWeeklyWage", "payrollCount", True),
     )
     averages = {}
     for metric, count_key, require_full in stats:
