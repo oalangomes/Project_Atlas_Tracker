@@ -82,7 +82,7 @@ MatchStats em destaque. A API expõe os valores de origem em `historyMinutes`,
 em `minutes` e `rating` e suas origens em `minutesSource` e `ratingSource`.
 
 Média, mediana, desvio-padrão populacional, extremos e percentuais de notas ≥7,
-≥8 e <6,5 usam uma nota válida por atuação, maior que zero e até 10. Uma nota
+≥8, ≥9 e <6,5 usam uma nota válida por atuação, maior que zero e até 10. Uma nota
 produz desvio zero e a ausência de notas mantém o indicador indisponível. A média
 de minutos considera as atuações com minutagem registrada.
 

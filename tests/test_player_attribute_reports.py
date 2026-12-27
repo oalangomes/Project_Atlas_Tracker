@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 from atlas.player_attribute_reports import ATTRIBUTE_KEYS, build_attribute_report
 from atlas.player_attribute_markdown import attribute_markdown_download
 from atlas.server_http import ApiHandler
+from scripts.atlas_sports_reports import read_report
 
 
 def sample_database(conn):
@@ -66,6 +67,31 @@ class AttributeReportTests(unittest.TestCase):
 
     def report(self, **kwargs):
         return build_attribute_report(self.conn, 1, 1, 3, **kwargs)
+
+    def test_mcp_monthly_comparison_keeps_cut_registration_and_redacts_before_rendering(self):
+        args = dict(report="attributes", scope="season", query="alvaro", month="2025-08")
+        self.conn.row_factory = sqlite3.Row
+        cut = dict(self.conn.execute("SELECT * FROM snapshots WHERE id=3").fetchone())
+        cut["content_hash"] = "test"
+        cache = {}
+
+        def read(section, private=False):
+            rows, quality, _ = read_report(SimpleNamespace(player=None), self.conn, cut, args | {"section": section},
+                                           0, 50, revision="test", private_fields=private, cache=cache)
+            self.assertEqual(quality["registration_date"], "2025-10-10")
+            return [row["value"] for row in rows]
+
+        player, = read("players")
+        month, = read("player_months")
+        self.assertEqual(player["comparison"]["values"]["finishing"]["delta"], 5)
+        self.assertEqual(month["comparison"]["values"]["finishing"]["delta"], 2)
+        self.assertEqual(month["comparison"]["current"]["snapshotId"], 2)
+        self.assertNotIn("contract", player)
+        self.assertNotIn("weeklyWage", str(cache))
+        self.assertNotIn("€", "".join(row["content"] for row in read("markdown")))
+        self.assertEqual(read("players", True)[0]["contract"]["weeklyWage"], 200)
+        self.assertIn("€ 200", "".join(row["content"] for row in read("markdown", True)))
+        self.assertNotIn("contract", read("players")[0])
 
     def test_playstyles_respect_cutoff_monthly_evidence_and_markdown(self):
         for sid, masks in ((1, (1, 0)), (2, (1, 0)), (3, (64, 1)), (4, (128, 2))):

@@ -25,6 +25,7 @@ from .match_stats_importer import MatchStatsImporter
 from .workspaces import WorkspaceManager
 from .llm_credentials import initialize_storage
 from .save_playstyles_report import SavePlayStylesReader
+from .sports_read_identity import CONTRACT as SPORTS_READ_CONTRACT, runtime_build
 
 @dataclass
 class AppState:
@@ -115,6 +116,7 @@ class AppState:
                                  "restartRequired": attached != published}}
         return {
             "version": __version__,
+            "sportsReadIdentity": {"contract": SPORTS_READ_CONTRACT, "build": runtime_build()},
             "workspace": {**workspace, "isSandbox": str(workspace.get("kind")) in {"sandbox", "branch"}, "currentWorkspaceId": current_workspace_id()},
             "snapshotRoot": str(root) if root else None,
             "databasePath": str(self.database.path),

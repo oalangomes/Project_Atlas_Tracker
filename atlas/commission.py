@@ -1148,6 +1148,7 @@ class _FixtureBriefing:
 
 def _prepare_fixture_briefing(
     conn: Any, snapshot: sqlite3.Row, fixture_id: int, *, completed_match: bool, confirmed_matchstats: bool = False,
+    scoped_export: sqlite3.Row | None = None,
 ) -> _FixtureBriefing:
     career_id = int(snapshot["career_id"])
     snapshot_id = int(snapshot["id"])
@@ -1226,7 +1227,7 @@ def _prepare_fixture_briefing(
     detailed = None
     observed_positions: dict[int, tuple[str, str]] = {}
     if completed_match:
-        from .match_stats import detailed_match, linked_match_export
+        from .match_stats import detailed_match, detailed_match_from_export, linked_match_export
 
         export_scope = {"career_id": career_id, "season_index": int(snapshot["season_index"]),
                         "as_of_import_sequence": int(snapshot["import_sequence"]), "confirmed_only": confirmed_matchstats}
@@ -1236,11 +1237,12 @@ def _prepare_fixture_briefing(
             if receipt is None:
                 raise ValueError("The verified Hub receipt is unavailable.")
             export_scope.update(confirmed_only=False, hub_capture_id=receipt["capture_id"])
-        export = linked_match_export(conn, int(fixture_id), **export_scope)
+        export = scoped_export if scoped_export is not None else linked_match_export(conn, int(fixture_id), **export_scope)
         if hub_result and (not export or export["snapshot_id"] != snapshot_id):
             raise ValueError("A Hub report requires the complete MatchStats export from the same capture.")
         if export:
-            detailed = detailed_match(conn, int(fixture_id), **export_scope)
+            detailed = (detailed_match_from_export(conn, export) if scoped_export is not None
+                        else detailed_match(conn, int(fixture_id), **export_scope))
             if not detailed or int(detailed.get("exportId") or -1) != int(export["id"]):
                 raise ValueError("The selected MatchStats export changed while the report context was being assembled.")
             teams = detailed.get("teams") or []

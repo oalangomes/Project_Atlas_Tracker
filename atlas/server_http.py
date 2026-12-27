@@ -4,6 +4,7 @@ import json
 import mimetypes
 import os
 import re
+import sqlite3
 import subprocess
 import threading
 import time
@@ -11,7 +12,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from datetime import datetime, timezone
-from contextlib import closing, nullcontext
+from contextlib import closing, contextmanager, nullcontext
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -25,10 +26,15 @@ from .llm_credentials import public_config, update_config
 from .paths import write_snapshot_root, log_dir
 from .derived_receipts import HistoricalRecoveryPending
 from .db import StaleGeneration, open_logical_read
+from .sports_read_identity import HEADER as SPORTS_READ_HEADER, SourceBinding, public_identity, read_policy, runtime_build
+
+
+TYPED_SPORTING_PATH = re.compile(r"/api/careers/\d+/sporting-reports/(?!attributes$|semester$)[a-z-]+")
 
 
 class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
     server_version = f"ProjectAtlas/{__version__}"
+    remote_request = False
 
     @property
     def state(self) -> AppState:
@@ -64,17 +70,22 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                     self._json({"error": str(exc)}, HTTPStatus.NOT_FOUND)
                 return
             if parsed.path.startswith("/api/"):
+                typed_sporting = bool(TYPED_SPORTING_PATH.fullmatch(parsed.path))
                 try:
-                    self._api_get(parsed.path, parse_qs(parsed.query))
+                    self._api_get(parsed.path, parse_qs(parsed.query, keep_blank_values=typed_sporting))
                 except HistoricalRecoveryPending as exc:
                     self._json({"error": str(exc), "status": "recovery_pending", "snapshotId": exc.snapshot_id},
-                               HTTPStatus.CONFLICT)
+                               HTTPStatus.CONFLICT, apply_presentation=not typed_sporting)
                 except StaleGeneration as exc:
-                    self._json({"error": str(exc), "status": "stale_generation"}, HTTPStatus.CONFLICT)
+                    self._json({"error": str(exc), "status": "stale_generation"}, HTTPStatus.CONFLICT,
+                               apply_presentation=not typed_sporting)
                 except ValueError as exc:
-                    self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.NOT_FOUND)
+                    self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.NOT_FOUND,
+                               apply_presentation=not typed_sporting and not parsed.path.startswith("/api/intelligence"))
                 except Exception as exc:  # pragma: no cover - defensive boundary
-                    self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.INTERNAL_SERVER_ERROR)
+                    error = "sporting_read_failed" if typed_sporting else str(exc)
+                    self._json({"error": error, "type": type(exc).__name__}, HTTPStatus.INTERNAL_SERVER_ERROR,
+                               apply_presentation=not typed_sporting)
                 return
             self._serve_static(parsed.path)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -88,7 +99,8 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         started = time.perf_counter()
         try:
             try:
-                if re.fullmatch(r"/api/careers/\d+/commission/player-analyst", parsed.path):
+                if (parsed.path.startswith("/api/intelligence") or
+                        re.fullmatch(r"/api/careers/\d+/commission/player-analyst", parsed.path)):
                     length = int(self.headers.get("Content-Length", "0"))
                     if not 0 <= length <= 8192:
                         self._json({"error": "request_size"}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
@@ -101,14 +113,53 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             except StaleGeneration as exc:
                 self._json({"error": str(exc), "status": "stale_generation"}, HTTPStatus.CONFLICT)
             except Exception as exc:
-                self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.BAD_REQUEST)
+                self._json({"error": str(exc), "type": type(exc).__name__}, HTTPStatus.BAD_REQUEST,
+                           apply_presentation=not parsed.path.startswith("/api/intelligence"))
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
         finally:
             if parsed.path.startswith("/api/"):
                 self._log_slow_request("POST", parsed.path, time.perf_counter() - started)
 
+    def _intelligence(self, path, *, query=None, payload=None):
+        origin = self.headers.get("Origin")
+        host = self.headers.get("Host", "")
+        if not self.remote_request and (self.client_address[0] not in {"127.0.0.1", "::1"}
+                or not re.fullmatch(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?", host, re.I)
+                or (origin and origin != "http://" + host)):
+            self._json({"error": "local_only"}, HTTPStatus.FORBIDDEN, apply_presentation=False)
+            return
+        route = re.fullmatch(r"/api/intelligence(?:/([0-9a-f]{32})(?:/(review|cancel|decision))?)?", path)
+        if not route:
+            raise ValueError("invalid_route")
+        key, action = route.groups()
+        service = self.server.intelligence_service()
+        if query is not None:
+            career = as_int((query.get("career_id") or [None])[0])
+            if not career or career <= 0 or action:
+                raise ValueError("invalid_context")
+            data = service.detail(key, career) if key else service.catalog(career)
+        else:
+            if self.headers.get_content_type() != "application/json" or not isinstance(payload, dict):
+                raise ValueError("expected_json")
+            career = payload.get("career_id")
+            if type(career) is not int or career <= 0:
+                raise ValueError("invalid_context")
+            if not key:
+                data = service.submit(payload)
+            elif action == "cancel":
+                data = service.cancel(key, career)
+            elif action == "review":
+                data = service.review(key, career, payload.get("decision"), payload.get("reviewer"), payload.get("note"))
+            elif action == "decision" and set(payload) == {"career_id", "text"}:
+                data = service.confirm_decision(key, career, payload["text"])
+            else:
+                raise ValueError("invalid_route")
+        self._json(data, apply_presentation=False)
+
     def _api_get(self, path: str, query: dict[str, list[str]]) -> None:
+        if path.startswith("/api/intelligence"):
+            return self._intelligence(path, query=query)
         if path == "/api/indicators/catalog":
             if query:
                 raise ValueError("Indicator catalogue describes definitions, not career or snapshot coverage; no filters are supported")
@@ -342,31 +393,356 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             from .player_attribute_reports import build_attribute_report
             from .player_attribute_markdown import attribute_markdown_download
             from .save_playstyles_report import attach_save_playstyles, snapshot_player_identity_evidence
+            from .sporting_report_queries import ATTRIBUTE_LANGUAGES, snapshot_attributes
             raw_season = (query.get("season_index") or [None])[0]
             raw_snapshot = (query.get("snapshot_id") or [None])[0]
             if not all(raw is not None and re.fullmatch(r"\d+", str(raw)) for raw in (raw_season, raw_snapshot)) or int(raw_snapshot) == 0:
                 raise ValueError("A non-negative season index and positive snapshot ID are required")
             output_format = (query.get("format") or ["json"])[0]
             language = (query.get("language") or ["pt-BR"])[0]
-            if output_format not in {"json", "markdown"} or language not in {"pt-BR", "en-GB", "es-ES"}:
+            if output_format not in {"json", "markdown"} or language not in ATTRIBUTE_LANGUAGES:
                 raise ValueError("Unsupported attribute report format or language")
+            view = (query.get("view") or ["ui"])[0]
+            if view not in {"ui", "snapshot"}:
+                raise ValueError("Unsupported attribute report view.")
+            if view == "snapshot" and "private_fields" in query:
+                raise ValueError("The snapshot view does not grant access to private finance fields.")
+            scope = (int(match.group(1)), int(raw_season), int(raw_snapshot))
+            if view == "snapshot":
+                self._require_raw_sporting_presentation(scope[0])
+            filters = {
+                "scope": (query.get("scope") or ["professional"])[0],
+                "search": (query.get("q") or [""])[0],
+                "month": (query.get("month") or [None])[0],
+                "start_month": (query.get("start_month") or [None])[0],
+                "end_month": (query.get("end_month") or [None])[0],
+            }
+            binding = self._sports_source_binding()
             with closing(open_logical_read(self.state.database.path)) as conn:
                 conn.execute("BEGIN")
-                report = build_attribute_report(
-                    conn, int(match.group(1)), int(raw_season), int(raw_snapshot),
-                    scope=(query.get("scope") or ["professional"])[0], search=(query.get("q") or [""])[0],
-                    month=(query.get("month") or [None])[0], start_month=(query.get("start_month") or [None])[0],
-                    end_month=(query.get("end_month") or [None])[0], finance=self.state.player_finance)
-                save_reader = getattr(self.state, "save_playstyles_reader", None)
-                career_manager = conn.execute("SELECT manager_name FROM careers WHERE id=?", (int(match.group(1)),)).fetchone() if save_reader else None
-                save_player_identities = snapshot_player_identity_evidence(report, conn) if save_reader else {}
-            attach_save_playstyles(report, career_manager[0] if career_manager else "", save_reader, save_player_identities)
+                if view == "snapshot":
+                    report = snapshot_attributes(conn, *scope, **filters)
+                else:
+                    report = build_attribute_report(conn, *scope, **filters, finance=self.state.player_finance)
+                    save_reader = getattr(self.state, "save_playstyles_reader", None)
+                    career_manager = conn.execute("SELECT manager_name FROM careers WHERE id=?", (scope[0],)).fetchone() if save_reader else None
+                    save_player_identities = snapshot_player_identity_evidence(report, conn) if save_reader else {}
+                self._record_sporting_read(conn, binding, *scope)
             # Apply the same aliases/visibility before either rendering path;
             # filtering only the JSON would leak hidden players into Markdown.
-            report = self._presentation_payload(report)
-            report["playerCount"] = len(report["players"])
+            if view == "ui":
+                attach_save_playstyles(report, career_manager[0] if career_manager else "", save_reader, save_player_identities)
+                report = self._presentation_payload(report)
+                report["playerCount"] = len(report["players"])
             self._json(attribute_markdown_download(report, language) if output_format == "markdown" else report,
                        apply_presentation=False)
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/collective", path)
+        if match:
+            from .collective_reports import (COLLECTIVE_FIELDS, collective_calendar, normalize_collective,
+                                             project_collective)
+            from .sporting_query_facts import require_native_history_cut
+            from .sporting_report_witness import performance_options, witnessed_performance_report
+
+            career = int(match.group(1))
+            selection = self._typed_sporting_arguments(query, COLLECTIVE_FIELDS,
+                                                        integers={"semester", "player_id", "other_player_id"})
+            season, snapshot = selection.pop("season_index"), selection.pop("snapshot_id")
+            selection = normalize_collective(selection)
+            binding = self._sports_source_binding()
+            with self._typed_sporting_cut(career, season, snapshot) as (conn, cut):
+                policy, witness = None, None
+                if cut["managed_team_ea_id"] is None:
+                    result = project_collective(None, selection)
+                else:
+                    require_native_history_cut(conn, cut)
+                    options, build = performance_options(), runtime_build()
+                    report, first, witness = witnessed_performance_report(conn, career, season, snapshot)
+                    result = project_collective(report, selection, calendar=collective_calendar(
+                        report, first, cut["career_date"]))
+                    if options == performance_options() and build == runtime_build():
+                        policy = read_policy(career=career, ceiling=snapshot, private_fields=False, player=None,
+                                             presentation="raw", options=options)
+                self._record_sporting_read(conn, binding, career, season, snapshot,
+                                           policy=policy, data=witness if policy else None)
+            self._json(result, apply_presentation=False)
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/indicator-catalog", path)
+        if match:
+            from .sporting_domain_reads import indicator_definitions
+
+            self._typed_sporting_page(int(match.group(1)), query, {"family"}, indicator_definitions)
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/career-context", path)
+        if match:
+            from .sporting_domain_reads import career_context
+
+            self._typed_sporting_page(int(match.group(1)), query, (), career_context)
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/snapshot-catalog", path)
+        if match:
+            from .sporting_domain_reads import snapshots
+
+            self._typed_sporting_page(int(match.group(1)), query, {"from_date", "through_date", "target_season"},
+                                      snapshots, integers={"target_season"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/capture-quality", path)
+        if match:
+            from .sporting_domain_reads import capture_quality
+
+            self._typed_sporting_page(int(match.group(1)), query, (), capture_quality)
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/coverage-summary", path)
+        if match:
+            from .sporting_domain_reads import coverage_summary
+
+            self._typed_sporting_page(int(match.group(1)), query, (), coverage_summary)
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/player-search", path)
+        if match:
+            from .sporting_domain_reads import search_players
+
+            self._typed_sporting_page(int(match.group(1)), query,
+                                      {"query", "team_id", "position", "minimum_potential"},
+                                      search_players, integers={"team_id", "minimum_potential"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/comparison-facets", path)
+        if match:
+            from .sporting_domain_reads import comparison_facets
+
+            self._typed_sporting_page(int(match.group(1)), query, (), comparison_facets)
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/club-summary", path)
+        if match:
+            from .sporting_domain_reads import club_summary
+
+            self._typed_sporting_page(int(match.group(1)), query, {"team_id"}, club_summary,
+                                      integers={"team_id"}, required={"team_id"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/player-profile", path)
+        if match:
+            from .sporting_domain_reads import player_profile
+
+            self._typed_sporting_page(int(match.group(1)), query, {"player_id", "section"}, player_profile,
+                                      integers={"player_id"}, required={"player_id"},
+                                      enums={"section": {"profile", "attributes", "fit", "roles", "feet"}})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/player-analysis", path)
+        if match:
+            from .sporting_domain_reads import player_analysis
+
+            self._typed_sporting_page(int(match.group(1)), query, {"player_id", "section"}, player_analysis,
+                                      integers={"player_id"}, required={"player_id"},
+                                      enums={"section": {"commission", "monthly", "monthly_summary", "defense", "keeper"}})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/player-history", path)
+        if match:
+            from .sporting_domain_reads import player_history
+
+            self._typed_sporting_page(int(match.group(1)), query,
+                                      {"player_id", "section", "from_date", "through_date"}, player_history,
+                                      integers={"player_id"}, required={"player_id"},
+                                      enums={"section": {"profile", "attributes", "development"}})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/player-performance", path)
+        if match:
+            from .sporting_domain_reads import player_performance
+
+            self._typed_sporting_page(int(match.group(1)), query,
+                                      {"player_id", "section", "competition_id", "from_date", "through_date"},
+                                      player_performance, integers={"player_id", "competition_id"},
+                                      required={"player_id"}, enums={"section": {"summary", "appearances"}})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/player-comparison", path)
+        if match:
+            from .sporting_domain_reads import compare_players
+
+            self._typed_sporting_page(int(match.group(1)), query,
+                                      {"player_id", "other_player_id", "competition_id", "from_date", "through_date"},
+                                      compare_players, integers={"player_id", "other_player_id", "competition_id"},
+                                      required={"player_id", "other_player_id"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/player-periods", path)
+        if match:
+            from .sporting_domain_reads import compare_player_periods
+
+            required = {"player_id", "left_from_date", "left_through_date", "right_from_date", "right_through_date"}
+            self._typed_sporting_page(int(match.group(1)), query,
+                                      {"competition_id", "player_id", "left_from_date", "left_through_date",
+                                       "right_from_date", "right_through_date"}, compare_player_periods,
+                                      integers={"player_id", "competition_id"}, required=required)
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/player-snapshot-delta", path)
+        if match:
+            from .sporting_domain_reads import compare_snapshots
+
+            self._typed_sporting_page(int(match.group(1)), query, {"player_id", "earlier_snapshot_id", "metric"},
+                                      compare_snapshots, integers={"player_id", "earlier_snapshot_id"},
+                                      required={"player_id", "earlier_snapshot_id"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/squad-registrations", path)
+        if match:
+            from .sporting_domain_reads import squad_registrations
+
+            self._typed_sporting_page(int(match.group(1)), query, {"team_id", "position", "player_id", "section"},
+                                      squad_registrations, integers={"team_id", "player_id"},
+                                      enums={"section": {"registrations", "composition", "depth"}})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/squad-context", path)
+        if match:
+            from .sporting_domain_reads import squad_context
+
+            self._typed_sporting_page(int(match.group(1)), query, {"team_id", "section"}, squad_context,
+                                      integers={"team_id"}, required={"section"},
+                                      enums={"section": {"commission", "team_identity", "pools", "tactics", "planning", "sectors"}})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/team-performance", path)
+        if match:
+            from .sporting_domain_reads import team_performance
+
+            self._typed_sporting_page(int(match.group(1)), query,
+                                      {"team_id", "other_team_id", "competition_id", "from_date", "through_date"},
+                                      team_performance, integers={"team_id", "other_team_id", "competition_id"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/team-periods", path)
+        if match:
+            from .sporting_domain_reads import compare_team_periods
+
+            dates = {"left_from_date", "left_through_date", "right_from_date", "right_through_date"}
+            self._typed_sporting_page(int(match.group(1)), query,
+                                      {"team_id", "competition_id", "left_from_date", "left_through_date",
+                                       "right_from_date", "right_through_date"}, compare_team_periods,
+                                      integers={"team_id", "competition_id"}, required=dates)
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/team-trends", path)
+        if match:
+            from .sporting_domain_reads import team_trends
+
+            self._typed_sporting_page(int(match.group(1)), query,
+                                      {"team_id", "competition_id", "from_date", "through_date"}, team_trends,
+                                      integers={"team_id", "competition_id"}, required={"from_date", "through_date"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/rotation", path)
+        if match:
+            from .sporting_domain_reads import rotation
+
+            self._typed_sporting_page(int(match.group(1)), query,
+                                      {"target_season", "all_seasons", "competition", "venue", "opponent_tier",
+                                       "opponent_formation", "opponent_id"}, rotation,
+                                      integers={"target_season", "opponent_id"}, booleans={"all_seasons"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/commission-ratings", path)
+        if match:
+            from .sporting_domain_reads import commission_ratings
+
+            self._typed_sporting_page(int(match.group(1)), query, (), commission_ratings)
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/competition-standings", path)
+        if match:
+            from .sporting_competition_reads import competition_standings
+
+            self._typed_sporting_page(int(match.group(1)), query, {"competition_id", "league_id"},
+                                      competition_standings, integers={"competition_id", "league_id"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/competition-context", path)
+        if match:
+            from .sporting_competition_reads import competition_context
+
+            self._typed_sporting_page(int(match.group(1)), query, {"competition_id"}, competition_context,
+                                      integers={"competition_id"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/competition-performance", path)
+        if match:
+            from .sporting_competition_reads import competition_performance
+
+            self._typed_sporting_page(int(match.group(1)), query,
+                                      {"competition_id", "team_id", "from_date", "through_date"},
+                                      competition_performance, integers={"competition_id", "team_id"},
+                                      required={"competition_id"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/competition-groups", path)
+        if match:
+            from .sporting_competition_reads import competition_groups
+
+            self._typed_sporting_page(int(match.group(1)), query, {"competition_id"}, competition_groups,
+                                      integers={"competition_id"}, required={"competition_id"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/competition-rankings", path)
+        if match:
+            from .sporting_competition_reads import competition_rankings
+
+            self._typed_sporting_page(int(match.group(1)), query, {"competition_id", "team_id", "metric"},
+                                      competition_rankings, integers={"competition_id", "team_id"},
+                                      required={"competition_id"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/youth-observations", path)
+        if match:
+            from .server_query_management import observed_youth
+
+            self._typed_sporting_page(int(match.group(1)), query, {"player_id", "section"}, observed_youth,
+                                      integers={"player_id"},
+                                      enums={"section": {"registrations", "attributes", "development"}})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/loan-observations", path)
+        if match:
+            from .server_query_management import observed_loans
+
+            self._typed_sporting_page(int(match.group(1)), query, {"player_id", "team_id"}, observed_loans,
+                                      integers={"player_id", "team_id"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/transfer-observations", path)
+        if match:
+            from .server_query_management import observed_transfer_history
+
+            self._typed_sporting_page(int(match.group(1)), query, {"player_id", "from_date", "through_date"},
+                                      observed_transfer_history, integers={"player_id"}, required={"player_id"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/recorded-contract", path)
+        if match:
+            from .server_query_management import recorded_contract
+
+            self._typed_sporting_page(int(match.group(1)), query, {"player_id"}, recorded_contract,
+                                      integers={"player_id"}, required={"player_id"})
+            return
+
+        match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/wage-coverage", path)
+        if match:
+            from .server_query_management import squad_wage_coverage
+
+            self._typed_sporting_page(int(match.group(1)), query, {"team_id"}, squad_wage_coverage,
+                                      integers={"team_id"})
             return
 
         match = re.fullmatch(r"/api/careers/(\d+)/sporting-reports/semester", path)
@@ -382,8 +758,11 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 raise ValueError("Semester must be 1 or 2.")
             from .monthly_reports import build_season_report
             from .semester_report import build_semester_report
+            binding = self._sports_source_binding()
             with closing(open_logical_read(self.state.database.path)) as conn:
+                conn.execute("BEGIN")
                 season_report = build_season_report(conn, int(match.group(1)), int(raw_season), int(raw_snapshot))
+                self._record_sporting_read(conn, binding, int(match.group(1)), int(raw_season), int(raw_snapshot))
             self._json(build_semester_report(season_report, semester))
             return
 
@@ -400,29 +779,52 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 raise ValueError("Month must be YYYY-MM.")
             start_month = (query.get("start_month") or [None])[0]
             end_month = (query.get("end_month") or [None])[0]
+            other_start = (query.get("other_start_month") or [None])[0]
+            other_end = (query.get("other_end_month") or [None])[0]
+            from .monthly_report_api import compact_report, markdown_download
             from .monthly_reports import build_season_report
-            from .monthly_report_api import compact_report, markdown_download, report_period, validate_report_period
+            from .sporting_report_queries import performance_interval, select_performance
+            from .sporting_report_witness import performance_options, witnessed_performance_report
 
-            if start_month is not None or end_month is not None:
+            if any(value is not None for value in (start_month, end_month, other_start, other_end)):
                 if month is not None or start_month is None or end_month is None:
                     raise ValueError("Use month or both start_month and end_month.")
-                validate_report_period(start_month, end_month)
+                start_month, end_month = performance_interval(start_month, end_month, other_start=other_start,
+                                                              other_end=other_end)
             output_format = (query.get("format") or ["json"])[0]
             if output_format not in {"json", "markdown"}:
                 raise ValueError("Unsupported sporting report format.")
+            view = (query.get("view") or ["ui"])[0]
+            if view not in {"ui", "snapshot"}:
+                raise ValueError("Unsupported sporting report view.")
+            career_id = int(match.group(1))
+            if view == "snapshot":
+                self._require_raw_sporting_presentation(career_id)
+            policy, options = None, None
+            binding = self._sports_source_binding()
+            if view == "snapshot" and not self.remote_request:
+                options = performance_options()
+                policy = read_policy(career=career_id, ceiling=snapshot_id, private_fields=False, player=None,
+                                     presentation="raw", options=options)
+            build = runtime_build()
             with closing(open_logical_read(self.state.database.path)) as conn:
                 conn.execute("BEGIN")
-                report = build_season_report(conn, int(match.group(1)), season_index, snapshot_id)
-            if start_month is not None and end_month is not None:
-                report = report_period(report, start_month, end_month)
+                data = None
+                if binding is not None and build is not None:
+                    report, _, data = witnessed_performance_report(conn, career_id, season_index, snapshot_id)
+                    if (options is not None and options != performance_options()) or build != runtime_build():
+                        policy, data = None, None
+                else:
+                    report = build_season_report(conn, career_id, season_index, snapshot_id)
+                self._record_sporting_read(conn, binding, career_id, season_index, snapshot_id, policy=policy, data=data)
+            selected = select_performance(report, month or start_month, month or end_month, standalone_month=month is not None)
+            if month is not None and not selected["months"]:
+                raise ValueError(f"No completed managed matches in {month}")
             if output_format == "markdown":
-                self._json(markdown_download(report, month))
+                self._json(markdown_download(report if month is not None else selected, month),
+                           apply_presentation=view == "ui")
             else:
-                if month is not None:
-                    report = report_period(report, month, month, compare_previous_month=True)
-                    if not report["months"]:
-                        raise ValueError(f"No completed managed matches in {month}")
-                self._json(compact_report(report))
+                self._json(compact_report(selected), apply_presentation=view == "ui")
             return
 
         match = re.fullmatch(r"/api/careers/(\d+)/analysis/rotation", path)
@@ -475,8 +877,15 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
                 if not latest:
                     raise ValueError("Commission analysis requires at least one snapshot.")
                 snapshot_id = int(latest["id"])
-            from .commission import get_commission_for_database
-            self._json(get_commission_for_database(self.state.database, career_id, snapshot_id))
+            if self.remote_request:
+                from .commission import get_commission
+                with self.state.database.connect() as conn:
+                    conn.execute("PRAGMA query_only=ON")
+                    conn.execute("BEGIN")
+                    self._json(get_commission(conn, career_id, snapshot_id, _persist=False))
+            else:
+                from .commission import get_commission_for_database
+                self._json(get_commission_for_database(self.state.database, career_id, snapshot_id))
             return
 
         match = re.fullmatch(r"/api/snapshots/(\d+)/dashboard", path)
@@ -521,11 +930,25 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/matches", path)
         if match:
-            self._json(self._matches(int(match.group(1))))
+            query = self._match_route_query(query)
+            view = (query.get("view") or [None])[0]
+            if view is None:
+                self._json(self._matches(int(match.group(1))))
+            elif view in {"calendar", "tactics"}:
+                self._typed_match_response(view, match.group(1), query)
+            else:
+                self._json({"error": "invalid_arguments"}, HTTPStatus.BAD_REQUEST, apply_presentation=False)
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/matches/(\d+)", path)
         if match:
-            self._json(self._match_detail(int(match.group(1)), int(match.group(2))))
+            query = self._match_route_query(query)
+            view = (query.get("view") or [None])[0]
+            if view is None:
+                self._json(self._match_detail(int(match.group(1)), int(match.group(2))))
+            elif view in {"summary", "teams", "participants", "report", "comparison", "tactics"}:
+                self._typed_match_response(view, match.group(1), query, fixture_id=match.group(2))
+            else:
+                self._json({"error": "invalid_arguments"}, HTTPStatus.BAD_REQUEST, apply_presentation=False)
             return
         match = re.fullmatch(r"/api/snapshots/(\d+)/player-comparison", path)
         if match:
@@ -621,6 +1044,8 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         self._json({"error": f"API endpoint not found: {self.command} {path}"}, 404)
 
     def _api_post(self, path: str, payload: dict[str, Any]) -> None:
+        if path.startswith("/api/intelligence"):
+            return self._intelligence(path, payload=payload)
         authority_lab = getattr(self.state, "authority_lab", None)
         authority = getattr(self.state.database, "generation", None)
         fixed_workspace = path.startswith("/api/workspaces/") and not path.startswith("/api/workspaces/binding/")
@@ -795,7 +1220,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         if match:
             if (not os.environ.get("ATLAS_INTELLIGENCE_OPENCODE")
                     or not os.environ.get("ATLAS_INTELLIGENCE_WORKSPACE")
-                    or self.client_address[0] not in {"127.0.0.1", "::1"}):
+                    or (not self.remote_request and self.client_address[0] not in {"127.0.0.1", "::1"})):
                 self._json({"error": "player_analyst_disabled"}, HTTPStatus.NOT_FOUND, apply_presentation=False)
                 return
             if self.headers.get_content_type() != "application/json":
@@ -1160,7 +1585,14 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
 
     def _presentation_payload(self, payload: Any) -> Any:
-        movement = re.fullmatch(r"/api/snapshots/\d+/(loans|transfers)", urlparse(self.path).path)
+        request = urlparse(self.path)
+        query = parse_qs(request.query)
+        if (request.path.endswith(("/sporting-reports", "/sporting-reports/attributes"))
+                and query.get("view", ["ui"])[0] == "snapshot"):
+            # The snapshot view has already resolved policy. Its error payloads
+            # can also be sent without reading or migrating presentation settings.
+            return payload
+        movement = re.fullmatch(r"/api/snapshots/\d+/(loans|transfers)", request.path)
         source_summary = None
         if movement and isinstance(payload, dict) and isinstance(payload.get("summary"), dict):
             source_summary = dict(payload.get("sourceSummary", payload["summary"]))
@@ -1179,7 +1611,6 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         if snapshot_match:
             snapshot_id = int(snapshot_match.group(1))
         else:
-            query = parse_qs(urlparse(self.path).query)
             snapshot_id = as_int((query.get("snapshot_id") or query.get("snapshotId") or [None])[0])
         payload = self.state.club_names.apply_payload(payload, career_id)
         payload = self.state.settings.apply_payload(payload, career_id=career_id, snapshot_id=snapshot_id)
@@ -1194,6 +1625,99 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
             payload["summaryScope"] = "visible_records"
         return payload
 
+    def _sports_source_binding(self):
+        database = self.state.database
+        return SourceBinding.capture(getattr(database, "registry", None), getattr(database, "generation", None),
+                                     database.path)
+
+    @staticmethod
+    def _typed_sporting_arguments(query, fields, *, integers=(), booleans=()):
+        scope = {"season_index", "snapshot_id"}
+        if not scope <= query.keys() <= scope.union(fields):
+            raise ValueError("invalid_arguments")
+        result = {}
+        for key, values in query.items():
+            if len(values) != 1 or not 1 <= len(values[0]) <= 128:
+                raise ValueError("invalid_arguments")
+            value = values[0]
+            if key in scope or key in integers:
+                if not re.fullmatch(r"[0-9]{1,16}", value):
+                    raise ValueError("invalid_arguments")
+                value = int(value)
+                if not (0 if key in {"season_index", "target_season", "offset", "minimum_potential"}
+                        else 1) <= value <= 2**53 - 1:
+                    raise ValueError("invalid_arguments")
+            elif key in booleans:
+                if value not in {"true", "false"}:
+                    raise ValueError("invalid_arguments")
+                value = value == "true"
+            result[key] = value
+        return result
+
+    @contextmanager
+    def _typed_sporting_cut(self, career, season, snapshot):
+        if self.remote_request:
+            raise ValueError("scope_denied")
+        self._require_raw_sporting_presentation(career)
+        with closing(open_logical_read(self.state.database.path)) as conn:
+            conn.row_factory = sqlite3.Row
+            conn.execute("BEGIN")
+            cut = conn.execute("SELECT * FROM snapshots WHERE career_id=? AND season_index=? AND id=?",
+                               (career, season, snapshot)).fetchone()
+            if cut is None:
+                raise ValueError("cut_unavailable")
+            yield conn, cut
+
+    def _typed_sporting_page(self, career, query, fields, reader, *, integers=(), booleans=(), required=(), enums=None):
+        from .sporting_query_facts import QueryError
+
+        page_fields = {"limit", "offset"}
+        args = self._typed_sporting_arguments(query, page_fields.union(fields),
+                                             integers=page_fields.union(integers), booleans=booleans)
+        season, snapshot = args.pop("season_index"), args.pop("snapshot_id")
+        size, offset = args.pop("limit", 20), args.pop("offset", 0)
+        if (size > 50 or offset > 5_000 or not set(required) <= args.keys()
+                or any(key in args and args[key] not in allowed for key, allowed in (enums or {}).items())):
+            raise ValueError("invalid_arguments")
+        with self._typed_sporting_cut(career, season, snapshot) as (conn, cut):
+            try:
+                rows, quality, warnings = reader(conn, cut, args, offset, size)
+            except QueryError as exc:
+                raise ValueError(str(exc)) from None
+        next_offset = offset + size if len(rows) > size else None
+        if next_offset is not None and next_offset > 5_000:
+            warnings = [*warnings, "pagination_offset_limit_reached"]
+            next_offset = None
+        self._json({"items": rows[:size], "quality": quality, "warnings": warnings, "next_offset": next_offset},
+                   apply_presentation=False)
+
+    def _require_raw_sporting_presentation(self, career_id):
+        # Decide before reading selectable rows so rejection is independent of filters.
+        with self.state.database.read_only():
+            preferences = self.state.settings.get(migrate=False)
+            aliases = self.state.club_names.mapping(career_id)
+        if preferences["hideWomensFootball"] or aliases:
+            raise ValueError("The snapshot view requires matching presentation and visibility.")
+
+    def _record_sporting_read(self, conn, binding, career, season, snapshot, *, policy=None, data=None):
+        identity = public_identity(conn, binding=binding, career=career, season=season, snapshot=snapshot,
+                                   profile=None, policy=policy, build=runtime_build())
+        if identity["scope"] is not None:
+            identity["data"] = data
+        self._pending_sports_read = (identity, binding)
+
+    def _send_sports_read_header(self, status):
+        pending = getattr(self, "_pending_sports_read", None)
+        self._pending_sports_read = None
+        if pending is None or not 200 <= status < 300:
+            return
+        identity, binding = pending
+        if identity["build"] != runtime_build():
+            identity.update(build=None, data=None)
+        if binding is not None and not binding.current():
+            identity.update(scope=None, data=None)
+        self.send_header(SPORTS_READ_HEADER, json.dumps(identity, separators=(",", ":")))
+
     def _json(self, payload: Any, status: int | HTTPStatus = 200, *, apply_presentation: bool = True) -> None:
         if apply_presentation:
             payload = self._presentation_payload(payload)
@@ -1202,6 +1726,7 @@ class ApiHandler(QueryApiMixin, BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        self._send_sports_read_header(status)
         self.end_headers()
         self.wfile.write(data)
 
@@ -1216,6 +1741,15 @@ class AtlasHttpServer(ThreadingHTTPServer):
         self._atlas_serve_started = threading.Event()
         self._atlas_serve_finished = threading.Event()
         self._atlas_shutdown_requested = threading.Event()
+        self._department = None
+        self._department_lock = threading.Lock()
+
+    def intelligence_service(self):
+        with self._department_lock:
+            if self._department is None:
+                from .intelligence import configured
+                self._department = configured(self.state.database)
+            return self._department
 
     def serve_forever(self, poll_interval: float = 0.5) -> None:
         # A few lightweight contract tests can finish before their freshly spawned
@@ -1232,6 +1766,8 @@ class AtlasHttpServer(ThreadingHTTPServer):
 
     def shutdown(self) -> None:
         self._atlas_shutdown_requested.set()
+        if self._department is not None:
+            self._department.close()
         if not self._atlas_serve_started.wait(timeout=1.0):
             return
         if self._atlas_serve_finished.is_set():

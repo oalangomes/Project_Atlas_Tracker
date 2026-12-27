@@ -3,10 +3,14 @@
 O catálogo `atlas-indicator-catalog-v6` descreve os indicadores das consultas
 esportivas automáticas e os modelos que as complementam. A referência estruturada
 é [atlas/indicator_catalog.py](../atlas/indicator_catalog.py); a
-[matriz completa](indicator-catalog-matrix.md) relaciona **490 definições em 26
+[matriz completa](indicator-catalog-matrix.md) relaciona **577 definições em 28
 famílias**, **15 consumidores** e suas fontes. Esta entrega amplia o contrato de
 [evidência por fixture](plano-evolucao-2026-11-10/p03-contrato-evidencias.md), sem
 substituir leitores, acumuladores, modelos ou telas existentes.
+
+A família `report-rates` cobre os [83 indicadores individuais por fundamento](monthly-reports.md).
+Cada definição corresponde ao indicador em suas unidades de leitura. As observações
+mantêm a fonte e a amostra próprias, inclusive quando duas fontes medem o mesmo evento.
 
 A v2 acompanha DAD-06: `comparison-profile` descreve somente atributos atuais;
 34 definições de `comparison-growth` documentam a referência separada, sem

@@ -49,7 +49,6 @@ def attribute_markdown_download(report: dict[str, Any], language: str = "pt-BR")
     if not report["players"]:
         lines += [t("empty"), ""]
     for player in report["players"]:
-        c = player["contract"]
         lines += [f"## {text(player['name'])} · {player['playerEaId']}", "",
                   f"{t('position')}: {text(player['position'])} · {t('age')}: {text(player['age'])} · {t(player['status'])}", ""]
         if player["partialSeason"]:
@@ -60,32 +59,35 @@ def attribute_markdown_download(report: dict[str, Any], language: str = "pt-BR")
             lines += [f"{t('noCurrent')}. {t('lastObserved')}: {point(player['lastObserved'])}", ""]
         lines += comparison(player["comparison"]) + [""]
         lines += player_styles(player)
-        lines += [f"### {t('contract')}", ""]
-        if c["state"] != "recorded":
-            lines += [t("noContract" if c["state"] == "absent" else "partialContract"), ""]
-        remaining = c["remaining"]
-        time = (t("expired") if remaining and remaining["expired"] else
-                f"{t('approx')} {remaining['years']} {t('years')}" if remaining and remaining["precision"] == "year" else
-                f"{remaining['days']} {t('days')}" if remaining else "—")
-        market = player["market"]
-        fields = [("club", c["teamName"] or c["teamEaId"]), ("wage", amount(c["weeklyWage"])),
-                  ("annualWage", amount(c["annualWage"])), ("signed", c["signedDate"]),
-                  ("duration", f"{c['durationMonths']} {t('months')}" if c["durationMonths"] is not None else None),
-                  ("expiry", c["expires"]), ("remaining", time),
-                  ("role", t(f"role{c['role']}") if c["role"] else None), ("signingBonus", amount(c["signingBonus"])),
-                  ("market", amount(market["value"]) if market else None)]
-        lines += [f"- {t(k)}: {text(v)}" for k, v in fields]
-        lines += ["", t("roleNote")]
-        if remaining and remaining["precision"] == "year":
-            lines += [t("yearOnly")]
-        if market:
-            lines += [f"{text(market['modelId'])} · {market['date']} · #{market['snapshotId']}"]
-        else:
-            lines += [t("marketMissing")]
-        for loan in c["loans"]:
-            lines += [f"{t('loan')}: {text(loan['parentTeamName'] or loan['parentTeamId'])} → {text(loan['loanTeamName'] or loan['loanTeamId'])} · {text(loan['endDate'])}",
-                      f"{t('optionToBuy')}: {t('missing') if loan['optionToBuy'] is None else t('yes' if loan['optionToBuy'] else 'no')}"]
-        lines += ["", f"### {t('monthDetail')}", ""]
+        if "contract" in player:
+            c = player["contract"]
+            lines += [f"### {t('contract')}", ""]
+            if c["state"] != "recorded":
+                lines += [t("noContract" if c["state"] == "absent" else "partialContract"), ""]
+            remaining = c["remaining"]
+            time = (t("expired") if remaining and remaining["expired"] else
+                    f"{t('approx')} {remaining['years']} {t('years')}" if remaining and remaining["precision"] == "year" else
+                    f"{remaining['days']} {t('days')}" if remaining else "—")
+            market = player["market"]
+            fields = [("club", c["teamName"] or c["teamEaId"]), ("wage", amount(c["weeklyWage"])),
+                      ("annualWage", amount(c["annualWage"])), ("signed", c["signedDate"]),
+                      ("duration", f"{c['durationMonths']} {t('months')}" if c["durationMonths"] is not None else None),
+                      ("expiry", c["expires"]), ("remaining", time),
+                      ("role", t(f"role{c['role']}") if c["role"] else None), ("signingBonus", amount(c["signingBonus"])),
+                      ("market", amount(market["value"]) if market else None)]
+            lines += [f"- {t(k)}: {text(v)}" for k, v in fields]
+            lines += ["", t("roleNote")]
+            if remaining and remaining["precision"] == "year":
+                lines += [t("yearOnly")]
+            if market:
+                lines += [f"{text(market['modelId'])} · {market['date']} · #{market['snapshotId']}"]
+            else:
+                lines += [t("marketMissing")]
+            for loan in c["loans"]:
+                lines += [f"{t('loan')}: {text(loan['parentTeamName'] or loan['parentTeamId'])} → {text(loan['loanTeamName'] or loan['loanTeamId'])} · {text(loan['endDate'])}",
+                          f"{t('optionToBuy')}: {t('missing') if loan['optionToBuy'] is None else t('yes' if loan['optionToBuy'] else 'no')}"]
+            lines.append("")
+        lines += [f"### {t('monthDetail')}", ""]
         for month in player["months"]:
             lines += [f"#### {month['month']}", ""]
             if month["state"] == "absent":

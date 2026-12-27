@@ -1765,15 +1765,31 @@ test("the match table preserves distinct sources and missing values", () => {
     assert.match(run('matchComparisonRow("Shots", null, 0)'), /class="left">–<.*<strong>0<\/strong>/s);
 });
 
+test("individual reports group supplied rate records without recomputing from appearance totals", () => {
+    const {run} = app();
+    const group = run(`reportStatGroups({matches:2, values:{ground_passes_completed:5, key_passes:0},
+        coverage:{ground_passes_completed:2, key_passes:1}, rates:{
+            ground_passes_completed:{foundation:"passes", perGame:2.5, perMinute:0.125, per90:11.25, minutes:40, games:2, coveragePct:50},
+            key_passes:{foundation:"criacao", perGame:0, perMinute:0, per90:0, minutes:30, games:1, coveragePct:25}}}, 4)`);
+    assert.match(group, /Criação[\s\S]*key_passes[\s\S]*0,000000\/min[\s\S]*25,0%/);
+    assert.match(group, /ground_passes_completed[\s\S]*2,500\/jogo[\s\S]*0,125000\/min[\s\S]*11,250\/90[\s\S]*40 min · 50,0%/);
+    assert.equal((group.match(/data-player-metric=/g) || []).length, 2);
+});
+
 test("individual report stats separate sources, retain a real zero and link to the exact fixture appearance", () => {
     const {run} = app();
-    const stats = {appearances:3,
+    const stats = {appearances:3, matchesWithRating:2,
+        strength:{own:70,opponent:73,gap:3,games:2,eligible:3,partial:1},
+        regularity:{medianRating:7.5,ratingAtLeast7:100,ratingAtLeast8:50,ratingAtLeast9:0,
+            counts:{ratingAtLeast7:2,ratingAtLeast8:1,ratingAtLeast9:0}},
         matchStats:{matches:2, values:{shots:0, passes:24, saves:5}, coverage:{shots:1, passes:2, saves:2}},
         careerFile:{matches:1, values:{ground_passes_completed:7}, coverage:{ground_passes_completed:1}},
         officialDeltas:{matches:1,values:{goals_derived:2},coverage:{goals_derived:1}},
         fixtures:[{fixtureId:1723,date:"2026-03-29",opponent:"Bradford",historyMinutes:90,detailedMinutes:91.25,
             historyRating:7.39,detailedRating:7.4,hasMatchStats:true}]};
     const card = run(`temporalPlayerStatisticsMarkup(${JSON.stringify(stats)}, 242289)`);
+    assert.match(card, /Constância das notas[\s\S]*Mediana[\s\S]*7,5[\s\S]*≥ 9[\s\S]*\(0\/2\)/);
+    assert.match(card, /GER em campo[\s\S]*70[\s\S]*73[\s\S]*2\/3[\s\S]*1 com GER parcial/);
     assert.match(card, /data-player-metric="shots"[\s\S]*?<strong>0 <small>\(1\/3\)/);
     assert.match(card, /Arquivo da carreira[\s\S]*?data-player-metric="ground_passes_completed"/);
     assert.match(card, /Diferença entre snapshots[\s\S]*?data-player-metric="goals_derived"/);
@@ -2879,3 +2895,102 @@ for (const [language,captured,estimated,noDate,ambiguous,unknown] of [
         assert.match(page.innerHTML,/data-world-competition="13"/);
     });
 }
+
+test("intelligence scopes all seven requests, drops inactive fields and rejects self-comparison", () => {
+    const {run} = app();
+    for (const agent of ["player", "match", "scout", "squad", "tactical", "director", "commission"]) {
+        const expected = {career_id: 1, snapshot_id: 113, agent, model: "local"};
+        if (agent === "player" || agent === "scout") Object.assign(expected, {player_id: 20, comparison_id: 21});
+        if (agent === "match") expected.fixture_id = 22;
+        assert.deepEqual(JSON.parse(run(`JSON.stringify(intelBody(1,113,"${agent}","local","20","21","22"))`)), expected);
+        if (agent === "director" || agent === "commission") expected.include_experimental = true;
+        assert.deepEqual(JSON.parse(run(`JSON.stringify(intelBody(1,113,"${agent}","local","20","21","22",true))`)), expected);
+    }
+    assert.throws(() => run('intelBody(1,113,"player","local","20","20","")'), /diferentes/);
+    assert.equal(run('intelBody(1,113,"scout","local","20","","").comparison_id'), undefined);
+});
+
+test("intelligence keeps product review distinct from execution and escapes model text and evidence", () => {
+    const {run} = app();
+    run(`const dossier = {id:"abc",agent:"match",model:"<model>",snapshot_id:119,season_index:1,career_id:1,
+        status:"completed",qualification:"experimental",created_at:"2026-12-20T14:00:01Z",
+        markdown:"# Parecer\\n<img src=x onerror=run()>",evidence:{value:"</pre><script>bad()</script>"}}`);
+    const doc = run('intelDocument(dossier,[])');
+    assert.match(doc, /outro snapshot #119/);
+    assert.match(doc, /data-intel-review/);
+    assert.match(doc, /<h3>Parecer<\/h3>/);
+    assert.match(doc, /&lt;img/);
+    assert.doesNotMatch(doc, /<img|<script|<model/);
+    run('dossier.qualification="rejected";dossier.review={decision:"rejected",note:"<img>",reviewer:"<staff>"}');
+    const reviewed = run('intelDocument(dossier,[])');
+    assert.match(reviewed, /Reprovado/);
+    assert.doesNotMatch(reviewed, /data-intel-review|<img|<staff/);
+    assert.match(run('intelHistory([dossier],[])'), /data-intel-read/);
+    for (const status of ["queued","running","timeout","cancelled","failed"]) {
+        const row = run(`intelHistory([{...dossier,status:"${status}",error:"<img>"}],[])`);
+        assert.equal(row.includes("data-intel-cancel"), ["queued","running"].includes(status));
+        assert.doesNotMatch(row, /data-intel-read|<img/);
+    }
+});
+
+test("intelligence only opens explicitly rejected failed candidates and never offers approval", () => {
+    const {run} = app();
+    run(`const refused = {id:"abc",agent:"match",status:"failed",qualification:"rejected",has_candidate:true,
+        snapshot_id:113,career_id:1,markdown:"# Texto retido",evidence:{source:"<img>"},error:"<script>"}`);
+    assert.match(run("intelHistory([refused],[])"), /Examinar texto recusado/);
+    const document = run("intelDocument(refused,[])");
+    assert.match(document, /Texto recusado pelo Atlas/);
+    assert.match(document, /Texto retido/);
+    assert.match(document, /Consultar evidências/);
+    assert.match(document, /&lt;script&gt;/);
+    assert.doesNotMatch(document, /data-intel-review|Revisão esportiva|<script>|<img>/);
+    for (const overrides of [{status:"timeout"}, {status:"cancelled"}, {qualification:"experimental"},
+        {qualification:"approved"}, {has_candidate:false}, {has_candidate:"true"}]) {
+        const row = run(`intelHistory([{...refused,...${JSON.stringify(overrides)}}],[])`);
+        assert.doesNotMatch(row, /data-intel-read/);
+    }
+});
+
+test("intelligence discards the index if navigation supersedes the requested snapshot", async () => {
+    const {run, requests, page} = app();
+    const pending = run('renderIntelligence(() => state.snapshotId === 113)');
+    assert.equal(requests[0].path, "/api/intelligence?career_id=1&snapshot_id=113");
+    run('state.snapshotId = 119');
+    page.innerHTML = "new cutoff";
+    requests[0].resolve({agents: [], jobs: [], models: [], memory: false});
+    await pending;
+    assert.equal(page.innerHTML, "new cutoff");
+});
+
+test("Commission corrections and retrospectives retain the edition's original cutoff", () => {
+    const {run} = app();
+    run('const first = {id:"a".repeat(32), snapshot_id:113, turn_kind:"question", status:"completed", qualification:"experimental"}');
+    const body = mode => JSON.parse(run(`JSON.stringify(intelTurnBody(1,119,"local"," Priorizar a base. ",${JSON.stringify(mode)},first,119))`));
+    assert.deepEqual(body("preference"), {career_id:1, snapshot_id:113, agent:"commission", model:"local",
+        question:"Priorizar a base.", turn_kind:"preference", previous_id:"a".repeat(32)});
+    assert.equal(body("retrospective").outcome_snapshot_id, 119);
+    assert.equal(run('intelCanContinue({...first,qualification:"rejected"})'), false);
+    const markup = run('intelDocument({...first, career_id:1, markdown:"# Parecer", created_at:"2026-01-11"},[])');
+    assert.match(markup, /data-intel-resume/);
+    assert.match(markup, /data-intel-retro/);
+    assert.match(markup, /data-intel-decision/);
+    assert.match(markup, /data-intel-review/);
+});
+
+test("Commission sources open the native month and restore the original selector on back", () => {
+    const {run} = app();
+    run(`render=async()=>{};
+        updateSystemUi=()=>{}; renderBreadcrumbs=()=>{}; setActiveNav=()=>{};
+        state.snapshotId=113; state.route="intelligence"; state.routeData={intelligenceEdition:"a".repeat(32)};
+        state.history=[{route:state.route,data:state.routeData,careerId:1,snapshotId:113}]; state.historyIndex=0;
+        const proof={tool:"get_sporting_report",context:{career_id:1,snapshot_id:119,
+                     query_parameters:{month:"2026-03",report:"attributes"}}};
+        const target=intelSource(proof);
+        navigate(target.route,target.data,true,undefined,proof.context.snapshot_id);`);
+    assert.equal(run("state.snapshotId"), 119);
+    assert.equal(run("state.seasonReportTab"), "attributes");
+    assert.equal(run("attributeReportContext.selection.month"), "2026-03");
+    run("goHistory(-1)");
+    assert.equal(run("state.snapshotId"), 113);
+    assert.equal(run("state.routeData.intelligenceEdition"), "a".repeat(32));
+});

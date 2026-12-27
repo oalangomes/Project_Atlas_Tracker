@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 from atlas.monthly_report_api import compact_report, markdown_download, report_period
 from atlas.monthly_report_markdown import _individual_stats_lines
 from atlas.server_http import ApiHandler
+from scripts.atlas_sports_reports import _project, _selection
 
 
 def sample_report():
@@ -33,6 +34,27 @@ def sample_report():
 
 
 class MonthlyReportApiTests(unittest.TestCase):
+    def test_mcp_unions_overlaps_once_and_distinguishes_an_empty_month(self):
+        report = sample_report()
+        august = report["months"][0]
+        august["partial"] = False
+        report["snapshotCareerDate"] = "2025-10-04"
+        report["months"].append({**august, "month": "2025-10", "partial": True,
+                                 "matches": [{**august["matches"][0], "date": "2025-10-02", "fixtureId": 6}]})
+        cut = dict(career_date=report["snapshotCareerDate"], id=2, managed_team_ea_id=10, content_hash="test")
+        calendar = ["2025-08", "2025-09", "2025-10"]
+        query = dict(report="performance", section="matches", start_month="2025-08", end_month="2025-10",
+                     other_start_month="2025-10", other_end_month="2025-10")
+        rows, quality, _ = _project(report, cut, query, calendar, _selection(query), False)
+        self.assertEqual([r["value"]["fixtureId"] for r in rows], [5, 6])
+        self.assertEqual(quality["fixtures"], 2)
+        self.assertEqual(quality["partial_months"], ["2025-10"])
+        self.assertEqual(quality["months_without_matches"], ["2025-09"])
+        query = dict(report="performance", month="2025-09")
+        rows, quality, warnings = _project(report, cut, query, calendar, _selection(query), False)
+        self.assertEqual(rows, [])
+        self.assertIn("no_completed_managed_matches", warnings)
+
     def test_goalkeeper_markdown_explains_global_and_context_samples_without_changing_zero(self):
         empty = {"values": {}}
         stats = {"appearances": 3, "matchStats": empty, "careerFile": empty, "officialDeltas": empty,

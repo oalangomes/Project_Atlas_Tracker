@@ -7,6 +7,7 @@ from typing import Any
 
 from .media_utils import season_start_from_date
 from .metric_evidence import COMPLETE_EXPORT_STATUSES
+from .report_rates import FOUNDATION, SAVE_PASS_FIELDS, rate_record
 from .server_utils import as_int
 
 
@@ -201,8 +202,7 @@ MATCHSTATS_PLAYER_COLUMNS = (*_DETAIL_METADATA_FIELDS, *_WIDE_COUNTERS, *_RATE_F
 MATCHSTATS_TEAM_COLUMNS = ("snapshot_id", "trigger", "team_index", *_WIDE_COUNTERS, *_RATE_FIELDS)
 _SUM_FIELDS = {
     *_WIDE_COUNTERS, "expected_goals_derived", "penalty_attempts_derived",
-    "through_passes_completed", "lobbed_through_passes_completed", "ground_passes_completed",
-    "lobbed_passes_completed", "set_piece_passes_completed",
+    *SAVE_PASS_FIELDS,
 }
 
 
@@ -280,16 +280,24 @@ def _evidence_class(matches: int, minutes: float) -> dict[str, Any]:
     }
 
 
+PER90_FIELDS = (
+    "goals_derived", "npk_goals", "assists", "shots", "shots_on_target", "key_passes",
+    "dribbles_completed", "possession_won", "possession_lost", "interceptions", "tackles",
+    "clearances", "aerial_duels_won", "fouls_committed", "saves", "goals_conceded",
+)
+REPORT_RATE_FIELDS = tuple(field for field in FOUNDATION if field in _SUM_FIELDS)
+REPORT_COMPOSITES = {
+    "xg_plus_xa": ("npk_expected_goals", "expected_assists", 1),
+    "npk_finishing_delta": ("npk_goals", "npk_expected_goals", -1),
+    "possession_balance": ("possession_won", "possession_lost", -1),
+}
+
+
 def _add_context_metrics(stats: dict[str, Any], *, matches: int | None = None,
                          metric_minutes: dict[str, float] | None = None) -> None:
     """Add interpretation-friendly metrics without changing the raw FC26 surface."""
     minutes = float(stats.get("minutes_played") or 0)
-    per90_fields = (
-        "goals_derived", "npk_goals", "assists", "shots", "shots_on_target", "key_passes",
-        "dribbles_completed", "possession_won", "possession_lost", "interceptions", "tackles",
-        "clearances", "aerial_duels_won", "fouls_committed", "saves", "goals_conceded",
-    )
-    for field in per90_fields:
+    for field in PER90_FIELDS:
         value = _num(stats.get(field))
         denominator = metric_minutes.get(field, 0.0) if metric_minutes is not None else minutes
         if value is not None and denominator > 0:
@@ -375,7 +383,9 @@ def _rolling_mean(items: list[dict[str, Any]], key: str, window: int = 5) -> lis
     return out
 
 
-def aggregate_detailed_stats(rows: list[dict[str, Any]], *, precise: bool = False) -> dict[str, Any]:
+def aggregate_detailed_stats(rows: list[dict[str, Any]], *, precise: bool = False,
+                             include_denominators: bool = False, include_rates: bool = False,
+                             report_appearances: int | None = None) -> dict[str, Any]:
     """Aggregate player/team detailed rows without averaging pre-computed percentages."""
     aggregate: dict[str, Any] = {}
     ratings: list[float] = []
@@ -400,9 +410,21 @@ def aggregate_detailed_stats(rows: list[dict[str, Any]], *, precise: bool = Fals
                 aggregate[key] = float(aggregate.get(key) or 0) + number
                 field_counts[key] += 1
                 played = _num(row.get("minutes_played"))
-                if played is not None and played > 0:
+                if played is not None and 0 < played < float("inf"):
                     field_minutes[key] += played
                     field_minutes_counts[key] += 1
+    paired_minutes = {field: value for field, value in field_minutes.items()
+                      if field_minutes_counts[field] == field_counts[field]}
+    if include_rates:
+        # Preserve the original sums for both units before rounding published totals.
+        population = report_appearances if report_appearances is not None else appearances
+        rates = {field: rate_record(field, aggregate[field], minutes, field_counts[field], population)
+                 for field in REPORT_RATE_FIELDS if (minutes := paired_minutes.get(field))}
+        # As for the native totals, both operands must cover the same complete source sample.
+        for field, (left, right, sign) in REPORT_COMPOSITES.items():
+            if all(k in rates and field_counts[k] == appearances for k in (left, right)):
+                rates[field] = rate_record(field, aggregate[left] + sign * aggregate[right],
+                                           paired_minutes[left], appearances, population)
     for key, value in list(aggregate.items()):
         # Comparisons subtract/compose source sums before presentation rounding.
         # Existing report callers retain their original rounded public contract.
@@ -429,9 +451,11 @@ def aggregate_detailed_stats(rows: list[dict[str, Any]], *, precise: bool = Fals
         denominator = field_minutes.get(field, 0.0) if field_minutes_counts[field] == field_counts[field] else 0.0
         value = _num(aggregate.get(field))
         aggregate[result_key] = round(value * 90 / denominator, 2) if value is not None and denominator > 0 else None
-    paired_minutes = {field: value for field, value in field_minutes.items()
-                      if field_minutes_counts[field] == field_counts[field]}
     _add_context_metrics(aggregate, matches=appearances, metric_minutes=paired_minutes)
+    if include_rates:
+        aggregate["rates"] = rates
+    if include_denominators:
+        aggregate["pairedMinutes"] = paired_minutes
     return aggregate
 
 
@@ -492,13 +516,28 @@ def _match_events(players: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _linked_export_scope(career_id: int | None, season_index: int | None,
                          as_of_import_sequence: int | None,
-                         include_partial_recovery: bool = False) -> tuple[list[str], list[Any]]:
+                         include_partial_recovery: bool = False, *,
+                         snapshot_cut: tuple[int, str] | None = None) -> tuple[list[str], list[Any]]:
     statuses = [*sorted(COMPLETE_EXPORT_STATUSES)]
     if include_partial_recovery:
         statuses.append("partial_save_recovery")
     clauses = ["mse.linkage_status='linked'", f"mse.export_status IN ({','.join('?' for _ in statuses)})"]
     params: list[Any] = statuses
-    if as_of_import_sequence is None:
+    if snapshot_cut is not None:
+        snapshot_id, career_date = snapshot_cut
+        clauses.extend((
+            "(source_snapshot.import_sequence,source_snapshot.id)<=(?,?) AND source_snapshot.career_date<=?",
+            "source_snapshot.career_id=mse.career_id",
+            "NOT EXISTS (SELECT 1 FROM match_stat_exports successor "
+            "JOIN snapshots successor_snapshot ON successor_snapshot.id=successor.snapshot_id "
+            "WHERE successor.id=mse.superseded_by_export_id "
+            "AND successor_snapshot.career_id=source_snapshot.career_id "
+            "AND successor_snapshot.season_index=source_snapshot.season_index "
+            "AND (successor_snapshot.import_sequence,successor_snapshot.id)<=(?,?) "
+            "AND successor_snapshot.career_date<=?)",
+        ))
+        params.extend((as_of_import_sequence, snapshot_id, career_date) * 2)
+    elif as_of_import_sequence is None:
         clauses.append("mse.superseded_by_export_id IS NULL")
     else:
         clauses.append("(mse.superseded_by_export_id IS NULL OR EXISTS ("
@@ -513,7 +552,7 @@ def _linked_export_scope(career_id: int | None, season_index: int | None,
     if season_index is not None:
         clauses.append("source_snapshot.season_index=?")
         params.append(int(season_index))
-    if as_of_import_sequence is not None:
+    if as_of_import_sequence is not None and snapshot_cut is None:
         clauses.append("source_snapshot.import_sequence<=?")
         params.append(int(as_of_import_sequence))
     return clauses, params
@@ -523,9 +562,12 @@ def linked_match_export(conn: sqlite3.Connection, fixture_id: int, *, career_id:
                         as_of_import_sequence: int | None = None,
                         season_index: int | None = None,
                         include_partial_recovery: bool = False, confirmed_only: bool = False,
-                        hub_capture_id: str | None = None) -> sqlite3.Row | None:
+                        hub_capture_id: str | None = None,
+                        snapshot_cut: tuple[int, str] | None = None) -> sqlite3.Row | None:
+    """For a snapshot cut, bind both the export and its successor by import order and career date."""
     clauses, params = _linked_export_scope(career_id, season_index, as_of_import_sequence,
-                                           include_partial_recovery=include_partial_recovery)
+                                           include_partial_recovery=include_partial_recovery,
+                                           snapshot_cut=snapshot_cut)
     clauses.append("mse.fixture_id=?")
     if confirmed_only:
         clauses.append("mse.linkage_method IS NOT 'hub_fixture_verified'")
@@ -533,9 +575,11 @@ def linked_match_export(conn: sqlite3.Connection, fixture_id: int, *, career_id:
     if hub_capture_id is not None:
         clauses.extend(("mse.linkage_method='hub_fixture_verified'", "mse.pipeline_capture_id=?"))
         params.append(hub_capture_id)
+    snapshot_order = "source_snapshot.id DESC," if snapshot_cut is not None else ""
     return conn.execute(
         "SELECT mse.* FROM match_stat_exports mse LEFT JOIN snapshots source_snapshot ON source_snapshot.id=mse.snapshot_id WHERE "
-        + " AND ".join(clauses) + " ORDER BY source_snapshot.import_sequence DESC,mse.id DESC LIMIT 1", tuple(params)
+        + " AND ".join(clauses) + f" ORDER BY source_snapshot.import_sequence DESC,{snapshot_order}mse.id DESC LIMIT 1",
+        tuple(params)
     ).fetchone()
 
 
@@ -625,12 +669,17 @@ def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int 
                                  hub_capture_id=hub_capture_id)
     if not export:
         return None
+    return detailed_match_from_export(conn, export)
+
+
+def detailed_match_from_export(conn: sqlite3.Connection, export: sqlite3.Row) -> dict[str, Any] | None:
+    fixture_id = int(export["fixture_id"])
     partial_recovery = export["export_status"] == "partial_save_recovery"
     teams = detailed_match_teams(conn, export["id"], partial_recovery=partial_recovery)
     if not teams:
         return None
     player_rows = conn.execute(
-        """SELECT d.*,p.display_name,p.primary_position,p.team_ea_id
+        """SELECT d.*,p.display_name,p.primary_position,p.team_ea_id,p.overall AS participant_overall
            FROM match_player_detailed_stats d
            LEFT JOIN player_states p ON p.snapshot_id=? AND p.ea_player_id=d.player_ea_id
            WHERE d.export_id=? ORDER BY d.team_index,d.game_rating DESC,d.minutes_played DESC""",
@@ -651,6 +700,7 @@ def detailed_match(conn: sqlite3.Connection, fixture_id: int, *, career_id: int 
             "playerEaId": int(row["player_ea_id"]),
             "displayName": row["display_name"],
             "primaryPosition": row["primary_position"],
+            "overall": row["participant_overall"],
             "teamEaId": row["team_ea_id"],
             "teamIndex": int(row["team_index"]),
             "stats": stats,

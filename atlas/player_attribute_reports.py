@@ -97,7 +97,7 @@ def _contract(contract: dict[str, Any] | None, player: dict[str, Any] | None,
 def build_attribute_report(conn: sqlite3.Connection, career_id: int, season_index: int, snapshot_id: int, *,
                            scope: str = "professional", search: str = "", month: str | None = None,
                            start_month: str | None = None, end_month: str | None = None,
-                           finance: Any = None) -> dict[str, Any]:
+                           finance: Any = None, include_finance: bool = True) -> dict[str, Any]:
     """Build a coherent season summary; period filters affect monthly details only."""
     if scope not in SCOPES:
         raise ValueError("Unsupported player scope")
@@ -152,13 +152,14 @@ def build_attribute_report(conn: sqlite3.Connection, career_id: int, season_inde
     states = {(r["snapshot_id"], int(r["ea_player_id"])): dict(r) for r in conn.execute(
         f"SELECT * FROM player_states WHERE snapshot_id IN ({marks}) AND ea_player_id IN ({pmarks})", (*sids, *ids))}
     academies = {(r["snapshot_id"], int(r["player_ea_id"])): r for r in youth_rows}
-    contracts = {int(r["player_ea_id"]): dict(r) for r in conn.execute(
-        f"SELECT * FROM contract_states WHERE snapshot_id=? AND player_ea_id IN ({pmarks})", (snapshot_id, *ids))}
-    current_loans = {}
-    for r in loan_rows:
-        if r["snapshot_id"] == snapshot_id:
-            current_loans.setdefault(int(r["player_ea_id"]), []).append(r)
-    market = finance.comparison_many(conn, cut, ids) if finance is not None else {}
+    if include_finance:
+        contracts = {int(r["player_ea_id"]): dict(r) for r in conn.execute(
+            f"SELECT * FROM contract_states WHERE snapshot_id=? AND player_ea_id IN ({pmarks})", (snapshot_id, *ids))}
+        current_loans = {}
+        for r in loan_rows:
+            if r["snapshot_id"] == snapshot_id:
+                current_loans.setdefault(int(r["player_ea_id"]), []).append(r)
+        market = finance.comparison_many(conn, cut, ids) if finance is not None else {}
     identities = player_identities(conn, cut, ids)
     for pid in ids:
         person = identities.get(pid)
@@ -193,8 +194,7 @@ def build_attribute_report(conn: sqlite3.Connection, career_id: int, season_inde
             monthly.append({"month": m, "state": "recorded" if inside else "absent",
                             "partial": bool(inside and not before), "comparison": _comparison(first, last)})
         raw = parse_raw((player or {}).get("raw_json"))
-        value = market.get(pid)
-        result["players"].append({
+        row = {
             "playerEaId": pid, "name": name, "position": identity.get("primary_position"),
             "identity": person.public() if person else None,
             "age": age_on_date(raw.get("birthdate_raw"), cut["career_date"]),
@@ -204,10 +204,13 @@ def build_attribute_report(conn: sqlite3.Connection, career_id: int, season_inde
             "partialSeason": bool(initial and initial["snapshotId"] != snapshots[0]["id"]),
             "includesBeforeClub": bool(initial and by_id[initial["snapshotId"]]["import_sequence"] < links[pid]),
             "comparison": _comparison(initial, current), "months": monthly,
-            "contract": _contract(contracts.get(pid), player, current_loans.get(pid, []), cut),
-            "market": {"value": value.get("marketValue"), "modelId": value.get("modelId"),
-                       "date": cut["career_date"], "snapshotId": snapshot_id} if value else None,
-        })
+        }
+        if include_finance:
+            value = market.get(pid)
+            row["contract"] = _contract(contracts.get(pid), player, current_loans.get(pid, []), cut)
+            row["market"] = {"value": value.get("marketValue"), "modelId": value.get("modelId"),
+                             "date": cut["career_date"], "snapshotId": snapshot_id} if value else None
+        result["players"].append(row)
     result["players"].sort(key=lambda p: (_normalized(p["name"]), p["playerEaId"]))
     result["playerCount"] = len(result["players"])
     return result

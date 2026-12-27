@@ -498,7 +498,7 @@ async function loadAnalysis(active: string, isCurrent: () => boolean): Promise<v
       const seasons = (commission.seasonOptions || []).map((option: any) =>
           `<option value="${Number(option.latest_snapshot_id)}" ${option.season_index === commission.selectedSeasonIndex ? "selected" : ""}>${esc(option.label)}</option>`);
       const filter = `<div class="page-filter-bar"><label class="page-filter"><span>${esc(temporalText("season"))}</span><select data-commission-season>${seasons.join("")}</select></label><span class="filter-hint">Snapshot #${Number(commission.snapshot_id)} · ${dateText(commission.career_date)}</span></div>`;
-      content.innerHTML = `<div class="content-inner wide">${pageHead(state.route==="commission"?"Technical commission":"Analysis", `${esc(commission.managed_team_name||"Active career")} · ${esc(commission.selectedSeasonLabel)}`, `<button class="button" data-route="results">Results</button><button class="button" data-route="squad">Squad</button>`)}${state.route==="commission"?"":analysisTabs(active)}${filter}${body}</div>`;
+      content.innerHTML = `<div class="content-inner wide">${pageHead(state.route==="commission"?"Technical commission":"Analysis", `${esc(commission.managed_team_name||"Active career")} · ${esc(commission.selectedSeasonLabel)}`, `<button class="button primary" data-route="intelligence">${intelText("talk")}</button><button class="button" data-route="results">Results</button><button class="button" data-route="squad">Squad</button>`)}${state.route==="commission"?"":analysisTabs(active)}${filter}${body}</div>`;
       return;
     }
     if (active === "rotation") {

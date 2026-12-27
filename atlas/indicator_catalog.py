@@ -45,6 +45,9 @@ CONSUMERS = {
 }
 
 SOURCES = {
+    "participants": {"tables": ["match_stat_exports", "match_team_detailed_stats", "match_player_detailed_stats",
+                                "player_states"], "origin": "observed",
+                     "eligibility": "positive minutes on the exported side; OVR from the same linked snapshot"},
     "matchstats": {"tables": ["match_stat_exports", "match_player_detailed_stats", "match_team_detailed_stats"], "origin": "observed", "eligibility": "linked export, complete participant status, same career/season, import_sequence at or before cutoff; supersession evaluated as of cutoff"},
     "save": {"tables": ["fc26_save_possession", "fc26_save_passes", "fc26_save_player_passes", "fc26_save_passing_comparison"], "origin": "observed", "eligibility": "FC26 mxif/mham identity reconciled to fixture; source snapshot and mxifSha256; availability differs by field and side; shooting/defending fallback is opt-in"},
     "appearances": {"tables": ["player_match_performances", "fixture_observations", "match_player_detailed_stats"], "origin": "observed", "eligibility": "fixture identity and selected observation; detailed contributions can validate short form appearances; no invented starts or substitute minutes"},
@@ -82,11 +85,7 @@ RATIO_INPUTS = {
     "shot_accuracy_pct": ("shots_on_target", "shots"),
     "shot_on_target_pct": ("shots_on_target", "shots"),
 }
-PER90_FIELDS = (
-    "goals_derived", "npk_goals", "assists", "shots", "shots_on_target", "key_passes",
-    "dribbles_completed", "possession_won", "possession_lost", "interceptions", "tackles",
-    "clearances", "aerial_duels_won", "fouls_committed", "saves", "goals_conceded",
-)
+PER90_FIELDS = match_stats.PER90_FIELDS
 PER_MATCH_FIELDS = (
     "npk_expected_goals", "expected_goals_derived", "penalty_attempts_derived", "expected_assists",
     "shots", "shots_on_target", "passes", "key_passes", "dribbles_completed", "possession_won",
@@ -126,6 +125,19 @@ def indicator_catalog() -> dict:
         add("detail", field, "matchstats", f"100 * sum({numerator}) / sum({denominator})", "%", "player or team / eligible period", "period", detail_consumers,
             "atlas/match_stats.py:_recalculate_rates", origin="derived",
             guard="All components cover whole aggregate sample and denominator > 0; not mean of percentages.")
+    for field, formula in (("own", "mean OVR of participants on managed side"),
+                           ("opponent", "mean OVR of participants on opposing side"),
+                           ("gap", "opponent mean OVR minus managed mean OVR")):
+        add("report-strength", field, "participants", formula, "overall points",
+            "same paired fixtures, equal weight per match; individual restricted to appearances with positive minutes",
+            "period", ("temporal", "report-statistics"), "atlas/report_player_statistics.py:strength_summary",
+            origin="derived", guard="Positive MatchStats minutes, player_states OVR at export snapshot; show coverage.")
+    for field in (*match_stats.REPORT_RATE_FIELDS, *match_stats.REPORT_COMPOSITES, "goalsPrevented"):
+        source = "save" if field in SAVE_PASS_FIELDS else "matchstats"
+        add("report-rates", field, source, "Source total / covered games or paired minutes, x90 for per90. Coverage = 100 * games / appearances.",
+            "per game, per minute and per 90 minutes", "player / source / paired appearances", "period",
+            ("temporal", "report-statistics", "commission"), "atlas/report_rates.py:rate_record", origin="derived",
+            guard="Positive minutes for every recorded value. Keep save and official deltas separate, using same-fixture time. Preserve keeper eligibility.")
     for field in PER90_FIELDS:
         add("detail", field + "_per90", "matchstats", f"90 * sum({field}) / positive minutes paired to that field", "count/90 min", "player / paired detailed appearances", "period", detail_consumers,
             "atlas/match_stats.py:_add_context_metrics", origin="derived")
@@ -268,9 +280,16 @@ def indicator_catalog() -> dict:
         ("ratingStdDev", "population standard deviation of recorded appearance ratings"),
         ("ratingAtLeast7", "100 * rated appearances with rating >= 7 / rated appearances"),
         ("ratingAtLeast8", "100 * rated appearances with rating >= 8 / rated appearances"),
+        ("ratingAtLeast9", "100 * rated appearances with rating >= 9 / rated appearances"),
         ("ratingBelow65", "100 * rated appearances with rating < 6.5 / rated appearances"),
     ):
-        add("comparison-regularity", field, "appearances", formula, "rating" if field in {"medianRating", "ratingStdDev"} else "%", "each player's own filtered appearances", "period", ("comparison",), "atlas/comparison_metrics.py:regularity", origin="derived")
+        shared = field == "medianRating" or field.startswith("ratingAtLeast")
+        add("comparison-regularity", field, "appearances", formula,
+            "rating" if field in {"medianRating", "ratingStdDev"} else "%",
+            "each player's own filtered appearances", "period",
+            ("comparison", "temporal", "report-statistics") if shared else ("comparison",),
+            "atlas/report_player_statistics.py:rating_distribution" if shared else "atlas/comparison_metrics.py:regularity",
+            origin="derived", guard="One valid rating per fixture (0 < rating <= 10). No ratings means unavailable.")
     for field, formula in (
         ("recent_average_rating", "sum(rating * minutes) / rated minutes across last five eligible player appearances"),
         ("recorded_minutes_last_team_games", "sum(recorded minutes) in last five completed team fixtures; missing is not zero load"),

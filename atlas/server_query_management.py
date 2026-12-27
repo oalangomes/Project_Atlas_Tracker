@@ -10,13 +10,158 @@ from statistics import median
 from typing import Any
 
 from .media_utils import competition_name_key, season_start_from_date
+from .player_attributes import recorded_attributes
 from .player_identity import player_identities
-from .youth_trajectory import professional_appearances
+from .server_query_analysis import AnalysisQueryMixin
+from .sporting_query_facts import QueryError, capped, fact, page, period, snapshot
+from .youth_trajectory import academy_journey, professional_appearances
 from .server_utils import (
     age_on_date, aggregate_standings, annotate_knockout_progress, as_int, clean_raw,
     competition_format_info, contract_role_label, fixture_group_value, parse_fc_date,
     parse_raw, player_age_data, rows_to_dicts, subtract_months,
 )
+
+def recorded_contract(conn, cut, args, offset, size):
+    """Read imported contract fields after the host admits private financial data."""
+    player = args["player_id"]
+    profile = conn.execute("""SELECT display_name FROM player_states
+        WHERE snapshot_id=? AND ea_player_id=?""", (cut["id"], player)).fetchone()
+    identity = player_identities(conn, cut, [player]).get(player) if profile is not None else None
+    if identity is None:
+        raise QueryError("entity_not_found")
+    contract = conn.execute("""SELECT c.team_ea_id team_id,c.wage,c.duration_months,c.contract_status,p.contract_valid_until
+        FROM contract_states c JOIN player_states p ON p.snapshot_id=c.snapshot_id AND p.ea_player_id=c.player_ea_id
+        AND p.team_ea_id=c.team_ea_id WHERE c.snapshot_id=? AND c.player_ea_id=?""", (cut["id"], player)).fetchone()
+    if contract is None:
+        return [], {"unavailable": True}, ["contract_observation_unavailable"]
+    values = dict(contract) | {"player_id": player, "display_name": profile["display_name"], "identity": identity.public()}
+    items = [fact(player, values, "player.recorded_contract", snapshot(cut))]
+    return items[offset:offset + size + 1], {}, [
+        "wage_is_the_recorded_field_currency_and_periodicity_not_asserted", "market_value_not_inferred",
+    ]
+
+
+def squad_wage_coverage(conn, cut, args, offset, size):
+    """Count imported wage coverage after the host admits private financial data."""
+    team = args.get("team_id", cut["managed_team_ea_id"])
+    if team is None:
+        return [], {"unavailable": True}, ["managed_team_missing"]
+    row = conn.execute("""SELECT count(*) eligible,count(c.wage) known
+        FROM roster_states r LEFT JOIN contract_states c ON r.snapshot_id=c.snapshot_id
+        AND r.player_ea_id=c.player_ea_id AND r.team_ea_id=c.team_ea_id
+        WHERE r.snapshot_id=? AND r.team_ea_id=?""", (cut["id"], team)).fetchone()
+    quality = {"registered_players": row["eligible"], "observed_wages": row["known"]}
+    if not row["eligible"]:
+        return [], quality, []
+    values = {"team_id": team, "wage_total": None, "currency": None, "periodicity": None, **quality}
+    items = [fact(team, values, "squad.wage_coverage", snapshot(cut), kind="deterministic_calculation",
+                  denominator=quality, coverage="partial")]
+    return items[offset:offset + size + 1], quality, ["currency_and_periodicity_not_verified_for_aggregation"]
+
+
+def observed_transfer_history(conn, cut, args, offset, size):
+    """Limit event history to the current incarnation and verifiable source cuts."""
+    player = args["player_id"]
+    identity = player_identities(conn, cut, [player]).get(player)
+    if identity is None:
+        raise QueryError("entity_not_found")
+    first, last = period(args, cut)
+    raw = capped(conn.execute("""WITH eligible_events AS (
+        SELECT *, CASE WHEN json_valid(facts_json) THEN json_extract(facts_json,'$.snapshot_id') END source_id,
+                  CASE WHEN json_valid(facts_json) THEN json_extract(facts_json,'$.transfer_snapshot_id') END movement_id
+        FROM transfer_market_events WHERE player_ea_id=? AND career_id=? AND source<>'manual'
+    ) SELECT e.public_id,e.event_type,e.from_team_ea_id,e.to_team_ea_id,
+        e.detected_date,e.effective_date,e.effective_date_earliest,e.effective_date_latest,e.source,e.confidence,
+        s.id source_snapshot_id,s.content_hash
+        FROM eligible_events e JOIN snapshots s ON s.id=coalesce(e.source_id,e.movement_id)
+        LEFT JOIN snapshots t ON t.id=e.movement_id
+        WHERE s.career_id=e.career_id AND (e.movement_id IS NULL OR
+              (t.career_id=e.career_id AND (t.import_sequence,t.id)<=(s.import_sequence,s.id) AND t.career_date<=?))
+        AND (s.import_sequence,s.id)<=(?,?) AND s.career_date<=? AND e.detected_date BETWEEN ? AND ?
+        AND (e.effective_date IS NULL OR e.effective_date<=?)
+        ORDER BY e.detected_date DESC,e.id DESC""",
+        (player, cut["career_id"], cut["career_date"], cut["import_sequence"], cut["id"],
+         cut["career_date"], first, last, last)))
+    rows = [row for row in raw if identity.includes(row["source_snapshot_id"])]
+
+    def project(row):
+        values = {key: row[key] for key in row.keys() if key not in {"source_snapshot_id", "content_hash"}}
+        return fact(row["public_id"], values | {"player_id": player, "identity": identity.public()},
+                    "player.transfer_event",
+                    {"kind": "transfer_event", "public_id": row["public_id"], "snapshot_id": row["source_snapshot_id"],
+                     "content_sha256": row["content_hash"]},
+                    kind="observed" if row["source"] == "fc26_save_transfer_fee" else "inference")
+
+    return page(iter(rows[offset:]), project, size), {"dated_events_with_snapshot": len(rows)}, [
+        "events_without_a_verifiable_source_snapshot_are_excluded", "fee_fields_not_included",
+    ]
+
+
+def observed_loans(conn, cut, args, offset, size):
+    """Project observed loans without borrowing owner-only notes or fees."""
+    events = AnalysisQueryMixin()._season_loan_events(
+        conn, cut["career_id"], cut["season_index"], player_id=args.get("player_id"),
+        team_id=args.get("team_id"), as_of_sequence=cut["import_sequence"], include_manual=False,
+        as_of_snapshot=cut["id"], as_of_date=cut["career_date"], identity_cut=cut,
+    )
+
+    def project(row):
+        value = dict(row)
+        source = snapshot(cut) | {
+            "observed_snapshot_id": row["sourceSnapshotId"],
+            "last_observed_snapshot_id": value.pop("lastObservedSnapshotId"),
+            "loan_end_date_snapshot_id": value.pop("loanEndDateSnapshotId", None),
+        }
+        return fact(row["eventKey"], value, "player.observed_loan", source)
+
+    return page(iter(events[offset:]), project, size), {"observed_loans": len(events)}, [
+        "loan_end_date_does_not_prove_return", "manual_observations_excluded",
+        "loan_observations_require_current_player_identity",
+    ]
+
+
+def observed_youth(conn, cut, args, offset, size):
+    """Read registered attributes and observed academy-to-senior evidence."""
+    section = args.get("section", "registrations")
+    if section not in {"registrations", "attributes", "development"}:
+        raise QueryError("invalid_arguments")
+    player_id = args.get("player_id")
+    rows = list(conn.execute("""SELECT player_ea_id,display_name,overall,potential,primary_position,raw_json
+        FROM youth_player_states WHERE snapshot_id=? AND player_ea_id=coalesce(?,player_ea_id)
+        ORDER BY player_ea_id LIMIT ? OFFSET ?""", (cut["id"], player_id, size + 1, offset)))
+    identities = player_identities(conn, cut, [row["player_ea_id"] for row in rows]) if (
+        section == "development" or player_id is not None) else {}
+    if section == "development" and player_id is not None and not rows and offset == 0:
+        identities = player_identities(conn, cut, [player_id])
+        player = conn.execute("""SELECT ea_player_id player_ea_id,display_name,overall,potential,primary_position,raw_json
+            FROM player_states WHERE snapshot_id=? AND ea_player_id=?""", (cut["id"], player_id)).fetchone()
+        if player is not None and player_id in identities:
+            journey = academy_journey(conn, cut, dict(player) | {"ea_player_id": player_id}, identities[player_id])
+            if journey is not None:
+                value = {"player_id": player_id, "display_name": player["display_name"],
+                         "identity": identities[player_id].public(), "journey": journey,
+                         "first_captured_professional_appearance": journey["first_captured_appearance"]}
+                return [fact(player_id, value, "academy.development", snapshot(cut))], {}, []
+
+    def project(row):
+        value = dict(row)
+        subject = value["player_id"] = value.pop("player_ea_id")
+        raw = parse_raw(value.pop("raw_json"))
+        value["age"] = age_on_date(raw.get("birthdate_raw"), cut["career_date"])
+        if section == "attributes":
+            value["attributes"] = recorded_attributes(raw)
+        identity = identities.get(subject)
+        if identity is not None:
+            value["identity"] = identity.public()
+        if section == "development" and identity is not None:
+            journey = academy_journey(conn, cut, dict(row) | {"ea_player_id": subject}, identity)
+            value["journey"] = journey
+            value["first_captured_professional_appearance"] = journey["first_captured_appearance"] if journey else None
+        metric = "academy.development" if section == "development" else "academy.registration"
+        return fact(subject, value, metric, snapshot(cut))
+
+    return page(rows, project, size), {}, ["academy_observation_does_not_prove_promotion_or_future_quality"]
+
 
 def loan_event_summary(payload: dict[str, Any]) -> dict[str, Any]:
     items = payload["all"]

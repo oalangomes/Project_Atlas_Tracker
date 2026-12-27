@@ -171,10 +171,17 @@ def fixture_evidence(snapshot: Mapping[str, Any], fixture_id: int,
     }
 
 
-def snapshot_fixture_evidence(conn: Any, snapshot: Mapping[str, Any]) -> list[dict[str, Any]]:
+def snapshot_fixture_evidence(conn: Any, snapshot: Mapping[str, Any], *,
+                              exact_cut: bool = False) -> list[dict[str, Any]]:
     """One bounded query for every completed managed fixture in a snapshot."""
+    fixture_scope = """AND fo.date=date(fo.date,'+0 days') AND fo.date<=:day AND EXISTS (
+        SELECT 1 FROM fixtures f WHERE f.id=fo.fixture_id AND f.career_id=:career)""" if exact_cut else ""
+    source_scope = """AND (source.import_sequence,source.id)<=(:sequence,:snapshot)
+        AND source.career_date<=:day""" if exact_cut else ""
+    successor_scope = """OR (successor_snapshot.import_sequence,successor_snapshot.id)>(:sequence,:snapshot)
+        OR successor_snapshot.career_date>:day""" if exact_cut else ""
     rows = conn.execute(
-        """SELECT fo.fixture_id,fo.date,fo.home_team_name,fo.away_team_name,
+        f"""SELECT fo.fixture_id,fo.date,fo.home_team_name,fo.away_team_name,
                   e.id export_id,e.snapshot_id source_snapshot_id,e.export_status,
                   e.linkage_status,e.superseded_by_export_id,e.imported_at,e.pipeline_capture_id,
                   t.team_index,t.team_ea_id,t.stats_json
@@ -182,23 +189,25 @@ def snapshot_fixture_evidence(conn: Any, snapshot: Mapping[str, Any]) -> list[di
            LEFT JOIN match_stat_exports e ON e.id=(
                SELECT candidate.id FROM match_stat_exports candidate
                JOIN snapshots source ON source.id=candidate.snapshot_id
-               WHERE candidate.fixture_id=fo.fixture_id AND candidate.career_id=?
-                 AND source.career_id=? AND source.season_index=?
-                 AND source.import_sequence<=?
+               WHERE candidate.fixture_id=fo.fixture_id AND candidate.career_id=:career
+                 AND source.career_id=:career AND source.season_index=:season
+                 AND source.import_sequence<=:sequence
+                 {source_scope}
                  AND (candidate.superseded_by_export_id IS NULL OR EXISTS (
                      SELECT 1 FROM match_stat_exports successor
                      JOIN snapshots successor_snapshot ON successor_snapshot.id=successor.snapshot_id
                      WHERE successor.id=candidate.superseded_by_export_id
-                       AND successor_snapshot.import_sequence>?))
+                       AND (successor_snapshot.import_sequence>:sequence {successor_scope})))
                ORDER BY CASE WHEN candidate.linkage_status='linked' AND candidate.export_status IN
                     ('complete_participant_export','participant_export_complete_with_unresolved_nonparticipant')
                     THEN 0 ELSE 1 END,
                     source.import_sequence DESC,candidate.id DESC LIMIT 1)
            LEFT JOIN match_team_detailed_stats t ON t.export_id=e.id
-           WHERE fo.snapshot_id=? AND fo.managed_team_involved=1 AND fo.is_completed=1
+           WHERE fo.snapshot_id=:snapshot AND fo.managed_team_involved=1 AND fo.is_completed=1
+             {fixture_scope}
            ORDER BY fo.date,fo.fixture_id,t.team_index""",
-        (snapshot["career_id"], snapshot["career_id"], snapshot["season_index"],
-         snapshot["import_sequence"], snapshot["import_sequence"], snapshot["id"]),
+        {"career": snapshot["career_id"], "season": snapshot["season_index"], "sequence": snapshot["import_sequence"],
+         "snapshot": snapshot["id"], "day": snapshot["career_date"] if exact_cut else None},
     ).fetchall()
     by_fixture: dict[int, dict[str, Any]] = {}
     for row in rows:
@@ -225,6 +234,13 @@ def snapshot_fixture_evidence(conn: Any, snapshot: Mapping[str, Any]) -> list[di
     save_possession = snapshot_save_possession(conn, snapshot)
     save_passes = snapshot_save_passes(conn, snapshot)
     include_fallback = save_shooting_defending_fallback_enabled()
+    if exact_cut and (save_possession or save_passes or include_fallback):
+        eligible_save_snapshots = {row[0] for row in conn.execute("""SELECT id FROM snapshots
+            WHERE career_id=? AND season_index=? AND (import_sequence,id)<=(?,?) AND career_date<=?""",
+            (snapshot["career_id"], snapshot["season_index"], snapshot["import_sequence"],
+             snapshot["id"], snapshot["career_date"]))}
+        save_possession = {key: row for key, row in save_possession.items() if row["sourceSnapshotId"] in eligible_save_snapshots}
+        save_passes = {key: row for key, row in save_passes.items() if row["sourceSnapshotId"] in eligible_save_snapshots}
     for item in by_fixture.values():
         candidate = item.pop("candidate")
         teams = item.pop("teams")
@@ -242,6 +258,8 @@ def snapshot_fixture_evidence(conn: Any, snapshot: Mapping[str, Any]) -> list[di
         # Use the same two-team availability gate as detailed_match_teams.
         fallback = (fixture_save_stat_sources(conn, snapshot, item["fixtureId"], detailed)
                     .get("saveShootingDefendingFallback")) if include_fallback else None
+        if exact_cut and fallback and fallback["source"]["sourceSnapshotId"] not in eligible_save_snapshots:
+            fallback = None
         item["evidence"] = fixture_evidence(snapshot, item["fixtureId"], detailed, candidate=candidate,
                                             event_date=item["date"],
                                             save_possession=save_possession.get(item["fixtureId"]),

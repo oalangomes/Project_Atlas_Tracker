@@ -17,7 +17,7 @@ from .fc26_save_possession import season_save_possession
 from .fc26_save_transfer_fees import attach_transfer_fees
 from .metric_evidence import possession_summary, saved_possession_pct
 from .rotation_analysis import rotation_continuity
-from .player_identity import compatible_player_record
+from .player_identity import compatible_player_record, player_identities
 from .defense_context import defense_context
 
 
@@ -475,18 +475,33 @@ class AnalysisQueryMixin:
         self, conn: Any, career_id: int, season_index: int, *,
         team_id: int | None = None, player_id: int | None = None,
         as_of_sequence: int | None = None, include_manual: bool = True,
+        as_of_snapshot: int | None = None, as_of_date: str | None = None,
+        identity_cut: Any = None,
     ) -> list[dict[str, Any]]:
         filters = ["s.career_id=?", "s.season_index=?"]
         args = [career_id, season_index]
-        if as_of_sequence is not None:
+        if as_of_sequence is not None and as_of_snapshot is not None:
+            filters.append("(s.import_sequence,s.id)<=(?,?)")
+            args.extend((as_of_sequence, as_of_snapshot))
+        elif as_of_sequence is not None:
             filters.append("s.import_sequence<=?")
             args.append(as_of_sequence)
+        if as_of_date is not None:
+            filters.append("s.career_date<=?")
+            args.append(as_of_date)
         if team_id is not None:
             filters.append("(l.parent_team_ea_id=? OR l.loan_team_ea_id=?)")
             args.extend((team_id, team_id))
         if player_id is not None:
             filters.append("l.player_ea_id=?")
             args.append(player_id)
+        scope = f"FROM loan_states l JOIN snapshots s ON s.id=l.snapshot_id WHERE {' AND '.join(filters)}"
+        identities = None
+        order = "s.import_sequence"
+        if identity_cut is not None:
+            candidates = conn.execute(f"SELECT DISTINCT l.player_ea_id {scope}", args)
+            identities = player_identities(conn, identity_cut, (row[0] for row in candidates))
+            order = "s.import_sequence,s.id"
         observed: dict[tuple[int, int, int], dict[str, Any]] = {}
         # Consolidate the scalar stream without allocating a Row and a dict for
         # every repeated observation. Metadata still uses the caller's factory
@@ -496,12 +511,14 @@ class AnalysisQueryMixin:
             rows = cursor.execute(
                 f"""SELECT l.player_ea_id,l.parent_team_ea_id,l.loan_team_ea_id,
                           l.loan_end_date,l.is_loan_to_buy,s.id source_snapshot_id,s.career_date
-                   FROM loan_states l JOIN snapshots s ON s.id=l.snapshot_id
-                   WHERE {' AND '.join(filters)}
-                   ORDER BY s.import_sequence""",
+                   {scope} ORDER BY {order}""",
                 args,
             )
             for player, parent, loan, end_date, to_buy, source_snapshot, career_date in rows:
+                if identities is not None:
+                    identity = identities.get(player)
+                    if identity is None or not identity.includes(source_snapshot):
+                        continue
                 key = (int(player), int(parent), int(loan))
                 event = observed.get(key)
                 if event is None:
@@ -527,6 +544,10 @@ class AnalysisQueryMixin:
                     event["last_observed_date"] = career_date
                     if end_date:
                         event["loan_end_date"] = end_date
+                if identities is not None:
+                    event["lastObservedSnapshotId"] = source_snapshot
+                    if end_date:
+                        event["loanEndDateSnapshotId"] = source_snapshot
         if observed:
             # Only the first observation supplies identity and club metadata. Later
             # observations update dates above; joining their large player JSON would

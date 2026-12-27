@@ -19,7 +19,7 @@ from jsonschema import Draft202012Validator
 from scripts.atlas_sports_mcp import SportsTools, ToolError, encode
 
 from .intelligence_memory import MemoryFailure, PlayerMemory
-from .intelligence_process import OutputLimit, isolated_env, run_process
+from .intelligence_process import OutputLimit, isolated_env, json_object as _json_object, local_config, run_process
 from .player_analyst_claims import UnsupportedClaim, metric_unit, observed_metric, render_claim
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,28 +54,17 @@ def validator(section):
 def _config(database, scope, player, *, assessment=False, methodology=False):
     import sys
 
-    config = {
-        "permissions": [
-            {"action": "*", "resource": "*", "effect": "deny"},
-            {"action": "integration.use", "resource": "atlas", "effect": "allow"},
-            {"action": "atlas_player_dossier", "resource": "*", "effect": "allow"},
-        ],
-        "lsp": False, "autoupdate": False, "share": "disabled",
-        "agents": {AGENT: {"mode": "primary", "system": PROMPT if assessment else BRIEF_PROMPT, "steps": 3}},
-        "mcp": {"servers": {"atlas": {"type": "local", "codemode": False, "timeout": 25_000, "command": [
-            sys.executable, "-I", "-B", str(ROOT / "scripts" / "atlas_sports_mcp.py"), "--database", str(database),
-            "--workspace", scope["workspace"], "--career-id", str(scope["career_id"]),
-            "--through-snapshot", str(scope["snapshot_id"]), "--player-id", str(player),
-            *(["--assessment"] if assessment else []),
-        ]}}},
-        "providers": {"local": {
-            "name": "Atlas local Ollama", "package": "@opencode/ai/providers/openai-compatible",
-            "settings": {"baseURL": "http://127.0.0.1:11434/v1", "apiKey": "local-ollama"},
-            "models": {"sports": {"name": MODEL, "modelID": MODEL,
-                                 "capabilities": {"tools": True, "input": ["text"], "output": ["text"]},
-                                 "limit": {"context": 16384, "output": 2200}}},
-        }},
-    }
+    config = local_config(AGENT, PROMPT if assessment else BRIEF_PROMPT, MODEL)
+    config["permissions"].extend([
+        {"action": "integration.use", "resource": "atlas", "effect": "allow"},
+        {"action": "atlas_player_dossier", "resource": "*", "effect": "allow"},
+    ])
+    config["mcp"] = {"servers": {"atlas": {"type": "local", "codemode": False, "timeout": 25_000, "command": [
+        sys.executable, "-I", "-B", str(ROOT / "scripts" / "atlas_sports_mcp.py"), "--database", str(database),
+        "--workspace", scope["workspace"], "--career-id", str(scope["career_id"]),
+        "--through-snapshot", str(scope["snapshot_id"]), "--player-id", str(player),
+        *(["--assessment"] if assessment else []),
+    ]}}}
     if methodology:
         config["skills"] = [str(ROOT / ".opencode" / "skills")]
         config["permissions"].extend({"action": "skill", "resource": skill, "effect": "allow"}
@@ -103,22 +92,6 @@ def _claim_slot():
         yield
     finally:
         SLOT.release()
-
-
-def _json_object(text):
-    def strict_object(pairs):
-        result = dict(pairs)
-        if len(result) != len(pairs):
-            raise ValueError("duplicate field")
-        return result
-
-    def invalid_constant(_):
-        raise ValueError("non-finite number")
-
-    result = json.loads(text, object_pairs_hook=strict_object, parse_constant=invalid_constant)
-    if not isinstance(result, dict):
-        raise ValueError("expected JSON object")
-    return result
 
 
 def _read_completed(stdout, execution, *, cli_window=None):

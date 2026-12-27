@@ -18,18 +18,22 @@ def _object(raw: Any) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def capture_diagnostics(conn, career_id: int, snapshot_id: int) -> dict:
+def capture_diagnostics(conn, career_id: int, snapshot_id: int, *, include_operational: bool = True) -> dict:
     previous_factory = conn.row_factory
     conn.row_factory = sqlite3.Row
-    conn.execute("SAVEPOINT atlas_capture_diagnostics")
     try:
-        return _capture_diagnostics(conn, career_id, snapshot_id)
+        if conn.in_transaction:
+            return _capture_diagnostics(conn, career_id, snapshot_id, include_operational=include_operational)
+        conn.execute("SAVEPOINT atlas_capture_diagnostics")
+        try:
+            return _capture_diagnostics(conn, career_id, snapshot_id, include_operational=include_operational)
+        finally:
+            conn.execute("RELEASE SAVEPOINT atlas_capture_diagnostics")
     finally:
-        conn.execute("RELEASE SAVEPOINT atlas_capture_diagnostics")
         conn.row_factory = previous_factory
 
 
-def _capture_diagnostics(conn, career_id: int, snapshot_id: int) -> dict:
+def _capture_diagnostics(conn, career_id: int, snapshot_id: int, *, include_operational: bool) -> dict:
     row = conn.execute(
         "SELECT id,career_id,career_date,season_index,import_sequence FROM snapshots WHERE id=? AND career_id=?",
         (snapshot_id, career_id)).fetchone()
@@ -42,12 +46,14 @@ def _capture_diagnostics(conn, career_id: int, snapshot_id: int) -> dict:
     performances = {str(row["fixture_key"]): dict(row) for row in conn.execute(
         """SELECT fixture_key,COUNT(*) recorded_rows,
                   COUNT(minutes_played) rows_with_minutes,COUNT(rating) rows_with_rating
-           FROM player_match_performances WHERE snapshot_id=? GROUP BY fixture_key""", (snapshot_id,))}
+           FROM player_match_performances WHERE snapshot_id=?
+           AND (? OR date IS NULL OR date='' OR date<=?)
+           GROUP BY fixture_key""", (snapshot_id, include_operational, snapshot["career_date"]))}
     keys = {int(row["id"]): str(row["fixture_key"]) for row in conn.execute(
         "SELECT id,fixture_key FROM fixtures WHERE career_id=?", (career_id,))}
     fixtures = []
     selected_exports = {}
-    for item in snapshot_fixture_evidence(conn, snapshot):
+    for item in snapshot_fixture_evidence(conn, snapshot, exact_cut=not include_operational):
         evidence = item["evidence"]
         source = evidence["source"]
         fixture_id = item["fixtureId"]
@@ -71,6 +77,14 @@ def _capture_diagnostics(conn, career_id: int, snapshot_id: int) -> dict:
                                                 for metric in team["indicators"] if metric["state"] == "available"]}
                                     for team in evidence["teams"]],
         })
+    report = {"version": "atlas-capture-diagnostics-v1", "careerId": career_id, "snapshotId": snapshot_id,
+              "careerDate": snapshot["career_date"], "importSequence": snapshot["import_sequence"],
+              "fixtureCount": len(fixtures), "evidenceStates": dict(Counter(item["state"] for item in fixtures)),
+              "fixtures": fixtures,
+              "limitations": ["Basic result and recorded performances remain available independently of MatchStats",
+                              "No linkage, import or recovery is performed by this diagnostic"]}
+    if not include_operational:
+        return report
     # This operational list describes the current workspace, not a historical fixture universe.
     # Null-career packages are kept explicitly unassigned, never attributed by proximity.
     exports = conn.execute(
@@ -100,13 +114,9 @@ def _capture_diagnostics(conn, career_id: int, snapshot_id: int) -> dict:
         name = (PureWindowsPath(path) if "\\" in path else PurePosixPath(path)).name
         failures.append({"eventId": event["id"], "occurredAt": event["occurred_at"],
                          "code": event["code"], "message": event["message"], "fileName": name or None})
-    return {"version": "atlas-capture-diagnostics-v1", "careerId": career_id, "snapshotId": snapshot_id,
-            "careerDate": snapshot["career_date"], "importSequence": snapshot["import_sequence"],
-            "fixtureCount": len(fixtures), "evidenceStates": dict(Counter(item["state"] for item in fixtures)),
-            "fixtures": fixtures, "operational": {"asOfSnapshot": False,
-                "scope": "current_workspace_unassigned_and_selected_career", "exports": packages,
-                "exportsTruncated": len(exports) > 100, "exportLimit": 100, "failures": failures,
-                "failureLimit": 50},
-            "limitations": ["Operational packages and errors are current, not historical sporting totals",
-                            "Basic result and recorded performances remain available independently of MatchStats",
-                            "No linkage, import or recovery is performed by this diagnostic"]}
+    report["operational"] = {"asOfSnapshot": False,
+                             "scope": "current_workspace_unassigned_and_selected_career", "exports": packages,
+                             "exportsTruncated": len(exports) > 100, "exportLimit": 100, "failures": failures,
+                             "failureLimit": 50}
+    report["limitations"].insert(0, "Operational packages and errors are current, not historical sporting totals")
+    return report
